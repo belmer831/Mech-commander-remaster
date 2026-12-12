@@ -148,6 +148,13 @@ export class Sim {
   orderAttackMove(u: Unit, x: number, y: number) { this.orderMove(u, x, y); if (u.path.length) u.order = 'attackmove'; }
   // keep a group together: everyone moves at the slowest member's pace until their next solo order
   setPace(us: Unit[]) { const p = us.length > 1 ? Math.min(...us.map(u => u.speed)) : 0; for (const u of us) u.pace = p; }
+  // can this weapon hit that target right now? off = destroyed, far = out of range, blocked = no clear shot (or unseen, for missiles)
+  weaponStatus(u: Unit, w: Weapon, t: Unit): 'off' | 'far' | 'blocked' | 'ok' {
+    if (w.off) return 'off';
+    if (this.dist(u, t) > w.range) return 'far';
+    if (w.kind === 'missile' ? !this.teamSees(u.team, t) : !this.los(u.x, u.y, t.x, t.y)) return 'blocked';
+    return 'ok';
+  }
   canUse(u: Unit) { return !!u.ability && u.alive && u.abT <= 0 && !u.jump && u.shutdown <= 0; }
   // where a targeted ability would actually land for an aim point (shared by the preview and the real thing)
   abilityTarget(u: Unit, x: number, y: number) {
@@ -245,8 +252,9 @@ export class Sim {
     let want = u.face;
     const tgt = aim ?? spot;
     if (tgt) want = Math.atan2(tgt.y - u.y, tgt.x - u.x);
-    // standing still with a target outside the torso's twist: turn the legs to face it
-    if (tgt && u.speed > 0 && !u.moving && Math.abs(angDiff(u.face, want)) > u.arc * 0.7) {
+    // standing still (no move order in progress) with a target outside the torso twist: turn the legs to face it.
+    // While walking, the legs follow the path, so a mech can back away from a fight.
+    if (tgt && u.speed > 0 && !u.moving && !u.path.length && Math.abs(angDiff(u.face, want)) > u.arc * 0.7) {
       const mt = u.turn * DT, dd = angDiff(u.face, want); u.face += Math.max(-mt, Math.min(mt, dd));
     }
     const rel = Math.max(-u.arc, Math.min(u.arc, angDiff(u.face, want)));

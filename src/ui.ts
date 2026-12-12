@@ -60,6 +60,9 @@ export class UI extends Phaser.Scene {
     t('pause', 15, '#140804').setOrigin(0.5); t('slow', 13).setOrigin(0.5);
     t('banner', 16, '#e9ecef', 'center').setOrigin(0.5); t('end', 34).setOrigin(0.5); t('again', 17, '#140804').setOrigin(0.5);
     t('hint', 14, '#e9ecef', 'center').setOrigin(0.5);
+    // weapon preview card shown next to a hovered or pressed enemy
+    t('tipT', 13); t('tipL', 10, '#9ba5af');
+    for (let i = 0; i < 3; i++) { t(`tipN${i}`, 12, '#c9cfd4'); for (let j = 0; j < 3; j++) t(`tipW${i}_${j}`, 11, '#0b0d0f').setOrigin(0.5); }
     
     this.texts.hint.setText('Tap a card or mech to select, or All for the squad. Tap ground to move, an enemy to attack.\nDrag to draw a path. Card corner chips are abilities. Tap an objective (top left) to look at it.');
     this.hintT = 9; this.mode = 'move';
@@ -209,6 +212,34 @@ export class UI extends Phaser.Scene {
       g.fillStyle(0x0b0d0f, 0.7); g.fillCircle(px, py, 13); g.fillStyle(col); g.fillCircle(px, py, 11);
       lab.setPosition(px, py).setText(o.kind === 'extract' ? 'EX' : o.id);
     });
+    // weapon preview: for each selected mech, which weapons can hit the previewed enemy
+    {
+      const tgt = w.hover, sel = w.live(), show = !end && !!tgt && sel.length > 0;
+      T.tipT.setVisible(show); T.tipL.setVisible(show);
+      for (let i = 0; i < 3; i++) { T[`tipN${i}`].setVisible(false); for (let j = 0; j < 3; j++) T[`tipW${i}_${j}`].setVisible(false); }
+      if (show && tgt) {
+        const cam = w.cameras.main, wv = cam.worldView, s0 = toScreen(tgt.x, tgt.y);
+        const ex = (s0.x - wv.x) * cam.zoom / DPR, ey = (s0.y - wv.y) * cam.zoom / DPR;
+        const rows = sel.slice(0, 3), bw = 236, bh = 44 + rows.length * 22;
+        const bx = Phaser.Math.Clamp(ex + 40, 8, this.W - bw - 8), by = Phaser.Math.Clamp(ey - 60 - bh / 2, 8, this.H - 110 - bh);
+        panel(bx, by, bw, bh, 0.92);
+        const ok = rows.some(m => m.weapons.some(wp => sim.weaponStatus(m, wp, tgt) === 'ok'));
+        T.tipT.setPosition(bx + 10, by + 6).setText(`${tgt.name}  ${Math.round(tgt.hp)} hp`);
+        g.fillStyle(ok ? 0x8fe388 : 0xffc24a); g.fillRect(bx, by + 6, 3, bh - 12);
+        T.tipL.setPosition(bx + 10, by + bh - 16).setText('Green: can fire. Amber: blocked. Grey: too far.');
+        const SH: Record<string, string> = { Autocannon: 'AC', Laser: 'LAS', 'Missile rack': 'MSL' };
+        const COLS = { ok: 0x8fe388, blocked: 0xffc24a, far: 0x4a525a, off: 0x2a2e33 } as const;
+        rows.forEach((m, i) => {
+          const y = by + 28 + i * 22;
+          T[`tipN${i}`].setVisible(true).setPosition(bx + 10, y + 2).setText(m.name);
+          m.weapons.slice(0, 3).forEach((wp, j) => {
+            const st = sim.weaponStatus(m, wp, tgt), cx = bx + 100 + j * 44;
+            g.fillStyle(COLS[st]); g.fillRoundedRect(cx - 20, y + 1, 40, 17, 4);
+            T[`tipW${i}_${j}`].setVisible(true).setPosition(cx, y + 9.5).setText(`${SH[wp.name] ?? wp.name.slice(0, 3)} ${wp.range}`).setColor(st === 'far' || st === 'off' ? '#9ba5af' : '#0b0d0f');
+          });
+        });
+      }
+    }
     // paused banner
     if (this.mode === 'ability' && (!this.abUnit?.alive || !sim.canUse(this.abUnit))) { this.mode = 'move'; this.abUnit = null; this.aim = null; this.dragCast = false; }
     const AB = this.abUnit?.ability ? ABILITY[this.abUnit.ability] : null;

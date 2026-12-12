@@ -13,7 +13,7 @@ export const saveStore = {
 };
 export const DPR = Math.min(window.devicePixelRatio || 1, 2);
 // zoom is fixed: one tuned distance for every screen (tweak here)
-export const ZOOM = 0.8;
+export const ZOOM = 0.9;
 const MOVE_PX = 10;
 
 interface Bld { img: Phaser.GameObjects.Image; b: Building; x: number; y: number; top: number; base: number; bx: number; l: number; r: number }
@@ -26,7 +26,7 @@ export class World extends Phaser.Scene {
   crateViews = new Map<number, Phaser.GameObjects.Image>();
   smokeViews: { sm: Sim['smokes'][number]; imgs: Phaser.GameObjects.Image[]; gone: boolean }[] = [];
   ground!: Phaser.GameObjects.Graphics; fog!: Phaser.GameObjects.Graphics; fogRT!: Phaser.GameObjects.RenderTexture; fogV = -1; rocks: { img: Phaser.GameObjects.Image; x: number; y: number }[] = []; top!: Phaser.GameObjects.Graphics; fx!: Phaser.GameObjects.Graphics;
-  resumed = false; saveT = 5; acc = 0; speed = 1; paused = false; alpha = 0; zoom = 1;
+  hover: Unit | null = null; hoverT = 0; resumed = false; saveT = 5; acc = 0; speed = 1; paused = false; alpha = 0; zoom = 1;
   selected: Unit[] = []; beams: { x1: number; y1: number; x2: number; y2: number; t: number; c: number }[] = [];
   markers: { x: number; y: number; t: number; c: number }[] = [];
   // gesture state
@@ -147,12 +147,14 @@ export class World extends Phaser.Scene {
     }
     // armed ability: the finger aims (preview follows), release uses it
     if (this.ui.mode === 'ability' && this.ui.abUnit) { this.g = 'aim'; this.ui.aim = this.aimPoint(p); return; }
+    if (p.wasTouch) { const e = this.unitAt(p.x, p.y); if (e && e.team === 'enemy' && e.alive) { this.hover = e; this.hoverT = 2; } }
     this.g = 'pending'; this.downAt = { x: p.x, y: p.y }; this.downT = this.time.now;
     this.startScroll = { x: this.cameras.main.scrollX, y: this.cameras.main.scrollY };
     this.drawn = [];
   }
   onMove(p: Phaser.Input.Pointer) {
     // mouse hover aims too
+    if (!p.isDown && this.ui.mode !== 'ability') { const e = this.ui.isOver(p.x / DPR, p.y / DPR) ? null : this.unitAt(p.x, p.y); this.hover = e && e.team === 'enemy' && e.alive ? e : null; this.hoverT = 0; }
     if (!p.isDown && this.ui.mode === 'ability' && !this.ui.dragCast) { this.ui.aim = this.ui.isOver(p.x / DPR, p.y / DPR) ? null : this.pickWorld(p.x, p.y); return; }
     if (this.uiPointers.has(p.id) || !p.isDown) return;
     if (this.g === 'aim') { this.ui.aim = this.aimPoint(p); return; }
@@ -530,6 +532,23 @@ export class World extends Phaser.Scene {
         const f = o.prog / o.need, n = Math.max(2, Math.ceil(48 * f));
         for (let k = 0; k <= n; k++) { const a = -Math.PI / 2 + f * Math.PI * 2 * k / n, x = c.x + Math.cos(a) * rx, y = c.y + Math.sin(a) * ry; if (k) gg.lineTo(x, y); else gg.moveTo(x, y); }
         gg.strokePath();
+      }
+    }
+    // weapon reach for the selected mechs: one ring per weapon range, coloured like the card pips; brighter while an enemy is previewed
+    if (this.hoverT > 0) { this.hoverT -= dt; if (this.hoverT <= 0) this.hover = null; }
+    if (this.hover && (!this.hover.alive || !this.seen(this.hover))) this.hover = null;
+    const KC = { ballistic: 0xffd07a, energy: 0x7fdcff, missile: 0xff9a40 } as const;
+    for (const m of this.live()) {
+      const c = toScreen(m.px + (m.x - m.px) * a, m.py + (m.y - m.py) * a), seen = new Set<number>();
+      for (const wp of m.weapons) {
+        if (wp.off || seen.has(wp.range)) continue; seen.add(wp.range);
+        gg.lineStyle(1.5, KC[wp.kind], this.hover ? 0.55 : 0.2); gg.strokeEllipse(c.x, c.y, wp.range * 2 * 45.25, wp.range * 2 * 22.63);
+      }
+      if (this.hover) {
+        const st = m.weapons.map(wp => this.sim.weaponStatus(m, wp, this.hover!)), h = toScreen(this.hover.x, this.hover.y);
+        const col = st.includes('ok') ? 0x8fe388 : st.includes('blocked') ? 0xffc24a : 0x7d878f;
+        gg.lineStyle(2, col, 0.8);
+        for (let k = 0; k < 20; k += 2) gg.lineBetween(c.x + (h.x - c.x) * k / 20, c.y + (h.y - c.y) * k / 20, c.x + (h.x - c.x) * (k + 1) / 20, c.y + (h.y - c.y) * (k + 1) / 20);
       }
     }
     // armed ability: reach ring, then a live preview of exactly what it will do at the aim point
