@@ -298,6 +298,9 @@ export class Sim {
     }
     return true;
   }
+  // eye level: the lowest obstacle tier that blocks this unit's view. Mechs stand tall and see over walls (only buildings block);
+  // tanks and turrets sit low, so walls blind them too. Guns are the same for everyone: walls and up block direct fire.
+  eye(u: Unit) { return u.kind === 'mech' ? 3 : 2; }
   sight(u: Unit) { return u.cls === 'Light' ? 10 : u.kind === 'tank' ? 7 : 8.5; }
   teamSees(team: Team, f: Unit) {
     if (team === 'player') return this.vis[Math.floor(f.y) * this.map.w + Math.floor(f.x)] === 1;
@@ -328,13 +331,13 @@ export class Sim {
       const y0 = Math.max(0, Math.floor(u.y - r)), y1 = Math.min(h - 1, Math.floor(u.y + r));
       for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
         if (vis[y * w + x] || Math.hypot(x + 0.5 - u.x, y + 0.5 - u.y) > r) continue;
-        if (this.los(u.x, u.y, x + 0.5, y + 0.5, 3)) { vis[y * w + x] = 1; this.explored[y * w + x] = 1; }
+        if (this.los(u.x, u.y, x + 0.5, y + 0.5, this.eye(u))) { vis[y * w + x] = 1; this.explored[y * w + x] = 1; }
       }
     }
     this.enemySees.clear();
     for (const e of this.enemies) {
       if (!e.alive) continue;
-      for (const p of this.player) if (p.alive && this.dist(e, p) <= this.sight(e) + 1 && this.los(e.x, e.y, p.x, p.y, 3)) this.enemySees.add(p);
+      for (const p of this.player) if (p.alive && this.dist(e, p) <= this.sight(e) + 1 && this.los(e.x, e.y, p.x, p.y, this.eye(e))) this.enemySees.add(p);
     }
     this.visVersion++;
   }
@@ -375,7 +378,7 @@ export class Sim {
     const d = this.dist(u, near);
     if (u.kind === 'mech') { this.lanceAI(u, foes, near, d); return; }
     if (!u.active) {
-      const wake = u.kind === 'turret' ? d < 9 && this.los(u.x, u.y, near.x, near.y, 3) : d < 11 || this.enemies.some(e => e.group === u.group && e.kind === 'turret' && !e.alive);
+      const wake = u.kind === 'turret' ? d < 9 && this.los(u.x, u.y, near.x, near.y, this.eye(u)) : d < 11 || this.enemies.some(e => e.group === u.group && e.kind === 'turret' && !e.alive);
       if (wake) { u.active = true; this.events.push({ e: 'wake', u }); }
       return;
     }
@@ -393,7 +396,7 @@ export class Sim {
         u.path = findPath(this.map, u.x, u.y, wp.x + (u.id % 2) * 0.8, wp.y + (u.id % 2) * 0.8); u.order = 'move';
       }
       if (u.path.length) this.walk(u);
-      if (d < 9 && this.los(u.x, u.y, near.x, near.y, 3)) this.alertLance(u.group);
+      if (d < 9 && this.los(u.x, u.y, near.x, near.y, this.eye(u))) this.alertLance(u.group);
       return;
     }
     if (u.retreatT > 0) { u.retreatT -= DT; return; }
