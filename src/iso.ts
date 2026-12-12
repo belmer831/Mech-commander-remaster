@@ -1,0 +1,25 @@
+// Isometric projection helpers. World units are tiles; tile (i,j) spans [i,i+1) x [j,j+1).
+export const TW = 64, TH = 32, HW = TW / 2, HH = TH / 2;
+export const MW = 40, MH = 40;
+export const OX = MH * HW + 64, OY = 160;
+export const MAP_PX_W = (MW + MH) * HW + 128, MAP_PX_H = (MW + MH) * HH + OY + 120;
+
+export function toScreen(x: number, y: number) {
+  return { x: (x - y) * HW + OX, y: (x + y) * HH + OY };
+}
+export function toWorld(sx: number, sy: number) {
+  const a = (sx - OX) / HW, b = (sy - OY) / HH;
+  return { x: (a + b) / 2, y: (b - a) / 2 };
+}
+export const DIRS = 16;
+export function dirIndex(theta: number) {
+  const s = (Math.PI * 2) / DIRS;
+  return ((Math.round(theta / s) % DIRS) + DIRS) % DIRS;
+}
+export function angDiff(a: number, b: number) {
+  let d = b - a;
+  while (d > Math.PI) d -= Math.PI * 2;
+  while (d < -Math.PI) d += Math.PI * 2;
+  return d;
+}
+export function lerpAng(a: number, b: number, t: number) { return a + angDiff(a, b) * t; }

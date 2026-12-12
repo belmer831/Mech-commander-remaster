@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>Mech tactics prototype</title>
+<meta name="claude:search" content="A playable prototype of an isometric real-time mech tactics game for phones. Tap to move a walking mech, tap enemies to attack, drag to draw a path and pause to give orders while turrets and a tank fight back. Placeholder pixel-style art on an isometric town map.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@600;700&display=swap" rel="stylesheet">
+<style>
+html,body{margin:0;height:100%;background:#1a1d1a;overflow:hidden;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+#game{position:fixed;inset:0}
+canvas{display:block}
+#rot{display:none;position:fixed;inset:0;background:#1a1d1a;color:#e9ecef;font:600 20px "Chakra Petch",sans-serif;align-items:center;justify-content:center;flex-direction:column;gap:16px;text-align:center;padding:24px;z-index:5}
+#rot button{font:inherit;font-size:16px;min-height:44px;padding:0 20px;border-radius:8px;border:1px solid #556;background:#2a2f36;color:#e9ecef}
+@media (orientation:portrait) and (pointer:coarse){body:not(.anyway) #rot{display:flex}}
+</style>
+</head>
+<body>
+<div id="game"></div>
+<div id="rot"><div>Turn your phone sideways to play</div><button id="anyway">Play in portrait anyway</button></div>
+<script type="module" src="/src/main.ts"></script>
+</body>
+</html>
