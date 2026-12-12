@@ -9,6 +9,13 @@ export type Kind = 'mech' | 'turret' | 'tank';
 export type WKind = 'ballistic' | 'energy' | 'missile';
 export type Order = 'idle' | 'move' | 'attack' | 'attackmove';
 
+// one signature ability per chassis, on its own cooldown
+export type Ability = 'jump' | 'smoke' | 'overcharge';
+export const ABILITY = {
+  jump: { name: 'Jump jets', cd: 14, range: 7, target: true },
+  smoke: { name: 'Smoke', cd: 24, range: 8, target: true },
+  overcharge: { name: 'Overcharge', cd: 26, range: 0, target: false },
+} as const;
 export type Loc = 'la' | 'ra' | 't' | 'll' | 'rl';
 export const LOCS: Loc[] = ['la', 'ra', 't', 'll', 'rl'];
 export interface Weapon { name: string; kind: WKind; range: number; cd: number; t: number; dmg: number; shots: number; heat: number; loc: Loc; off: boolean }
@@ -25,6 +32,7 @@ export interface Unit {
   pace: number; // squad orders move at the slowest member's speed
   parts: Record<Loc, Part> | null; heat: number; sink: number; shutdown: number; cls: string;
   patrol: { x: number; y: number }[]; patrolI: number; retreatT: number; retreated: boolean;
+  ability: Ability | null; abT: number; over: number; jump: { sx: number; sy: number; tx: number; ty: number; t: number; dur: number } | null;
   target: Unit | null; aim: Unit | null; fire: { x: number; y: number; b: Building | null } | null; repath: number; moving: boolean; stride: number;
 }
 export interface Proj {
@@ -43,7 +51,9 @@ export type Ev =
   | { e: 'blast'; x: number; y: number; rad: number }
   | { e: 'bhit'; b: Building }
   | { e: 'limb'; u: Unit; loc: Loc }
-  | { e: 'shutdown'; u: Unit };
+  | { e: 'shutdown'; u: Unit }
+  | { e: 'ability'; u: Unit; a: Ability; x: number; y: number }
+  | { e: 'land'; u: Unit };
 
 const W = (name: string, kind: WKind, range: number, cd: number, dmg: number, shots = 1, heat = 0, loc: Loc = 't'): Weapon =>
   ({ name, kind, range, cd, t: Math.random() * cd * 0.5, dmg, shots, heat, loc, off: false });
@@ -53,18 +63,18 @@ const SRM = (n = 4) => W('Missile rack', 'missile', 9, 4.5, 6, n, 8, 't');
 
 // chassis: armor per location (left arm, right arm, torso, left leg, right leg), mobility, heat sinks and weapons
 export const CHASSIS = {
-  Warden: { cls: 'Medium', parts: { la: 60, ra: 60, t: 120, ll: 70, rl: 70 }, speed: 1.9, turn: 2.4, sink: 9, weapons: () => [AC('ra'), LAS('la'), SRM()] },
-  Kestrel: { cls: 'Light', parts: { la: 45, ra: 45, t: 100, ll: 55, rl: 55 }, speed: 2.7, turn: 3.4, sink: 12, weapons: () => [LAS('la'), LAS('ra')] },
-  Bastion: { cls: 'Heavy', parts: { la: 90, ra: 90, t: 170, ll: 100, rl: 100 }, speed: 1.35, turn: 1.7, sink: 8, weapons: () => [AC('ra'), AC('la'), SRM(6)] },
-  Raider: { cls: 'Medium', parts: { la: 55, ra: 55, t: 110, ll: 65, rl: 65 }, speed: 1.8, turn: 2.3, sink: 9, weapons: () => [AC('ra'), SRM()] },
-  Warlord: { cls: 'Heavy', parts: { la: 85, ra: 85, t: 160, ll: 95, rl: 95 }, speed: 1.3, turn: 1.6, sink: 8, weapons: () => [AC('ra'), SRM()] },
-  Jackal: { cls: 'Light', parts: { la: 35, ra: 35, t: 75, ll: 45, rl: 45 }, speed: 2.6, turn: 3.2, sink: 12, weapons: () => [LAS('la'), LAS('ra')] },
+  Warden: { ability: 'smoke', cls: 'Medium', parts: { la: 60, ra: 60, t: 120, ll: 70, rl: 70 }, speed: 1.9, turn: 2.4, sink: 9, weapons: () => [AC('ra'), LAS('la'), SRM()] },
+  Kestrel: { ability: 'jump', cls: 'Light', parts: { la: 45, ra: 45, t: 100, ll: 55, rl: 55 }, speed: 2.7, turn: 3.4, sink: 12, weapons: () => [LAS('la'), LAS('ra')] },
+  Bastion: { ability: 'overcharge', cls: 'Heavy', parts: { la: 90, ra: 90, t: 170, ll: 100, rl: 100 }, speed: 1.35, turn: 1.7, sink: 8, weapons: () => [AC('ra'), AC('la'), SRM(6)] },
+  Raider: { ability: null, cls: 'Medium', parts: { la: 55, ra: 55, t: 110, ll: 65, rl: 65 }, speed: 1.8, turn: 2.3, sink: 9, weapons: () => [AC('ra'), SRM()] },
+  Warlord: { ability: null, cls: 'Heavy', parts: { la: 85, ra: 85, t: 160, ll: 95, rl: 95 }, speed: 1.3, turn: 1.6, sink: 8, weapons: () => [AC('ra'), SRM()] },
+  Jackal: { ability: null, cls: 'Light', parts: { la: 35, ra: 35, t: 75, ll: 45, rl: 45 }, speed: 2.6, turn: 3.2, sink: 12, weapons: () => [LAS('la'), LAS('ra')] },
 } as const;
 export type ChassisName = keyof typeof CHASSIS;
 
 export class Sim {
   units: Unit[] = []; projs: Proj[] = []; events: Ev[] = [];
-  time = 0; nid = 1; result: null | 'win' | 'lose' = null;
+  time = 0; nid = 1; smokes: { x: number; y: number; r: number; t: number }[] = []; result: null | 'win' | 'lose' = null;
   // fog of war for the player's side, and which player units the enemy can currently see
   vis!: Uint8Array; explored!: Uint8Array; visVersion = 0; enemySees = new Set<Unit>(); tick = 0;
   constructor(public map: GameMap) {
@@ -91,7 +101,7 @@ export class Sim {
       maxHp: o.hp, alive: true, active: team === 'player', speed: 0, turn: 0, torsoTurn: 0, arc: 1, radius: 0.45,
       maxRange: Math.max(...o.weapons.map(w => w.range)), engage: Math.min(...o.weapons.map(w => w.range)) * 0.9, order: 'idle', path: [], dest: null,
       pace: 0, parts: null, heat: 0, sink: 0, shutdown: 0, cls: '', patrol: [], patrolI: 0, retreatT: 0, retreated: false,
-      target: null, aim: null, fire: null, repath: 0, moving: false, stride: 0, ...o,
+      ability: null, abT: 0, over: 0, jump: null, target: null, aim: null, fire: null, repath: 0, moving: false, stride: 0, ...o,
     } as Unit;
     u.ptorso = u.torso = u.pface = u.face;
     this.units.push(u);
@@ -102,7 +112,7 @@ export class Sim {
     const parts = Object.fromEntries(LOCS.map(l => [l, { hp: c.parts[l], max: c.parts[l] }])) as Record<Loc, Part>;
     const hp = LOCS.reduce((a, l) => a + c.parts[l], 0);
     const u = this.add('mech', team, name, x, y, { hp, speed: c.speed, turn: c.turn, torsoTurn: c.turn * 1.5, arc: 1.9, radius: 0.45, weapons: c.weapons(), sink: c.sink, cls: c.cls });
-    u.parts = parts;
+    u.parts = parts; u.ability = c.ability as Ability | null;
     u.face = team === 'player' ? 0 : Math.PI; u.pface = u.torso = u.ptorso = u.face;
     return u;
   }
@@ -129,12 +139,36 @@ export class Sim {
   orderAttackMove(u: Unit, x: number, y: number) { this.orderMove(u, x, y); if (u.path.length) u.order = 'attackmove'; }
   // keep a group together: everyone moves at the slowest member's pace until their next solo order
   setPace(us: Unit[]) { const p = us.length > 1 ? Math.min(...us.map(u => u.speed)) : 0; for (const u of us) u.pace = p; }
+  canUse(u: Unit) { return !!u.ability && u.alive && u.abT <= 0 && !u.jump && u.shutdown <= 0; }
+  useAbility(u: Unit, x = u.x, y = u.y) {
+    if (!this.canUse(u)) return false;
+    const a = u.ability!, A = ABILITY[a];
+    if (A.target) {
+      const d = Math.hypot(x - u.x, y - u.y);
+      if (d > A.range) { x = u.x + (x - u.x) / d * A.range; y = u.y + (y - u.y) / d * A.range; }
+    }
+    if (a === 'jump') {
+      // leap over anything to a free tile; the landing jars nearby enemies
+      const f = nearestFree(this.map, x, y); if (!f) return false;
+      const tx = f.x + 0.5, ty = f.y + 0.5;
+      u.jump = { sx: u.x, sy: u.y, tx, ty, t: 0, dur: 0.6 + Math.hypot(tx - u.x, ty - u.y) * 0.08 };
+      u.path = []; u.order = u.target || u.fire ? u.order : 'idle'; u.dest = null; u.heat += 20;
+      u.face = Math.atan2(ty - u.y, tx - u.x);
+    } else if (a === 'smoke') {
+      this.smokes.push({ x, y, r: 2.3, t: 12 }); this.updateVision();
+    } else u.over = 6;
+    u.abT = A.cd;
+    this.events.push({ e: 'ability', u, a, x, y });
+    return true;
+  }
   orderStop(u: Unit) { u.order = 'idle'; u.path = []; u.target = null; u.fire = null; u.dest = null; }
 
   // ---- tick ----
   step() {
     if (this.result) return;
     this.time += DT;
+    for (const sm of this.smokes) sm.t -= DT;
+    if (this.smokes.some(sm => sm.t <= 0)) { this.smokes = this.smokes.filter(sm => sm.t > 0); this.updateVision(); }
     if (this.tick++ % 4 === 0) this.updateVision();
     for (const u of this.units) { u.px = u.x; u.py = u.y; u.pface = u.face; u.ptorso = u.torso; }
     for (const p of this.projs) { p.px = p.x; p.py = p.y; p.pz = p.z; }
@@ -150,6 +184,18 @@ export class Sim {
     const foes = this.units.filter(o => o.alive && o.team !== u.team);
     if (u.team === 'enemy') this.enemyAI(u, foes);
     if (!u.active) return;
+    if (u.abT > 0) u.abT -= DT;
+    if (u.over > 0) u.over -= DT;
+    if (u.jump) {
+      const j = u.jump; j.t += DT; const k = Math.min(1, j.t / j.dur);
+      u.x = j.sx + (j.tx - j.sx) * k; u.y = j.sy + (j.ty - j.sy) * k; u.moving = false;
+      for (const w of u.weapons) w.t -= DT;
+      if (k >= 1) {
+        u.jump = null; this.events.push({ e: 'land', u });
+        for (const f of this.units) if (f.alive && f.team !== u.team && Math.hypot(f.x - u.x, f.y - u.y) < 1.4) this.damage(f, 12);
+      }
+      return;
+    }
     if (u.parts) {
       u.heat = Math.max(0, u.heat - u.sink * DT * (u.shutdown > 0 ? 2.5 : 1));
       if (u.shutdown > 0) { u.shutdown -= DT; u.moving = false; for (const w of u.weapons) w.t -= DT; return; }
@@ -191,7 +237,7 @@ export class Sim {
     u.torso += Math.max(-mx, Math.min(mx, d));
     // fire
     for (const w of u.weapons) {
-      w.t -= DT;
+      w.t -= DT * (u.over > 0 ? 2 : 1);
       if (!tgt || w.t > 0 || w.off) continue;
       // hold fire rather than overheat (the cap is the shutdown point)
       if (u.parts && u.heat + w.heat > 100) continue;
@@ -201,7 +247,7 @@ export class Sim {
       // direct fire needs its own line of sight; missiles arc over cover onto anything the team can see
       if (aim && (w.kind === 'missile' ? !this.teamSees(u.team, aim) : !this.los(u.x, u.y, aim.x, aim.y))) continue;
       this.fire(u, w, tgt.x, tgt.y, aim); w.t = w.cd;
-      if (u.parts) u.heat += w.heat;
+      if (u.parts) u.heat += w.heat * (u.over > 0 ? 0.5 : 1);
     }
   }
 
@@ -215,6 +261,11 @@ export class Sim {
       const x = Math.floor(ax + (bx - ax) * i / n), y = Math.floor(ay + (by - ay) * i / n);
       if ((x === sx && y === sy) || (x === ex && y === ey)) continue;
       if (this.solid(x, y)) return false;
+      // smoke hides anything in or behind it; a unit standing inside a cloud can still see out
+      for (const sm of this.smokes) {
+        const px = ax + (bx - ax) * i / n, py = ay + (by - ay) * i / n;
+        if (Math.hypot(px - sm.x, py - sm.y) < sm.r && Math.hypot(ax - sm.x, ay - sm.y) > sm.r) return false;
+      }
     }
     return true;
   }
@@ -260,7 +311,7 @@ export class Sim {
   }
   // gently push overlapping walkers apart so a squad doesn't stack on one tile
   separate() {
-    const ms = this.units.filter(u => u.alive && u.speed > 0);
+    const ms = this.units.filter(u => u.alive && u.speed > 0 && !u.jump);
     for (let i = 0; i < ms.length; i++) for (let j = i + 1; j < ms.length; j++) {
       const a = ms[i], b = ms[j], dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy) || 0.01, min = 0.9;
       if (d >= min) continue;

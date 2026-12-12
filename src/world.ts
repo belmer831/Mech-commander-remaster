@@ -2,7 +2,7 @@ import Phaser from 'phaser';
 import { makeArt, buildingKey, SPR_CX, SPR_CY, SPR } from './art';
 import { toScreen, toWorld, dirIndex, lerpAng, TW, TH, MAP_PX_W, MAP_PX_H } from './iso';
 import { makeMap, type Building, type Prop } from './map';
-import { Sim, DT, Unit } from './sim';
+import { Sim, DT, Unit, ABILITY } from './sim';
 import type { UI } from './ui';
 
 export const DPR = Math.min(window.devicePixelRatio || 1, 2);
@@ -16,6 +16,7 @@ type Gesture = 'none' | 'pending' | 'pan' | 'pinch' | 'path';
 
 export class World extends Phaser.Scene {
   sim!: Sim; views: View[] = []; blds: Bld[] = []; props: PropV[] = []; projViews = new Map<number, Phaser.GameObjects.Image>();
+  smokeViews: { sm: Sim['smokes'][number]; imgs: Phaser.GameObjects.Image[]; gone: boolean }[] = [];
   ground!: Phaser.GameObjects.Graphics; fog!: Phaser.GameObjects.Graphics; fogRT!: Phaser.GameObjects.RenderTexture; fogV = -1; rocks: { img: Phaser.GameObjects.Image; x: number; y: number }[] = []; top!: Phaser.GameObjects.Graphics; fx!: Phaser.GameObjects.Graphics;
   acc = 0; speed = 1; paused = false; alpha = 0; zoom = 1;
   selected: Unit[] = []; beams: { x1: number; y1: number; x2: number; y2: number; t: number; c: number }[] = [];
@@ -30,7 +31,7 @@ export class World extends Phaser.Scene {
     makeArt(this);
     const map = makeMap();
     this.sim = new Sim(map);
-    this.views = []; this.projViews.clear(); this.beams = []; this.markers = []; this.acc = 0;
+    this.views = []; this.projViews.clear(); this.smokeViews = []; this.beams = []; this.markers = []; this.acc = 0;
     this.paused = false; this.speed = 1;
     // bake the ground into one texture
     const rt = this.add.renderTexture(0, 0, MAP_PX_W, MAP_PX_H).setOrigin(0).setDepth(-100);
@@ -198,6 +199,12 @@ export class World extends Phaser.Scene {
     return best;
   }
   tap(sx: number, sy: number) {
+    if (this.ui.mode === 'ability' && this.ui.abUnit) {
+      this.ui.mode = 'move';
+      const w = this.pickWorld(sx, sy), au = this.ui.abUnit; this.ui.abUnit = null;
+      if (this.sim.useAbility(au, w.x, w.y)) this.mark(w.x, w.y, 0x7fdcff);
+      return;
+    }
     const u = this.unitAt(sx, sy);
     if (u && u.team === 'player' && u.alive) { this.selected = [u]; return; }
     const sel = this.live(); if (!sel.length) return;
@@ -292,6 +299,25 @@ export class World extends Phaser.Scene {
         this.flash(q.x, q.y - 20, 0xffd070, 6); this.flash(q.x, q.y - 10, 0xff6a20, 5);
         this.puffs(q.x, q.y - 20, 16, 0x2e2a2c); this.cameras.main.shake(420, 0.016);
         this.knockProps(ev.x, ev.y, ev.rad);
+      } else if (ev.e === 'ability') {
+        const s = toScreen(ev.u.x, ev.u.y);
+        if (ev.a === 'jump') { this.flash(s.x, s.y, 0xffb050, 1.6); this.puffs(s.x, s.y, 5, 0x8a8174); }
+        else if (ev.a === 'overcharge') { this.flash(s.x, s.y - 36, 0x7fdcff, 2.2); this.sparks(s.x, s.y - 36, 0x9fe8ff, 12); }
+        else {
+          const sm = this.sim.smokes[this.sim.smokes.length - 1], imgs: Phaser.GameObjects.Image[] = [];
+          for (let k = 0; k < 18; k++) {
+            const r = Math.sqrt(Math.random()) * sm.r * 0.85, a = Math.random() * Math.PI * 2;
+            const q = toScreen(sm.x + Math.cos(a) * r, sm.y + Math.sin(a) * r);
+            const img = this.add.image(q.x, q.y - 10, 'puff').setTint(0xb9bcb8).setAlpha(0).setScale(0.6).setDepth(q.y + 20);
+            this.tweens.add({ targets: img, alpha: 0.82, scale: 2.4 + Math.random() * 1.2, y: q.y - 18 - Math.random() * 14, duration: 700 + Math.random() * 500 });
+            imgs.push(img);
+          }
+          this.smokeViews.push({ sm, imgs, gone: false });
+          this.flash(s.x, s.y - 40, 0xffe08a, 0.6);
+        }
+      } else if (ev.e === 'land') {
+        const s = toScreen(ev.u.x, ev.u.y);
+        this.puffs(s.x, s.y, 7, 0x8a8174); this.sparks(s.x, s.y, 0xffd07a, 6); this.cameras.main.shake(160, 0.005);
       } else if (ev.e === 'wake' && ev.u.team === 'enemy') {
         this.mark(ev.u.x, ev.u.y, 0xff5a36);
       }
@@ -377,9 +403,16 @@ export class World extends Phaser.Scene {
         bob = u.moving ? Math.abs(Math.sin(u.stride * 3.2)) * 3 : 0;
       } else if (u.kind === 'tank') { v.low.setTexture(`hull_${fi}`); v.high.setTexture(`tturret_${ti}`); }
       else v.high.setTexture(`tgun_${ti}`);
-      v.shadow.setPosition(s.x, s.y + 2);
-      v.low.setPosition(s.x, s.y).setDepth(s.y);
-      v.high.setPosition(s.x, s.y - bob).setDepth(s.y + 0.5);
+      // jump jets: an arc above the ground with a jet trail; the shadow stays on the ground
+      let lift = 0;
+      if (u.jump) {
+        const k = Math.min(1, (u.jump.t + DT * a) / u.jump.dur); lift = Math.sin(Math.PI * k) * (40 + u.jump.dur * 30);
+        if (sec > 0 && Math.random() < 0.7) { const t = this.add.image(s.x + (Math.random() - 0.5) * 10, s.y - lift + 4, 'puff').setTint(0xffb050).setScale(0.5).setDepth(s.y - 1).setBlendMode(Phaser.BlendModes.ADD); this.tweens.add({ targets: t, alpha: 0, y: t.y + 14, scale: 1.1, duration: 300, onComplete: () => t.destroy() }); }
+      }
+      v.shadow.setPosition(s.x, s.y + 2).setScale((u.kind === 'tank' ? 1.5 : 1.3) * this.scaleOf(u) * (1 - lift / 300));
+      v.low.setPosition(s.x, s.y - lift).setDepth(s.y + (lift ? 60 : 0));
+      v.high.setPosition(s.x, s.y - bob - lift).setDepth(s.y + 0.5 + (lift ? 60 : 0));
+      if (u.alive && u.parts) { if (u.over > 0) v.high.setTint(Math.sin(this.time.now / 90) > 0 ? 0xbfefff : 0xffffff); else v.high.clearTint(); }
       if (!u.alive) {
         v.low.setTint(0x3a3633); v.high.setTint(0x2e2a28);
         if (u.kind === 'mech') v.high.setPosition(s.x + 6, s.y + 18).setAngle(12);
@@ -436,6 +469,17 @@ export class World extends Phaser.Scene {
       gg.lineStyle(2, m.c, Math.max(0, m.t)); gg.strokeEllipse(q.x, q.y, 20 + k * 40, 10 + k * 20);
     }
     this.markers = this.markers.filter(m => m.t > 0);
+    for (const sv of this.smokeViews) if (!sv.gone && !this.sim.smokes.includes(sv.sm)) {
+      sv.gone = true;
+      for (const img of sv.imgs) this.tweens.add({ targets: img, alpha: 0, scale: img.scale * 1.3, duration: 900, onComplete: () => img.destroy() });
+    }
+    this.smokeViews = this.smokeViews.filter(sv => !sv.gone);
+    // armed ability: show how far it reaches
+    const au = this.ui.mode === 'ability' ? this.ui.abUnit : null;
+    if (au?.ability) {
+      const R = ABILITY[au.ability].range, c = toScreen(au.x, au.y);
+      gg.lineStyle(2, 0x7fdcff, 0.7); gg.strokeEllipse(c.x, c.y, R * 2 * 45.25, R * 2 * 22.63);
+    }
     // drawn path preview
     if (this.g === 'path' && this.drawn.length && this.live().length) {
       gg.lineStyle(3, 0x8fe388, 0.8); gg.beginPath();
