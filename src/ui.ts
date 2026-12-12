@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import { DPR, World, saveStore } from './world';
+import { WIN_PAY, LOSS_PAY } from './campaign';
 import { toScreen } from './iso';
 import { ABILITY, type Unit } from './sim';
 
@@ -113,7 +114,7 @@ export class UI extends Phaser.Scene {
       ...[0, 1, 2, 3].map(i => ({ id: `obrow${i}`, x: l, y: m + SAFE.t + 4 + i * 18, w: 240, h: 18, on: () => this.lookAt(i), show: () => !end() && this.objLines[i] !== undefined })),
       { id: 'restart', x: r - 104, y: m + SAFE.t + 34, w: 104, h: 40, on: () => { saveStore.clear(); this.restart(); }, show: () => !end() && this.world.paused },
       { id: 'fps', x: r - 64, y: m + SAFE.t, w: 64, h: 28, on: () => { this.fpsOn = !this.fpsOn; }, show: () => true },
-      { id: 'again', x: W / 2 - 90, y: H / 2 + 34, w: 180, h: 52, on: () => this.restart(), show: end },
+      { id: 'again', x: W / 2 - 110, y: H / 2 + 44, w: 220, h: 52, on: () => this.toHangar(), show: end },
       // command bar: tap an icon, then tap the map. Stop acts at once.
       ...CMDS.map((c, i) => ({ id: c, x: 0, y: 0, w: 52, h: 52, on: () => this.cmd(c), show: () => !end(), i })),
     ];
@@ -127,7 +128,7 @@ export class UI extends Phaser.Scene {
     { const pb = this.btn('pause'); T.pause.setPosition(pb.x + 38, pb.y + 38); } { const sb = this.btn('slow'); T.slow.setPosition(sb.x + 30, sb.y + 30); }
     for (let i = 0; i < 3; i++) { T[`cn${i}`].setPosition(l + i * cs + 8, b - 68); T[`cc${i}`].setPosition(l + i * cs + 40, b - 50); }
     T.all.setPosition(l + 3 * cs + aw / 2, b - 36);
-    T.end.setPosition(W / 2, H / 2 - 16); T.again.setPosition(W / 2, H / 2 + 60);
+    T.end.setPosition(W / 2, H / 2 - 16); T.again.setPosition(W / 2, H / 2 + 70);
     T.hint.setWordWrapWidth(Math.min(620, W - 56)); T.hint.setPosition(W / 2, Math.min(by, b - 72) - 18 - T.hint.height / 2);
     T.banner.setPosition(W / 2, 78 + SAFE.t);
   }
@@ -159,6 +160,7 @@ export class UI extends Phaser.Scene {
     if (c === 'stop') { for (const u of w.live()) w.sim.orderStop(u); this.mode = 'move'; return; }
     this.mode = this.mode === c ? 'move' : c;
   }
+  toHangar() { saveStore.clear(); this.world.scene.stop(); this.scene.stop(); this.scene.start('hangar'); }
   restart() { saveStore.clear(); this.world.scene.restart(); this.scene.restart(); }
 
   update(_t: number, dms: number) {
@@ -235,7 +237,7 @@ export class UI extends Phaser.Scene {
           m.weapons.slice(0, 3).forEach((wp, j) => {
             const st = sim.weaponStatus(m, wp, tgt), cx = bx + 100 + j * 44;
             g.fillStyle(COLS[st]); g.fillRoundedRect(cx - 20, y + 1, 40, 17, 4);
-            T[`tipW${i}_${j}`].setVisible(true).setPosition(cx, y + 9.5).setText(`${SH[wp.name] ?? wp.name.slice(0, 3)} ${wp.range}`).setColor(st === 'far' || st === 'off' ? '#9ba5af' : '#0b0d0f');
+            T[`tipW${i}_${j}`].setVisible(true).setPosition(cx, y + 9.5).setText(`${wp.short ?? SH[wp.name] ?? wp.name.slice(0, 3)} ${wp.range}`).setColor(st === 'far' || st === 'off' ? '#9ba5af' : '#0b0d0f');
           });
         });
       }
@@ -322,8 +324,8 @@ export class UI extends Phaser.Scene {
     T.hint.setVisible(this.hintT > 0 && !end).setAlpha(Math.min(1, this.hintT));
     if (T.hint.visible) panel(this.W / 2 - T.hint.width / 2 - 14, T.hint.y - T.hint.height / 2 - 8, T.hint.width + 28, T.hint.height + 16, 0.8 * Math.min(1, this.hintT));
     // end screen
-    T.end.setVisible(!!end).setText(end === 'win' ? `Mission complete\nSalvage ${sim.salvage}` : 'Squad destroyed').setAlign('center');
-    T.again.setVisible(!!end).setText('Play again');
+    T.end.setVisible(!!end).setText(end === 'win' ? `Mission complete\n+${WIN_PAY} credits   +${sim.salvage} salvage` : `Squad destroyed\n+${LOSS_PAY} credits   +${sim.salvage} salvage`).setAlign('center');
+    T.again.setVisible(!!end).setText('Return to hangar');
     if (end) {
       g.fillStyle(0x0b0d0f, 0.6); g.fillRect(0, 0, this.W, this.H);
       const a = this.btn('again'); g.fillStyle(0xff5a36); g.fillRoundedRect(a.x, a.y, a.w, a.h, 8);

@@ -4,6 +4,8 @@ import { toScreen, toWorld, dirIndex, lerpAng, TW, TH, MAP_PX_W, MAP_PX_H } from
 import { makeMap, type Building, type Prop } from './map';
 import { Sim, DT, Unit, ABILITY } from './sim';
 import type { UI } from './ui';
+import { campaign, finishMission } from './campaign';
+import { LOCS, type Loc } from './sim';
 
 const SAVE_KEY = 'mech-proto-mission-v1';
 export const saveStore = {
@@ -26,7 +28,7 @@ export class World extends Phaser.Scene {
   crateViews = new Map<number, Phaser.GameObjects.Image>();
   smokeViews: { sm: Sim['smokes'][number]; imgs: Phaser.GameObjects.Image[]; gone: boolean }[] = [];
   ground!: Phaser.GameObjects.Graphics; fog!: Phaser.GameObjects.Graphics; fogRT!: Phaser.GameObjects.RenderTexture; fogV = -1; rocks: { img: Phaser.GameObjects.Image; x: number; y: number }[] = []; top!: Phaser.GameObjects.Graphics; fx!: Phaser.GameObjects.Graphics;
-  hover: Unit | null = null; hoverT = 0; resumed = false; saveT = 5; acc = 0; speed = 1; paused = false; alpha = 0; zoom = 1;
+  paid = false; hover: Unit | null = null; hoverT = 0; resumed = false; saveT = 5; acc = 0; speed = 1; paused = false; alpha = 0; zoom = 1;
   selected: Unit[] = []; beams: { x1: number; y1: number; x2: number; y2: number; t: number; c: number }[] = [];
   markers: { x: number; y: number; t: number; c: number }[] = [];
   // gesture state
@@ -38,10 +40,10 @@ export class World extends Phaser.Scene {
   create() {
     makeArt(this);
     let map = makeMap();
-    this.sim = new Sim(map);
+    this.sim = new Sim(map, campaign().roster); this.paid = false;
     // pick up an interrupted mission where it left off, paused
     const saved = saveStore.get(); let resumed = false;
-    if (saved) { try { resumed = this.sim.load(saved); } catch { resumed = false; } if (!resumed) { saveStore.clear(); this.sim = new Sim(makeMap()); } }
+    if (saved) { try { resumed = this.sim.load(saved); } catch { resumed = false; } if (!resumed) { saveStore.clear(); this.sim = new Sim(makeMap(), campaign().roster); } }
     const sim = this.sim; map = sim.map; this.saveT = 5;
     this.views = []; this.projViews.clear(); this.smokeViews = []; this.crateViews.clear(); this.beams = []; this.markers = []; this.acc = 0;
     this.paused = resumed; this.speed = 1; this.resumed = resumed;
@@ -281,11 +283,19 @@ export class World extends Phaser.Scene {
       while (this.acc >= DT) { this.sim.step(); this.acc -= DT; this.handleEvents(); }
       // autosave every few seconds of play; a finished mission clears it
       if ((this.saveT -= dt * this.speed) <= 0 || this.sim.result) { this.saveT = 5; this.saveNow(); }
+      this.settle();
     }
     this.alpha = this.acc / DT;
     this.render(dt);
   }
 
+  // first frame after the mission ends: pay out and carry the squad's damage back to the hangar
+  settle() {
+    if (this.paid || !this.sim.result) return; this.paid = true;
+    const armor: Record<Loc, number>[] = [];
+    for (const u of this.sim.player) if (u.roster >= 0 && u.parts) armor[u.roster] = Object.fromEntries(LOCS.map(l => [l, u.alive ? u.parts![l].hp : 0])) as Record<Loc, number>;
+    finishMission(this.sim.result, this.sim.salvage, armor);
+  }
   saveNow() { if (this.sim.result) saveStore.clear(); else saveStore.set(this.sim.save()); }
   handleEvents() {
     for (const ev of this.sim.events) {

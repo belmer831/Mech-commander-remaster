@@ -2,6 +2,8 @@
 import { angDiff } from './iso';
 import type { GameMap, Building, Site, Spawn } from './map';
 import { findPath, nearestFree } from './path';
+import { ITEMS, HARDPOINTS } from './items';
+import type { RosterMech } from './campaign';
 
 export const TICK = 20, DT = 1 / TICK;
 export type Team = 'player' | 'enemy';
@@ -18,7 +20,7 @@ export const ABILITY = {
 } as const;
 export type Loc = 'la' | 'ra' | 't' | 'll' | 'rl';
 export const LOCS: Loc[] = ['la', 'ra', 't', 'll', 'rl'];
-export interface Weapon { name: string; kind: WKind; range: number; cd: number; t: number; dmg: number; shots: number; heat: number; loc: Loc; off: boolean }
+export interface Weapon { short?: string; name: string; kind: WKind; range: number; cd: number; t: number; dmg: number; shots: number; heat: number; loc: Loc; off: boolean }
 export interface Part { hp: number; max: number }
 export interface Unit {
   id: number; kind: Kind; team: Team; name: string;
@@ -32,7 +34,7 @@ export interface Unit {
   pace: number; // squad orders move at the slowest member's speed
   parts: Record<Loc, Part> | null; heat: number; sink: number; shutdown: number; cls: string;
   patrol: { x: number; y: number }[]; patrolI: number; retreatT: number; retreated: boolean;
-  group: string; ability: Ability | null; abT: number; over: number; jump: { sx: number; sy: number; tx: number; ty: number; t: number; dur: number } | null;
+  roster: number; group: string; ability: Ability | null; abT: number; over: number; jump: { sx: number; sy: number; tx: number; ty: number; t: number; dur: number } | null;
   target: Unit | null; aim: Unit | null; fire: { x: number; y: number; b: Building | null } | null; repath: number; moving: boolean; stride: number;
 }
 export interface Proj {
@@ -82,12 +84,26 @@ export class Sim {
   time = 0; nid = 1; objectives: Objective[] = []; salvage = 0; crates: Crate[] = []; reinforced = false; smokes: { x: number; y: number; r: number; t: number }[] = []; result: null | 'win' | 'lose' = null;
   // fog of war for the player's side, and which player units the enemy can currently see
   vis!: Uint8Array; explored!: Uint8Array; visVersion = 0; enemySees = new Set<Unit>(); tick = 0;
-  constructor(public map: GameMap) {
+  constructor(public map: GameMap, squad?: RosterMech[]) {
     this.vis = new Uint8Array(map.w * map.h); this.explored = new Uint8Array(map.w * map.h);
     const p = map.playerStart;
-    this.mech('Warden', 'player', p.x, p.y);
-    this.mech('Kestrel', 'player', p.x + 1.4, p.y - 1.3);
-    this.mech('Bastion', 'player', p.x - 0.6, p.y + 1.5);
+    const spots = [[0, 0], [1.4, -1.3], [-0.6, 1.5]];
+    if (!squad) { this.mech('Warden', 'player', p.x, p.y); this.mech('Kestrel', 'player', p.x + 1.4, p.y - 1.3); this.mech('Bastion', 'player', p.x - 0.6, p.y + 1.5); }
+    // the hangar's squad: their own loadouts and whatever damage they carried home (wrecks stay behind)
+    else squad.forEach((r, i) => {
+      if (r.armor.t <= 0) return;
+      const [dx, dy] = spots[this.player.length], u = this.mech(r.chassis, 'player', p.x + dx, p.y + dy);
+      u.roster = i;
+      u.weapons = HARDPOINTS[r.chassis].slots.flatMap((sl, k) => {
+        const id = r.loadout[k]; if (!id) return [];
+        const I = ITEMS[id];
+        return [{ ...W(I.name, I.kind, I.range, I.cd, I.dmg, I.shots, I.heat, sl.loc), short: I.short }];
+      });
+      for (const l of LOCS) { u.parts![l].hp = Math.max(0, Math.min(u.parts![l].max, r.armor[l])); if (u.parts![l].hp <= 0) for (const w of u.weapons) if (w.loc === l) w.off = true; }
+      u.hp = LOCS.reduce((a, l) => a + u.parts![l].hp, 0);
+      u.maxRange = Math.max(1, ...u.weapons.map(w => w.range)); u.engage = Math.min(...u.weapons.map(w => w.range), 99) * 0.9;
+      if (!u.weapons.length) u.engage = 1;
+    });
     for (const sp of map.spawns) this.spawn(sp);
     this.objectives = map.sites.map(o => ({ ...o, done: false, prog: 0, active: o.kind !== 'extract' }));
   }
@@ -110,7 +126,7 @@ export class Sim {
       maxHp: o.hp, alive: true, active: team === 'player', speed: 0, turn: 0, torsoTurn: 0, arc: 1, radius: 0.45,
       maxRange: Math.max(...o.weapons.map(w => w.range)), engage: Math.min(...o.weapons.map(w => w.range)) * 0.9, order: 'idle', path: [], dest: null,
       pace: 0, parts: null, heat: 0, sink: 0, shutdown: 0, cls: '', patrol: [], patrolI: 0, retreatT: 0, retreated: false,
-      group: '', ability: null, abT: 0, over: 0, jump: null, target: null, aim: null, fire: null, repath: 0, moving: false, stride: 0, ...o,
+      roster: -1, group: '', ability: null, abT: 0, over: 0, jump: null, target: null, aim: null, fire: null, repath: 0, moving: false, stride: 0, ...o,
     } as Unit;
     u.ptorso = u.torso = u.pface = u.face;
     this.units.push(u);

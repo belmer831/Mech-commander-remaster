@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import { World, DPR } from './world';
 import { UI, SAFE } from './ui';
+import { Hangar } from './hangar';
 import { makeMap } from './map';
 
 function readSafe() {
@@ -24,11 +25,10 @@ async function start() {
     pixelArt: true, backgroundColor: '#1a1d1a',
     scale: { mode: Phaser.Scale.NONE },
     input: { activePointers: 3 },
-    scene: [World, UI],
+    scene: [Hangar, World, UI],
   });
   (window as unknown as { game: Phaser.Game }).game = game;
   (window as unknown as { __mk: typeof makeMap }).__mk = makeMap;
-  game.events.once('ready', () => game.scene.start('ui'));
   window.addEventListener('resize', () => {
     readSafe();
     const n = size(); game.scale.resize(n.w, n.h); game.scale.setZoom(1 / DPR);
