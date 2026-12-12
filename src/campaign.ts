@@ -6,7 +6,7 @@ export interface RosterMech { chassis: 'Warden' | 'Kestrel' | 'Bastion'; loadout
 export interface Campaign {
   v: 1; credits: number; salvage: number; missions: number; wins: number;
   roster: RosterMech[]; researched: string[];
-  last: null | { result: 'win' | 'lose'; credits: number; salvage: number };
+  last: null | { result: 'win' | 'lose' | 'retreat'; credits: number; salvage: number };
 }
 const KEY = 'mech-proto-campaign-v1';
 export const REPAIR_PER_POINT = 3; // credits per armor point
@@ -44,8 +44,9 @@ export function research(id: string) {
 }
 export function loadoutTons(m: RosterMech) { return m.loadout.reduce((a, id) => a + (id ? ITEMS[id].tons : 0), 0); }
 // mission over: pay out, bank salvage, and carry the squad's damage home
-export function finishMission(result: 'win' | 'lose', salvage: number, armor: Record<Loc, number>[]) {
-  const c = campaign(), pay = result === 'win' ? WIN_PAY : LOSS_PAY;
+export function finishMission(result: 'win' | 'lose' | 'retreat', salvage: number, armor: Record<Loc, number>[]) {
+  // a retreat keeps the salvage already picked up but earns no pay
+  const c = campaign(), pay = result === 'win' ? WIN_PAY : result === 'lose' ? LOSS_PAY : 0;
   c.credits += pay; c.salvage += salvage; c.missions++; if (result === 'win') c.wins++;
   c.roster.forEach((m, i) => { if (armor[i]) m.armor = { ...armor[i] }; });
   c.last = { result, credits: pay, salvage };

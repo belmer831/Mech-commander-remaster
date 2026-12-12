@@ -68,7 +68,7 @@ export class UI extends Phaser.Scene {
     this.texts.hint.setText('Tap a card or mech to select, or All for the squad. Tap ground to move, an enemy to attack.\nDrag to draw a path. Card corner chips are abilities. Tap an objective (top left) to look at it.');
     this.hintT = 9; this.mode = 'move';
     if (this.world.resumed) { this.hintT = 0; this.toast('Mission resumed where you left off'); }
-    t('restart', 13).setOrigin(0.5);
+    t('restart', 13).setOrigin(0.5); t('retreat', 13).setOrigin(0.5);
     this.layout();
     this.scale.on('resize', this.layout, this);
     this.events.once('shutdown', () => this.scale.off('resize', this.layout, this));
@@ -112,7 +112,9 @@ export class UI extends Phaser.Scene {
       { id: 'allbtn', x: l + 3 * cs, y: b - 72, w: aw, h: 72, on: () => { this.world.selected = this.world.sim.player.filter(u => u.alive); }, show: () => !end() },
       // objective list rows: tap one to look at that site
       ...[0, 1, 2, 3].map(i => ({ id: `obrow${i}`, x: l, y: m + SAFE.t + 4 + i * 18, w: 240, h: 18, on: () => this.lookAt(i), show: () => !end() && this.objLines[i] !== undefined })),
-      { id: 'restart', x: r - 104, y: m + SAFE.t + 34, w: 104, h: 40, on: () => { saveStore.clear(); this.restart(); }, show: () => !end() && this.world.paused },
+      // pull the squad out: keeps damage and salvage so far, no pay
+      { id: 'retreat', x: r - 132, y: m + SAFE.t + 82, w: 132, h: 40, on: () => { this.world.settle('retreat'); this.toHangar(); }, show: () => !end() && this.world.paused },
+      { id: 'restart', x: r - 132, y: m + SAFE.t + 34, w: 132, h: 40, on: () => { saveStore.clear(); this.restart(); }, show: () => !end() && this.world.paused },
       { id: 'fps', x: r - 64, y: m + SAFE.t, w: 64, h: 28, on: () => { this.fpsOn = !this.fpsOn; }, show: () => true },
       { id: 'again', x: W / 2 - 110, y: H / 2 + 44, w: 220, h: 52, on: () => this.toHangar(), show: end },
       // command bar: tap an icon, then tap the map. Stop acts at once.
@@ -207,6 +209,7 @@ export class UI extends Phaser.Scene {
       for (let tries = 0; tries < 4 && placed.some(q => Math.hypot(q.x - px, q.y - py) < 28); tries++) {
         if (px <= minX || px >= maxX) py = py + 30 > maxY ? py - 30 : py + 30; else px = px + 30 > maxX ? px - 30 : px + 30;
       }
+      if (w.paused && px > this.W - 160) py = Math.max(py, 150 + SAFE.t); // keep clear of the pause-menu buttons
       placed.push({ x: px, y: py });
       const col = o.kind === 'extract' ? 0x8fe388 : o.optional ? 0x7fdcff : 0xffc24a;
       if (off) { const a = Math.atan2(sy - py, sx - px); g.fillStyle(col, 0.95); g.fillTriangle(px + Math.cos(a) * 20, py + Math.sin(a) * 20, px + Math.cos(a + 0.5) * 13, py + Math.sin(a + 0.5) * 13, px + Math.cos(a - 0.5) * 13, py + Math.sin(a - 0.5) * 13); }
@@ -254,6 +257,9 @@ export class UI extends Phaser.Scene {
     const rb = this.btn('restart');
     T.restart.setVisible(rb.show()).setText('Restart mission').setPosition(rb.x + rb.w / 2, rb.y + rb.h / 2);
     if (rb.show()) { T.restart.setFontSize(12); panel(rb.x, rb.y, rb.w, rb.h, 0.88); }
+    const qb = this.btn('retreat');
+    T.retreat.setVisible(qb.show()).setText('Retreat to hangar').setFontSize(12).setPosition(qb.x + qb.w / 2, qb.y + qb.h / 2);
+    if (qb.show()) panel(qb.x, qb.y, qb.w, qb.h, 0.88);
     // pause & slow buttons
     const pb = this.btn('pause'), sb = this.btn('slow');
     T.pause.setVisible(!end).setText(w.paused ? 'Resume' : 'Pause');

@@ -47,7 +47,7 @@ export class Hangar extends Phaser.Scene {
     this.events.once('shutdown', () => { this.scale.off('resize', this.onResize, this); this.hud?.remove(); });
     this.makeHud();
     const last = campaign().last;
-    if (last) { this.flash(last.result === 'win' ? `Mission complete. +${last.credits} credits, +${last.salvage} salvage.` : `The squad was driven off. +${last.credits} credits, +${last.salvage} salvage.`); campaign().last = null; saveCampaign(); }
+    if (last) { this.flash(last.result === 'win' ? `Mission complete. +${last.credits} credits, +${last.salvage} salvage.` : last.result === 'retreat' ? `The squad pulled out. No pay, +${last.salvage} salvage kept.` : `The squad was driven off. +${last.credits} credits, +${last.salvage} salvage.`); campaign().last = null; saveCampaign(); }
   }
   onResize() { this.scene.restart(); }
 

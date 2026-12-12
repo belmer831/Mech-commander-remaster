@@ -290,11 +290,11 @@ export class World extends Phaser.Scene {
   }
 
   // first frame after the mission ends: pay out and carry the squad's damage back to the hangar
-  settle() {
-    if (this.paid || !this.sim.result) return; this.paid = true;
+  settle(force?: 'retreat') {
+    if (this.paid || (!this.sim.result && !force)) return; this.paid = true;
     const armor: Record<Loc, number>[] = [];
     for (const u of this.sim.player) if (u.roster >= 0 && u.parts) armor[u.roster] = Object.fromEntries(LOCS.map(l => [l, u.alive ? u.parts![l].hp : 0])) as Record<Loc, number>;
-    finishMission(this.sim.result, this.sim.salvage, armor);
+    finishMission(force ?? this.sim.result!, this.sim.salvage, armor);
   }
   saveNow() { if (this.sim.result) saveStore.clear(); else saveStore.set(this.sim.save()); }
   handleEvents() {
