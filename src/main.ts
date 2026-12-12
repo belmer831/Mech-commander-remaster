@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import { campaign, saveCampaign } from './campaign';
 import { World, DPR } from './world';
 import { UI, SAFE } from './ui';
 import { Hangar } from './hangar';
@@ -29,6 +30,8 @@ async function start() {
   });
   (window as unknown as { game: Phaser.Game }).game = game;
   (window as unknown as { __mk: typeof makeMap }).__mk = makeMap;
+  (window as unknown as { __camp: typeof campaign; __saveCamp: typeof saveCampaign }).__camp = campaign;
+  (window as unknown as { __saveCamp: typeof saveCampaign }).__saveCamp = saveCampaign;
   window.addEventListener('resize', () => {
     readSafe();
     const n = size(); game.scale.resize(n.w, n.h); game.scale.setZoom(1 / DPR);

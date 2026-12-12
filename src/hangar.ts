@@ -6,19 +6,20 @@ import { DPR, saveStore } from './world';
 import { CHASSIS, LOCS, type Loc } from './sim';
 import { ITEMS, HARDPOINTS, LOC_NAME, fits, type Item } from './items';
 import {
-  campaign, saveCampaign, resetCampaign, repair, repairCost, research, unlocked, wrecked, maxArmor, loadoutTons, damage, type RosterMech,
+  campaign, saveCampaign, resetCampaign, repair, REPAIR_PER_POINT, repairCost, research, unlocked, wrecked, maxArmor, loadoutTons, damage, type RosterMech,
 } from './campaign';
 
 interface Crew { x: number; y: number; a: number; b: number; v: number; c: number; weld: number }
-const MH = 140; // a mech sprite's drawn height at scale 1
+const MH = 92; // a mech sprite's drawn height at scale 1 (Bastion's, the tallest)
 const TYPE_NAME = { B: 'Ballistic', E: 'Energy', M: 'Missile' } as const;
 const SIZE_NAME = ['', 'S', 'M', 'L'];
 
 export class Hangar extends Phaser.Scene {
-  W = 0; H = 0; HH = 0; floorY = 0; S = 4; bayX: number[] = [];
+  static lastPage = 0;
+  W = 0; H = 0; HH = 0; floorY = 0; S = 4; bayX: number[] = []; bayW = 100; tall = false; page = 0;
   live!: Phaser.GameObjects.Graphics; crew: Crew[] = []; crane = { x: 100, v: 26, carry: 0 };
   hud!: HTMLDivElement; open: { kind: 'mech'; i: number; slot: number } | { kind: 'research' } | null = null;
-  drag: { y: number; sy: number; moved: boolean } | null = null; sparkT = 0; confirmReset = false; msg = ''; msgT = 0;
+  drag: { x: number; y: number; sx: number; sy: number; moved: boolean; axis: '' | 'x' | 'y' } | null = null; sparkT = 0; confirmReset = false; msg = ''; msgT = 0;
   constructor() { super('hangar'); }
 
   create() {
@@ -26,20 +27,26 @@ export class Hangar extends Phaser.Scene {
     if (saveStore.get()) { this.scene.start('world'); this.scene.launch('ui'); return; }
     makeArt(this);
     this.W = this.scale.width / DPR; this.H = this.scale.height / DPR;
-    this.cameras.main.setZoom(DPR).setOrigin(0, 0).setBackgroundColor('#101317');
+    this.tall = this.H > this.W; this.page = Math.min(Hangar.lastPage, 2);
+    this.cameras.main.setZoom(DPR).setOrigin(0, 0).setBackgroundColor('#0d1013');
     this.build();
-    this.input.on('pointerdown', (p: Phaser.Input.Pointer) => { this.drag = { y: p.y, sy: this.cameras.main.scrollY, moved: false }; });
+    // drag: vertical scrolls the hangar's height; in portrait a sideways swipe pages between bays
+    this.input.on('pointerdown', (p: Phaser.Input.Pointer) => { const c = this.cameras.main; this.drag = { x: p.x, y: p.y, sx: c.scrollX, sy: c.scrollY, moved: false, axis: '' }; });
     this.input.on('pointermove', (p: Phaser.Input.Pointer) => {
-      if (!this.drag || !p.isDown) return;
-      const dy = (p.y - this.drag.y) / DPR; if (Math.abs(dy) > 8) this.drag.moved = true;
-      this.cameras.main.scrollY = Phaser.Math.Clamp(this.drag.sy - dy, 0, this.HH - this.H);
+      const d = this.drag; if (!d || !p.isDown) return;
+      const dx = (p.x - d.x) / DPR, dy = (p.y - d.y) / DPR, c = this.cameras.main;
+      if (!d.axis && Math.hypot(dx, dy) > 8) { d.moved = true; d.axis = this.tall && Math.abs(dx) > Math.abs(dy) ? 'x' : 'y'; }
+      if (d.axis === 'y') c.scrollY = Phaser.Math.Clamp(d.sy - dy, 0, this.HH - this.H);
+      if (d.axis === 'x') c.scrollX = Phaser.Math.Clamp(d.sx - dx, -40, this.W * 2 + 40);
     });
     this.input.on('pointerup', (p: Phaser.Input.Pointer) => {
       const d = this.drag; this.drag = null;
-      if (!d || d.moved) return;
+      if (!d) return;
+      if (d.axis === 'x') { const dx = (p.x - d.x) / DPR; this.goPage(Math.abs(dx) > 50 ? this.page - Math.sign(dx) : this.page); return; }
+      if (d.moved) return;
       // tap a mech to open its bay
-      const x = p.x / DPR, y = p.y / DPR + this.cameras.main.scrollY;
-      const i = this.bayX.findIndex(bx => Math.abs(x - bx) < this.W / 6 && y < this.floorY + 20 && y > this.floorY - MH * this.S);
+      const x = p.x / DPR + this.cameras.main.scrollX, y = p.y / DPR + this.cameras.main.scrollY;
+      const i = this.bayX.findIndex(bx => Math.abs(x - bx) < this.bayW / 2 && y < this.floorY + 20 && y > this.floorY - MH * this.S - 20);
       if (i >= 0) { this.open = { kind: 'mech', i, slot: -1 }; this.renderHud(); }
     });
     this.input.on('wheel', (_p: unknown, _o: unknown, _dx: number, dy: number) => { const c = this.cameras.main; c.scrollY = Phaser.Math.Clamp(c.scrollY + dy * 0.5, 0, this.HH - this.H); });
@@ -50,62 +57,72 @@ export class Hangar extends Phaser.Scene {
     if (last) { this.flash(last.result === 'win' ? `Mission complete. +${last.credits} credits, +${last.salvage} salvage.` : last.result === 'retreat' ? `The squad pulled out. No pay, +${last.salvage} salvage kept.` : `The squad was driven off. +${last.credits} credits, +${last.salvage} salvage.`); campaign().last = null; saveCampaign(); }
   }
   onResize() { this.scene.restart(); }
+  goPage(n: number) {
+    this.page = Hangar.lastPage = Phaser.Math.Clamp(n, 0, 2);
+    if (!this.tall) return;
+    this.tweens.add({ targets: this.cameras.main, scrollX: this.page * this.W, duration: 260, ease: 'Cubic.easeOut' });
+    this.renderHud();
+  }
 
   // ---------- the space ----------
   build() {
-    const W = this.W, H = this.H;
-    this.HH = Math.max(H * 2.3, 860); this.crew = [];
-    // mechs as tall as most of the screen, but three must fit side by side
-    this.S = Math.max(1.4, Math.min(4, (W / 3) / 100, (H * 0.72) / MH));
+    const W = this.W, H = this.H, tall = this.tall;
+    // screen space the HTML takes: top bar, and the plates (plus tabs and Deploy in portrait) at the bottom
+    const barH = tall ? 64 : 44, dockH = tall ? 236 : 112;
+    this.bayW = tall ? W : W / 3;
+    const worldW = this.bayW * 3;
+    this.bayX = [0, 1, 2].map(i => this.bayW * (i + 0.5));
+    // mechs as big as the space between the bar and the plates allows
+    this.S = Phaser.Math.Clamp(Math.min(this.bayW * 0.8 / 75, (H - barH - dockH - 16) / MH), 1.2, tall ? 3.6 : 4);
     const mechH = MH * this.S;
-    this.floorY = this.HH - 150;
-    this.bayX = [0, 1, 2].map(i => W * (i + 0.5) / 3);
+    this.HH = Math.max(H * 2.2, 860); this.crew = [];
+    this.floorY = this.HH - dockH;
     const F = this.floorY, HH = this.HH;
-    // back wall (parallax): ribs, catwalk bands, warning lights, giant bay numbers
+    // back wall (parallax), kept low-contrast so it reads as distance, not detail
     const back = this.add.graphics().setScrollFactor(0.55).setDepth(-10);
-    const bh = HH * 0.55 + H;
-    back.fillStyle(0x161a1f); back.fillRect(-40, 0, W + 80, bh);
-    for (let x = -20; x < W + 40; x += 64) { back.fillStyle(0x1c2127); back.fillRect(x, 0, 14, bh); back.fillStyle(0x232930); back.fillRect(x + 2, 0, 3, bh); }
-    for (const fy of [0.18, 0.42, 0.66]) {
-      const y = bh * fy; back.fillStyle(0x262c33); back.fillRect(-40, y, W + 80, 10); back.fillStyle(0x0e1114); back.fillRect(-40, y + 10, W + 80, 4);
-      back.lineStyle(1, 0x323a43); for (let x = -40; x < W + 40; x += 18) back.lineBetween(x, y - 14, x, y); back.lineBetween(-40, y - 14, W + 40, y - 14);
-      for (let x = 20; x < W; x += 90) { back.fillStyle(0xffb050, 0.9); back.fillRect(x, y + 3, 4, 3); }
+    const bh = HH * 0.55 + H, bw = worldW + W;
+    back.fillStyle(0x13171b); back.fillRect(-40, 0, bw, bh);
+    for (let x = -20; x < bw; x += 72) { back.fillStyle(0x161a1f); back.fillRect(x, 0, 16, bh); }
+    for (const fy of [0.22, 0.5]) {
+      const y = bh * fy; back.fillStyle(0x1a1f24); back.fillRect(-40, y, bw, 8);
+      for (let x = 30; x < bw; x += 110) { back.fillStyle(0xffb050, 0.45); back.fillRect(x, y + 2, 3, 3); }
     }
-    this.bayX.forEach((bx, i) => {
-      this.add.text(bx, bh * 0.3, `0${i + 1}`, { fontFamily: '"Chakra Petch", sans-serif', fontSize: `${Math.round(30 * this.S)}px`, color: '#2a3139', fontStyle: '700' }).setOrigin(0.5).setScrollFactor(0.55).setDepth(-9);
-    });
-    // ceiling: crane rails and hanging lamps with soft light cones
-    const top = this.add.graphics().setDepth(-5);
-    for (const y of [36, 70]) { top.fillStyle(0x2c333b); top.fillRect(-10, y, W + 20, 12); top.fillStyle(0x3a434d); for (let x = 0; x < W; x += 24) top.fillRect(x, y + 4, 3, 3); }
-    for (let x = W / 6; x < W; x += W / 3) {
-      top.lineStyle(2, 0x2c333b); top.lineBetween(x, 82, x, 120);
-      top.fillStyle(0x3a434d); top.fillTriangle(x - 16, 132, x + 16, 132, x, 118);
-      top.fillStyle(0xfff2c0, 0.06); top.fillTriangle(x - 12, 132, x + 12, 132, x + 160, F); top.fillTriangle(x - 12, 132, x + 12, 132, x - 160, F);
-      top.fillStyle(0xfff2c0); top.fillRect(x - 10, 131, 20, 3);
-    }
-    // floor with a striped pad under each mech
-    const floor = this.add.graphics().setDepth(-4);
-    floor.fillStyle(0x23282e); floor.fillRect(-10, F - 6, W + 20, HH - F + 20);
-    floor.lineStyle(1, 0x2d343b); for (let y = F + 14; y < HH; y += 22) floor.lineBetween(0, y, W, y);
+    // ceiling crane rails
+    const top = this.add.graphics().setDepth(-6);
+    for (const y of [36, 70]) { top.fillStyle(0x262c33); top.fillRect(-10, y, worldW + 20, 10); }
+    // per bay: a lamp, a soft cone straight down, a glow behind the mech and a pool of light on the floor
+    const glow = this.add.graphics().setDepth(-7);
     for (const bx of this.bayX) {
-      const pw = 80 * this.S;
-      floor.fillStyle(0x2c3238); floor.fillRect(bx - pw / 2, F - 4, pw, 22);
-      for (let x = bx - pw / 2; x < bx + pw / 2; x += 14) { floor.fillStyle(0xd0a040); floor.fillTriangle(x, F + 18, x + 7, F + 18, x + 12, F + 12); }
+      const lampY = Math.max(140, F - mechH - 120), cw = 60 * this.S;
+      top.lineStyle(2, 0x262c33); top.lineBetween(bx, 80, bx, lampY - 12);
+      top.fillStyle(0x3a434d); top.fillTriangle(bx - 18, lampY, bx + 18, lampY, bx, lampY - 14);
+      top.fillStyle(0xfff2c0); top.fillRect(bx - 12, lampY - 1, 24, 3);
+      glow.fillStyle(0xfff2c0, 0.035); glow.fillTriangle(bx - 14, lampY, bx + 14, lampY, bx - cw, F); glow.fillTriangle(bx + 14, lampY, bx + cw, F, bx - cw, F);
+      for (let k = 14; k >= 1; k--) { glow.fillStyle(0x5a7890, 0.016); glow.fillEllipse(bx, F - mechH * 0.5, cw * 1.6 * k / 14 + 40, mechH * 1.2 * k / 14 + 40); }
     }
-    // crates and drums for scale
-    for (let k = 0; k < 7; k++) { const x = 30 + k * (W - 60) / 6 + ((k * 37) % 23), y = F + 40 + ((k * 53) % 60); floor.fillStyle(k % 2 ? 0x6a5a3a : 0x4a5560); floor.fillRect(x, y - 10, 14, 10); floor.fillStyle(0x000000, 0.25); floor.fillRect(x, y, 14, 3); }
-    // gantries either side of each bay, with catwalks at the knee and the shoulder
+    // floor, a lit pad under each mech with hazard stripes and a painted bay number
+    const floor = this.add.graphics().setDepth(-4);
+    floor.fillStyle(0x1d2126); floor.fillRect(-10, F - 6, worldW + 20, HH - F + 20);
+    floor.lineStyle(1, 0x262b31); for (let y = F + 14; y < HH; y += 22) floor.lineBetween(-10, y, worldW + 10, y);
+    this.bayX.forEach((bx, i) => {
+      const pw = Math.min(this.bayW - 24, 80 * this.S);
+      floor.fillStyle(0xfff2c0, 0.07); floor.fillEllipse(bx, F + 4, pw * 1.3, 34);
+      floor.fillStyle(0x2a3036); floor.fillRect(bx - pw / 2, F - 4, pw, 14);
+      for (let x = bx - pw / 2; x < bx + pw / 2 - 8; x += 14) { floor.fillStyle(0xc89a3c); floor.fillTriangle(x, F + 10, x + 7, F + 10, x + 12, F + 4); }
+      this.add.text(bx - pw / 2 + 2, F - 18, `BAY 0${i + 1}`, { fontFamily: '"Chakra Petch", sans-serif', fontSize: '11px', color: '#6b7680', fontStyle: '700' }).setDepth(-3.5).setOrigin(0, 1);
+    });
+    // gantry towers between the bays, behind the mechs, with a short catwalk at knee and shoulder height
     const gan = this.add.graphics().setDepth(-3);
-    const gw = Math.min(56 * this.S, W / 6 - 8);
-    for (const bx of this.bayX) for (const side of [-1, 1]) {
-      const gx = bx + side * gw, topY = F - mechH - 30;
-      gan.lineStyle(3, 0x3a434d); gan.lineBetween(gx - 6, F, gx - 6, topY); gan.lineBetween(gx + 6, F, gx + 6, topY);
-      gan.lineStyle(1.5, 0x4a545f); for (let y = F; y > topY; y -= 18) { gan.lineBetween(gx - 6, y, gx + 6, y - 18); gan.lineBetween(gx + 6, y, gx - 6, y - 18); }
-      for (const fy of [0.35, 0.78]) {
-        const y = F - mechH * fy, x0 = Math.min(gx, gx + side * -gw * 0.45), x1 = Math.max(gx, gx + side * -gw * 0.45);
-        gan.fillStyle(0x3a434d); gan.fillRect(x0 - 8, y, x1 - x0 + 16, 4);
-        gan.lineStyle(1, 0x5a6570); gan.lineBetween(x0 - 8, y - 9, x1 + 8, y - 9); for (let x = x0 - 8; x <= x1 + 8; x += 8) gan.lineBetween(x, y - 9, x, y);
-        this.crew.push({ x: (x0 + x1) / 2, y, a: x0 - 4, b: x1 + 4, v: 6 + Math.random() * 8, c: 0xffb050, weld: Math.random() < 0.5 ? 1 + Math.random() * 3 : 0 });
+    for (let k = 0; k <= 3; k++) {
+      const gx = k * this.bayW, topY = F - mechH - 40;
+      if ((k === 0 || k === 3) && !tall) continue; // the foreground pillars frame the outer edges
+      gan.lineStyle(2, 0x2c333b); gan.lineBetween(gx - 5, F, gx - 5, topY); gan.lineBetween(gx + 5, F, gx + 5, topY);
+      gan.lineStyle(1, 0x2c333b); for (let y = F; y > topY; y -= 16) { gan.lineBetween(gx - 5, y, gx + 5, y - 16); gan.lineBetween(gx + 5, y, gx - 5, y - 16); }
+      for (const fy of [0.3, 0.8]) {
+        const y = F - mechH * fy, x0 = gx - 22, x1 = gx + 22;
+        gan.fillStyle(0x323a42); gan.fillRect(x0, y, x1 - x0, 3);
+        gan.lineStyle(1, 0x3a434d); gan.lineBetween(x0, y - 8, x1, y - 8);
+        this.crew.push({ x: gx, y, a: x0 + 3, b: x1 - 3, v: 5 + Math.random() * 6, c: 0xffb050, weld: 0 });
       }
     }
     // the squad, huge; wrecked mechs slump dark in their bay
@@ -117,22 +134,22 @@ export class Hangar extends Phaser.Scene {
       if (wr) { low.setTint(0x4a4644); high.setTint(0x3a3634).setAngle(8); }
       else if (damage(m) > 0) high.setTint(0xd8c8b8);
     });
-    // floor crew
-    for (let k = 0; k < 9; k++) this.crew.push({ x: Math.random() * W, y: F + 10 + Math.random() * 90, a: 10, b: W - 10, v: (Math.random() < 0.5 ? -1 : 1) * (8 + Math.random() * 10), c: [0xffb050, 0xd0d8e0, 0xff7a4a][k % 3], weld: 0 });
-    // foreground pillars (parallax closer than the scene)
-    const fg = this.add.graphics().setScrollFactor(1.2).setDepth(10);
-    for (const x of [-6, W - 22]) { fg.fillStyle(0x0b0d10, 0.95); fg.fillRect(x, 0, 28, HH * 1.3); fg.fillStyle(0xd0a040, 0.6); for (let y = 40; y < HH * 1.3; y += 160) fg.fillRect(x + 4, y, 20, 6); }
-    fg.lineStyle(2, 0x0b0d10, 0.9); fg.beginPath(); fg.moveTo(30, 0); for (let x = 30; x <= W - 30; x += 20) fg.lineTo(x, 40 + Math.sin((x - 30) / (W - 60) * Math.PI) * 70); fg.strokePath();
+    // floor crew, kept to the strip in front of the pads
+    for (let k = 0; k < 8; k++) this.crew.push({ x: Math.random() * worldW, y: F + 14 + Math.random() * 14, a: 10, b: worldW - 10, v: (Math.random() < 0.5 ? -1 : 1) * (8 + Math.random() * 10), c: [0xffb050, 0xd0d8e0, 0xff7a4a][k % 3], weld: 0 });
+    // foreground pillars, fixed to the screen's sides and nearer than the scene
+    const fg = this.add.graphics().setScrollFactor(0, 1.2).setDepth(10);
+    for (const x of [-10, W - 18]) { fg.fillStyle(0x090b0d, 0.95); fg.fillRect(x, 0, 28, HH * 1.3); fg.fillStyle(0xc89a3c, 0.45); for (let y = 40; y < HH * 1.3; y += 160) fg.fillRect(x + 4, y, 20, 5); }
     this.live = this.add.graphics().setDepth(5);
-    this.cameras.main.setScroll(0, Phaser.Math.Clamp(F - H + 105, 0, this.HH - H));
+    const c = this.cameras.main;
+    c.setScroll(tall ? this.page * W : 0, this.HH - H);
   }
 
   update(_t: number, dms: number) {
     if (!this.live) return;
     const dt = dms / 1000, g = this.live; g.clear();
     // crane trolley runs the rail, carrying a part on a long cable
-    const cr = this.crane; cr.x += cr.v * dt; if (cr.x < 40 || cr.x > this.W - 40) cr.v *= -1;
-    const hookY = this.floorY - MH * this.S - 50;
+    const cr = this.crane; cr.x += cr.v * dt; if (cr.x < 40 || cr.x > this.bayW * 3 - 40) cr.v *= -1;
+    const hookY = this.floorY - MH * this.S - 70;
     g.fillStyle(0x4a545f); g.fillRect(cr.x - 18, 46, 36, 18); g.fillStyle(0xd0a040); g.fillRect(cr.x - 18, 46, 36, 4);
     g.lineStyle(1, 0x8a939c); g.lineBetween(cr.x - 3, 64, cr.x - 3, hookY); g.lineBetween(cr.x + 3, 64, cr.x + 3, hookY);
     g.fillStyle(0x5a646e); g.fillRect(cr.x - 16, hookY, 32, 20); g.fillStyle(0x3a434d); g.fillRect(cr.x - 16, hookY + 16, 32, 4);
@@ -146,7 +163,7 @@ export class Hangar extends Phaser.Scene {
       g.fillStyle(0xe8c9a0); g.fillRect(c.x - 1.2, c.y - 10.5 - bob, 2.4, 2.4);
     }
     // occasional welding flare on a mech
-    if ((this.sparkT -= dt) <= 0) { this.sparkT = 0.25 + Math.random() * 0.5; const i = Math.floor(Math.random() * 3); this.spark(this.bayX[i] + (Math.random() - 0.5) * 30 * this.S, this.floorY - (0.3 + Math.random() * 0.5) * MH * this.S); }
+    if ((this.sparkT -= dt) <= 0) { this.sparkT = 0.25 + Math.random() * 0.5; const i = Math.floor(Math.random() * 3); this.spark(this.bayX[i] + (Math.random() - 0.5) * 30 * this.S, this.floorY - (0.2 + Math.random() * 0.6) * MH * this.S); }
     if (this.msgT > 0) { this.msgT -= dt; if (this.msgT <= 0) this.renderHud(); }
   }
   spark(x: number, y: number) {
@@ -160,37 +177,65 @@ export class Hangar extends Phaser.Scene {
     if (!document.getElementById('hud-css')) {
       const st = document.createElement('style'); st.id = 'hud-css';
       st.textContent = `
-#hud{position:fixed;inset:0;pointer-events:none;font:600 13px "Chakra Petch",system-ui,sans-serif;color:#e9ecef;z-index:3}
+#hud{position:fixed;inset:0;pointer-events:none;font:600 14px/1.35 "Chakra Petch",system-ui,sans-serif;color:#eef1f4;z-index:3}
 #hud *{box-sizing:border-box}
-#hud .bar,#hud .bay,#hud .sheet,#hud .msg{pointer-events:auto}
-#hud .bar{position:absolute;top:calc(10px + env(safe-area-inset-top));left:calc(12px + env(safe-area-inset-left));right:calc(12px + env(safe-area-inset-right));display:flex;flex-wrap:wrap;gap:8px;align-items:center}
-#hud .pill{background:rgba(21,24,27,.88);border:1px solid #3a424b;border-radius:8px;padding:7px 10px;white-space:nowrap}
+#hud .bar,#hud .bay,#hud .dock,#hud .scrim,#hud .sheet,#hud .msg{pointer-events:auto}
+#hud .bar{position:absolute;top:calc(8px + env(safe-area-inset-top));left:calc(12px + env(safe-area-inset-left));right:calc(12px + env(safe-area-inset-right));display:flex;gap:8px;align-items:center}
+#hud .res{display:flex;align-items:center;gap:12px;background:rgba(13,16,19,.88);border:1px solid #333b44;border-radius:10px;padding:0 12px;height:40px;white-space:nowrap}
+#hud .res .ttl{font-size:12px;letter-spacing:.08em;color:#b6bfc8;text-transform:uppercase}
+#hud .res .sep{width:1px;align-self:stretch;margin:9px 0;background:#333b44}
+#hud .res b{font-size:16px}#hud .res small{font-size:12px;color:#b6bfc8;margin-left:3px}
 #hud .cr{color:#8fe388}#hud .sv{color:#ffd07a}
-#hud button{font:inherit;color:#e9ecef;background:#2a3038;border:1px solid #4a535d;border-radius:8px;min-height:40px;padding:0 12px;cursor:pointer}
-#hud button:disabled{opacity:.45;cursor:default}
-#hud button.go{background:#ff5a36;border-color:#ff5a36;color:#140804;font-size:15px;padding:0 20px}
-#hud button.sm{min-height:32px;padding:0 9px;font-size:12px}
+#hud button{font:inherit;color:#eef1f4;background:#252b32;border:1px solid #46505a;border-radius:9px;min-height:40px;padding:0 14px;cursor:pointer}
+#hud button:disabled{opacity:.4;cursor:default}
+#hud button.go{background:#ff5a36;border-color:#ff7a5a;color:#170904;font-size:16px;font-weight:700;padding:0 26px;letter-spacing:.04em}
+#hud button.sm{min-height:34px;padding:0 10px;font-size:13px}
+#hud button.fix{background:#2b2618;border-color:#7a6430;color:#ffd07a}
 #hud .grow{flex:1}
-#hud .bay{position:absolute;bottom:calc(10px + env(safe-area-inset-bottom));width:min(31vw,230px);transform:translateX(-50%);background:rgba(21,24,27,.9);border:1px solid #3a424b;border-radius:10px;padding:8px 10px;display:flex;flex-direction:column;gap:5px}
-#hud .bay .t{display:flex;justify-content:space-between;gap:6px}
-#hud .meter{height:6px;background:#0c0e10;border-radius:3px;overflow:hidden}#hud .meter i{display:block;height:100%;background:#8fe388}
-#hud .row{display:flex;gap:6px}
-#hud .dim{color:#9ba5af;font-size:12px}#hud .bad{color:#ff7a5a}#hud .ok{color:#8fe388}
-#hud .sheet{position:absolute;top:0;right:0;bottom:0;width:min(440px,100vw);background:rgba(15,18,21,.97);border-left:1px solid #3a424b;overflow-y:auto;padding:calc(14px + env(safe-area-inset-top)) calc(14px + env(safe-area-inset-right)) 24px 16px}
-#hud .sheet h2{margin:0 0 2px;font-size:20px}#hud .sheet h3{margin:16px 0 6px;font-size:13px;color:#9ba5af;letter-spacing:.06em;text-transform:uppercase}
-#hud .line{display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid #22282e}
-#hud .line .meter{flex:1}
-#hud .slot{border:1px solid #3a424b;border-radius:8px;padding:8px 10px;margin-bottom:6px;cursor:pointer;background:#181c20}
-#hud .slot.sel{border-color:#7fdcff}
-#hud .opt{display:flex;justify-content:space-between;gap:8px;padding:7px 8px;border-radius:6px;cursor:pointer}
-#hud .opt:hover{background:#22282e}#hud .opt.cur{background:#1d3a2a}#hud .opt.no{opacity:.45;cursor:default}
-#hud .tag{display:inline-block;padding:1px 6px;border-radius:4px;font-size:11px;color:#0b0d0f;margin-right:4px}
+#hud .bay{position:absolute;bottom:calc(8px + env(safe-area-inset-bottom));width:calc(33.3vw - 14px);max-width:270px;transform:translateX(-50%);background:rgba(13,16,19,.92);border:1px solid #333b44;border-radius:12px;padding:9px 12px 10px;display:flex;flex-direction:column;gap:7px;cursor:pointer}
+#hud .bay:hover{border-color:#5a6570}
+#hud .bay .t{display:flex;align-items:baseline;gap:8px}
+#hud .bay .t b{font-size:17px}
+#hud .chip{margin-left:auto;font-size:12px;padding:2px 8px;border-radius:20px;background:#1b2a1d;color:#8fe388;white-space:nowrap}
+#hud .chip.warn{background:#2e2713;color:#ffc24a}#hud .chip.bad{background:#341a14;color:#ff7a5a}
+#hud .meter{height:6px;background:#06080a;border-radius:3px;overflow:hidden}#hud .meter i{display:block;height:100%;background:#8fe388}
+#hud .row{display:flex;gap:6px;align-items:center;min-height:34px}
+#hud .dim{color:#b6bfc8;font-size:13px}#hud .bad{color:#ff7a5a}#hud .ok{color:#8fe388}
+#hud .tag{display:inline-block;padding:1px 6px;border-radius:4px;font-size:12px;color:#0b0d0f;font-weight:700}
 #hud .tB{background:#ffd07a}#hud .tE{background:#7fdcff}#hud .tM{background:#ff9a40}
-#hud .stats{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
-#hud .stat{background:#181c20;border-radius:8px;padding:6px 8px}#hud .stat b{display:block;font-size:16px}
-#hud .x{position:sticky;top:0;float:right}
-#hud .msg{z-index:5;position:absolute;top:calc(60px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);background:rgba(21,24,27,.95);border:1px solid #8fe388;border-radius:8px;padding:8px 14px;max-width:90vw;text-align:center}
-@media (max-height:420px){#hud .bay{padding:6px 8px;gap:3px}#hud .bay .hide-short{display:none}}
+#hud .open{margin-left:auto;color:#b6bfc8;font-size:13px;white-space:nowrap}
+#hud .dock{position:absolute;left:0;right:0;bottom:0;padding:0 calc(12px + env(safe-area-inset-right)) calc(10px + env(safe-area-inset-bottom)) calc(12px + env(safe-area-inset-left));display:flex;flex-direction:column;gap:8px}
+#hud .dock .bay{position:static;transform:none;width:auto;max-width:none}
+#hud .tabs{display:flex;gap:6px}
+#hud .tabs button{flex:1;min-height:36px;font-size:13px;background:rgba(13,16,19,.85);border-color:#333b44;display:flex;align-items:center;justify-content:center;gap:6px}
+#hud .tabs button.on{border-color:#7fdcff;color:#7fdcff}
+#hud .dot{width:7px;height:7px;border-radius:50%;background:#8fe388}#hud .dot.warn{background:#ffc24a}#hud .dot.bad{background:#ff5a36}
+#hud .dock .acts{display:flex;gap:8px}#hud .dock .acts .go{flex:1;min-height:48px}
+#hud .scrim{position:absolute;inset:0;background:rgba(4,6,8,.62)}
+#hud .sheet{position:absolute;left:50%;top:calc(8px + env(safe-area-inset-top));bottom:calc(8px + env(safe-area-inset-bottom));transform:translateX(-50%);width:min(820px,calc(100vw - 24px));background:#11151a;border:1px solid #3a424b;border-radius:14px;overflow-y:auto;padding:0 18px 18px}
+#hud .hd{position:sticky;top:0;z-index:1;background:#11151a;display:flex;align-items:center;gap:12px;padding:12px 0 10px;border-bottom:1px solid #262d34;margin-bottom:6px}
+#hud .hd h2{margin:0;font-size:22px;line-height:1.1}
+#hud .cols{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:22px}
+#hud h3{margin:14px 0 8px;font-size:12px;color:#b6bfc8;letter-spacing:.1em;text-transform:uppercase}
+#hud .line{display:flex;align-items:center;gap:10px;padding:7px 0;border-bottom:1px solid #1f252b}
+#hud .line .meter{flex:1}
+#hud .slot{border:1px solid #333b44;border-radius:10px;padding:9px 12px;margin-bottom:8px;cursor:pointer;background:#171c21}
+#hud .slot:hover{border-color:#5a6570}#hud .slot.sel{border-color:#7fdcff}
+#hud .slot .nm{font-size:16px}
+#hud .opts{margin:-4px 0 10px;border:1px solid #2a3239;border-radius:10px;padding:4px;background:#0d1013}
+#hud .opt{display:flex;justify-content:space-between;gap:10px;padding:8px 10px;border-radius:7px;cursor:pointer}
+#hud .opt:hover{background:#1f252b}#hud .opt.cur{background:#183224}#hud .opt.no{opacity:.45;cursor:default}
+#hud .stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+#hud .stat{background:#171c21;border-radius:10px;padding:7px 10px}#hud .stat b{display:block;font-size:18px}
+#hud .rcard{display:flex;gap:12px;align-items:center;padding:10px 12px;margin-bottom:8px;background:#171c21;border:1px solid #2a3239;border-radius:10px}
+#hud .msg{z-index:5;position:absolute;top:calc(58px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);background:rgba(13,16,19,.96);border:1px solid #8fe388;border-radius:10px;padding:9px 16px;max-width:90vw;text-align:center}
+@media (max-width:640px){
+  #hud .sheet{left:0;right:0;top:0;bottom:0;transform:none;width:auto;border-radius:0;border:0;padding:0 calc(14px + env(safe-area-inset-right)) 24px calc(14px + env(safe-area-inset-left))}
+  #hud .hd{padding-top:calc(12px + env(safe-area-inset-top))}
+  #hud .cols{grid-template-columns:1fr;gap:0}
+  #hud .res{flex:1;justify-content:space-between}
+}
+@media (max-height:420px){#hud .bay{padding:7px 10px 8px;gap:5px}#hud .bay .t b{font-size:16px}}
 `;
       document.head.appendChild(st);
     }
@@ -198,7 +243,7 @@ export class Hangar extends Phaser.Scene {
     document.body.appendChild(this.hud);
     this.hud.addEventListener('click', e => this.onClick(e));
     // keep swipes on menus from scrolling the hangar behind them
-    for (const ev of ['pointerdown', 'touchstart', 'wheel']) this.hud.addEventListener(ev, e => { if ((e.target as HTMLElement).closest('.sheet,.bay,.bar')) e.stopPropagation(); }, { passive: true });
+    for (const ev of ['pointerdown', 'touchstart', 'wheel']) this.hud.addEventListener(ev, e => { if ((e.target as HTMLElement).closest('.sheet,.scrim,.bay,.bar,.dock')) e.stopPropagation(); }, { passive: true });
     this.renderHud();
   }
 
@@ -207,6 +252,7 @@ export class Hangar extends Phaser.Scene {
     const a = el.dataset.a!, v = el.dataset.v ?? '', c = campaign();
     if (a === 'open') this.open = { kind: 'mech', i: +v, slot: -1 };
     else if (a === 'close') this.open = null;
+    else if (a === 'page') { this.goPage(+v); return; }
     else if (a === 'research') this.open = { kind: 'research' };
     else if (a === 'repair') { const [i, l] = v.split(':'); repair(c.roster[+i], (l || undefined) as Loc | undefined); }
     else if (a === 'slot' && this.open?.kind === 'mech') this.open.slot = this.open.slot === +v ? -1 : +v;
@@ -219,69 +265,91 @@ export class Hangar extends Phaser.Scene {
     else this.renderHud();
   }
 
+  // armor state of a roster mech, for the plates, tabs and sheet header
+  state(m: RosterMech) {
+    const mx = maxArmor(m), tot = LOCS.reduce((a, l) => a + mx[l], 0), cur = LOCS.reduce((a, l) => a + m.armor[l], 0), f = cur / tot;
+    const cls = wrecked(m) ? 'bad' : repairCost(m) ? 'warn' : '';
+    const label = wrecked(m) ? 'Wrecked' : repairCost(m) ? `${Math.round(f * 100)}% armor` : 'Ready';
+    return { f, cls, label, bar: wrecked(m) ? '#ff5a36' : f > 0.6 ? '#8fe388' : '#ffc24a' };
+  }
+
+  plate(i: number, pos: string) {
+    const c = campaign(), m = c.roster[i], st = this.state(m), cost = repairCost(m);
+    const tags = m.loadout.map(id => id ? `<span class="tag t${ITEMS[id].type}">${ITEMS[id].short}</span>` : '').join('');
+    return `<div class="bay" data-a="open" data-v="${i}" ${pos}>
+      <div class="t"><b>${m.chassis}</b><span class="dim">${CHASSIS[m.chassis].cls}</span><span class="chip ${st.cls}">${st.label}</span></div>
+      <div class="meter"><i style="width:${st.f * 100}%;background:${st.bar}"></i></div>
+      <div class="row">${tags}${cost ? `<button class="sm fix" style="margin-left:auto" data-a="repair" data-v="${i}" ${cost > c.credits ? 'disabled' : ''}>Repair ${cost}</button>` : '<span class="open">Refit ›</span>'}</div>
+    </div>`;
+  }
+
   renderHud() {
     if (!this.hud) return;
     const c = campaign(), anyReady = c.roster.some(m => !wrecked(m));
     const broke = !anyReady && c.roster.every(m => repairCost(m) > c.credits);
-    const bays = c.roster.map((m, i) => {
-      const mx = maxArmor(m), tot = LOCS.reduce((a, l) => a + mx[l], 0), cur = LOCS.reduce((a, l) => a + m.armor[l], 0), cost = repairCost(m);
-      const st = wrecked(m) ? '<span class="bad">Wrecked</span>' : cost ? `<span class="dim">${Math.round(cur / tot * 100)}% armor</span>` : '<span class="ok">Ready</span>';
-      const wpn = m.loadout.map(id => id ? ITEMS[id].short : '').filter(Boolean).join(' · ');
-      return `<div class="bay" style="left:${(this.bayX[i] / this.W) * 100}%">
-        <div class="t"><b>${m.chassis}</b>${st}</div>
-        <div class="meter"><i style="width:${cur / tot * 100}%;background:${wrecked(m) ? '#ff5a36' : cur / tot > 0.6 ? '#8fe388' : '#ffc24a'}"></i></div>
-        <div class="dim hide-short">${CHASSIS[m.chassis].cls} · ${wpn}</div>
-        <div class="row"><button class="sm" data-a="repair" data-v="${i}" ${!cost || cost > c.credits ? 'disabled' : ''}>Repair${cost ? ' ' + cost : ''}</button><button class="sm grow" data-a="open" data-v="${i}">Bay</button></div>
-      </div>`;
-    }).join('');
-    const bar = `<div class="bar"><span class="pill">Hangar · mission ${c.missions + 1}</span><span class="pill cr">${c.credits} credits</span><span class="pill sv">${c.salvage} salvage</span><span class="grow"></span>
-      <button data-a="research">Research</button>
-      ${broke ? '<button class="go" data-a="patch">Emergency patch-up</button>' : `<button class="go" data-a="deploy" ${anyReady ? '' : 'disabled'}>Deploy</button>`}</div>`;
+    const go = broke ? '<button class="go" data-a="patch">Emergency patch-up</button>' : `<button class="go" data-a="deploy" ${anyReady ? '' : 'disabled'}>Deploy</button>`;
+    const res = `<div class="res"><span class="ttl">Mission ${c.missions + 1}</span><span class="sep"></span><span><b class="cr">${c.credits}</b><small>credits</small></span><span><b class="sv">${c.salvage}</b><small>salvage</small></span></div>`;
+    let body: string;
+    if (this.tall) {
+      const tabs = c.roster.map((m, i) => `<button class="${i === this.page ? 'on' : ''}" data-a="page" data-v="${i}"><span class="dot ${this.state(m).cls}"></span>${m.chassis}</button>`).join('');
+      body = `<div class="bar">${res}</div>` + (this.open ? '' : `<div class="dock"><div class="tabs">${tabs}</div>${this.plate(this.page, '')}<div class="acts"><button data-a="research">Research</button>${go}</div></div>`);
+    } else {
+      body = `<div class="bar">${res}<span class="grow"></span><button data-a="research">Research</button>${go}</div>` + (this.open ? '' : c.roster.map((_, i) => this.plate(i, `style="left:${(this.bayX[i] / this.W) * 100}%"`)).join(''));
+    }
     const msg = this.msgT > 0 ? `<div class="msg">${this.msg}</div>` : '';
-    this.hud.innerHTML = bar + (this.open ? '' : bays) + msg + (this.open ? this.sheet() : '');
+    this.hud.innerHTML = body + msg + (this.open ? `<div class="scrim" data-a="close"></div>${this.sheet()}` : '');
   }
 
   sheet() {
     const c = campaign(), o = this.open!;
+    const close = '<button class="sm" style="margin-left:auto" data-a="close">Close</button>';
     if (o.kind === 'research') {
       const rows = Object.values(ITEMS).filter(i => i.research > 0).map(i => {
         const have = unlocked(i.id);
-        return `<div class="line"><div class="grow"><span class="tag t${i.type}">${TYPE_NAME[i.type]} ${SIZE_NAME[i.size]}</span><b>${i.name}</b><div class="dim">${i.blurb}</div><div class="dim">${this.statLine(i)}</div></div>
-          ${have ? '<span class="ok">Unlocked</span>' : `<button class="sm" data-a="learn" data-v="${i.id}" ${c.salvage < i.research ? 'disabled' : ''}>${i.research} salvage</button>`}</div>`;
+        return `<div class="rcard"><div class="grow"><div class="row"><b style="font-size:16px">${i.name}</b><span class="tag t${i.type}">${TYPE_NAME[i.type]} ${SIZE_NAME[i.size]}</span><span class="dim">${i.tons} t</span></div>
+          <div class="dim">${i.blurb}</div><div class="dim">${this.statLine(i)}</div></div>
+          ${have ? '<span class="chip">Unlocked</span>' : `<button class="sm" data-a="learn" data-v="${i.id}" ${c.salvage < i.research ? 'disabled' : ''}><span class="sv">${i.research}</span> salvage</button>`}</div>`;
       }).join('');
-      return `<div class="sheet"><button class="x sm" data-a="close">Close</button><h2>Research</h2><div class="dim">Spend salvage from missions to unlock new weapons. You have <span class="sv">${c.salvage} salvage</span>.</div>
+      return `<div class="sheet"><div class="hd"><h2>Research</h2><span class="dim">You have <b class="sv">${c.salvage}</b> salvage</span>${close}</div>
+        <div class="dim">Spend salvage from missions to unlock new weapons, then fit them in the mech bays.</div>
         <h3>Weapons</h3>${rows}<h3>Campaign</h3><button class="sm" data-a="reset">${this.confirmReset ? 'Tap again to wipe credits, salvage, research and loadouts' : 'Start a new campaign'}</button></div>`;
     }
-    const m = c.roster[o.i], ch = CHASSIS[m.chassis], hp = HARDPOINTS[m.chassis], mx = maxArmor(m), tons = loadoutTons(m);
+    const m = c.roster[o.i], ch = CHASSIS[m.chassis], hp = HARDPOINTS[m.chassis], mx = maxArmor(m), tons = loadoutTons(m), st = this.state(m), all = repairCost(m);
     const armor = LOCS.map(l => {
       const f = m.armor[l] / mx[l], cost = repairCost(m, l);
-      return `<div class="line"><span style="width:76px">${LOC_NAME[l]}</span><div class="meter"><i style="width:${f * 100}%;background:${f <= 0 ? '#ff5a36' : f > 0.6 ? '#8fe388' : '#ffc24a'}"></i></div><span class="dim" style="width:58px;text-align:right">${m.armor[l]}/${mx[l]}</span>
-        <button class="sm" data-a="repair" data-v="${o.i}:${l}" ${!cost || cost > c.credits ? 'disabled' : ''}>${cost ? cost : 'OK'}</button></div>`;
+      return `<div class="line"><span style="width:84px">${LOC_NAME[l]}</span><div class="meter"><i style="width:${f * 100}%;background:${f <= 0 ? '#ff5a36' : f > 0.6 ? '#8fe388' : '#ffc24a'}"></i></div><span class="dim" style="width:56px;text-align:right">${m.armor[l]}/${mx[l]}</span>
+        ${cost ? `<button class="sm fix" style="width:64px" data-a="repair" data-v="${o.i}:${l}" ${cost > c.credits ? 'disabled' : ''}>${cost}</button>` : '<span class="ok" style="width:64px;text-align:center">OK</span>'}</div>`;
     }).join('');
     const slots = hp.slots.map((s, k) => {
       const cur = m.loadout[k] ? ITEMS[m.loadout[k]!] : null, open = o.slot === k;
-      const off = m.armor[s.loc] <= 0 ? ' <span class="bad">(location destroyed, repair to use)</span>' : '';
+      const off = m.armor[s.loc] <= 0 ? ' <span class="bad">destroyed, repair to use</span>' : '';
       let list = '';
       if (open) {
         const others = tons - (cur?.tons ?? 0);
         list = `<div class="opt ${!cur ? 'cur' : ''}" data-a="fit" data-v=""><span>Empty</span><span class="dim">0 t</span></div>` + Object.values(ITEMS).filter(i => fits(s, i)).map(i => {
           const ok = unlocked(i.id), heavy = others + i.tons > hp.tons;
-          return `<div class="opt ${cur?.id === i.id ? 'cur' : ''} ${!ok || heavy ? 'no' : ''}" ${ok && !heavy ? `data-a="fit" data-v="${i.id}"` : ''}><span><b>${i.name}</b><br><span class="dim">${this.statLine(i)}</span></span><span class="dim" style="text-align:right">${i.tons} t<br>${!ok ? 'Research' : heavy ? 'Too heavy' : ''}</span></div>`;
+          return `<div class="opt ${cur?.id === i.id ? 'cur' : ''} ${!ok || heavy ? 'no' : ''}" ${ok && !heavy ? `data-a="fit" data-v="${i.id}"` : ''}><span><b>${i.name}</b><br><span class="dim">${this.statLine(i)}</span></span><span class="dim" style="text-align:right;white-space:nowrap">${i.tons} t<br>${!ok ? 'Research' : heavy ? 'Too heavy' : ''}</span></div>`;
         }).join('');
       }
-      return `<div class="slot ${open ? 'sel' : ''}" data-a="slot" data-v="${k}"><span class="tag t${s.type}">${TYPE_NAME[s.type]} ${SIZE_NAME[s.size]}</span><span class="dim">${LOC_NAME[s.loc]}</span>${off}<br><b>${cur ? cur.name : 'Empty'}</b> <span class="dim">${cur ? this.statLine(cur) : 'Tap to fit a weapon'}</span></div>${list ? `<div>${list}</div>` : ''}`;
+      return `<div class="slot ${open ? 'sel' : ''}" data-a="slot" data-v="${k}"><div class="row"><span class="dim">${LOC_NAME[s.loc]}</span><span class="tag t${s.type}">${TYPE_NAME[s.type]} ${SIZE_NAME[s.size]}</span>${off}<span class="open">${open ? 'Choose below' : 'Change'}</span></div>
+        <div class="nm">${cur ? `<b>${cur.name}</b>` : '<span class="dim">Empty</span>'}</div>${cur ? `<div class="dim">${this.statLine(cur)}</div>` : ''}</div>${list ? `<div class="opts">${list}</div>` : ''}`;
     }).join('');
     // live stats for the current fit
     const ws = m.loadout.map(id => id ? ITEMS[id] : null).filter(Boolean) as Item[];
     const dps = ws.reduce((a, i) => a + i.dmg * i.shots / i.cd, 0) * 10, heat = ws.reduce((a, i) => a + i.heat / i.cd, 0) * 10, cool = ch.sink * 10;
-    const rng = ws.length ? `${Math.min(...ws.map(i => i.range))} to ${Math.max(...ws.map(i => i.range))}` : '-';
-    return `<div class="sheet"><button class="x sm" data-a="close">Close</button><h2>${m.chassis}</h2><div class="dim">${ch.cls} chassis · speed ${ch.speed} · ${wrecked(m) ? '<span class="bad">wrecked: repair the torso to deploy</span>' : 'ready to deploy'}</div>
-      <h3>Loadout</h3>
-      <div class="stats"><div class="stat"><span class="dim">Damage / 10s</span><b>${Math.round(dps)}</b></div><div class="stat"><span class="dim">Range</span><b>${rng}</b></div><div class="stat"><span class="dim">Heat / 10s</span><b class="${heat > cool ? 'bad' : ''}">${Math.round(heat)} <span class="dim">/ ${cool} cool</span></b></div></div>
-      <div class="line"><span>Tonnage</span><div class="meter"><i style="width:${Math.min(100, tons / hp.tons * 100)}%;background:${tons > hp.tons ? '#ff5a36' : '#7fdcff'}"></i></div><span class="dim">${tons}/${hp.tons} t</span></div>
-      ${slots}
-      <h3>Armor</h3>${armor}
-      <div class="row" style="margin-top:8px"><button data-a="repair" data-v="${o.i}" ${!repairCost(m) || repairCost(m) > c.credits ? 'disabled' : ''}>Repair all ${repairCost(m) || ''}</button><span class="dim" style="align-self:center">${c.credits} credits</span></div>
+    const rng = ws.length ? `${Math.min(...ws.map(i => i.range))}–${Math.max(...ws.map(i => i.range))}` : '-';
+    return `<div class="sheet"><div class="hd"><h2>${m.chassis}</h2><span class="dim">${ch.cls} · speed ${ch.speed}</span><span class="chip ${st.cls}" style="margin-left:0">${st.label}</span>${close}</div>
+      ${wrecked(m) ? '<div class="bad" style="margin:6px 0">Wrecked: repair the torso before this mech can deploy.</div>' : ''}
+      <div class="cols"><div>
+        <h3>Weapons</h3>
+        <div class="stats"><div class="stat"><span class="dim">Damage / 10s</span><b>${Math.round(dps)}</b></div><div class="stat"><span class="dim">Range</span><b>${rng}</b></div><div class="stat"><span class="dim">Heat / 10s</span><b class="${heat > cool ? 'bad' : ''}">${Math.round(heat)}<span class="dim"> / ${cool} cool</span></b></div></div>
+        <div class="line"><span>Tonnage</span><div class="meter"><i style="width:${Math.min(100, tons / hp.tons * 100)}%;background:${tons > hp.tons ? '#ff5a36' : '#7fdcff'}"></i></div><span class="dim">${tons} / ${hp.tons} t</span></div>
+        <div style="margin-top:10px">${slots}</div>
+      </div><div>
+        <h3>Armor</h3>${armor}
+        <div class="row" style="margin-top:12px">${all ? `<button class="fix grow" data-a="repair" data-v="${o.i}" ${all > c.credits ? 'disabled' : ''}>Repair all · ${all}</button>` : '<span class="ok">Fully repaired</span>'}</div>
+        <div class="dim" style="margin-top:6px">${c.credits} credits available · ${REPAIR_PER_POINT} per armor point</div>
+      </div></div>
     </div>`;
   }
   statLine(i: Item) { return `${i.shots > 1 ? i.shots + 'x' : ''}${i.dmg} dmg · range ${i.range} · every ${i.cd}s · heat ${i.heat}`; }
