@@ -5,9 +5,9 @@ import { rng, type Building } from './map';
 
 type P = { x: number; y: number };
 export const COL = {
-  player: 0xb39a6c, playerDark: 0x76623f, playerLite: 0xdcc596,
-  enemy: 0xa8382c, enemyDark: 0x611c16, enemyLite: 0xd65a44,
-  metal: 0x5d5560, metalDark: 0x332d38, metalLite: 0x857b86, glass: 0xffa040,
+  player: 0x6f93b8, playerDark: 0x3f5a78, playerLite: 0x9fc0de,
+  enemy: 0xb4583a, enemyDark: 0x6e3020, enemyLite: 0xdc8a62,
+  metal: 0x5b5f63, metalDark: 0x34373a, metalLite: 0x83888c, glass: 0xffd36b,
 };
 
 // project a top-down local shape (x forward, y right) facing world angle th into screen offsets
@@ -43,6 +43,26 @@ function gen(scene: Phaser.Scene, key: string, w: number, h: number, draw: (g: P
 export const SPR = 144, SPR_CX = 72, SPR_CY = 104; // sprite canvas and ground anchor point
 
 export function makeArt(scene: Phaser.Scene) {
+  // town ground tiles: grass, dirt, road, pad
+  const tileCols: [number, number][] = [[0x5d6b45, 0x52603c], [0x7a6a4c, 0x6c5d42], [0x55575a, 0x4a4c4f], [0x6d6f6c, 0x626461]];
+  tileCols.forEach(([a, b], i) => {
+    for (let v = 0; v < 3; v++) gen(scene, `tile${i}_${v}`, TW, TH, g => {
+      const r = rng(i * 31 + v * 7 + 1);
+      const d = [{ x: TW / 2, y: 0 }, { x: TW, y: TH / 2 }, { x: TW / 2, y: TH }, { x: 0, y: TH / 2 }];
+      g.fillStyle(a); g.fillPoints(d, true);
+      g.fillStyle(b);
+      for (let k = 0; k < 14; k++) {
+        const u = r(), w = r(); const x = TW / 2 + (u - w) * TW / 2, y = (u + w) * TH / 2;
+        g.fillRect(Math.round(x), Math.round(y), 2, 1);
+      }
+      if (i === 2) { g.fillStyle(0x8a8c70); if (v === 0) g.fillRect(TW / 2 - 4, TH / 2, 8, 1); }
+      g.lineStyle(1, 0x000000, 0.12); g.strokePoints(d, true, true);
+    });
+  });
+  gen(scene, 'rock', 64, 56, g => {
+    prism(g, oct(15), 0.3, 32, 46, 0, 10, 0x8a8478, 0x5e594f, 0x4a463e);
+    prism(g, oct(8), 1, 26, 40, 8, 8, 0x9a9486, 0x6a655a);
+  });
   // ground tiles: grass, road, sidewalk, plaza, yard, helipad, water
   const dia = [{ x: TW / 2, y: 0 }, { x: TW, y: TH / 2 }, { x: TW / 2, y: TH }, { x: 0, y: TH / 2 }];
   const iso = (u: number, v: number) => ({ x: TW / 2 + (u - v) * TW / 2, y: (u + v) * TH / 2 }); // u,v in 0..1 across the tile
@@ -297,4 +317,27 @@ export function buildingTex(scene: Phaser.Scene, b: Building, idx: number) {
   }
   g.generateTexture(key, Wt, Ht); g.destroy();
   return { key, ox, w: Wt, h: Ht };
+}
+
+// town building: a single-tile iso box with lit windows
+export function buildingKey(scene: Phaser.Scene, h: number, seed: number) {
+  const key = `bld_${h}_${seed % 4}`;
+  gen(scene, key, TW, TH + h, g => {
+    const r = rng(seed % 4 + h);
+    const top = [{ x: 32, y: 1 }, { x: 62, y: 16 }, { x: 32, y: 31 }, { x: 2, y: 16 }];
+    const L = [{ x: 2, y: 16 }, { x: 32, y: 31 }, { x: 32, y: 31 + h }, { x: 2, y: 16 + h }];
+    const R = [{ x: 32, y: 31 }, { x: 62, y: 16 }, { x: 62, y: 16 + h }, { x: 32, y: 31 + h }];
+    const tones = [[0x8d8a80, 0x6e6b62, 0x55534c], [0x7f8a8c, 0x626c6e, 0x4b5355], [0x96876c, 0x756952, 0x5a503f]][seed % 3];
+    g.fillStyle(tones[1]); g.fillPoints(L, true);
+    g.fillStyle(tones[2]); g.fillPoints(R, true);
+    g.fillStyle(tones[0]); g.fillPoints(top, true);
+    g.lineStyle(1, 0x2b2a26, 0.8); g.strokePoints(top, true, true);
+    for (let row = 10; row < h - 4; row += 9) for (let k = 0; k < 4; k++) {
+      const lit = r() < 0.3;
+      g.fillStyle(lit ? 0xf3d37a : 0x2c2f33);
+      const x = 6 + k * 7, y = 16 + x / 2 + row; g.fillRect(x, y - 1, 3, 3);
+      const x2 = 36 + k * 7, y2 = 31 - (x2 - 32) / 2 + row; g.fillStyle(r() < 0.25 ? 0xf3d37a : 0x24272a); g.fillRect(x2, y2 - 1, 3, 3);
+    }
+  });
+  return key;
 }

@@ -1,7 +1,7 @@
 import Phaser from 'phaser';
-import { makeArt, buildingTex, SPR_CX, SPR_CY, SPR } from './art';
+import { makeArt, buildingKey, SPR_CX, SPR_CY, SPR } from './art';
 import { toScreen, toWorld, dirIndex, lerpAng, TW, TH, MAP_PX_W, MAP_PX_H } from './iso';
-import { makeMap, G, type Building, type Prop } from './map';
+import { makeMap, type Building, type Prop } from './map';
 import { Sim, DT, Unit } from './sim';
 import type { UI } from './ui';
 
@@ -32,64 +32,19 @@ export class World extends Phaser.Scene {
     this.sim = new Sim(map);
     this.views = []; this.projViews.clear(); this.beams = []; this.markers = []; this.acc = 0;
     this.paused = false; this.speed = 1;
-    // bake the ground, canal walls, bridge rails and island cliffs into one texture
+    // bake the ground into one texture
     const rt = this.add.renderTexture(0, 0, MAP_PX_W, MAP_PX_H).setOrigin(0).setDepth(-100);
-    const gat = (x: number, y: number) => (x < 0 || y < 0 || x >= map.w || y >= map.h ? G.Void : map.ground[y * map.w + x]);
-    const wet = (g: number) => g === G.Water;
-    const ov = this.make.graphics({}, false);
-    const P = (a: number, b: number, z = 0) => { const q = toScreen(a, b); return { x: q.x, y: q.y - z }; };
-    const face = (a: { x: number; y: number }, b: { x: number; y: number }, d0: number, d1: number, col: number) =>
-      { ov.fillStyle(col); ov.fillPoints([{ x: a.x, y: a.y + d0 }, { x: b.x, y: b.y + d0 }, { x: b.x, y: b.y + d1 }, { x: a.x, y: a.y + d1 }], true); };
-    const rr = (n: number) => ((Math.sin(n * 12.9898) * 43758.5453) % 1 + 1) % 1;
-    const decorate = (x: number, y: number, gt: number) => {
-      const land = !wet(gt);
-      // the +x and +y faces are the ones the camera sees
-      for (const [nx, ny, a, b] of [[x + 1, y, P(x + 1, y), P(x + 1, y + 1)], [x, y + 1, P(x, y + 1), P(x + 1, y + 1)]] as [number, number, { x: number; y: number }, { x: number; y: number }][]) {
-        const ng = gat(nx, ny);
-        const right = nx > x;
-        if (land && wet(ng)) face(a, b, 0, 10, right ? 0x4a3e47 : 0x5a4c55); // canal wall or bridge side
-        if (ng === G.Void) {
-          if (wet(gt)) { face(a, b, 10, 64, 0x2d7393); for (let k = 0; k < 4; k++) { const t = rr(x * 9 + y * 5 + k); ov.fillStyle(0xbfe6f2, 0.6); ov.fillRect(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t + 12, 1, 40); } continue; }
-          const lip = gt === G.Grass ? 0x55621f : 0x5c5058;
-          face(a, b, 0, 5, lip);
-          face(a, b, 5, 34, right ? 0x5c3f33 : 0x6e4c3c);
-          face(a, b, 34, 58, right ? 0x45302a : 0x553a30);
-          for (let k = 0; k < 5; k++) { const t = rr(x * 31 + y * 17 + k), z = 8 + rr(x + y * 3 + k * 7) * 44; ov.fillStyle(0x7a6a62); ov.fillRect(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t + z, 3, 2); }
-        }
-      }
-      // bridge rails along water-facing edges
-      if (gt === G.Bridge) {
-        const edges: [number, number, { x: number; y: number }, { x: number; y: number }][] = [
-          [x - 1, y, P(x, y), P(x, y + 1)], [x, y - 1, P(x, y), P(x + 1, y)], [x + 1, y, P(x + 1, y), P(x + 1, y + 1)], [x, y + 1, P(x, y + 1), P(x + 1, y + 1)]];
-        for (const [nx, ny, a, b] of edges) if (wet(gat(nx, ny))) { face(a, b, -6, 0, 0x8c7c80); face(a, b, -7, -5, 0xa89a9c); }
-      }
-      // dashed centre lines on the two-lane roads
-      if (gt === G.Road || gt === G.Bridge) {
-        if ([9, 21, 31].includes(y - 1) && gat(x, y - 1) !== G.Void && (gat(x, y - 1) === G.Road || gat(x, y - 1) === G.Bridge) && x % 2 === 0) { const a = P(x + 0.25, y), b = P(x + 0.75, y); ov.lineStyle(2, 0xd9a441); ov.lineBetween(a.x, a.y, b.x, b.y); }
-        if ([9, 21, 31].includes(x - 1) && (gat(x - 1, y) === G.Road || gat(x - 1, y) === G.Bridge) && y % 2 === 0) { const a = P(x, y + 0.25), b = P(x, y + 0.75); ov.lineStyle(2, 0xd9a441); ov.lineBetween(a.x, a.y, b.x, b.y); }
-      }
-        };
-    for (let k = 0; k < map.w + map.h; k++) for (let x = 0; x <= k; x++) {
-      const y = k - x; if (x >= map.w || y >= map.h) continue;
-      const gt = gat(x, y); if (gt === G.Void) continue;
-      const s = toScreen(x, y), v = (x * 7 + y * 13) % 3;
-      if (gt === G.Water) rt.draw(`g6_${v}`, s.x - TW / 2, s.y + 10);
-      else rt.draw(`g${gt === G.Bridge ? G.Road : gt}_${v}`, s.x - TW / 2, s.y);
+    for (let y = 0; y < map.h; y++) for (let x = 0; x < map.w; x++) {
+      const s = toScreen(x, y);
+      rt.draw(`tile${map.ground[y * map.w + x]}_${(x * 7 + y * 13) % 3}`, s.x - TW / 2, s.y);
     }
-    // walls, rails, cliffs and road lines in one pass (the island outline is smooth, so cliffs never cover land)
-    for (let y = 0; y < map.h; y++) for (let x = 0; x < map.w; x++) { const gt = gat(x, y); if (gt !== G.Void) decorate(x, y, gt); }
-    // helipad H
-    { const pads: number[][] = []; for (let y = 0; y < map.h; y++) for (let x = 0; x < map.w; x++) if (gat(x, y) === G.Pad) pads.push([x, y]);
-      if (pads.length) { const cx = pads.reduce((a, p) => a + p[0], 0) / pads.length + 0.5, cy = pads.reduce((a, p) => a + p[1], 0) / pads.length + 0.5;
-        ov.lineStyle(4, 0xe0a83a); const L = (a: number[], b: number[]) => { const p = P(cx + a[0], cy + a[1]), q = P(cx + b[0], cy + b[1]); ov.lineBetween(p.x, p.y, q.x, q.y); };
-        L([-0.5, -0.45], [-0.5, 0.45]); L([0.5, -0.45], [0.5, 0.45]); L([-0.5, 0], [0.5, 0]); } }
-    rt.draw(ov, 0, 0); ov.destroy();
-
+    const edge = this.add.graphics().setDepth(-99);
+    edge.lineStyle(2, 0x000000, 0.4); edge.strokePoints([toScreen(0, 0), toScreen(map.w, 0), toScreen(map.w, map.h), toScreen(0, map.h)], true, true);
+    map.rocks.forEach(r => { const s = toScreen(r.x + 0.5, r.y + 0.5); this.add.image(s.x, s.y + 12, 'rock').setOrigin(0.5, 46 / 56).setDepth(s.y); });
     this.blds = map.buildings.map((b, i) => {
-      const t = buildingTex(this, b, i);
-      const bot = toScreen(b.x + b.w, b.y + b.d), cen = toScreen(b.x + b.w / 2, b.y + b.d / 2);
-      const img = this.add.image(bot.x, bot.y, t.key).setOrigin(b.w * 32 / t.w, 1).setDepth(cen.y);
-      return { img, b, x: cen.x, y: cen.y, top: bot.y - t.h, base: bot.y, bx: bot.x, l: bot.x - b.w * 32, r: bot.x + b.d * 32 };
+      const cen = toScreen(b.x + 0.5, b.y + 0.5), bot = toScreen(b.x + 1, b.y + 1);
+      const img = this.add.image(cen.x, bot.y, buildingKey(this, b.h, i)).setOrigin(0.5, 1).setDepth(cen.y);
+      return { img, b, x: cen.x, y: cen.y, top: bot.y - img.height, base: bot.y, bx: bot.x, l: cen.x - 32, r: cen.x + 32 };
     });
     this.props = map.props.map(p => {
       const s = toScreen(p.x, p.y);
@@ -115,7 +70,7 @@ export class World extends Phaser.Scene {
 
     // camera
     const cam = this.cameras.main;
-    cam.setBackgroundColor('#141725');
+    cam.setBackgroundColor('#1a1d1a');
     cam.setBounds(-200, -100, MAP_PX_W + 400, MAP_PX_H + 200);
     this.setZoom(1);
     const p = toScreen(this.sel.x + 3, this.sel.y);
