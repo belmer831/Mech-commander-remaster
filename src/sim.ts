@@ -9,7 +9,10 @@ export type Kind = 'mech' | 'turret' | 'tank';
 export type WKind = 'ballistic' | 'energy' | 'missile';
 export type Order = 'idle' | 'move' | 'attack' | 'attackmove';
 
-export interface Weapon { name: string; kind: WKind; range: number; cd: number; t: number; dmg: number; shots: number }
+export type Loc = 'la' | 'ra' | 't' | 'll' | 'rl';
+export const LOCS: Loc[] = ['la', 'ra', 't', 'll', 'rl'];
+export interface Weapon { name: string; kind: WKind; range: number; cd: number; t: number; dmg: number; shots: number; heat: number; loc: Loc; off: boolean }
+export interface Part { hp: number; max: number }
 export interface Unit {
   id: number; kind: Kind; team: Team; name: string;
   x: number; y: number; px: number; py: number;
@@ -18,6 +21,10 @@ export interface Unit {
   speed: number; turn: number; torsoTurn: number; arc: number; radius: number;
   weapons: Weapon[]; maxRange: number; engage: number;
   order: Order; path: { x: number; y: number }[]; dest: { x: number; y: number } | null;
+  // mech-only systems: armor by location, heat, AI state
+  pace: number; // squad orders move at the slowest member's speed
+  parts: Record<Loc, Part> | null; heat: number; sink: number; shutdown: number; cls: string;
+  patrol: { x: number; y: number }[]; patrolI: number; retreatT: number; retreated: boolean;
   target: Unit | null; aim: Unit | null; fire: { x: number; y: number; b: Building | null } | null; repath: number; moving: boolean; stride: number;
 }
 export interface Proj {
@@ -34,21 +41,42 @@ export type Ev =
   | { e: 'wake'; u: Unit }
   | { e: 'collapse'; b: Building }
   | { e: 'blast'; x: number; y: number; rad: number }
-  | { e: 'bhit'; b: Building };
+  | { e: 'bhit'; b: Building }
+  | { e: 'limb'; u: Unit; loc: Loc }
+  | { e: 'shutdown'; u: Unit };
 
-const W = (name: string, kind: WKind, range: number, cd: number, dmg: number, shots = 1): Weapon => ({ name, kind, range, cd, t: Math.random() * cd * 0.5, dmg, shots });
+const W = (name: string, kind: WKind, range: number, cd: number, dmg: number, shots = 1, heat = 0, loc: Loc = 't'): Weapon =>
+  ({ name, kind, range, cd, t: Math.random() * cd * 0.5, dmg, shots, heat, loc, off: false });
+const AC = (loc: Loc) => W('Autocannon', 'ballistic', 7, 0.7, 7, 1, 3, loc);
+const LAS = (loc: Loc) => W('Laser', 'energy', 6, 2.2, 15, 1, 12, loc);
+const SRM = (n = 4) => W('Missile rack', 'missile', 9, 4.5, 6, n, 8, 't');
+
+// chassis: armor per location (left arm, right arm, torso, left leg, right leg), mobility, heat sinks and weapons
+export const CHASSIS = {
+  Warden: { cls: 'Medium', parts: { la: 60, ra: 60, t: 120, ll: 70, rl: 70 }, speed: 1.9, turn: 2.4, sink: 9, weapons: () => [AC('ra'), LAS('la'), SRM()] },
+  Kestrel: { cls: 'Light', parts: { la: 45, ra: 45, t: 100, ll: 55, rl: 55 }, speed: 2.7, turn: 3.4, sink: 12, weapons: () => [LAS('la'), LAS('ra')] },
+  Bastion: { cls: 'Heavy', parts: { la: 90, ra: 90, t: 170, ll: 100, rl: 100 }, speed: 1.35, turn: 1.7, sink: 8, weapons: () => [AC('ra'), AC('la'), SRM(6)] },
+  Raider: { cls: 'Medium', parts: { la: 55, ra: 55, t: 110, ll: 65, rl: 65 }, speed: 1.8, turn: 2.3, sink: 9, weapons: () => [AC('ra'), SRM()] },
+  Warlord: { cls: 'Heavy', parts: { la: 85, ra: 85, t: 160, ll: 95, rl: 95 }, speed: 1.3, turn: 1.6, sink: 8, weapons: () => [AC('ra'), SRM()] },
+  Jackal: { cls: 'Light', parts: { la: 35, ra: 35, t: 75, ll: 45, rl: 45 }, speed: 2.6, turn: 3.2, sink: 12, weapons: () => [LAS('la'), LAS('ra')] },
+} as const;
+export type ChassisName = keyof typeof CHASSIS;
 
 export class Sim {
   units: Unit[] = []; projs: Proj[] = []; events: Ev[] = [];
   time = 0; nid = 1; result: null | 'win' | 'lose' = null;
   constructor(public map: GameMap) {
     const p = map.playerStart;
-    this.add('mech', 'player', 'Warden', p.x, p.y, {
-      hp: 340, speed: 1.9, turn: 2.4, torsoTurn: 3.6, arc: 1.9, radius: 0.45,
-      weapons: [W('Autocannon', 'ballistic', 7, 0.7, 7), W('Laser', 'energy', 6, 2.2, 15), W('Missile rack', 'missile', 9, 4.5, 6, 4)],
-    }).face = 0;
+    this.mech('Warden', 'player', p.x, p.y);
+    this.mech('Kestrel', 'player', p.x + 1.4, p.y - 1.3);
+    this.mech('Bastion', 'player', p.x - 0.6, p.y + 1.5);
+    // enemy lance patrolling the town
+    const route = [{ x: 20.5, y: 18.5 }, { x: 30.5, y: 10.5 }, { x: 34.5, y: 22.5 }, { x: 24.5, y: 28.5 }];
+    const r1 = this.mech('Raider', 'enemy', 22.5, 26.5), r2 = this.mech('Jackal', 'enemy', 23.5, 27.5);
+    const r3 = this.mech('Warlord', 'enemy', 21.5, 25.5);
+    for (const m of [r1, r2, r3]) { m.patrol = route; m.patrolI = 0; }
     for (const t of map.turrets) this.add('turret', 'enemy', 'Turret', t.x, t.y, {
-      hp: 160, speed: 0, turn: 0, torsoTurn: 1.6, arc: 9, radius: 0.45, weapons: [W('Cannon', 'ballistic', 7.5, 1.4, 9)],
+      hp: 160, speed: 0, turn: 0, torsoTurn: 1.6, arc: 9, radius: 0.45, weapons: [W('Cannon', 'ballistic', 7.5, 1.5, 7)],
     });
     this.add('tank', 'enemy', 'Tank', map.tankStart.x, map.tankStart.y, {
       hp: 240, speed: 1.5, turn: 1.6, torsoTurn: 2, arc: 9, radius: 0.5, weapons: [W('Tank gun', 'ballistic', 6.5, 2, 15)],
@@ -59,10 +87,20 @@ export class Sim {
       id: this.nid++, kind, team, name, x, y, px: x, py: y, face: 0, pface: 0, torso: 0, ptorso: 0,
       maxHp: o.hp, alive: true, active: team === 'player', speed: 0, turn: 0, torsoTurn: 0, arc: 1, radius: 0.45,
       maxRange: Math.max(...o.weapons.map(w => w.range)), engage: Math.min(...o.weapons.map(w => w.range)) * 0.9, order: 'idle', path: [], dest: null,
+      pace: 0, parts: null, heat: 0, sink: 0, shutdown: 0, cls: '', patrol: [], patrolI: 0, retreatT: 0, retreated: false,
       target: null, aim: null, fire: null, repath: 0, moving: false, stride: 0, ...o,
     } as Unit;
     u.ptorso = u.torso = u.pface = u.face;
     this.units.push(u);
+    return u;
+  }
+  mech(name: ChassisName, team: Team, x: number, y: number) {
+    const c = CHASSIS[name];
+    const parts = Object.fromEntries(LOCS.map(l => [l, { hp: c.parts[l], max: c.parts[l] }])) as Record<Loc, Part>;
+    const hp = LOCS.reduce((a, l) => a + c.parts[l], 0);
+    const u = this.add('mech', team, name, x, y, { hp, speed: c.speed, turn: c.turn, torsoTurn: c.turn * 1.5, arc: 1.9, radius: 0.45, weapons: c.weapons(), sink: c.sink, cls: c.cls });
+    u.parts = parts;
+    u.face = team === 'player' ? 0 : Math.PI; u.pface = u.torso = u.ptorso = u.face;
     return u;
   }
   get player() { return this.units.filter(u => u.team === 'player'); }
@@ -74,10 +112,10 @@ export class Sim {
     const pts = [...via, { x, y }];
     let path: { x: number; y: number }[] = [], cx = u.x, cy = u.y;
     for (const p of pts) { const seg = findPath(this.map, cx, cy, p.x, p.y); if (seg.length) { path = path.concat(seg); const l = seg[seg.length - 1]; cx = l.x; cy = l.y; } }
-    u.path = path; u.order = path.length ? 'move' : 'idle'; u.target = null; u.fire = null;
+    u.path = path; u.order = path.length ? 'move' : 'idle'; u.target = null; u.fire = null; u.pace = 0;
     u.dest = path.length ? path[path.length - 1] : null;
   }
-  orderAttack(u: Unit, t: Unit) { u.order = 'attack'; u.target = t; u.fire = null; u.repath = 0; u.dest = null; }
+  orderAttack(u: Unit, t: Unit) { u.pace = 0; u.order = 'attack'; u.target = t; u.fire = null; u.repath = 0; u.dest = null; }
   // force fire: shoot a building or a patch of ground until told otherwise
   orderFire(u: Unit, x: number, y: number) {
     const b = this.buildingAt(Math.floor(x), Math.floor(y));
@@ -86,6 +124,8 @@ export class Sim {
   }
   buildingAt(tx: number, ty: number) { return this.map.buildings.find(b => b.alive && tx >= b.x && tx < b.x + b.w && ty >= b.y && ty < b.y + b.d) ?? null; }
   orderAttackMove(u: Unit, x: number, y: number) { this.orderMove(u, x, y); if (u.path.length) u.order = 'attackmove'; }
+  // keep a group together: everyone moves at the slowest member's pace until their next solo order
+  setPace(us: Unit[]) { const p = us.length > 1 ? Math.min(...us.map(u => u.speed)) : 0; for (const u of us) u.pace = p; }
   orderStop(u: Unit) { u.order = 'idle'; u.path = []; u.target = null; u.fire = null; u.dest = null; }
 
   // ---- tick ----
@@ -95,6 +135,7 @@ export class Sim {
     for (const u of this.units) { u.px = u.x; u.py = u.y; u.pface = u.face; u.ptorso = u.torso; }
     for (const p of this.projs) { p.px = p.x; p.py = p.y; p.pz = p.z; }
     for (const u of this.units) if (u.alive) this.think(u);
+    this.separate();
     for (const p of this.projs) this.moveProj(p);
     this.projs = this.projs.filter(p => !p.done);
     if (!this.enemies.some(u => u.alive)) this.result = 'win';
@@ -105,6 +146,10 @@ export class Sim {
     const foes = this.units.filter(o => o.alive && o.team !== u.team);
     if (u.team === 'enemy') this.enemyAI(u, foes);
     if (!u.active) return;
+    if (u.parts) {
+      u.heat = Math.max(0, u.heat - u.sink * DT * (u.shutdown > 0 ? 2.5 : 1));
+      if (u.shutdown > 0) { u.shutdown -= DT; u.moving = false; for (const w of u.weapons) w.t -= DT; return; }
+    }
     if (u.target && !u.target.alive) { u.target = null; if (u.order === 'attack' && !u.fire) u.order = 'idle'; }
     if (u.fire?.b && !u.fire.b.alive) { u.fire = null; if (u.order === 'attack') u.order = 'idle'; }
     const spot = u.fire;
@@ -142,14 +187,29 @@ export class Sim {
     // fire
     for (const w of u.weapons) {
       w.t -= DT;
-      if (!tgt || w.t > 0) continue;
+      if (!tgt || w.t > 0 || w.off) continue;
+      // hold fire rather than overheat (the cap is the shutdown point)
+      if (u.parts && u.heat + w.heat > 100) continue;
       const dist = this.dist(u, tgt);
       if (dist > w.range) continue;
       if (Math.abs(angDiff(u.torso, Math.atan2(tgt.y - u.y, tgt.x - u.x))) > 0.18) continue;
       this.fire(u, w, tgt.x, tgt.y, aim); w.t = w.cd;
+      if (u.parts) u.heat += w.heat;
     }
   }
 
+  // gently push overlapping walkers apart so a squad doesn't stack on one tile
+  separate() {
+    const ms = this.units.filter(u => u.alive && u.speed > 0);
+    for (let i = 0; i < ms.length; i++) for (let j = i + 1; j < ms.length; j++) {
+      const a = ms[i], b = ms[j], dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy) || 0.01, min = 0.9;
+      if (d >= min) continue;
+      const k = (min - d) * 0.25 / d;
+      const free = (x: number, y: number) => !this.map.blocked[Math.floor(y) * this.map.w + Math.floor(x)];
+      if (free(a.x - dx * k, a.y - dy * k)) { a.x -= dx * k; a.y -= dy * k; }
+      if (free(b.x + dx * k, b.y + dy * k)) { b.x += dx * k; b.y += dy * k; }
+    }
+  }
   walk(u: Unit) {
     const wp = u.path[0];
     const dx = wp.x - u.x, dy = wp.y - u.y, d = Math.hypot(dx, dy);
@@ -159,7 +219,9 @@ export class Sim {
     // mechs turn in place before striding off; they slow down while turning
     const k = Math.max(0, Math.cos(diff)) ** 3;
     if (Math.abs(diff) < 0.9) {
-      const step = Math.min(d, u.speed * DT * k);
+      const legs = u.parts ? (u.parts.ll.hp > 0 ? 0.5 : 0) + (u.parts.rl.hp > 0 ? 0.5 : 0) : 1;
+      const spd = u.pace ? Math.min(u.speed, u.pace) : u.speed;
+      const step = Math.min(d, spd * DT * k * (0.35 + 0.65 * legs));
       u.x += Math.cos(u.face) * step; u.y += Math.sin(u.face) * step;
       // keep exact track when nearly aligned so mechs don't wobble off the path
       if (Math.abs(diff) < 0.05) { u.x = wp.x - (dx / d) * (d - step); u.y = wp.y - (dy / d) * (d - step); }
@@ -171,6 +233,7 @@ export class Sim {
     const near = foes.reduce<Unit | null>((b, f) => (!b || this.dist(u, f) < this.dist(u, b) ? f : b), null);
     if (!near) return;
     const d = this.dist(u, near);
+    if (u.kind === 'mech') { this.lanceAI(u, foes, near, d); return; }
     if (!u.active) {
       const wake = u.kind === 'turret' ? d < 9 : d < 11 || this.enemies.some(e => e.kind === 'turret' && !e.alive);
       if (wake) { u.active = true; this.events.push({ e: 'wake', u }); }
@@ -180,6 +243,36 @@ export class Sim {
       if (d > 5) { if ((u.repath -= DT) <= 0) { u.path = findPath(this.map, u.x, u.y, near.x, near.y); u.repath = 1.5; u.order = 'move'; } }
       else { u.path = []; u.order = 'idle'; }
     }
+  }
+
+  // enemy mechs: patrol until contact, then focus the weakest player mech in reach, pull back once when badly hurt
+  lanceAI(u: Unit, foes: Unit[], near: Unit, d: number) {
+    if (!u.active) {
+      if (u.patrol.length && !u.path.length) {
+        const wp = u.patrol[u.patrolI % u.patrol.length]; u.patrolI++;
+        u.path = findPath(this.map, u.x, u.y, wp.x + (u.id % 2) * 0.8, wp.y + (u.id % 2) * 0.8); u.order = 'move';
+      }
+      if (u.path.length) this.walk(u);
+      if (d < 9) this.alertLance();
+      return;
+    }
+    if (u.retreatT > 0) { u.retreatT -= DT; return; }
+    if (!u.retreated && u.hp / u.maxHp < 0.3) {
+      u.retreated = true; u.retreatT = 5;
+      const ax = u.x - near.x, ay = u.y - near.y, k = 6 / (Math.hypot(ax, ay) || 1);
+      u.target = null; u.path = findPath(this.map, u.x, u.y, u.x + ax * k, u.y + ay * k); u.order = 'move';
+      return;
+    }
+    // focus fire on the nearest badly hurt player mech, else the nearest
+    let pick: Unit | null = null;
+    // score: close and already damaged targets first, sticking with the current one unless another is clearly better
+    const score = (f: Unit) => this.dist(u, f) + 6 * (f.hp / f.maxHp) - (f === u.target ? 1.5 : 0);
+    for (const f of foes) if (this.dist(u, f) < u.maxRange + 3 && (!pick || score(f) < score(pick))) pick = f;
+    pick = pick ?? near;
+    if (u.target !== pick) this.orderAttack(u, pick);
+  }
+  alertLance() {
+    for (const e of this.enemies) if (e.alive && e.kind === 'mech' && !e.active) { e.active = true; e.path = []; this.events.push({ e: 'wake', u: e }); }
   }
 
   fire(u: Unit, w: Weapon, txx: number, tyy: number, unit: Unit | null) {
@@ -238,10 +331,31 @@ export class Sim {
 
   damage(u: Unit, n: number) {
     if (!u.alive) return;
+    if (!u.active) { u.active = true; this.events.push({ e: 'wake', u }); if (u.team === 'enemy' && u.kind === 'mech') this.alertLance(); }
+    if (u.parts) {
+      // hits land on a random location; damage past a destroyed location spills into the torso
+      const roll = Math.random(), order: Loc[] = ['t', 'la', 'ra', 'll', 'rl'], w = [0.4, 0.15, 0.15, 0.15, 0.15];
+      let acc = 0, loc: Loc = 't';
+      for (let i = 0; i < 5; i++) { acc += w[i]; if (roll < acc) { loc = order[i]; break; } }
+      let part = u.parts[loc];
+      if (part.hp <= 0) { loc = 't'; part = u.parts.t; }
+      const before = part.hp;
+      part.hp = Math.max(0, part.hp - n);
+      const spill = n - (before - part.hp);
+      if (before > 0 && part.hp === 0) {
+        this.events.push({ e: 'limb', u, loc });
+        for (const wp of u.weapons) if (wp.loc === loc) wp.off = true;
+      }
+      if (spill > 0 && loc !== 't') u.parts.t.hp = Math.max(0, u.parts.t.hp - spill);
+      u.hp = LOCS.reduce((a, l) => a + u.parts![l].hp, 0);
+      if (u.parts.t.hp <= 0) this.kill(u);
+      return;
+    }
     u.hp -= n;
-    if (!u.active) { u.active = true; this.events.push({ e: 'wake', u }); }
-    if (u.hp <= 0) { u.hp = 0; u.alive = false; u.path = []; u.moving = false; this.events.push({ e: 'death', u }); }
+    if (u.hp <= 0) this.kill(u);
   }
+  kill(u: Unit) { u.hp = 0; u.alive = false; u.path = []; u.moving = false; this.events.push({ e: 'death', u }); }
+
 
   // fuel tanks go up in a fireball that hurts anything close, including other tanks and buildings
   explode(x: number, y: number, rad: number, dmg: number) {

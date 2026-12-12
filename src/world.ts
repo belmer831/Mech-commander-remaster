@@ -18,7 +18,7 @@ export class World extends Phaser.Scene {
   sim!: Sim; views: View[] = []; blds: Bld[] = []; props: PropV[] = []; projViews = new Map<number, Phaser.GameObjects.Image>();
   ground!: Phaser.GameObjects.Graphics; top!: Phaser.GameObjects.Graphics; fx!: Phaser.GameObjects.Graphics;
   acc = 0; speed = 1; paused = false; alpha = 0; zoom = 1;
-  sel: Unit | null = null; beams: { x1: number; y1: number; x2: number; y2: number; t: number; c: number }[] = [];
+  selected: Unit[] = []; beams: { x1: number; y1: number; x2: number; y2: number; t: number; c: number }[] = [];
   markers: { x: number; y: number; t: number; c: number }[] = [];
   // gesture state
   g: Gesture = 'none'; downAt = { x: 0, y: 0 }; downT = 0; startScroll = { x: 0, y: 0 };
@@ -61,19 +61,20 @@ export class World extends Phaser.Scene {
       const highKey = u.kind === 'mech' ? `torso_${team}_0` : u.kind === 'tank' ? 'tturret_0' : 'tgun_0';
       const low = this.add.image(0, 0, lowKey).setOrigin(SPR_CX / SPR, SPR_CY / SPR);
       const high = this.add.image(0, 0, highKey).setOrigin(SPR_CX / SPR, SPR_CY / SPR);
+      const k = this.scaleOf(u); low.setScale(k); high.setScale(k); shadow.setScale(shadow.scaleX * k);
       this.views.push({ u, shadow, low, high, smokeT: 0 });
     }
     this.ground = this.add.graphics().setDepth(-60);
     this.fx = this.add.graphics().setDepth(1e5);
     this.top = this.add.graphics().setDepth(2e5);
-    this.sel = this.sim.player[0];
+    this.selected = this.sim.player.slice();
 
     // camera
     const cam = this.cameras.main;
     cam.setBackgroundColor('#1a1d1a');
     cam.setBounds(-200, -100, MAP_PX_W + 400, MAP_PX_H + 200);
     this.setZoom(1);
-    const p = toScreen(this.sel.x + 3, this.sel.y);
+    const p = toScreen(this.sim.player[0].x + 3, this.sim.player[0].y);
     cam.centerOn(p.x, p.y);
 
     // input
@@ -142,7 +143,7 @@ export class World extends Phaser.Scene {
     if (this.g === 'pending' && moved > MOVE_PX) {
       // dragging that starts on the selected mech draws a path; anywhere else pans
       const hit = this.unitAt(this.downAt.x, this.downAt.y);
-      this.g = hit && hit === this.sel && hit.alive ? 'path' : 'pan';
+      this.g = hit && this.selected.includes(hit) && hit.alive ? 'path' : 'pan';
     }
     if (this.g === 'pan') {
       cam.setScroll(this.startScroll.x - (p.x - this.downAt.x) / (this.zoom * DPR), this.startScroll.y - (p.y - this.downAt.y) / (this.zoom * DPR));
@@ -162,10 +163,10 @@ export class World extends Phaser.Scene {
       return;
     }
     if (this.g === 'pending') this.tap(p.x, p.y);
-    else if (this.g === 'path' && this.sel && this.drawn.length) {
+    else if (this.g === 'path' && this.live().length && this.drawn.length) {
       const pts = this.drawn.filter((_, i) => i % 2 === 1 || i === this.drawn.length - 1);
       const end = pts.pop()!;
-      this.sim.orderMove(this.sel, end.x, end.y, pts);
+      this.groupMove(end.x, end.y, pts);
       this.mark(end.x, end.y, 0x8fe388);
     }
     this.g = 'none'; this.drawn = [];
@@ -197,10 +198,10 @@ export class World extends Phaser.Scene {
   }
   tap(sx: number, sy: number) {
     const u = this.unitAt(sx, sy);
-    if (u && u.team === 'player' && u.alive) { this.sel = u; return; }
-    if (!this.sel || !this.sel.alive) return;
+    if (u && u.team === 'player' && u.alive) { this.selected = [u]; return; }
+    const sel = this.live(); if (!sel.length) return;
     const mode = this.ui.mode; this.ui.mode = 'move';
-    if (u && u.team === 'enemy') { this.sim.orderAttack(this.sel, u); u.active = true; return; }
+    if (u && u.team === 'enemy') { for (const m of sel) this.sim.orderAttack(m, u); this.sim.setPace(sel); u.active = true; this.mark(u.x, u.y, 0xff5a36); return; }
     if (mode === 'fire') {
       const bl = this.buildingAtScreen(sx, sy);
       this.command('fire', bl ? { x: bl.b.x + 0.5, y: bl.b.y + 0.5 } : this.pickWorld(sx, sy));
@@ -208,18 +209,31 @@ export class World extends Phaser.Scene {
     }
     const w = this.pickWorld(sx, sy);
     if (mode === 'attackmove') { this.command('attackmove', w); return; }
-    this.sim.orderMove(this.sel, w.x, w.y);
-    if (this.sel.dest) this.mark(this.sel.dest.x, this.sel.dest.y, 0x8fe388);
+    this.groupMove(w.x, w.y);
+    this.mark(w.x, w.y, 0x8fe388);
   }
   command(kind: 'attackmove' | 'stop' | 'move' | 'fire', w: { x: number; y: number }) {
-    if (!this.sel || !this.sel.alive) return;
-    if (kind === 'stop') this.sim.orderStop(this.sel);
-    else if (kind === 'fire') { this.sim.orderFire(this.sel, w.x, w.y); this.mark(w.x, w.y, 0xff5a36); }
-    else if (kind === 'move') { this.sim.orderMove(this.sel, w.x, w.y); if (this.sel.dest) this.mark(this.sel.dest.x, this.sel.dest.y, 0x8fe388); }
-    else { this.sim.orderAttackMove(this.sel, w.x, w.y); if (this.sel.dest) this.mark(this.sel.dest.x, this.sel.dest.y, 0xff7a4a); }
+    const sel = this.live(); if (!sel.length) return;
+    if (kind === 'stop') for (const m of sel) this.sim.orderStop(m);
+    else if (kind === 'fire') { for (const m of sel) this.sim.orderFire(m, w.x, w.y); this.mark(w.x, w.y, 0xff5a36); }
+    else if (kind === 'move') { this.groupMove(w.x, w.y); this.mark(w.x, w.y, 0x8fe388); }
+    else { this.groupMove(w.x, w.y, [], true); this.mark(w.x, w.y, 0xff7a4a); }
   }
   mark(x: number, y: number, c: number) { this.markers.push({ x, y, t: 0.9, c }); }
-  centerOnSel() { if (!this.sel) return; const s = toScreen(this.sel.x, this.sel.y); this.cameras.main.pan(s.x, s.y, 250, 'Sine.easeOut'); }
+  live() { return this.selected.filter(u => u.alive); }
+  scaleOf(u: Unit) { return u.cls === 'Light' ? 0.85 : u.cls === 'Heavy' ? 1.18 : 1; }
+  // squad moves keep a loose wedge around the tapped point
+  groupMove(x: number, y: number, via: { x: number; y: number }[] = [], attack = false) {
+    const sel = this.live(), offs = [[0, 0], [-1.2, 1.2], [1.2, -1.2], [1.3, 1.3]];
+    sel.forEach((m, i) => {
+      const o = sel.length > 1 ? offs[i % offs.length] : [0, 0];
+      const f = this.sim.freeSpot(x + o[0], y + o[1]) ?? { x: Math.floor(x), y: Math.floor(y) };
+      const tx = i === 0 || sel.length === 1 ? x : f.x + 0.5, ty = i === 0 || sel.length === 1 ? y : f.y + 0.5;
+      if (attack) this.sim.orderAttackMove(m, tx, ty); else this.sim.orderMove(m, tx, ty, via);
+    });
+    this.sim.setPace(sel);
+  }
+  centerOnSel() { const u = this.live()[0]; if (!u) return; const s = toScreen(u.x, u.y); this.cameras.main.pan(s.x, s.y, 250, 'Sine.easeOut'); }
 
   // ---------- loop ----------
   update(_t: number, dms: number) {
@@ -249,7 +263,10 @@ export class World extends Phaser.Scene {
         this.flash(s.x, s.y - 14, 0xffb050, 3); this.flash(s.x + 10, s.y - 6, 0xff7030, 2);
         this.puffs(s.x, s.y - 10, 8, 0x4a4540);
         this.cameras.main.shake(220, 0.006);
-        if (this.sel === ev.u) this.sel = this.sim.player.find(u => u.alive) ?? null;
+        if (this.selected.includes(ev.u)) { this.selected = this.selected.filter(q => q !== ev.u); if (!this.selected.length) this.selected = this.sim.player.filter(q => q.alive); }
+      } else if (ev.e === 'limb') {
+        const s = toScreen(ev.u.x, ev.u.y);
+        this.flash(s.x, s.y - 30, 0xffb050, 1.6); this.sparks(s.x, s.y - 30, 0xffd07a, 10); this.puffs(s.x, s.y - 20, 3, 0x4a4540);
       } else if (ev.e === 'bhit') {
         const bl = this.blds.find(q => q.b === ev.b);
         if (bl) { const f = ev.b.hp / ev.b.maxHp, c = Math.round(150 + 105 * f); bl.img.setTint(Phaser.Display.Color.GetColor(c, c, c)); }
@@ -369,10 +386,9 @@ export class World extends Phaser.Scene {
 
     // ground overlays: selection, path, markers
     const gg = this.ground; gg.clear();
-    if (this.sel && this.sel.alive) {
-      const u = this.sel, s = toScreen(u.px + (u.x - u.px) * a, u.py + (u.y - u.py) * a);
-      gg.lineStyle(2, 0x8fe388, 0.9); gg.strokeEllipse(s.x, s.y, 72, 34);
-      // path dots
+    for (const u of this.live()) {
+      const s = toScreen(u.px + (u.x - u.px) * a, u.py + (u.y - u.py) * a);
+      gg.lineStyle(2, 0x8fe388, 0.9); gg.strokeEllipse(s.x, s.y, 72 * this.scaleOf(u), 34 * this.scaleOf(u));
       let prev = { x: u.x, y: u.y };
       gg.fillStyle(u.order === 'attackmove' ? 0xff7a4a : 0x8fe388, 0.8);
       for (const wp of u.path) {
@@ -388,9 +404,9 @@ export class World extends Phaser.Scene {
     }
     this.markers = this.markers.filter(m => m.t > 0);
     // drawn path preview
-    if (this.g === 'path' && this.drawn.length && this.sel) {
+    if (this.g === 'path' && this.drawn.length && this.live().length) {
       gg.lineStyle(3, 0x8fe388, 0.8); gg.beginPath();
-      const s0 = toScreen(this.sel.x, this.sel.y); gg.moveTo(s0.x, s0.y);
+      const s0 = toScreen(this.live()[0].x, this.live()[0].y); gg.moveTo(s0.x, s0.y);
       for (const d of this.drawn) { const q = toScreen(d.x, d.y); gg.lineTo(q.x, q.y); }
       gg.strokePath();
     }
@@ -416,8 +432,7 @@ export class World extends Phaser.Scene {
       const f = u.hp / u.maxHp;
       tg.fillStyle(u.team === 'player' ? (f > 0.35 ? 0x8fe388 : 0xffc24a) : 0xff5a36); tg.fillRect(s.x - w / 2, y, w * f, 3);
     }
-    const ff = this.sel?.alive ? this.sel.fire : null;
-    if (ff) {
+    for (const ff of new Set(this.live().map(m => m.fire).filter(Boolean) as NonNullable<Unit['fire']>[])) {
       const s = toScreen(ff.x, ff.y), yy = s.y - (ff.b ? 24 : 0);
       tg.lineStyle(2, 0xff5a36, 1); tg.strokeCircle(s.x, yy, 14);
       tg.lineBetween(s.x - 22, yy, s.x - 8, yy); tg.lineBetween(s.x + 8, yy, s.x + 22, yy);
@@ -427,8 +442,8 @@ export class World extends Phaser.Scene {
         if (bl) { const f = ff.b.hp / ff.b.maxHp, by = bl.top - 8; tg.fillStyle(0x000000, 0.6); tg.fillRect(bl.x - 21, by - 1, 42, 5); tg.fillStyle(0xffc24a); tg.fillRect(bl.x - 20, by, 40 * f, 3); }
       }
     }
-    const aim = this.sel?.alive ? (this.sel.target ?? this.sel.aim) : null;
-    if (aim && aim.alive) {
+    for (const aim of new Set(this.live().map(m => m.target ?? m.aim))) {
+      if (!aim || !aim.alive) continue;
       const s = toScreen(aim.x, aim.y), r = 30, yy = s.y - 26, k = 7;
       tg.lineStyle(2, 0xff5a36, 1);
       for (const [sx, sy] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
