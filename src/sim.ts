@@ -65,7 +65,10 @@ export type ChassisName = keyof typeof CHASSIS;
 export class Sim {
   units: Unit[] = []; projs: Proj[] = []; events: Ev[] = [];
   time = 0; nid = 1; result: null | 'win' | 'lose' = null;
+  // fog of war for the player's side, and which player units the enemy can currently see
+  vis!: Uint8Array; explored!: Uint8Array; visVersion = 0; enemySees = new Set<Unit>(); tick = 0;
   constructor(public map: GameMap) {
+    this.vis = new Uint8Array(map.w * map.h); this.explored = new Uint8Array(map.w * map.h);
     const p = map.playerStart;
     this.mech('Warden', 'player', p.x, p.y);
     this.mech('Kestrel', 'player', p.x + 1.4, p.y - 1.3);
@@ -132,6 +135,7 @@ export class Sim {
   step() {
     if (this.result) return;
     this.time += DT;
+    if (this.tick++ % 4 === 0) this.updateVision();
     for (const u of this.units) { u.px = u.x; u.py = u.y; u.pface = u.face; u.ptorso = u.torso; }
     for (const p of this.projs) { p.px = p.x; p.py = p.y; p.pz = p.z; }
     for (const u of this.units) if (u.alive) this.think(u);
@@ -157,7 +161,7 @@ export class Sim {
     let aim = u.target;
     if (!aim && !spot) {
       let best = u.maxRange + 0.01;
-      for (const f of foes) { const d = this.dist(u, f); if (d < best) { best = d; aim = f; } }
+      for (const f of foes) { const d = this.dist(u, f); if (d < best && this.canTarget(u, f)) { best = d; aim = f; } }
     }
     u.aim = aim;
     // movement
@@ -165,7 +169,8 @@ export class Sim {
       const goal = u.target ?? spot;
       if (u.order === 'attack' && goal) {
         const d = this.dist(u, goal);
-        if (d > u.engage) { if ((u.repath -= DT) <= 0) { u.path = findPath(this.map, u.x, u.y, goal.x, goal.y); u.repath = 1; } }
+        const blind = u.target ? !this.canTarget(u, u.target, true) : false;
+        if (d > u.engage || blind) { if ((u.repath -= DT) <= 0) { u.path = findPath(this.map, u.x, u.y, goal.x, goal.y); u.repath = 1; } }
         else u.path = [];
       }
       const hold = u.order === 'attackmove' && aim && this.dist(u, aim) <= u.engage;
@@ -193,11 +198,66 @@ export class Sim {
       const dist = this.dist(u, tgt);
       if (dist > w.range) continue;
       if (Math.abs(angDiff(u.torso, Math.atan2(tgt.y - u.y, tgt.x - u.x))) > 0.18) continue;
+      // direct fire needs its own line of sight; missiles arc over cover onto anything the team can see
+      if (aim && (w.kind === 'missile' ? !this.teamSees(u.team, aim) : !this.los(u.x, u.y, aim.x, aim.y))) continue;
       this.fire(u, w, tgt.x, tgt.y, aim); w.t = w.cd;
       if (u.parts) u.heat += w.heat;
     }
   }
 
+  // ---- sight, fog of war and cover ----
+  solid(x: number, y: number) { return x < 0 || y < 0 || x >= this.map.w || y >= this.map.h || this.map.blocked[y * this.map.w + x] === 1; }
+  // clear line between two points: buildings and rocks block it, ignoring the tiles at either end
+  los(ax: number, ay: number, bx: number, by: number) {
+    const d = Math.hypot(bx - ax, by - ay), n = Math.ceil(d / 0.25);
+    const sx = Math.floor(ax), sy = Math.floor(ay), ex = Math.floor(bx), ey = Math.floor(by);
+    for (let i = 1; i < n; i++) {
+      const x = Math.floor(ax + (bx - ax) * i / n), y = Math.floor(ay + (by - ay) * i / n);
+      if ((x === sx && y === sy) || (x === ex && y === ey)) continue;
+      if (this.solid(x, y)) return false;
+    }
+    return true;
+  }
+  sight(u: Unit) { return u.cls === 'Light' ? 10 : u.kind === 'tank' ? 7 : 8.5; }
+  teamSees(team: Team, f: Unit) {
+    if (team === 'player') return this.vis[Math.floor(f.y) * this.map.w + Math.floor(f.x)] === 1;
+    return this.enemySees.has(f);
+  }
+  canTarget(u: Unit, f: Unit, strict = false) {
+    if (this.los(u.x, u.y, f.x, f.y)) return true;
+    return !strict && u.weapons.some(w => w.kind === 'missile' && !w.off) && this.teamSees(u.team, f);
+  }
+  // a building or rock right beside the target, on the shooter's side, gives cover
+  coverFrom(t: Unit, sx: number, sy: number) {
+    const d = Math.hypot(sx - t.x, sy - t.y) || 1;
+    const cx = Math.floor(t.x + (sx - t.x) / d * 0.8), cy = Math.floor(t.y + (sy - t.y) / d * 0.8);
+    if ((cx !== Math.floor(t.x) || cy !== Math.floor(t.y)) && this.solid(cx, cy)) return { x: cx, y: cy };
+    return null;
+  }
+  inCover(u: Unit) {
+    let near: Unit | null = null, nd = 99;
+    for (const f of this.units) if (f.alive && f.team !== u.team && f.active) { const d = this.dist(u, f); if (d < nd) { nd = d; near = f; } }
+    return near && nd < 12 ? !!this.coverFrom(u, near.x, near.y) : false;
+  }
+  updateVision() {
+    const { w, h } = this.map, vis = this.vis;
+    vis.fill(0);
+    for (const u of this.player) {
+      if (!u.alive) continue;
+      const r = this.sight(u), x0 = Math.max(0, Math.floor(u.x - r)), x1 = Math.min(w - 1, Math.floor(u.x + r));
+      const y0 = Math.max(0, Math.floor(u.y - r)), y1 = Math.min(h - 1, Math.floor(u.y + r));
+      for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+        if (vis[y * w + x] || Math.hypot(x + 0.5 - u.x, y + 0.5 - u.y) > r) continue;
+        if (this.los(u.x, u.y, x + 0.5, y + 0.5)) { vis[y * w + x] = 1; this.explored[y * w + x] = 1; }
+      }
+    }
+    this.enemySees.clear();
+    for (const e of this.enemies) {
+      if (!e.alive) continue;
+      for (const p of this.player) if (p.alive && this.dist(e, p) <= this.sight(e) + 1 && this.los(e.x, e.y, p.x, p.y)) this.enemySees.add(p);
+    }
+    this.visVersion++;
+  }
   // gently push overlapping walkers apart so a squad doesn't stack on one tile
   separate() {
     const ms = this.units.filter(u => u.alive && u.speed > 0);
@@ -235,7 +295,7 @@ export class Sim {
     const d = this.dist(u, near);
     if (u.kind === 'mech') { this.lanceAI(u, foes, near, d); return; }
     if (!u.active) {
-      const wake = u.kind === 'turret' ? d < 9 : d < 11 || this.enemies.some(e => e.kind === 'turret' && !e.alive);
+      const wake = u.kind === 'turret' ? d < 9 && this.los(u.x, u.y, near.x, near.y) : d < 11 || this.enemies.some(e => e.kind === 'turret' && !e.alive);
       if (wake) { u.active = true; this.events.push({ e: 'wake', u }); }
       return;
     }
@@ -253,7 +313,7 @@ export class Sim {
         u.path = findPath(this.map, u.x, u.y, wp.x + (u.id % 2) * 0.8, wp.y + (u.id % 2) * 0.8); u.order = 'move';
       }
       if (u.path.length) this.walk(u);
-      if (d < 9) this.alertLance();
+      if (d < 9 && this.los(u.x, u.y, near.x, near.y)) this.alertLance();
       return;
     }
     if (u.retreatT > 0) { u.retreatT -= DT; return; }
@@ -267,7 +327,7 @@ export class Sim {
     let pick: Unit | null = null;
     // score: close and already damaged targets first, sticking with the current one unless another is clearly better
     const score = (f: Unit) => this.dist(u, f) + 6 * (f.hp / f.maxHp) - (f === u.target ? 1.5 : 0);
-    for (const f of foes) if (this.dist(u, f) < u.maxRange + 3 && (!pick || score(f) < score(pick))) pick = f;
+    for (const f of foes) if (this.dist(u, f) < u.maxRange + 3 && this.enemySees.has(f) && (!pick || score(f) < score(pick))) pick = f;
     pick = pick ?? near;
     if (u.target !== pick) this.orderAttack(u, pick);
   }
@@ -280,8 +340,10 @@ export class Sim {
     const t = { x: txx, y: tyy };
     const d = this.dist(u, t);
     if (w.kind === 'energy') {
-      const hit = Math.random() < 0.9;
-      const ex = hit ? t.x : t.x + (Math.random() - 0.5) * 1.6, ey = hit ? t.y : t.y + (Math.random() - 0.5) * 1.6;
+      const cov = unit ? this.coverFrom(unit, u.x, u.y) : null;
+      const hit = Math.random() < (cov ? 0.5 : 0.9);
+      let ex = hit ? t.x : t.x + (Math.random() - 0.5) * 1.6, ey = hit ? t.y : t.y + (Math.random() - 0.5) * 1.6;
+      if (!hit && cov) { ex = cov.x + 0.5; ey = cov.y + 0.5; }
       this.events.push({ e: 'beam', x1: u.x, y1: u.y, x2: ex, y2: ey, hit, team: u.team });
       if (hit && unit) this.damage(unit, w.dmg);
       else this.hitBuilding(ex, ey, w.dmg);
@@ -289,7 +351,10 @@ export class Sim {
     }
     for (let i = 0; i < w.shots; i++) {
       const spread = w.kind === 'missile' ? 0.9 : 0.55 * (d / w.range);
-      const tx = t.x + (Math.random() - 0.5) * spread, ty = t.y + (Math.random() - 0.5) * spread;
+      let tx = t.x + (Math.random() - 0.5) * spread, ty = t.y + (Math.random() - 0.5) * spread;
+      // shells at a target in cover often smack into the cover instead
+      const cov = unit && w.kind !== 'missile' ? this.coverFrom(unit, u.x, u.y) : null;
+      if (cov && Math.random() < 0.45) { tx = cov.x + 0.5; ty = cov.y + 0.5; }
       const speed = w.kind === 'missile' ? 7 : 15;
       this.projs.push({
         id: this.nid++, kind: w.kind, team: u.team, x: u.x, y: u.y, px: u.x, py: u.y, z: 0, pz: 0,

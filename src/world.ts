@@ -16,7 +16,7 @@ type Gesture = 'none' | 'pending' | 'pan' | 'pinch' | 'path';
 
 export class World extends Phaser.Scene {
   sim!: Sim; views: View[] = []; blds: Bld[] = []; props: PropV[] = []; projViews = new Map<number, Phaser.GameObjects.Image>();
-  ground!: Phaser.GameObjects.Graphics; top!: Phaser.GameObjects.Graphics; fx!: Phaser.GameObjects.Graphics;
+  ground!: Phaser.GameObjects.Graphics; fog!: Phaser.GameObjects.Graphics; fogRT!: Phaser.GameObjects.RenderTexture; fogV = -1; rocks: { img: Phaser.GameObjects.Image; x: number; y: number }[] = []; top!: Phaser.GameObjects.Graphics; fx!: Phaser.GameObjects.Graphics;
   acc = 0; speed = 1; paused = false; alpha = 0; zoom = 1;
   selected: Unit[] = []; beams: { x1: number; y1: number; x2: number; y2: number; t: number; c: number }[] = [];
   markers: { x: number; y: number; t: number; c: number }[] = [];
@@ -40,7 +40,7 @@ export class World extends Phaser.Scene {
     }
     const edge = this.add.graphics().setDepth(-99);
     edge.lineStyle(2, 0x000000, 0.4); edge.strokePoints([toScreen(0, 0), toScreen(map.w, 0), toScreen(map.w, map.h), toScreen(0, map.h)], true, true);
-    map.rocks.forEach(r => { const s = toScreen(r.x + 0.5, r.y + 0.5); this.add.image(s.x, s.y + 12, 'rock').setOrigin(0.5, 46 / 56).setDepth(s.y); });
+    this.rocks = map.rocks.map(r => { const s = toScreen(r.x + 0.5, r.y + 0.5); return { img: this.add.image(s.x, s.y + 12, 'rock').setOrigin(0.5, 46 / 56).setDepth(s.y), x: r.x, y: r.y }; });
     this.blds = map.buildings.map((b, i) => {
       const cen = toScreen(b.x + 0.5, b.y + 0.5), bot = toScreen(b.x + 1, b.y + 1);
       const img = this.add.image(cen.x, bot.y, buildingKey(this, b.h, i)).setOrigin(0.5, 1).setDepth(cen.y);
@@ -65,6 +65,7 @@ export class World extends Phaser.Scene {
       this.views.push({ u, shadow, low, high, smokeT: 0 });
     }
     this.ground = this.add.graphics().setDepth(-60);
+    this.fog = this.make.graphics({}, false); this.fogRT = this.add.renderTexture(0, 0, MAP_PX_W, MAP_PX_H).setOrigin(0).setDepth(-40); this.fogV = -1;
     this.fx = this.add.graphics().setDepth(1e5);
     this.top = this.add.graphics().setDepth(2e5);
     this.selected = this.sim.player.slice();
@@ -190,7 +191,7 @@ export class World extends Phaser.Scene {
     const w = this.toWorldPx(sx, sy), r = 34 / this.zoom;
     let best: Unit | null = null, bd = r;
     for (const u of this.sim.units) {
-      if (!u.alive && u.team === 'enemy') continue;
+      if (u.team === 'enemy' && (!u.alive || !this.seen(u))) continue;
       const s = toScreen(u.x, u.y), d = Math.hypot(s.x - w.x, s.y - 26 - w.y);
       if (d < bd) { bd = d; best = u; }
     }
@@ -269,7 +270,7 @@ export class World extends Phaser.Scene {
         this.flash(s.x, s.y - 30, 0xffb050, 1.6); this.sparks(s.x, s.y - 30, 0xffd07a, 10); this.puffs(s.x, s.y - 20, 3, 0x4a4540);
       } else if (ev.e === 'bhit') {
         const bl = this.blds.find(q => q.b === ev.b);
-        if (bl) { const f = ev.b.hp / ev.b.maxHp, c = Math.round(150 + 105 * f); bl.img.setTint(Phaser.Display.Color.GetColor(c, c, c)); }
+        if (bl) this.tintBld(bl);
       } else if (ev.e === 'collapse') {
         const bl = this.blds.find(q => q.b === ev.b);
         if (bl) {
@@ -308,6 +309,31 @@ export class World extends Phaser.Scene {
       else { const dir = Math.random() < 0.5 ? -1 : 1; this.tweens.add({ targets: img, angle: 82 * dir, duration: 380, ease: 'Quad.easeIn', onComplete: () => { img.setTint(0x6a6058); this.puffs(img.x + dir * 18, img.y, 2, 0x8a8174); } }); }
     }
   }
+  // ---------- fog of war ----------
+  seen(u: Unit) { return u.team === 'player' || this.sim.teamSees('player', u); }
+  tileState(x: number, y: number) { const i = Math.floor(y) * this.sim.map.w + Math.floor(x); return this.sim.vis[i] ? 2 : this.sim.explored[i] ? 1 : 0; }
+  tintBld(bl: Bld) {
+    const b = bl.b, st = Math.max(...[[0, 0], [b.w - 1, 0], [0, b.d - 1], [b.w - 1, b.d - 1]].map(([dx, dy]) => this.tileState(b.x + dx, b.y + dy)));
+    const f = (0.6 + 0.4 * b.hp / b.maxHp) * (st === 2 ? 1 : st === 1 ? 0.62 : 0.3), c = Math.round(255 * f);
+    bl.img.setTint(Phaser.Display.Color.GetColor(c, c, Math.min(255, c + 10)));
+  }
+  drawFog() {
+    const { w, h } = this.sim.map, fg = this.fog; fg.clear();
+    // one parallelogram per run of same-state tiles along x, baked into a texture so frames don't redraw it
+    for (let y = 0; y < h; y++) for (let x = 0; x < w;) {
+      const st = this.tileState(x, y); let e = x + 1;
+      while (e < w && this.tileState(e, y) === st) e++;
+      if (st !== 2) {
+        fg.fillStyle(0x05070a, st === 1 ? 0.42 : 0.82);
+        const a = toScreen(x, y), b = toScreen(e, y), c = toScreen(e, y + 1), d = toScreen(x, y + 1);
+        fg.fillPoints([{ x: a.x, y: a.y - 0.5 }, { x: b.x + 0.5, y: b.y }, { x: c.x, y: c.y + 0.5 }, { x: d.x - 0.5, y: d.y }], true);
+      }
+      x = e;
+    }
+    this.fogRT.clear(); this.fogRT.draw(fg);
+    for (const bl of this.blds) this.tintBld(bl);
+    for (const r of this.rocks) { const st = this.tileState(r.x, r.y); r.img.setTint(st === 2 ? 0xffffff : st === 1 ? 0x9a9a9a : 0x4a4a4a); }
+  }
   muzzle(u: Unit) {
     const s = toScreen(u.x + Math.cos(u.torso) * 0.35, u.y + Math.sin(u.torso) * 0.35);
     return { x: s.x, y: s.y - (u.kind === 'mech' ? 44 : u.kind === 'tank' ? 19 : 26) };
@@ -332,8 +358,15 @@ export class World extends Phaser.Scene {
   render(dt: number) {
     const a = this.alpha;
     const sec = this.paused ? 0 : dt * this.speed;
+    if (this.fogV !== this.sim.visVersion) { this.fogV = this.sim.visVersion; this.drawFog(); }
     for (const v of this.views) {
       const u = v.u;
+      if (u.team === 'enemy') {
+        // live enemies show only while seen; wrecks stay once their tile has been explored
+        const show = u.alive ? this.seen(u) : this.tileState(u.x, u.y) > 0;
+        v.low.setVisible(show); v.high.setVisible(show); v.shadow.setVisible(show);
+        if (!show) continue;
+      }
       const x = u.px + (u.x - u.px) * a, y = u.py + (u.y - u.py) * a;
       const s = toScreen(x, y);
       const face = lerpAng(u.pface, u.face, a), torso = lerpAng(u.ptorso, u.torso, a);
@@ -425,12 +458,18 @@ export class World extends Phaser.Scene {
     const tg = this.top; tg.clear();
     for (const v of this.views) {
       const u = v.u; if (!u.alive) continue;
-      if (u.team === 'enemy' && !u.active && u.hp === u.maxHp) continue;
+      if (u.team === 'enemy' && ((!u.active && u.hp === u.maxHp) || !this.seen(u))) continue;
       const s = toScreen(u.px + (u.x - u.px) * a, u.py + (u.y - u.py) * a);
       const w = 40, y = s.y - (u.kind === 'mech' ? 84 : 58);
       tg.fillStyle(0x000000, 0.6); tg.fillRect(s.x - w / 2 - 1, y - 1, w + 2, 5);
       const f = u.hp / u.maxHp;
       tg.fillStyle(u.team === 'player' ? (f > 0.35 ? 0x8fe388 : 0xffc24a) : 0xff5a36); tg.fillRect(s.x - w / 2, y, w * f, 3);
+      if (u.kind === 'mech' && this.sim.inCover(u)) {
+        // small shield: this unit is behind cover from its nearest threat
+        const px = s.x + w / 2 + 7, py = y + 1;
+        tg.fillStyle(0x000000, 0.6); tg.fillRect(px - 5, py - 5, 10, 11);
+        tg.fillStyle(0x9fd8ff); tg.fillTriangle(px - 4, py - 4, px + 4, py - 4, px, py + 5); tg.fillRect(px - 4, py - 4, 8, 4);
+      }
     }
     for (const ff of new Set(this.live().map(m => m.fire).filter(Boolean) as NonNullable<Unit['fire']>[])) {
       const s = toScreen(ff.x, ff.y), yy = s.y - (ff.b ? 24 : 0);
@@ -443,7 +482,7 @@ export class World extends Phaser.Scene {
       }
     }
     for (const aim of new Set(this.live().map(m => m.target ?? m.aim))) {
-      if (!aim || !aim.alive) continue;
+      if (!aim || !aim.alive || !this.seen(aim)) continue;
       const s = toScreen(aim.x, aim.y), r = 30, yy = s.y - 26, k = 7;
       tg.lineStyle(2, 0xff5a36, 1);
       for (const [sx, sy] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
