@@ -40,6 +40,8 @@ export class UI extends Phaser.Scene {
   btns: Btn[] = []; downBtn: string | null = null;
   texts: Record<string, Phaser.GameObjects.Text> = {};
   mode: 'move' | 'attackmove' | 'fire' | 'ability' = 'move'; abUnit: Unit | null = null;
+  // ability aiming: the current aim point in tiles, and whether it is a drag out of the card
+  aim: { x: number; y: number } | null = null; dragCast = false; downAt = { x: 0, y: 0 };
   toastT = 0; objLines: number[] = []; fpsOn = true; hintT = 9; W = 0; H = 0; cw = 112; narrow = false;
   constructor() { super('ui'); }
   get world() { return this.scene.get('world') as World; }
@@ -56,7 +58,7 @@ export class UI extends Phaser.Scene {
     for (let i = 0; i < 3; i++) { t(`cn${i}`, 13); t(`cc${i}`, 11, '#9ba5af'); }
     t('all', 14).setOrigin(0.5);
     t('pause', 15, '#140804').setOrigin(0.5); t('slow', 13).setOrigin(0.5);
-    t('banner', 16).setOrigin(0.5); t('end', 34).setOrigin(0.5); t('again', 17, '#140804').setOrigin(0.5);
+    t('banner', 16, '#e9ecef', 'center').setOrigin(0.5); t('end', 34).setOrigin(0.5); t('again', 17, '#140804').setOrigin(0.5);
     t('hint', 14, '#e9ecef', 'center').setOrigin(0.5);
     
     this.texts.hint.setText('Tap a card or mech to select, or All for the squad. Tap ground to move, an enemy to attack.\nDrag to draw a path. Card corner chips are abilities. Tap an objective (top left) to look at it.');
@@ -66,8 +68,23 @@ export class UI extends Phaser.Scene {
     this.layout();
     this.scale.on('resize', this.layout, this);
     this.events.once('shutdown', () => this.scale.off('resize', this.layout, this));
-    this.input.on('pointerdown', (p: Phaser.Input.Pointer) => { this.downBtn = this.btnAt(p.x / DPR, p.y / DPR)?.id ?? null; });
+    this.input.on('pointerdown', (p: Phaser.Input.Pointer) => { this.downBtn = this.btnAt(p.x / DPR, p.y / DPR)?.id ?? null; this.downAt = { x: p.x, y: p.y }; this.dragCast = false; });
+    // drag out of an ability chip onto the map: the preview follows the finger, release to use, back onto the cards to cancel
+    this.input.on('pointermove', (p: Phaser.Input.Pointer) => {
+      if (!p.isDown || !this.downBtn?.startsWith('ab')) return;
+      if (!this.dragCast && Math.hypot(p.x - this.downAt.x, p.y - this.downAt.y) / DPR > 12) {
+        const u = this.world.sim.player[+this.downBtn.slice(2)];
+        if (u?.ability && ABILITY[u.ability].target && this.world.sim.canUse(u)) { this.dragCast = true; this.mode = 'ability'; this.abUnit = u; if (!this.world.selected.includes(u)) this.world.selected = [u]; }
+      }
+      if (this.dragCast) this.aim = this.isOver(p.x / DPR, p.y / DPR) ? null : this.world.aimPoint(p);
+    });
     this.input.on('pointerup', (p: Phaser.Input.Pointer) => {
+      if (this.dragCast) {
+        this.dragCast = false; this.downBtn = null;
+        const u = this.abUnit, a = this.aim; this.mode = 'move'; this.abUnit = null; this.aim = null;
+        if (u && a && !this.isOver(p.x / DPR, p.y / DPR)) this.world.castAt(u, a.x, a.y);
+        return;
+      }
       const b = this.btnAt(p.x / DPR, p.y / DPR);
       if (b && b.id === this.downBtn) b.on();
       this.downBtn = null;
@@ -130,8 +147,8 @@ export class UI extends Phaser.Scene {
     if (!u || !u.alive || !u.ability) return;
     if (this.mode === 'ability' && this.abUnit === u) { this.mode = 'move'; this.abUnit = null; return; }
     if (!w.sim.canUse(u)) return;
-    if (!ABILITY[u.ability].target) { w.sim.useAbility(u); return; }
-    this.mode = 'ability'; this.abUnit = u;
+    if (!ABILITY[u.ability].target) { if (w.sim.useAbility(u)) this.toast(`${ABILITY[u.ability].name}: ${ABILITY[u.ability].desc}`); return; }
+    this.mode = 'ability'; this.abUnit = u; this.aim = null;
     if (!w.selected.includes(u)) w.selected = [u];
   }
   cmd(c: Cmd) {
@@ -178,7 +195,7 @@ export class UI extends Phaser.Scene {
       const lab = T[`pin${i}`], show = !end && o.active && !o.done;
       lab.setVisible(show); if (!show) return;
       const s0 = toScreen(o.x, o.y), sx = (s0.x - wv.x) * cam.zoom / DPR, sy = (s0.y - 60 - wv.y) * cam.zoom / DPR;
-      const minY = sx < ox + objW + 24 ? oy + oh + 20 : (T.banner.visible ? 100 : 30) + SAFE.t, maxY = this.H - 110, minX = 22, maxX = this.W - 22;
+      const minY = sx < ox + objW + 24 ? oy + oh + 20 : (T.banner.visible ? 100 : 30) + SAFE.t, maxY = this.H - (this.narrow ? 270 : 110), minX = 22, maxX = this.W - 22;
       let px = Phaser.Math.Clamp(sx, minX, maxX), py = Phaser.Math.Clamp(sy, minY, maxY);
       const off = px !== sx || py !== sy;
       // pins stacked on the same stretch of edge slide apart
@@ -193,10 +210,14 @@ export class UI extends Phaser.Scene {
       lab.setPosition(px, py).setText(o.kind === 'extract' ? 'EX' : o.id);
     });
     // paused banner
-    if (this.mode === 'ability' && (!this.abUnit?.alive || !sim.canUse(this.abUnit))) { this.mode = 'move'; this.abUnit = null; }
-    const prompt = this.mode === 'ability' && this.abUnit ? `${ABILITY[this.abUnit.ability!].name}: tap ${this.abUnit.ability === 'jump' ? 'where to land' : 'where to drop smoke'}` : this.mode === 'fire' ? 'Force fire: tap a building or the ground' : this.mode === 'attackmove' ? 'Attack-move: tap where to go' : '';
+    if (this.mode === 'ability' && (!this.abUnit?.alive || !sim.canUse(this.abUnit))) { this.mode = 'move'; this.abUnit = null; this.aim = null; this.dragCast = false; }
+    const AB = this.abUnit?.ability ? ABILITY[this.abUnit.ability] : null;
+    const prompt = this.mode === 'ability' && AB ? `${AB.name}: ${AB.desc}\n${this.dragCast ? 'Release to use it. Drag back onto the cards to cancel.' : 'Touch and hold the map to aim, release to use. Tap the icon again to cancel.'}` : this.mode === 'fire' ? 'Force fire: tap a building or the ground' : this.mode === 'attackmove' ? 'Attack-move: tap where to go' : '';
     T.banner.setVisible(!end && (!!prompt || w.paused || w.speed < 1)).setText(prompt || (w.paused ? 'Paused. Give orders, then resume.' : 'Slow motion'));
-    if (T.banner.visible) { panel(this.W / 2 - T.banner.width / 2 - 14, T.banner.y - 18, T.banner.width + 28, 36, 0.9); }
+    // banner sits in the free space right of the objective panel (below it on narrow screens)
+    const bL = this.W < 600 ? 14 : 14 + SAFE.l + 240 + 12, bR = this.W < 600 ? this.W - 14 : this.W - 130;
+    T.banner.setWordWrapWidth(Math.min(560, bR - bL - 28)).setFontSize(this.mode === 'ability' ? 14 : 16).setX((bL + bR) / 2).setY(T.banner.y + T.banner.height / 2 - 18);
+    if (T.banner.visible) { panel(T.banner.x - T.banner.width / 2 - 14, T.banner.y - T.banner.height / 2 - 9, T.banner.width + 28, T.banner.height + 18, 0.9); }
     const rb = this.btn('restart');
     T.restart.setVisible(rb.show()).setText('Restart mission').setPosition(rb.x + rb.w / 2, rb.y + rb.h / 2);
     if (rb.show()) { T.restart.setFontSize(12); panel(rb.x, rb.y, rb.w, rb.h, 0.88); }

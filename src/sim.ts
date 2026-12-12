@@ -12,9 +12,9 @@ export type Order = 'idle' | 'move' | 'attack' | 'attackmove';
 // one signature ability per chassis, on its own cooldown
 export type Ability = 'jump' | 'smoke' | 'overcharge';
 export const ABILITY = {
-  jump: { name: 'Jump jets', cd: 14, range: 7, target: true },
-  smoke: { name: 'Smoke', cd: 24, range: 8, target: true },
-  overcharge: { name: 'Overcharge', cd: 26, range: 0, target: false },
+  jump: { name: 'Jump jets', cd: 14, range: 7, target: true, desc: 'Leap up to 7 tiles, over walls and buildings. The landing hits enemies close by.' },
+  smoke: { name: 'Smoke', cd: 24, range: 8, target: true, desc: 'A smoke cloud for 12s. Nothing can see or shoot into or through it.' },
+  overcharge: { name: 'Overcharge', cd: 26, range: 0, target: false, desc: 'Weapons cycle twice as fast at half heat for 6s.' },
 } as const;
 export type Loc = 'la' | 'ra' | 't' | 'll' | 'rl';
 export const LOCS: Loc[] = ['la', 'ra', 't', 'll', 'rl'];
@@ -149,17 +149,24 @@ export class Sim {
   // keep a group together: everyone moves at the slowest member's pace until their next solo order
   setPace(us: Unit[]) { const p = us.length > 1 ? Math.min(...us.map(u => u.speed)) : 0; for (const u of us) u.pace = p; }
   canUse(u: Unit) { return !!u.ability && u.alive && u.abT <= 0 && !u.jump && u.shutdown <= 0; }
+  // where a targeted ability would actually land for an aim point (shared by the preview and the real thing)
+  abilityTarget(u: Unit, x: number, y: number) {
+    const A = ABILITY[u.ability!];
+    const d = Math.hypot(x - u.x, y - u.y);
+    if (d > A.range) { x = u.x + (x - u.x) / d * A.range; y = u.y + (y - u.y) / d * A.range; }
+    if (u.ability === 'jump') {
+      const f = nearestFree(this.map, x, y);
+      return f && Math.hypot(f.x + 0.5 - u.x, f.y + 0.5 - u.y) <= A.range + 0.8 ? { x: f.x + 0.5, y: f.y + 0.5, ok: true } : { x, y, ok: false };
+    }
+    return { x, y, ok: x >= 0 && y >= 0 && x < this.map.w && y < this.map.h };
+  }
   useAbility(u: Unit, x = u.x, y = u.y) {
     if (!this.canUse(u)) return false;
     const a = u.ability!, A = ABILITY[a];
-    if (A.target) {
-      const d = Math.hypot(x - u.x, y - u.y);
-      if (d > A.range) { x = u.x + (x - u.x) / d * A.range; y = u.y + (y - u.y) / d * A.range; }
-    }
+    if (A.target) { const t = this.abilityTarget(u, x, y); if (!t.ok) return false; x = t.x; y = t.y; }
     if (a === 'jump') {
       // leap over anything to a free tile; the landing jars nearby enemies
-      const f = nearestFree(this.map, x, y); if (!f) return false;
-      const tx = f.x + 0.5, ty = f.y + 0.5;
+      const tx = x, ty = y;
       u.jump = { sx: u.x, sy: u.y, tx, ty, t: 0, dur: 0.6 + Math.hypot(tx - u.x, ty - u.y) * 0.08 };
       u.path = []; u.order = u.target || u.fire ? u.order : 'idle'; u.dest = null; u.heat += 20;
       u.face = Math.atan2(ty - u.y, tx - u.x);
@@ -224,7 +231,8 @@ export class Sim {
       const goal = u.target ?? spot;
       if (u.order === 'attack' && goal) {
         const d = this.dist(u, goal);
-        const blind = u.target ? !this.canTarget(u, u.target, true) : false;
+        // keep closing in while walls block a clear shot
+        const blind = u.target ? !this.canTarget(u, u.target, true) : !!spot && !this.los(u.x, u.y, spot.x, spot.y);
         if (d > u.engage || blind) { if ((u.repath -= DT) <= 0) { u.path = findPath(this.map, u.x, u.y, goal.x, goal.y); u.repath = 1; } }
         else u.path = [];
       }
@@ -255,21 +263,25 @@ export class Sim {
       if (Math.abs(angDiff(u.torso, Math.atan2(tgt.y - u.y, tgt.x - u.x))) > 0.18) continue;
       // direct fire needs its own line of sight; missiles arc over cover onto anything the team can see
       if (aim && (w.kind === 'missile' ? !this.teamSees(u.team, aim) : !this.los(u.x, u.y, aim.x, aim.y))) continue;
+      if (!aim && w.kind !== 'missile' && !this.los(u.x, u.y, tgt.x, tgt.y)) continue;
       this.fire(u, w, tgt.x, tgt.y, aim); w.t = w.cd;
       if (u.parts) u.heat += w.heat * (u.over > 0 ? 0.5 : 1);
     }
   }
 
   // ---- sight, fog of war and cover ----
-  solid(x: number, y: number) { return x < 0 || y < 0 || x >= this.map.w || y >= this.map.h || this.map.blocked[y * this.map.w + x] === 1; }
-  // clear line between two points: buildings and rocks block it, ignoring the tiles at either end
-  los(ax: number, ay: number, bx: number, by: number) {
+  // obstacle heights: 0 open, 1 low (barricades), 2 medium (walls, boulders), 3 tall (buildings). Off the map counts as tall.
+  hgt(x: number, y: number) { return x < 0 || y < 0 || x >= this.map.w || y >= this.map.h ? 3 : this.map.height[y * this.map.w + x]; }
+  solid(x: number, y: number) { return this.hgt(x, y) > 0; }
+  // clear line between two points, ignoring the tiles at either end. block = lowest obstacle height that stops it:
+  // 2 for direct fire (walls and up), 3 for sight (mechs see over walls, not over buildings)
+  los(ax: number, ay: number, bx: number, by: number, block = 2) {
     const d = Math.hypot(bx - ax, by - ay), n = Math.ceil(d / 0.25);
     const sx = Math.floor(ax), sy = Math.floor(ay), ex = Math.floor(bx), ey = Math.floor(by);
     for (let i = 1; i < n; i++) {
       const x = Math.floor(ax + (bx - ax) * i / n), y = Math.floor(ay + (by - ay) * i / n);
       if ((x === sx && y === sy) || (x === ex && y === ey)) continue;
-      if (this.solid(x, y)) return false;
+      if (this.hgt(x, y) >= block) return false;
       // smoke hides anything in or behind it; a unit standing inside a cloud can still see out
       for (const sm of this.smokes) {
         const px = ax + (bx - ax) * i / n, py = ay + (by - ay) * i / n;
@@ -284,7 +296,7 @@ export class Sim {
     return this.enemySees.has(f);
   }
   canTarget(u: Unit, f: Unit, strict = false) {
-    if (this.los(u.x, u.y, f.x, f.y)) return true;
+    if (u.weapons.some(w => w.kind !== 'missile' && !w.off) && this.los(u.x, u.y, f.x, f.y)) return true;
     return !strict && u.weapons.some(w => w.kind === 'missile' && !w.off) && this.teamSees(u.team, f);
   }
   // a building or rock right beside the target, on the shooter's side, gives cover
@@ -308,13 +320,13 @@ export class Sim {
       const y0 = Math.max(0, Math.floor(u.y - r)), y1 = Math.min(h - 1, Math.floor(u.y + r));
       for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
         if (vis[y * w + x] || Math.hypot(x + 0.5 - u.x, y + 0.5 - u.y) > r) continue;
-        if (this.los(u.x, u.y, x + 0.5, y + 0.5)) { vis[y * w + x] = 1; this.explored[y * w + x] = 1; }
+        if (this.los(u.x, u.y, x + 0.5, y + 0.5, 3)) { vis[y * w + x] = 1; this.explored[y * w + x] = 1; }
       }
     }
     this.enemySees.clear();
     for (const e of this.enemies) {
       if (!e.alive) continue;
-      for (const p of this.player) if (p.alive && this.dist(e, p) <= this.sight(e) + 1 && this.los(e.x, e.y, p.x, p.y)) this.enemySees.add(p);
+      for (const p of this.player) if (p.alive && this.dist(e, p) <= this.sight(e) + 1 && this.los(e.x, e.y, p.x, p.y, 3)) this.enemySees.add(p);
     }
     this.visVersion++;
   }
@@ -355,7 +367,7 @@ export class Sim {
     const d = this.dist(u, near);
     if (u.kind === 'mech') { this.lanceAI(u, foes, near, d); return; }
     if (!u.active) {
-      const wake = u.kind === 'turret' ? d < 9 && this.los(u.x, u.y, near.x, near.y) : d < 11 || this.enemies.some(e => e.group === u.group && e.kind === 'turret' && !e.alive);
+      const wake = u.kind === 'turret' ? d < 9 && this.los(u.x, u.y, near.x, near.y, 3) : d < 11 || this.enemies.some(e => e.group === u.group && e.kind === 'turret' && !e.alive);
       if (wake) { u.active = true; this.events.push({ e: 'wake', u }); }
       return;
     }
@@ -373,7 +385,7 @@ export class Sim {
         u.path = findPath(this.map, u.x, u.y, wp.x + (u.id % 2) * 0.8, wp.y + (u.id % 2) * 0.8); u.order = 'move';
       }
       if (u.path.length) this.walk(u);
-      if (d < 9 && this.los(u.x, u.y, near.x, near.y)) this.alertLance(u.group);
+      if (d < 9 && this.los(u.x, u.y, near.x, near.y, 3)) this.alertLance(u.group);
       return;
     }
     if (u.retreatT > 0) { u.retreatT -= DT; return; }
@@ -448,7 +460,7 @@ export class Sim {
     b.hp -= dmg;
     if (b.hp <= 0) {
       b.hp = 0; b.alive = false;
-      for (let yy = b.y; yy < b.y + b.d; yy++) for (let xx = b.x; xx < b.x + b.w; xx++) this.map.blocked[yy * this.map.w + xx] = 0;
+      for (let yy = b.y; yy < b.y + b.d; yy++) for (let xx = b.x; xx < b.x + b.w; xx++) { this.map.blocked[yy * this.map.w + xx] = 0; this.map.height[yy * this.map.w + xx] = 0; }
       this.events.push({ e: 'collapse', b });
       if (b.kind === 'fuel') this.explode(b.x + 0.5, b.y + 0.5, 2.3, 45);
     } else this.events.push({ e: 'bhit', b });
@@ -550,7 +562,7 @@ export class Sim {
     Object.assign(this, { time: d.time, nid: d.nid, tick: d.tick, salvage: d.salvage, reinforced: d.reinforced, smokes: d.smokes, crates: d.crates });
     d.blds.forEach(([hp, alive]: number[], i: number) => {
       const b = this.map.buildings[i]; b.hp = hp; b.alive = !!alive;
-      if (!alive) for (let yy = b.y; yy < b.y + b.d; yy++) for (let xx = b.x; xx < b.x + b.w; xx++) this.map.blocked[yy * this.map.w + xx] = 0;
+      if (!alive) for (let yy = b.y; yy < b.y + b.d; yy++) for (let xx = b.x; xx < b.x + b.w; xx++) { this.map.blocked[yy * this.map.w + xx] = 0; this.map.height[yy * this.map.w + xx] = 0; }
     });
     this.units = d.units;
     const byId = new Map(this.units.map(u => [u.id, u]));

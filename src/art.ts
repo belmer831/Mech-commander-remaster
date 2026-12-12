@@ -398,3 +398,31 @@ export function siteKey(scene: Phaser.Scene, kind: 'fuel' | 'obelisk' | 'core') 
   }
   return key;
 }
+
+// walls (medium height, full tile so neighbours join up) and sandbag barricades (low)
+export function wallKey(scene: Phaser.Scene, h: 1 | 2, v: number) {
+  const key = `wall${h}_${v % 3}`;
+  if (scene.textures.exists(key)) return key;
+  if (h === 2) {
+    const hh = 24;
+    gen(scene, key, TW, TH + hh, g => {
+      const top = [{ x: 32, y: 0 }, { x: 64, y: 16 }, { x: 32, y: 32 }, { x: 0, y: 16 }];
+      const L = [{ x: 0, y: 16 }, { x: 32, y: 32 }, { x: 32, y: 32 + hh }, { x: 0, y: 16 + hh }];
+      const R = [{ x: 32, y: 32 }, { x: 64, y: 16 }, { x: 64, y: 16 + hh }, { x: 32, y: 32 + hh }];
+      const t = [[0x9a978c, 0x7a776d, 0x5e5c54], [0x938f84, 0x747166, 0x59574f], [0xa09c90, 0x7f7c71, 0x625f57]][v % 3];
+      g.fillStyle(t[1]); g.fillPoints(L, true); g.fillStyle(t[2]); g.fillPoints(R, true); g.fillStyle(t[0]); g.fillPoints(top, true);
+      g.lineStyle(1, 0x3a3832, 0.6); g.strokePoints(top, true, true);
+      // panel seams and a hazard stripe along the top edge
+      g.lineStyle(1, 0x4a4842, 0.7); g.lineBetween(16, 24, 16, 24 + hh); g.lineBetween(48, 24, 48, 24 + hh);
+      g.fillStyle(0xd0a040, 0.8); for (let k = 0; k < 4; k++) { g.fillRect(3 + k * 7, 18 + k * 3.5, 3, 3); }
+    });
+  } else {
+    gen(scene, key, TW, TH + 14, g => {
+      // a short row of sandbags across the middle of the tile
+      const bag = (x: number, y: number) => { g.fillStyle(0x6e6448); g.fillEllipse(x + 1, y + 2, 16, 9); g.fillStyle(0xa8996c); g.fillEllipse(x, y, 16, 9); g.lineStyle(1, 0x5a5038, 0.8); g.strokeEllipse(x, y, 16, 9); };
+      for (const [x, y] of [[18, 30], [30, 30], [42, 30], [24, 24], [36, 24]]) bag(x + (v % 2) * 2, y);
+      g.fillStyle(0xb8a97a); g.fillEllipse(30 + (v % 2) * 2, 19, 15, 8); g.lineStyle(1, 0x5a5038, 0.8); g.strokeEllipse(30 + (v % 2) * 2, 19, 15, 8);
+    });
+  }
+  return key;
+}

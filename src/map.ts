@@ -11,7 +11,8 @@ export type PKind = 'tree' | 'lamp' | 'crate' | 'barrier' | 'truck' | 'mast' | '
 export interface Prop { x: number; y: number; kind: PKind; rot: number; alive: boolean; id: number }
 export interface GameMap {
   w: number; h: number;
-  ground: Uint8Array; blocked: Uint8Array;
+  ground: Uint8Array; blocked: Uint8Array; height: Uint8Array;
+  walls: { x: number; y: number; h: 1 | 2 }[];
   buildings: Building[]; props: Prop[]; rocks: { x: number; y: number }[];
   playerStart: { x: number; y: number };
   spawns: Spawn[];
@@ -38,11 +39,12 @@ export const T = { Grass: 0, Dirt: 1, Road: 2, Pad: 3 } as const;
 export function makeMap(seed = 7): GameMap {
   const r = rng(seed);
   const w = MW, h = MH, n = w * h;
-  const ground = new Uint8Array(n), blocked = new Uint8Array(n), keep = new Uint8Array(n);
+  const ground = new Uint8Array(n), blocked = new Uint8Array(n), keep = new Uint8Array(n), height = new Uint8Array(n);
+  const walls: { x: number; y: number; h: 1 | 2 }[] = [];
   const buildings: Building[] = [], props: Prop[] = [], rocks: { x: number; y: number }[] = [];
   const at = (x: number, y: number) => y * w + x;
   const bld = (x: number, y: number, bw: number, bd: number, bh: number, kind: BKind, hp: number) => {
-    for (let yy = y; yy < y + bd; yy++) for (let xx = x; xx < x + bw; xx++) { blocked[at(xx, yy)] = 1; keep[at(xx, yy)] = 1; }
+    for (let yy = y; yy < y + bd; yy++) for (let xx = x; xx < x + bw; xx++) { blocked[at(xx, yy)] = 1; keep[at(xx, yy)] = 1; height[at(xx, yy)] = 3; }
     buildings.push({ x, y, w: bw, d: bd, h: bh, kind, hp, maxHp: hp, alive: true, seed: buildings.length, banner: false });
     return buildings.length - 1;
   };
@@ -96,10 +98,29 @@ export function makeMap(seed = 7): GameMap {
   const route = [{ x: 22.5, y: 22.5 }, { x: 32.5, y: 22.5 }, { x: 32.5, y: 32.5 }, { x: 22.5, y: 32.5 }];
   spawns.push({ type: 'Raider', x: 24.5, y: 32.5, group: 'town', patrol: route }, { type: 'Warlord', x: 22.5, y: 31.5, group: 'town', patrol: route });
   for (const sp of spawns) pad(sp.x, sp.y, 0.6);
+  // walls (medium) and barricades (low): block movement; walls also stop direct fire
+  const wall = (x: number, y: number, hh: 1 | 2) => {
+    const i = at(x, y); if (blocked[i] || ground[i] === T.Road) return;
+    blocked[i] = 1; height[i] = hh; keep[i] = 1; walls.push({ x, y, h: hh });
+  };
+  // a rectangular compound wall with openings; gaps are [side, from, to] along that side
+  const compound = (x0: number, y0: number, x1: number, y1: number, gaps: [string, number, number][]) => {
+    const open = (side: string, k: number) => gaps.some(([g, a, b]) => g === side && k >= a && k <= b);
+    for (let x = x0; x <= x1; x++) { if (!open('n', x)) wall(x, y0, 2); if (!open('s', x)) wall(x, y1, 2); }
+    for (let y = y0 + 1; y < y1; y++) { if (!open('w', y)) wall(x0, y, 2); if (!open('e', y)) wall(x1, y, 2); }
+  };
+  // comms array: walled in, the way in is from the east road or a narrow south gate
+  compound(7, 4, 19, 16, [['e', 9, 11], ['s', 12, 13]]);
+  for (const [x, y] of [[21, 8], [21, 12], [14, 18], [17, 12], [10, 11]]) wall(x, y, 1);
+  // fuel depot: walled in, one gate facing the south road and a side gap to the west
+  compound(41, 6, 53, 19, [['s', 45, 47], ['w', 11, 12]]);
+  for (const [x, y] of [[45, 21], [47, 22], [44, 16], [48, 17], [39, 12]]) wall(x, y, 1);
+  // sandbags along the roads and around the extraction pad
+  for (const [x, y] of [[9, 27], [13, 29], [16, 27], [5, 36], [3, 41], [11, 46], [11, 50], [4, 52], [24, 15], [25, 13], [36, 25], [40, 23], [38, 30], [42, 36], [45, 39]]) wall(x, y, 1);
   // rocks scattered over open ground, kept off roads, pads and sites
   for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) {
     if (keep[at(x, y)] || ground[at(x, y)] === T.Road) continue;
-    if (r() < 0.03) { blocked[at(x, y)] = 1; rocks.push({ x, y }); }
+    if (r() < 0.03) { blocked[at(x, y)] = 1; height[at(x, y)] = 2; rocks.push({ x, y }); }
   }
   const sites: Site[] = [
     { id: 'A', name: 'Destroy the comms array', kind: 'destroy', x: A.x + 1, y: A.y + 1, r: 4, optional: false, blds: [mast], need: 1 },
@@ -107,5 +128,5 @@ export function makeMap(seed = 7): GameMap {
     { id: 'C', name: 'Recover the data core', kind: 'hold', x: C.x, y: C.y, r: 1.8, optional: true, blds: [], need: 8 },
     { id: 'E', name: 'Extract', kind: 'extract', x: E.x, y: E.y, r: 3, optional: false, blds: [], need: 10 },
   ];
-  return { w, h, ground, blocked, buildings, props, rocks, playerStart, spawns, sites };
+  return { w, h, ground, blocked, height, walls, buildings, props, rocks, playerStart, spawns, sites };
 }

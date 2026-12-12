@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { makeArt, buildingKey, siteKey, SPR_CX, SPR_CY, SPR } from './art';
+import { makeArt, buildingKey, siteKey, wallKey, SPR_CX, SPR_CY, SPR } from './art';
 import { toScreen, toWorld, dirIndex, lerpAng, TW, TH, MAP_PX_W, MAP_PX_H } from './iso';
 import { makeMap, type Building, type Prop } from './map';
 import { Sim, DT, Unit, ABILITY } from './sim';
@@ -12,13 +12,14 @@ export const saveStore = {
   clear() { try { localStorage.removeItem(SAVE_KEY); } catch { /* ignore */ } },
 };
 export const DPR = Math.min(window.devicePixelRatio || 1, 2);
-const ZOOMS = [0.5, 0.75, 1, 1.5, 2];
+// zoom is fixed: one tuned distance for every screen (tweak here)
+export const ZOOM = 0.8;
 const MOVE_PX = 10;
 
 interface Bld { img: Phaser.GameObjects.Image; b: Building; x: number; y: number; top: number; base: number; bx: number; l: number; r: number }
 interface PropV { p: Prop; img: Phaser.GameObjects.Image; down: boolean }
 interface View { u: Unit; shadow: Phaser.GameObjects.Image; low: Phaser.GameObjects.Image; high: Phaser.GameObjects.Image; smokeT: number }
-type Gesture = 'none' | 'pending' | 'pan' | 'pinch' | 'path';
+type Gesture = 'none' | 'pending' | 'pan' | 'pinch' | 'path' | 'aim';
 
 export class World extends Phaser.Scene {
   sim!: Sim; views: View[] = []; blds: Bld[] = []; props: PropV[] = []; projViews = new Map<number, Phaser.GameObjects.Image>();
@@ -56,6 +57,11 @@ export class World extends Phaser.Scene {
     const edge = this.add.graphics().setDepth(-99);
     edge.lineStyle(2, 0x000000, 0.4); edge.strokePoints([toScreen(0, 0), toScreen(map.w, 0), toScreen(map.w, map.h), toScreen(0, map.h)], true, true);
     this.rocks = map.rocks.map(r => { const s = toScreen(r.x + 0.5, r.y + 0.5); return { img: this.add.image(s.x, s.y + 12, 'rock').setOrigin(0.5, 46 / 56).setDepth(s.y), x: r.x, y: r.y }; });
+    // walls and barricades share the rock list so fog of war tints them the same way
+    for (const wl of map.walls) {
+      const q = toScreen(wl.x, wl.y);
+      this.rocks.push({ img: this.add.image(q.x, q.y - (wl.h === 2 ? 24 : 14), wallKey(this, wl.h, wl.x * 3 + wl.y)).setOrigin(0.5, 0).setDepth(q.y + 16), x: wl.x, y: wl.y });
+    }
     // buildings already flattened in a resumed mission are rubble
     for (const b of map.buildings) if (!b.alive) for (let yy = b.y; yy < b.y + b.d; yy++) for (let xx = b.x; xx < b.x + b.w; xx++) {
       const q = toScreen(xx + 0.5, yy + 0.5); this.add.image(q.x, q.y + 16, 'rubble').setOrigin(0.5, 1).setDepth(q.y - 20);
@@ -95,7 +101,7 @@ export class World extends Phaser.Scene {
     const cam = this.cameras.main;
     cam.setBackgroundColor('#1a1d1a');
     cam.setBounds(-200, -100, MAP_PX_W + 400, MAP_PX_H + 200);
-    this.setZoom(1);
+    this.setZoom(ZOOM);
     const p = toScreen(this.sim.player[0].x + 3, this.sim.player[0].y);
     cam.centerOn(p.x, p.y);
 
@@ -105,10 +111,6 @@ export class World extends Phaser.Scene {
     this.input.on('pointermove', this.onMove, this);
     this.input.on('pointerup', this.onUp, this);
     this.input.on('pointerupoutside', this.onUp, this);
-    this.input.on('wheel', (_p: Phaser.Input.Pointer, _o: unknown, _dx: number, dy: number) => {
-      const i = ZOOMS.indexOf(this.zoom) + (dy > 0 ? -1 : 1);
-      this.zoomAt(ZOOMS[Phaser.Math.Clamp(i, 0, ZOOMS.length - 1)], this.input.activePointer.x, this.input.activePointer.y);
-    });
     this.scale.on('resize', this.onResize, this);
     this.events.once('shutdown', () => this.scale.off('resize', this.onResize, this));
     const vis = () => { if (document.hidden) { this.setPaused(true); this.saveNow(); } };
@@ -143,19 +145,21 @@ export class World extends Phaser.Scene {
       this.pinch0 = Phaser.Math.Distance.Between(ps[0].x, ps[0].y, ps[1].x, ps[1].y); this.zoom0 = this.zoom;
       return;
     }
+    // armed ability: the finger aims (preview follows), release uses it
+    if (this.ui.mode === 'ability' && this.ui.abUnit) { this.g = 'aim'; this.ui.aim = this.aimPoint(p); return; }
     this.g = 'pending'; this.downAt = { x: p.x, y: p.y }; this.downT = this.time.now;
     this.startScroll = { x: this.cameras.main.scrollX, y: this.cameras.main.scrollY };
     this.drawn = [];
   }
   onMove(p: Phaser.Input.Pointer) {
+    // mouse hover aims too
+    if (!p.isDown && this.ui.mode === 'ability' && !this.ui.dragCast) { this.ui.aim = this.ui.isOver(p.x / DPR, p.y / DPR) ? null : this.pickWorld(p.x, p.y); return; }
     if (this.uiPointers.has(p.id) || !p.isDown) return;
+    if (this.g === 'aim') { this.ui.aim = this.aimPoint(p); return; }
     const cam = this.cameras.main;
     if (this.g === 'pinch') {
       const ps = this.activePtrs(); if (ps.length < 2) return;
-      const d = Phaser.Math.Distance.Between(ps[0].x, ps[0].y, ps[1].x, ps[1].y);
-      const z = Phaser.Math.Clamp(this.zoom0 * d / this.pinch0, ZOOMS[0], ZOOMS[ZOOMS.length - 1]);
-      this.zoomAt(z, (ps[0].x + ps[1].x) / 2, (ps[0].y + ps[1].y) / 2);
-      // two-finger pan follows the midpoint
+      // two fingers just pan (zoom is fixed)
       const mid = { x: (ps[0].x + ps[1].x) / 2, y: (ps[0].y + ps[1].y) / 2 };
       const pm = { x: (ps[0].prevPosition.x + ps[1].prevPosition.x) / 2, y: (ps[0].prevPosition.y + ps[1].prevPosition.y) / 2 };
       cam.scrollX -= (mid.x - pm.x) / (this.zoom * DPR) / 2; cam.scrollY -= (mid.y - pm.y) / (this.zoom * DPR) / 2;
@@ -177,11 +181,13 @@ export class World extends Phaser.Scene {
   onUp(p: Phaser.Input.Pointer) {
     if (this.uiPointers.has(p.id)) { this.uiPointers.delete(p.id); return; }
     if (this.g === 'pinch') {
-      if (this.activePtrs().length < 2) {
-        const z = ZOOMS.reduce((a, b) => Math.abs(b - this.zoom) < Math.abs(a - this.zoom) ? b : a);
-        this.zoomAt(z, this.cameras.main.width / 2, this.cameras.main.height / 2);
-        this.g = 'none';
-      }
+      if (this.activePtrs().length < 2) this.g = 'none';
+      return;
+    }
+    if (this.g === 'aim') {
+      const u = this.ui.abUnit, a = this.aimPoint(p);
+      this.ui.mode = 'move'; this.ui.abUnit = null; this.ui.aim = null; this.g = 'none';
+      if (u) this.castAt(u, a.x, a.y);
       return;
     }
     if (this.g === 'pending') this.tap(p.x, p.y);
@@ -219,12 +225,6 @@ export class World extends Phaser.Scene {
     return best;
   }
   tap(sx: number, sy: number) {
-    if (this.ui.mode === 'ability' && this.ui.abUnit) {
-      this.ui.mode = 'move';
-      const w = this.pickWorld(sx, sy), au = this.ui.abUnit; this.ui.abUnit = null;
-      if (this.sim.useAbility(au, w.x, w.y)) this.mark(w.x, w.y, 0x7fdcff);
-      return;
-    }
     const u = this.unitAt(sx, sy);
     if (u && u.team === 'player' && u.alive) { this.selected = [u]; return; }
     const sel = this.live(); if (!sel.length) return;
@@ -246,6 +246,12 @@ export class World extends Phaser.Scene {
     else if (kind === 'fire') { for (const m of sel) this.sim.orderFire(m, w.x, w.y); this.mark(w.x, w.y, 0xff5a36); }
     else if (kind === 'move') { this.groupMove(w.x, w.y); this.mark(w.x, w.y, 0x8fe388); }
     else { this.groupMove(w.x, w.y, [], true); this.mark(w.x, w.y, 0xff7a4a); }
+  }
+  // where a finger is aiming: on touch the aim point sits a little above the fingertip so the preview isn't hidden under it
+  aimPoint(p: Phaser.Input.Pointer) { return this.pickWorld(p.x, p.y - (p.wasTouch ? 56 * DPR : 0)); }
+  castAt(u: Unit, x: number, y: number) {
+    const t = this.sim.abilityTarget(u, x, y);
+    if (this.sim.useAbility(u, x, y)) this.mark(t.x, t.y, 0x7fdcff);
   }
   mark(x: number, y: number, c: number) { this.markers.push({ x, y, t: 0.9, c }); }
   live() { return this.selected.filter(u => u.alive); }
@@ -526,11 +532,31 @@ export class World extends Phaser.Scene {
         gg.strokePath();
       }
     }
-    // armed ability: show how far it reaches
+    // armed ability: reach ring, then a live preview of exactly what it will do at the aim point
     const au = this.ui.mode === 'ability' ? this.ui.abUnit : null;
     if (au?.ability) {
       const R = ABILITY[au.ability].range, c = toScreen(au.x, au.y);
-      gg.lineStyle(2, 0x7fdcff, 0.7); gg.strokeEllipse(c.x, c.y, R * 2 * 45.25, R * 2 * 22.63);
+      gg.lineStyle(2, 0x7fdcff, 0.6); gg.strokeEllipse(c.x, c.y, R * 2 * 45.25, R * 2 * 22.63);
+      const aim = this.ui.aim;
+      if (aim) {
+        const t = this.sim.abilityTarget(au, aim.x, aim.y), q = toScreen(t.x, t.y), col = t.ok ? 0x7fdcff : 0xff5a36;
+        if (au.ability === 'jump') {
+          // flight arc in screen space, landing pad, and the impact radius with enemies inside it marked
+          const d = Math.hypot(t.x - au.x, t.y - au.y), hgt = 40 + (0.6 + d * 0.08) * 30;
+          for (let k = 1; k < 24; k += 2) {
+            const f = k / 24, x = c.x + (q.x - c.x) * f, y = c.y + (q.y - c.y) * f - Math.sin(Math.PI * f) * hgt;
+            gg.fillStyle(col, 0.9); gg.fillCircle(x, y, 2.2);
+          }
+          gg.lineStyle(2, col, 1); gg.strokeEllipse(q.x, q.y, 46, 23);
+          gg.fillStyle(0xff7a4a, 0.18); gg.fillEllipse(q.x, q.y, 1.4 * 2 * 45.25, 1.4 * 2 * 22.63);
+          gg.lineStyle(2, 0xff7a4a, 0.8); gg.strokeEllipse(q.x, q.y, 1.4 * 2 * 45.25, 1.4 * 2 * 22.63);
+          for (const e of this.sim.enemies) if (e.alive && this.seen(e) && Math.hypot(e.x - t.x, e.y - t.y) < 1.4) { const s2 = toScreen(e.x, e.y); gg.lineStyle(3, 0xff5a36, 1); gg.strokeEllipse(s2.x, s2.y, 60, 30); }
+        } else if (au.ability === 'smoke') {
+          gg.fillStyle(0xc9cfd4, 0.22); gg.fillEllipse(q.x, q.y, 2.3 * 2 * 45.25, 2.3 * 2 * 22.63);
+          gg.lineStyle(2, t.ok ? 0xe9ecef : 0xff5a36, 0.9); gg.strokeEllipse(q.x, q.y, 2.3 * 2 * 45.25, 2.3 * 2 * 22.63);
+          gg.lineStyle(1.5, 0xe9ecef, 0.5); gg.lineBetween(c.x, c.y - 40, q.x, q.y);
+        }
+      }
     }
     // drawn path preview
     if (this.g === 'path' && this.drawn.length && this.live().length) {
