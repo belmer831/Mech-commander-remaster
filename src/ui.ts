@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
-import { DPR, World } from './world';
+import { DPR, World, saveStore } from './world';
+import { toScreen } from './iso';
 import { ABILITY, type Unit } from './sim';
 
 const FONT = '"Chakra Petch", system-ui, sans-serif';
@@ -39,7 +40,7 @@ export class UI extends Phaser.Scene {
   btns: Btn[] = []; downBtn: string | null = null;
   texts: Record<string, Phaser.GameObjects.Text> = {};
   mode: 'move' | 'attackmove' | 'fire' | 'ability' = 'move'; abUnit: Unit | null = null;
-  fpsOn = true; hintT = 9; W = 0; H = 0; cw = 112; narrow = false;
+  toastT = 0; objLines: number[] = []; fpsOn = true; hintT = 9; W = 0; H = 0; cw = 112; narrow = false;
   constructor() { super('ui'); }
   get world() { return this.scene.get('world') as World; }
 
@@ -50,15 +51,18 @@ export class UI extends Phaser.Scene {
       this.texts[k] = this.add.text(0, 0, '', { fontFamily: FONT, fontSize: `${size}px`, color, align, fontStyle: '600' }).setResolution(this.game.renderer.type === Phaser.WEBGL ? DPR * 1.5 : 1);
       return this.texts[k];
     };
-    t('fps', 12, '#9ba5af'); t('obj', 15); t('objSub', 13, '#c9cfd4');
+    t('fps', 12, '#9ba5af'); t('sal', 12, '#ffd07a'); t('toast', 15).setOrigin(0.5);
+    for (let i = 0; i < 4; i++) { t(`ob${i}`, 12); t(`pin${i}`, 13, '#0b0d0f').setOrigin(0.5); }
     for (let i = 0; i < 3; i++) { t(`cn${i}`, 13); t(`cc${i}`, 11, '#9ba5af'); }
     t('all', 14).setOrigin(0.5);
     t('pause', 15, '#140804').setOrigin(0.5); t('slow', 13).setOrigin(0.5);
     t('banner', 16).setOrigin(0.5); t('end', 34).setOrigin(0.5); t('again', 17, '#140804').setOrigin(0.5);
     t('hint', 14, '#e9ecef', 'center').setOrigin(0.5);
     
-    this.texts.hint.setText('Tap a card or mech to select, or All for the squad. Tap ground to move, an enemy to attack.\nDrag from a selected mech to draw a path. The corner chip on each card is that mech\'s ability.');
+    this.texts.hint.setText('Tap a card or mech to select, or All for the squad. Tap ground to move, an enemy to attack.\nDrag to draw a path. Card corner chips are abilities. Tap an objective (top left) to look at it.');
     this.hintT = 9; this.mode = 'move';
+    if (this.world.resumed) { this.hintT = 0; this.toast('Mission resumed where you left off'); }
+    t('restart', 13).setOrigin(0.5);
     this.layout();
     this.scale.on('resize', this.layout, this);
     this.events.once('shutdown', () => this.scale.off('resize', this.layout, this));
@@ -85,7 +89,10 @@ export class UI extends Phaser.Scene {
       ...[0, 1, 2].map(i => ({ id: `ab${i}`, x: l + i * cs + cw - 30, y: b - 72 + 4, w: 26, h: 26, on: () => this.onAbility(i), show: () => !end() && !!this.world.sim?.player[i]?.alive && !!this.world.sim.player[i].ability })),
       ...[0, 1, 2].map(i => ({ id: `card${i}`, x: l + i * cs, y: b - 72, w: cw, h: 72, on: () => this.onCard(i), show: () => !end() && !!this.world.sim?.player[i] })),
       { id: 'allbtn', x: l + 3 * cs, y: b - 72, w: aw, h: 72, on: () => { this.world.selected = this.world.sim.player.filter(u => u.alive); }, show: () => !end() },
-      { id: 'fps', x: l, y: m + SAFE.t, w: 64, h: 28, on: () => { this.fpsOn = !this.fpsOn; }, show: () => true },
+      // objective list rows: tap one to look at that site
+      ...[0, 1, 2, 3].map(i => ({ id: `obrow${i}`, x: l, y: m + SAFE.t + 4 + i * 18, w: 240, h: 18, on: () => this.lookAt(i), show: () => !end() && this.objLines[i] !== undefined })),
+      { id: 'restart', x: r - 104, y: m + SAFE.t + 34, w: 104, h: 40, on: () => { saveStore.clear(); this.restart(); }, show: () => !end() && this.world.paused },
+      { id: 'fps', x: r - 64, y: m + SAFE.t, w: 64, h: 28, on: () => { this.fpsOn = !this.fpsOn; }, show: () => true },
       { id: 'again', x: W / 2 - 90, y: H / 2 + 34, w: 180, h: 52, on: () => this.restart(), show: end },
       // command bar: tap an icon, then tap the map. Stop acts at once.
       ...CMDS.map((c, i) => ({ id: c, x: 0, y: 0, w: 52, h: 52, on: () => this.cmd(c), show: () => !end(), i })),
@@ -96,7 +103,7 @@ export class UI extends Phaser.Scene {
     const bx = fits ? left + (right - left - bw) / 2 : l, by = fits ? b - 52 : b - 72 - 12 - 52;
     CMDS.forEach((c, i) => { const q = this.btn(c); q.x = bx + i * 60; q.y = by; });
     const T = this.texts;
-    T.fps.setPosition(l + 4, m + SAFE.t + 6);
+    T.fps.setPosition(r - 50, m + SAFE.t + 6);
     { const pb = this.btn('pause'); T.pause.setPosition(pb.x + 38, pb.y + 38); } { const sb = this.btn('slow'); T.slow.setPosition(sb.x + 30, sb.y + 30); }
     for (let i = 0; i < 3; i++) { T[`cn${i}`].setPosition(l + i * cs + 8, b - 68); T[`cc${i}`].setPosition(l + i * cs + 40, b - 50); }
     T.all.setPosition(l + 3 * cs + aw / 2, b - 36);
@@ -105,6 +112,11 @@ export class UI extends Phaser.Scene {
     T.banner.setPosition(W / 2, 78 + SAFE.t);
   }
 
+  toast(msg: string) { this.texts.toast.setText(msg); this.toastT = 3.2; }
+  lookAt(i: number) {
+    const o = this.world.sim.objectives[this.objLines[i]]; if (!o) return;
+    const s = toScreen(o.x, o.y); this.world.cameras.main.pan(s.x, s.y, 350, 'Sine.easeOut');
+  }
   btn(id: string) { return this.btns.find(b => b.id === id)!; }
   btnAt(x: number, y: number) { return this.btns.find(b => b.show() && x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h); }
   isOver(x: number, y: number) { return !!this.btnAt(x, y); }
@@ -127,7 +139,7 @@ export class UI extends Phaser.Scene {
     if (c === 'stop') { for (const u of w.live()) w.sim.orderStop(u); this.mode = 'move'; return; }
     this.mode = this.mode === c ? 'move' : c;
   }
-  restart() { this.world.scene.restart(); this.scene.restart(); }
+  restart() { saveStore.clear(); this.world.scene.restart(); this.scene.restart(); }
 
   update(_t: number, dms: number) {
     const w = this.world, sim = w.sim; if (!sim) return;
@@ -135,20 +147,59 @@ export class UI extends Phaser.Scene {
     const panel = (x: number, y: number, ww: number, h: number, a = 0.78) => { g.fillStyle(0x15181b, a); g.fillRoundedRect(x, y, ww, h, 8); g.lineStyle(1, 0x3a424b, 1); g.strokeRoundedRect(x, y, ww, h, 8); };
     // fps
     T.fps.setText(this.fpsOn ? `${Math.round(this.game.loop.actualFps)} fps` : 'fps').setVisible(true);
-    // objective
-    const foes = sim.enemies, left = foes.filter(e => e.alive).length;
-    const lance = foes.filter(e => e.kind === 'mech' && e.alive), tank = foes.find(e => e.kind === 'tank');
-    const objW = 290, ox = this.W / 2 - objW / 2, oy = 12 + SAFE.t;
-    panel(ox, oy, objW, 46);
-    T.obj.setPosition(ox + 12, oy + 5).setText(left ? `Clear the town  ${foes.length - left}/${foes.length} destroyed` : 'Area secure');
-    T.objSub.setPosition(ox + 12, oy + 25).setText(!left ? 'Mission complete' : lance.length ? (lance.some(e => e.active) ? 'Enemy lance engaged' : 'Enemy lance on patrol in town') : tank?.alive && tank.active ? 'Tank inbound' : 'Turrets and a tank remain');
-    g.fillStyle(0xff5a36); g.fillRect(ox, oy + 8, 3, 30);
-    // paused banner
     const end = sim.result;
+    // objectives: one row each, extraction appears once it opens; salvage below
+    const objs = sim.objectives, rows = objs.map((o, k) => k).filter(k => objs[k].active || objs[k].done);
+    this.objLines = rows;
+    const objW = 240, ox = 14 + SAFE.l, oy = 14 + SAFE.t, oh = 10 + rows.length * 18 + 16;
+    panel(ox, oy, objW, oh);
+    g.fillStyle(0xff5a36); g.fillRect(ox, oy + 8, 3, oh - 16);
+    for (let i = 0; i < 4; i++) {
+      const tx = T[`ob${i}`], k = rows[i]; tx.setVisible(k !== undefined && !end);
+      if (k === undefined || end) continue;
+      const o = objs[k], y = oy + 4 + i * 18;
+      const prog = o.kind === 'destroy' ? `  ${o.prog}/${o.need}` : o.kind === 'hold' || o.kind === 'extract' ? (o.prog > 0 && !o.done ? `  ${Math.ceil(o.need - o.prog)}s` : '') : '';
+      tx.setPosition(ox + 28, y + 1).setText(`${o.optional ? 'Optional: ' : ''}${o.name}${prog}`).setColor(o.done ? '#7d878f' : o.optional ? '#9fd8ff' : '#e9ecef');
+      const col = o.kind === 'extract' ? 0x8fe388 : o.optional ? 0x7fdcff : 0xffc24a;
+      g.lineStyle(1.5, col); g.strokeRect(ox + 11, y + 4, 10, 10);
+      if (o.done) { g.lineStyle(2, 0x8fe388); g.lineBetween(ox + 12, y + 9, ox + 16, y + 12); g.lineBetween(ox + 16, y + 12, ox + 23, y + 2); }
+    }
+    T.sal.setVisible(!end).setPosition(ox + 28, oy + 4 + rows.length * 18 + 2).setText(`Salvage ${sim.salvage}`);
+    g.fillStyle(0xffd07a); g.fillRect(ox + 12, oy + 4 + rows.length * 18 + 6, 8, 8);
+    const topY = this.W < 600 ? oy + oh + 6 : 14 + SAFE.t;
+    T.banner.setY(topY + 18);
+    // toast under the banner
+    this.toastT -= dms / 1000;
+    T.toast.setVisible(this.toastT > 0 && !end).setAlpha(Math.min(1, this.toastT)).setPosition(this.W / 2, topY + 58);
+    if (T.toast.visible) panel(this.W / 2 - T.toast.width / 2 - 14, T.toast.y - 17, T.toast.width + 28, 34, 0.9 * Math.min(1, this.toastT));
+    // site pins: over the site when on screen, pinned to the screen edge with a pointer when not
+    const cam = w.cameras.main, wv = cam.worldView, placed: { x: number; y: number }[] = [];
+    objs.forEach((o, i) => {
+      const lab = T[`pin${i}`], show = !end && o.active && !o.done;
+      lab.setVisible(show); if (!show) return;
+      const s0 = toScreen(o.x, o.y), sx = (s0.x - wv.x) * cam.zoom / DPR, sy = (s0.y - 60 - wv.y) * cam.zoom / DPR;
+      const minY = sx < ox + objW + 24 ? oy + oh + 20 : (T.banner.visible ? 100 : 30) + SAFE.t, maxY = this.H - 110, minX = 22, maxX = this.W - 22;
+      let px = Phaser.Math.Clamp(sx, minX, maxX), py = Phaser.Math.Clamp(sy, minY, maxY);
+      const off = px !== sx || py !== sy;
+      // pins stacked on the same stretch of edge slide apart
+      for (let tries = 0; tries < 4 && placed.some(q => Math.hypot(q.x - px, q.y - py) < 28); tries++) {
+        if (px <= minX || px >= maxX) py = py + 30 > maxY ? py - 30 : py + 30; else px = px + 30 > maxX ? px - 30 : px + 30;
+      }
+      placed.push({ x: px, y: py });
+      const col = o.kind === 'extract' ? 0x8fe388 : o.optional ? 0x7fdcff : 0xffc24a;
+      if (off) { const a = Math.atan2(sy - py, sx - px); g.fillStyle(col, 0.95); g.fillTriangle(px + Math.cos(a) * 20, py + Math.sin(a) * 20, px + Math.cos(a + 0.5) * 13, py + Math.sin(a + 0.5) * 13, px + Math.cos(a - 0.5) * 13, py + Math.sin(a - 0.5) * 13); }
+      else { g.lineStyle(2, col, 0.9); g.lineBetween(px, py + 11, px, py + 26); }
+      g.fillStyle(0x0b0d0f, 0.7); g.fillCircle(px, py, 13); g.fillStyle(col); g.fillCircle(px, py, 11);
+      lab.setPosition(px, py).setText(o.kind === 'extract' ? 'EX' : o.id);
+    });
+    // paused banner
     if (this.mode === 'ability' && (!this.abUnit?.alive || !sim.canUse(this.abUnit))) { this.mode = 'move'; this.abUnit = null; }
     const prompt = this.mode === 'ability' && this.abUnit ? `${ABILITY[this.abUnit.ability!].name}: tap ${this.abUnit.ability === 'jump' ? 'where to land' : 'where to drop smoke'}` : this.mode === 'fire' ? 'Force fire: tap a building or the ground' : this.mode === 'attackmove' ? 'Attack-move: tap where to go' : '';
     T.banner.setVisible(!end && (!!prompt || w.paused || w.speed < 1)).setText(prompt || (w.paused ? 'Paused. Give orders, then resume.' : 'Slow motion'));
     if (T.banner.visible) { panel(this.W / 2 - T.banner.width / 2 - 14, T.banner.y - 18, T.banner.width + 28, 36, 0.9); }
+    const rb = this.btn('restart');
+    T.restart.setVisible(rb.show()).setText('Restart mission').setPosition(rb.x + rb.w / 2, rb.y + rb.h / 2);
+    if (rb.show()) { T.restart.setFontSize(12); panel(rb.x, rb.y, rb.w, rb.h, 0.88); }
     // pause & slow buttons
     const pb = this.btn('pause'), sb = this.btn('slow');
     T.pause.setVisible(!end).setText(w.paused ? 'Resume' : 'Pause');
@@ -219,7 +270,7 @@ export class UI extends Phaser.Scene {
     T.hint.setVisible(this.hintT > 0 && !end).setAlpha(Math.min(1, this.hintT));
     if (T.hint.visible) panel(this.W / 2 - T.hint.width / 2 - 14, T.hint.y - T.hint.height / 2 - 8, T.hint.width + 28, T.hint.height + 16, 0.8 * Math.min(1, this.hintT));
     // end screen
-    T.end.setVisible(!!end).setText(end === 'win' ? 'Mission complete' : 'Squad destroyed');
+    T.end.setVisible(!!end).setText(end === 'win' ? `Mission complete\nSalvage ${sim.salvage}` : 'Squad destroyed').setAlign('center');
     T.again.setVisible(!!end).setText('Play again');
     if (end) {
       g.fillStyle(0x0b0d0f, 0.6); g.fillRect(0, 0, this.W, this.H);

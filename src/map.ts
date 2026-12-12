@@ -14,9 +14,13 @@ export interface GameMap {
   ground: Uint8Array; blocked: Uint8Array;
   buildings: Building[]; props: Prop[]; rocks: { x: number; y: number }[];
   playerStart: { x: number; y: number };
-  turrets: { x: number; y: number }[];
-  tankStart: { x: number; y: number };
+  spawns: Spawn[];
+  sites: Site[];
 }
+// enemy placements: type, position, group (a group wakes together), optional patrol route
+export interface Spawn { type: 'turret' | 'tank' | 'Raider' | 'Warlord' | 'Jackal'; x: number; y: number; group: string; patrol?: { x: number; y: number }[] }
+// mission sites: destroy buildings, hold a spot, or extract
+export interface Site { id: string; name: string; kind: 'destroy' | 'hold' | 'extract'; x: number; y: number; r: number; optional: boolean; blds: number[]; need: number }
 
 export function rng(seed: number) {
   return () => {
@@ -27,42 +31,81 @@ export function rng(seed: number) {
   };
 }
 
-// The town map: open dusty ground to the west, a gridded town to the east with three turrets, and a tank.
-// (The city-island map from the art reference is kept in git history.)
+// Mission map "Dustline": the squad lands on the west edge. A walled town sits in the middle with a patrolling lance.
+// Primary sites: a comms array in the north corner and a fuel depot in the east. Optional: a data core in the south.
+// Extraction opens in the far west once both primaries are done.
 export const T = { Grass: 0, Dirt: 1, Road: 2, Pad: 3 } as const;
 export function makeMap(seed = 7): GameMap {
   const r = rng(seed);
   const w = MW, h = MH, n = w * h;
-  const ground = new Uint8Array(n), blocked = new Uint8Array(n);
+  const ground = new Uint8Array(n), blocked = new Uint8Array(n), keep = new Uint8Array(n);
   const buildings: Building[] = [], props: Prop[] = [], rocks: { x: number; y: number }[] = [];
   const at = (x: number, y: number) => y * w + x;
-  for (let i = 0; i < 26; i++) {
+  const bld = (x: number, y: number, bw: number, bd: number, bh: number, kind: BKind, hp: number) => {
+    for (let yy = y; yy < y + bd; yy++) for (let xx = x; xx < x + bw; xx++) { blocked[at(xx, yy)] = 1; keep[at(xx, yy)] = 1; }
+    buildings.push({ x, y, w: bw, d: bd, h: bh, kind, hp, maxHp: hp, alive: true, seed: buildings.length, banner: false });
+    return buildings.length - 1;
+  };
+  const pad = (cx: number, cy: number, rad: number) => {
+    for (let y = Math.floor(cy - rad); y <= cy + rad; y++) for (let x = Math.floor(cx - rad); x <= cx + rad; x++)
+      if (x >= 0 && y >= 0 && x < w && y < h && Math.hypot(x + 0.5 - cx, y + 0.5 - cy) <= rad) { ground[at(x, y)] = T.Pad; keep[at(x, y)] = 1; }
+  };
+  const road = (x0: number, y0: number, x1: number, y1: number) => {
+    // L-shaped road: along x first, then y
+    for (let x = Math.min(x0, x1); x <= Math.max(x0, x1); x++) { ground[at(x, y0)] = T.Road; keep[at(x, y0)] = 1; }
+    for (let y = Math.min(y0, y1); y <= Math.max(y0, y1); y++) { ground[at(x1, y)] = T.Road; keep[at(x1, y)] = 1; }
+  };
+  for (let i = 0; i < 40; i++) {
     const cx = r() * w, cy = r() * h, rad = 1.5 + r() * 3.5;
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++)
       if ((x - cx) ** 2 + (y - cy) ** 2 < rad * rad) ground[at(x, y)] = T.Dirt;
   }
-  const tx0 = 16, tx1 = 34, ty0 = 8, ty1 = 32;
+  // central town
+  const tx0 = 20, tx1 = 34, ty0 = 20, ty1 = 34;
   for (let y = ty0; y <= ty1; y++) for (let x = tx0; x <= tx1; x++) {
-    const street = (x - tx0) % 4 === 0 || (y - ty0) % 4 === 0;
-    if (street) { ground[at(x, y)] = T.Road; continue; }
+    keep[at(x, y)] = 1;
+    if ((x - tx0) % 4 === 0 || (y - ty0) % 4 === 0) { ground[at(x, y)] = T.Road; continue; }
     ground[at(x, y)] = T.Pad;
-    if (r() < 0.5) {
-      blocked[at(x, y)] = 1;
-      const bh = 14 + Math.floor(r() * 4) * 8;
-      buildings.push({ x, y, w: 1, d: 1, h: bh, kind: 'block', hp: 30 + bh, maxHp: 30 + bh, alive: true, seed: buildings.length, banner: false });
-    }
+    if (r() < 0.42) { const bh = 14 + Math.floor(r() * 4) * 8; bld(x, y, 1, 1, bh, 'block', 30 + bh); }
   }
-  for (let x = 2; x <= tx0; x++) ground[at(x, 20)] = T.Road;
-  const playerStart = { x: 4.5, y: 20.5 };
-  const turrets = [{ x: 24, y: 12 }, { x: 28, y: 24 }, { x: 32, y: 16 }];
-  for (const t of turrets) ground[at(t.x, t.y)] = T.Pad;
-  const tankStart = { x: 37.5, y: 30.5 };
+  const playerStart = { x: 5.5, y: 28.5 };
+  pad(playerStart.x, playerStart.y, 3);
+  road(3, 28, tx0, 28);
+  // A: comms array (north corner)
+  const A = { x: 12, y: 9 };
+  road(tx0 + 4, ty0, tx0 + 4, A.y + 1); road(A.x + 1, A.y + 1, tx0 + 4, A.y + 1);
+  pad(A.x + 1, A.y + 1, 4.2);
+  const mast = bld(A.x, A.y, 2, 2, 120, 'obelisk', 240);
+  // B: fuel depot (east corner)
+  const B = { x: 46, y: 12 };
+  road(tx1, ty0 + 4, B.x, ty0 + 4); road(B.x, ty0 + 4, B.x, B.y + 2);
+  pad(B.x + 0.5, B.y + 0.5, 4.5);
+  const fuel = [bld(B.x - 2, B.y - 1, 1, 1, 40, 'fuel', 70), bld(B.x + 2, B.y - 2, 1, 1, 40, 'fuel', 70), bld(B.x + 1, B.y + 2, 1, 1, 40, 'fuel', 70)];
+  // C: crashed data core (south corner), optional
+  const C = { x: 44.5, y: 44.5 };
+  road(tx1, ty1 - 4, 44, ty1 - 4); road(44, ty1 - 4, 44, 42);
+  pad(C.x, C.y, 3.5);
+  // extraction (far west, near the left corner)
+  const E = { x: 7.5, y: 48.5 };
+  road(4, 30, 4, 46); pad(E.x, E.y, 3.2);
+  const spawns: Spawn[] = [
+    { type: 'turret', x: 16.5, y: 8.5, group: 'A' }, { type: 'turret', x: 10.5, y: 13.5, group: 'A' }, { type: 'turret', x: 15.5, y: 13.5, group: 'A' },
+    { type: 'turret', x: 42.5, y: 15.5, group: 'B' }, { type: 'turret', x: 49.5, y: 10.5, group: 'B' }, { type: 'tank', x: 50.5, y: 16.5, group: 'B' },
+    { type: 'Jackal', x: 42.5, y: 46.5, group: 'C' }, { type: 'Raider', x: 46.5, y: 42.5, group: 'C' },
+  ];
+  const route = [{ x: 22.5, y: 22.5 }, { x: 32.5, y: 22.5 }, { x: 32.5, y: 32.5 }, { x: 22.5, y: 32.5 }];
+  spawns.push({ type: 'Raider', x: 24.5, y: 32.5, group: 'town', patrol: route }, { type: 'Warlord', x: 22.5, y: 31.5, group: 'town', patrol: route });
+  for (const sp of spawns) pad(sp.x, sp.y, 0.6);
+  // rocks scattered over open ground, kept off roads, pads and sites
   for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) {
-    const inTown = x >= tx0 - 1 && x <= tx1 + 1 && y >= ty0 - 1 && y <= ty1 + 1;
-    if (inTown || ground[at(x, y)] === T.Road) continue;
-    if (Math.hypot(x - playerStart.x, y - playerStart.y) < 4) continue;
-    if (Math.hypot(x - tankStart.x, y - tankStart.y) < 3) continue;
-    if (r() < 0.035) { blocked[at(x, y)] = 1; rocks.push({ x, y }); }
+    if (keep[at(x, y)] || ground[at(x, y)] === T.Road) continue;
+    if (r() < 0.03) { blocked[at(x, y)] = 1; rocks.push({ x, y }); }
   }
-  return { w, h, ground, blocked, buildings, props, rocks, playerStart, turrets: turrets.map(t => ({ x: t.x + 0.5, y: t.y + 0.5 })), tankStart };
+  const sites: Site[] = [
+    { id: 'A', name: 'Destroy the comms array', kind: 'destroy', x: A.x + 1, y: A.y + 1, r: 4, optional: false, blds: [mast], need: 1 },
+    { id: 'B', name: 'Blow the fuel depot', kind: 'destroy', x: B.x + 0.5, y: B.y + 0.5, r: 4, optional: false, blds: fuel, need: 3 },
+    { id: 'C', name: 'Recover the data core', kind: 'hold', x: C.x, y: C.y, r: 1.8, optional: true, blds: [], need: 8 },
+    { id: 'E', name: 'Extract', kind: 'extract', x: E.x, y: E.y, r: 3, optional: false, blds: [], need: 10 },
+  ];
+  return { w, h, ground, blocked, buildings, props, rocks, playerStart, spawns, sites };
 }

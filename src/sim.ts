@@ -1,6 +1,6 @@
 // Fixed-tick simulation. No Phaser here, so it stays deterministic and easy to snapshot later.
 import { angDiff } from './iso';
-import type { GameMap, Building } from './map';
+import type { GameMap, Building, Site, Spawn } from './map';
 import { findPath, nearestFree } from './path';
 
 export const TICK = 20, DT = 1 / TICK;
@@ -32,7 +32,7 @@ export interface Unit {
   pace: number; // squad orders move at the slowest member's speed
   parts: Record<Loc, Part> | null; heat: number; sink: number; shutdown: number; cls: string;
   patrol: { x: number; y: number }[]; patrolI: number; retreatT: number; retreated: boolean;
-  ability: Ability | null; abT: number; over: number; jump: { sx: number; sy: number; tx: number; ty: number; t: number; dur: number } | null;
+  group: string; ability: Ability | null; abT: number; over: number; jump: { sx: number; sy: number; tx: number; ty: number; t: number; dur: number } | null;
   target: Unit | null; aim: Unit | null; fire: { x: number; y: number; b: Building | null } | null; repath: number; moving: boolean; stride: number;
 }
 export interface Proj {
@@ -53,7 +53,12 @@ export type Ev =
   | { e: 'limb'; u: Unit; loc: Loc }
   | { e: 'shutdown'; u: Unit }
   | { e: 'ability'; u: Unit; a: Ability; x: number; y: number }
-  | { e: 'land'; u: Unit };
+  | { e: 'land'; u: Unit }
+  | { e: 'obj'; o: Objective }
+  | { e: 'salvage'; u: Unit; v: number }
+  | { e: 'reinforce'; x: number; y: number };
+export interface Objective extends Site { done: boolean; prog: number; active: boolean }
+export interface Crate { id: number; x: number; y: number; v: number }
 
 const W = (name: string, kind: WKind, range: number, cd: number, dmg: number, shots = 1, heat = 0, loc: Loc = 't'): Weapon =>
   ({ name, kind, range, cd, t: Math.random() * cd * 0.5, dmg, shots, heat, loc, off: false });
@@ -74,7 +79,7 @@ export type ChassisName = keyof typeof CHASSIS;
 
 export class Sim {
   units: Unit[] = []; projs: Proj[] = []; events: Ev[] = [];
-  time = 0; nid = 1; smokes: { x: number; y: number; r: number; t: number }[] = []; result: null | 'win' | 'lose' = null;
+  time = 0; nid = 1; objectives: Objective[] = []; salvage = 0; crates: Crate[] = []; reinforced = false; smokes: { x: number; y: number; r: number; t: number }[] = []; result: null | 'win' | 'lose' = null;
   // fog of war for the player's side, and which player units the enemy can currently see
   vis!: Uint8Array; explored!: Uint8Array; visVersion = 0; enemySees = new Set<Unit>(); tick = 0;
   constructor(public map: GameMap) {
@@ -83,17 +88,21 @@ export class Sim {
     this.mech('Warden', 'player', p.x, p.y);
     this.mech('Kestrel', 'player', p.x + 1.4, p.y - 1.3);
     this.mech('Bastion', 'player', p.x - 0.6, p.y + 1.5);
-    // enemy lance patrolling the town
-    const route = [{ x: 20.5, y: 18.5 }, { x: 30.5, y: 10.5 }, { x: 34.5, y: 22.5 }, { x: 24.5, y: 28.5 }];
-    const r1 = this.mech('Raider', 'enemy', 22.5, 26.5), r2 = this.mech('Jackal', 'enemy', 23.5, 27.5);
-    const r3 = this.mech('Warlord', 'enemy', 21.5, 25.5);
-    for (const m of [r1, r2, r3]) { m.patrol = route; m.patrolI = 0; }
-    for (const t of map.turrets) this.add('turret', 'enemy', 'Turret', t.x, t.y, {
+    for (const sp of map.spawns) this.spawn(sp);
+    this.objectives = map.sites.map(o => ({ ...o, done: false, prog: 0, active: o.kind !== 'extract' }));
+  }
+  spawn(sp: Spawn) {
+    let u: Unit;
+    if (sp.type === 'turret') u = this.add('turret', 'enemy', 'Turret', sp.x, sp.y, {
       hp: 160, speed: 0, turn: 0, torsoTurn: 1.6, arc: 9, radius: 0.45, weapons: [W('Cannon', 'ballistic', 7.5, 1.5, 7)],
     });
-    this.add('tank', 'enemy', 'Tank', map.tankStart.x, map.tankStart.y, {
+    else if (sp.type === 'tank') { u = this.add('tank', 'enemy', 'Tank', sp.x, sp.y, {
       hp: 240, speed: 1.5, turn: 1.6, torsoTurn: 2, arc: 9, radius: 0.5, weapons: [W('Tank gun', 'ballistic', 6.5, 2, 15)],
-    }).face = Math.PI;
+    }); u.face = u.pface = u.torso = u.ptorso = Math.PI; }
+    else u = this.mech(sp.type, 'enemy', sp.x, sp.y);
+    u.group = sp.group;
+    if (sp.patrol) { u.patrol = sp.patrol; u.patrolI = 0; }
+    return u;
   }
   add(kind: Kind, team: Team, name: string, x: number, y: number, o: Partial<Unit> & { hp: number; weapons: Weapon[] }) {
     const u: Unit = {
@@ -101,7 +110,7 @@ export class Sim {
       maxHp: o.hp, alive: true, active: team === 'player', speed: 0, turn: 0, torsoTurn: 0, arc: 1, radius: 0.45,
       maxRange: Math.max(...o.weapons.map(w => w.range)), engage: Math.min(...o.weapons.map(w => w.range)) * 0.9, order: 'idle', path: [], dest: null,
       pace: 0, parts: null, heat: 0, sink: 0, shutdown: 0, cls: '', patrol: [], patrolI: 0, retreatT: 0, retreated: false,
-      ability: null, abT: 0, over: 0, jump: null, target: null, aim: null, fire: null, repath: 0, moving: false, stride: 0, ...o,
+      group: '', ability: null, abT: 0, over: 0, jump: null, target: null, aim: null, fire: null, repath: 0, moving: false, stride: 0, ...o,
     } as Unit;
     u.ptorso = u.torso = u.pface = u.face;
     this.units.push(u);
@@ -176,8 +185,8 @@ export class Sim {
     this.separate();
     for (const p of this.projs) this.moveProj(p);
     this.projs = this.projs.filter(p => !p.done);
-    if (!this.enemies.some(u => u.alive)) this.result = 'win';
-    else if (!this.player.some(u => u.alive)) this.result = 'lose';
+    this.updateMission();
+    if (!this.player.some(u => u.alive)) this.result = 'lose';
   }
 
   think(u: Unit) {
@@ -346,7 +355,7 @@ export class Sim {
     const d = this.dist(u, near);
     if (u.kind === 'mech') { this.lanceAI(u, foes, near, d); return; }
     if (!u.active) {
-      const wake = u.kind === 'turret' ? d < 9 && this.los(u.x, u.y, near.x, near.y) : d < 11 || this.enemies.some(e => e.kind === 'turret' && !e.alive);
+      const wake = u.kind === 'turret' ? d < 9 && this.los(u.x, u.y, near.x, near.y) : d < 11 || this.enemies.some(e => e.group === u.group && e.kind === 'turret' && !e.alive);
       if (wake) { u.active = true; this.events.push({ e: 'wake', u }); }
       return;
     }
@@ -364,7 +373,7 @@ export class Sim {
         u.path = findPath(this.map, u.x, u.y, wp.x + (u.id % 2) * 0.8, wp.y + (u.id % 2) * 0.8); u.order = 'move';
       }
       if (u.path.length) this.walk(u);
-      if (d < 9 && this.los(u.x, u.y, near.x, near.y)) this.alertLance();
+      if (d < 9 && this.los(u.x, u.y, near.x, near.y)) this.alertLance(u.group);
       return;
     }
     if (u.retreatT > 0) { u.retreatT -= DT; return; }
@@ -382,8 +391,9 @@ export class Sim {
     pick = pick ?? near;
     if (u.target !== pick) this.orderAttack(u, pick);
   }
-  alertLance() {
-    for (const e of this.enemies) if (e.alive && e.kind === 'mech' && !e.active) { e.active = true; e.path = []; this.events.push({ e: 'wake', u: e }); }
+  // contact with one unit wakes its whole group (turrets wake on their own sight)
+  alertLance(group: string) {
+    for (const e of this.enemies) if (e.alive && e.group === group && e.kind !== 'turret' && !e.active) { e.active = true; e.path = []; this.events.push({ e: 'wake', u: e }); }
   }
 
   fire(u: Unit, w: Weapon, txx: number, tyy: number, unit: Unit | null) {
@@ -447,7 +457,7 @@ export class Sim {
 
   damage(u: Unit, n: number) {
     if (!u.alive) return;
-    if (!u.active) { u.active = true; this.events.push({ e: 'wake', u }); if (u.team === 'enemy' && u.kind === 'mech') this.alertLance(); }
+    if (!u.active) { u.active = true; this.events.push({ e: 'wake', u }); if (u.team === 'enemy') this.alertLance(u.group); }
     if (u.parts) {
       // hits land on a random location; damage past a destroyed location spills into the torso
       const roll = Math.random(), order: Loc[] = ['t', 'la', 'ra', 'll', 'rl'], w = [0.4, 0.15, 0.15, 0.15, 0.15];
@@ -470,7 +480,47 @@ export class Sim {
     u.hp -= n;
     if (u.hp <= 0) this.kill(u);
   }
-  kill(u: Unit) { u.hp = 0; u.alive = false; u.path = []; u.moving = false; this.events.push({ e: 'death', u }); }
+  kill(u: Unit) {
+    u.hp = 0; u.alive = false; u.path = []; u.moving = false; u.jump = null; this.events.push({ e: 'death', u });
+    // enemy wrecks leave salvage to pick up
+    if (u.team === 'enemy') this.crates.push({ id: this.nid++, x: u.x, y: u.y, v: u.kind === 'turret' ? 10 : u.kind === 'tank' ? 30 : u.cls === 'Heavy' ? 60 : 40 });
+  }
+
+  // ---- mission: objectives, salvage, extraction ----
+  updateMission() {
+    const live = this.player.filter(u => u.alive && !u.jump);
+    for (const c of this.crates) {
+      const m = live.find(u => Math.hypot(u.x - c.x, u.y - c.y) < 1.3);
+      if (m) { this.salvage += c.v; this.events.push({ e: 'salvage', u: m, v: c.v }); c.v = 0; }
+    }
+    this.crates = this.crates.filter(c => c.v > 0);
+    for (const o of this.objectives) {
+      if (o.done || !o.active) continue;
+      const inside = live.filter(u => Math.hypot(u.x - o.x, u.y - o.y) <= o.r);
+      if (o.kind === 'destroy') o.prog = o.blds.filter(i => !this.map.buildings[i].alive).length;
+      else if (o.kind === 'hold') { if (inside.length) o.prog += DT; }
+      else {
+        // extraction: everyone still standing has to be on the pad; enemy reinforcements drop in when you first arrive
+        if (inside.length && !this.reinforced) this.reinforce(o);
+        if (live.length && inside.length === live.length) o.prog += DT;
+      }
+      if (o.prog >= o.need) {
+        o.done = true; o.prog = o.need; this.events.push({ e: 'obj', o });
+        if (o.kind === 'hold') this.salvage += 120;
+        if (o.kind === 'extract') this.result = 'win';
+      }
+    }
+    const ex = this.objectives.find(o => o.kind === 'extract');
+    if (ex && !ex.active && this.objectives.every(o => o.optional || o.kind === 'extract' || o.done)) { ex.active = true; this.events.push({ e: 'obj', o: ex }); }
+  }
+  reinforce(o: Objective) {
+    this.reinforced = true;
+    for (const p of [{ x: o.x + 13, y: o.y - 6 }]) {
+      const f = nearestFree(this.map, p.x, p.y); if (!f) continue;
+      const u = this.spawn({ type: 'Jackal', x: f.x + 0.5, y: f.y + 0.5, group: 'drop' });
+      u.active = true; this.events.push({ e: 'reinforce', x: u.x, y: u.y });
+    }
+  }
 
 
   // fuel tanks go up in a fireball that hurts anything close, including other tanks and buildings
@@ -482,6 +532,37 @@ export class Sim {
       const cx = b.x + b.w / 2, cy = b.y + b.d / 2;
       if (Math.hypot(cx - x, cy - y) < rad + 0.5) this.hitBuilding(cx, cy, dmg);
     }
+  }
+  // ---- suspend / resume: everything needed to carry on a mission, as plain JSON ----
+  save() {
+    const ref = (u: Unit | null) => u ? u.id : null;
+    return JSON.stringify({
+      v: 1, time: this.time, nid: this.nid, tick: this.tick, salvage: this.salvage, reinforced: this.reinforced,
+      units: this.units.map(u => ({ ...u, target: ref(u.target), aim: ref(u.aim), fire: u.fire ? { x: u.fire.x, y: u.fire.y, b: u.fire.b ? this.map.buildings.indexOf(u.fire.b) : -1 } : null })),
+      blds: this.map.buildings.map(b => [b.hp, b.alive ? 1 : 0]),
+      explored: Array.from(this.explored.reduce<number[]>((a, v, i) => (v && a.push(i), a), [])),
+      smokes: this.smokes, crates: this.crates, objectives: this.objectives.map(o => [o.prog, o.done ? 1 : 0, o.active ? 1 : 0]),
+    });
+  }
+  load(json: string) {
+    const d = JSON.parse(json);
+    if (d.v !== 1 || d.units.length < 3 || d.blds.length !== this.map.buildings.length) return false;
+    Object.assign(this, { time: d.time, nid: d.nid, tick: d.tick, salvage: d.salvage, reinforced: d.reinforced, smokes: d.smokes, crates: d.crates });
+    d.blds.forEach(([hp, alive]: number[], i: number) => {
+      const b = this.map.buildings[i]; b.hp = hp; b.alive = !!alive;
+      if (!alive) for (let yy = b.y; yy < b.y + b.d; yy++) for (let xx = b.x; xx < b.x + b.w; xx++) this.map.blocked[yy * this.map.w + xx] = 0;
+    });
+    this.units = d.units;
+    const byId = new Map(this.units.map(u => [u.id, u]));
+    for (const u of this.units as (Unit & { target: unknown; aim: unknown })[]) {
+      u.target = byId.get(u.target as unknown as number) ?? null; u.aim = byId.get(u.aim as unknown as number) ?? null;
+      const f = u.fire as unknown as { x: number; y: number; b: number } | null;
+      u.fire = f ? { x: f.x, y: f.y, b: f.b >= 0 ? this.map.buildings[f.b] : null } : null;
+    }
+    this.explored.fill(0); for (const i of d.explored) this.explored[i] = 1;
+    d.objectives.forEach(([prog, done, active]: number[], i: number) => Object.assign(this.objectives[i], { prog, done: !!done, active: !!active }));
+    this.updateVision();
+    return true;
   }
   freeSpot(x: number, y: number) { return nearestFree(this.map, x, y); }
 }

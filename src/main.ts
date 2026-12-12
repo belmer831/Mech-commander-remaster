@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import { World, DPR } from './world';
 import { UI, SAFE } from './ui';
+import { makeMap } from './map';
 
 function readSafe() {
   const d = document.createElement('div');
@@ -26,6 +27,7 @@ async function start() {
     scene: [World, UI],
   });
   (window as unknown as { game: Phaser.Game }).game = game;
+  (window as unknown as { __mk: typeof makeMap }).__mk = makeMap;
   game.events.once('ready', () => game.scene.start('ui'));
   window.addEventListener('resize', () => {
     readSafe();

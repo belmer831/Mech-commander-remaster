@@ -1,10 +1,16 @@
 import Phaser from 'phaser';
-import { makeArt, buildingKey, SPR_CX, SPR_CY, SPR } from './art';
+import { makeArt, buildingKey, siteKey, SPR_CX, SPR_CY, SPR } from './art';
 import { toScreen, toWorld, dirIndex, lerpAng, TW, TH, MAP_PX_W, MAP_PX_H } from './iso';
 import { makeMap, type Building, type Prop } from './map';
 import { Sim, DT, Unit, ABILITY } from './sim';
 import type { UI } from './ui';
 
+const SAVE_KEY = 'mech-proto-mission-v1';
+export const saveStore = {
+  get() { try { return localStorage.getItem(SAVE_KEY); } catch { return null; } },
+  set(v: string) { try { localStorage.setItem(SAVE_KEY, v); } catch { /* storage blocked: no resume */ } },
+  clear() { try { localStorage.removeItem(SAVE_KEY); } catch { /* ignore */ } },
+};
 export const DPR = Math.min(window.devicePixelRatio || 1, 2);
 const ZOOMS = [0.5, 0.75, 1, 1.5, 2];
 const MOVE_PX = 10;
@@ -16,9 +22,10 @@ type Gesture = 'none' | 'pending' | 'pan' | 'pinch' | 'path';
 
 export class World extends Phaser.Scene {
   sim!: Sim; views: View[] = []; blds: Bld[] = []; props: PropV[] = []; projViews = new Map<number, Phaser.GameObjects.Image>();
+  crateViews = new Map<number, Phaser.GameObjects.Image>();
   smokeViews: { sm: Sim['smokes'][number]; imgs: Phaser.GameObjects.Image[]; gone: boolean }[] = [];
   ground!: Phaser.GameObjects.Graphics; fog!: Phaser.GameObjects.Graphics; fogRT!: Phaser.GameObjects.RenderTexture; fogV = -1; rocks: { img: Phaser.GameObjects.Image; x: number; y: number }[] = []; top!: Phaser.GameObjects.Graphics; fx!: Phaser.GameObjects.Graphics;
-  acc = 0; speed = 1; paused = false; alpha = 0; zoom = 1;
+  resumed = false; saveT = 5; acc = 0; speed = 1; paused = false; alpha = 0; zoom = 1;
   selected: Unit[] = []; beams: { x1: number; y1: number; x2: number; y2: number; t: number; c: number }[] = [];
   markers: { x: number; y: number; t: number; c: number }[] = [];
   // gesture state
@@ -29,24 +36,37 @@ export class World extends Phaser.Scene {
 
   create() {
     makeArt(this);
-    const map = makeMap();
+    let map = makeMap();
     this.sim = new Sim(map);
-    this.views = []; this.projViews.clear(); this.smokeViews = []; this.beams = []; this.markers = []; this.acc = 0;
-    this.paused = false; this.speed = 1;
+    // pick up an interrupted mission where it left off, paused
+    const saved = saveStore.get(); let resumed = false;
+    if (saved) { try { resumed = this.sim.load(saved); } catch { resumed = false; } if (!resumed) { saveStore.clear(); this.sim = new Sim(makeMap()); } }
+    const sim = this.sim; map = sim.map; this.saveT = 5;
+    this.views = []; this.projViews.clear(); this.smokeViews = []; this.crateViews.clear(); this.beams = []; this.markers = []; this.acc = 0;
+    this.paused = resumed; this.speed = 1; this.resumed = resumed;
     // bake the ground into one texture
     const rt = this.add.renderTexture(0, 0, MAP_PX_W, MAP_PX_H).setOrigin(0).setDepth(-100);
+    // one batch for the whole ground: thousands of separate draws stall slower GPUs
+    rt.beginDraw();
     for (let y = 0; y < map.h; y++) for (let x = 0; x < map.w; x++) {
       const s = toScreen(x, y);
-      rt.draw(`tile${map.ground[y * map.w + x]}_${(x * 7 + y * 13) % 3}`, s.x - TW / 2, s.y);
+      rt.batchDraw(`tile${sim.map.ground[y * map.w + x]}_${(x * 7 + y * 13) % 3}`, s.x - TW / 2, s.y);
     }
+    rt.endDraw();
     const edge = this.add.graphics().setDepth(-99);
     edge.lineStyle(2, 0x000000, 0.4); edge.strokePoints([toScreen(0, 0), toScreen(map.w, 0), toScreen(map.w, map.h), toScreen(0, map.h)], true, true);
     this.rocks = map.rocks.map(r => { const s = toScreen(r.x + 0.5, r.y + 0.5); return { img: this.add.image(s.x, s.y + 12, 'rock').setOrigin(0.5, 46 / 56).setDepth(s.y), x: r.x, y: r.y }; });
-    this.blds = map.buildings.map((b, i) => {
-      const cen = toScreen(b.x + 0.5, b.y + 0.5), bot = toScreen(b.x + 1, b.y + 1);
-      const img = this.add.image(cen.x, bot.y, buildingKey(this, b.h, i)).setOrigin(0.5, 1).setDepth(cen.y);
-      return { img, b, x: cen.x, y: cen.y, top: bot.y - img.height, base: bot.y, bx: bot.x, l: cen.x - 32, r: cen.x + 32 };
+    // buildings already flattened in a resumed mission are rubble
+    for (const b of map.buildings) if (!b.alive) for (let yy = b.y; yy < b.y + b.d; yy++) for (let xx = b.x; xx < b.x + b.w; xx++) {
+      const q = toScreen(xx + 0.5, yy + 0.5); this.add.image(q.x, q.y + 16, 'rubble').setOrigin(0.5, 1).setDepth(q.y - 20);
+    }
+    this.blds = map.buildings.filter(b => b.alive).map(b => { const i = map.buildings.indexOf(b);
+      const cen = toScreen(b.x + b.w / 2, b.y + b.d / 2), bot = toScreen(b.x + b.w, b.y + b.d);
+      const key = b.kind === 'fuel' || b.kind === 'obelisk' ? siteKey(this, b.kind) : buildingKey(this, b.h, i);
+      const img = this.add.image(cen.x, bot.y, key).setOrigin(0.5, 1).setDepth(cen.y);
+      return { img, b, x: cen.x, y: cen.y, top: bot.y - img.height, base: bot.y, bx: bot.x, l: cen.x - 32 * b.w, r: cen.x + 32 * b.w };
     });
+    for (const o of map.sites) if (o.kind === 'hold') { const q = toScreen(o.x, o.y); this.add.image(q.x, q.y + 8, siteKey(this, 'core')).setOrigin(0.5, 0.75).setDepth(q.y); }
     this.props = map.props.map(p => {
       const s = toScreen(p.x, p.y);
       const key = p.kind === 'barrier' || p.kind === 'truck' ? `${p.kind}_${p.rot ? 1 : 0}` : p.kind;
@@ -66,7 +86,7 @@ export class World extends Phaser.Scene {
       this.views.push({ u, shadow, low, high, smokeT: 0 });
     }
     this.ground = this.add.graphics().setDepth(-60);
-    this.fog = this.make.graphics({}, false); this.fogRT = this.add.renderTexture(0, 0, MAP_PX_W, MAP_PX_H).setOrigin(0).setDepth(-40); this.fogV = -1;
+    this.fog = this.make.graphics({}, false); this.fogRT = this.add.renderTexture(0, 0, Math.ceil(MAP_PX_W / 2), Math.ceil(MAP_PX_H / 2)).setOrigin(0).setScale(2).setDepth(-40); this.fog.setScale(0.5); this.fogV = -1;
     this.fx = this.add.graphics().setDepth(1e5);
     this.top = this.add.graphics().setDepth(2e5);
     this.selected = this.sim.player.slice();
@@ -91,7 +111,7 @@ export class World extends Phaser.Scene {
     });
     this.scale.on('resize', this.onResize, this);
     this.events.once('shutdown', () => this.scale.off('resize', this.onResize, this));
-    const vis = () => { if (document.hidden) this.setPaused(true); };
+    const vis = () => { if (document.hidden) { this.setPaused(true); this.saveNow(); } };
     document.addEventListener('visibilitychange', vis);
     this.events.once('shutdown', () => document.removeEventListener('visibilitychange', vis));
   }
@@ -212,7 +232,7 @@ export class World extends Phaser.Scene {
     if (u && u.team === 'enemy') { for (const m of sel) this.sim.orderAttack(m, u); this.sim.setPace(sel); u.active = true; this.mark(u.x, u.y, 0xff5a36); return; }
     if (mode === 'fire') {
       const bl = this.buildingAtScreen(sx, sy);
-      this.command('fire', bl ? { x: bl.b.x + 0.5, y: bl.b.y + 0.5 } : this.pickWorld(sx, sy));
+      this.command('fire', bl ? { x: bl.b.x + bl.b.w / 2, y: bl.b.y + bl.b.d / 2 } : this.pickWorld(sx, sy));
       return;
     }
     const w = this.pickWorld(sx, sy);
@@ -249,11 +269,14 @@ export class World extends Phaser.Scene {
     if (!this.paused) {
       this.acc += dt * this.speed;
       while (this.acc >= DT) { this.sim.step(); this.acc -= DT; this.handleEvents(); }
+      // autosave every few seconds of play; a finished mission clears it
+      if ((this.saveT -= dt * this.speed) <= 0 || this.sim.result) { this.saveT = 5; this.saveNow(); }
     }
     this.alpha = this.acc / DT;
     this.render(dt);
   }
 
+  saveNow() { if (this.sim.result) saveStore.clear(); else saveStore.set(this.sim.save()); }
   handleEvents() {
     for (const ev of this.sim.events) {
       if (ev.e === 'fire') {
@@ -315,6 +338,12 @@ export class World extends Phaser.Scene {
           this.smokeViews.push({ sm, imgs, gone: false });
           this.flash(s.x, s.y - 40, 0xffe08a, 0.6);
         }
+      } else if (ev.e === 'salvage') {
+        const s = toScreen(ev.u.x, ev.u.y); this.sparks(s.x, s.y - 20, 0xffd07a, 8); this.floatText(s.x, s.y - 90, `+${ev.v} salvage`, '#ffd07a');
+      } else if (ev.e === 'reinforce') {
+        const s = toScreen(ev.x, ev.y); this.flash(s.x, s.y, 0xffb050, 2.5); this.puffs(s.x, s.y, 6, 0x8a8174); this.mark(ev.x, ev.y, 0xff5a36);
+      } else if (ev.e === 'obj') {
+        this.ui.toast(ev.o.done ? (ev.o.kind === 'extract' ? 'Extraction complete' : `Done: ${ev.o.name}`) : 'Extraction is open. Get the squad to the pad.');
       } else if (ev.e === 'land') {
         const s = toScreen(ev.u.x, ev.u.y);
         this.puffs(s.x, s.y, 7, 0x8a8174); this.sparks(s.x, s.y, 0xffd07a, 6); this.cameras.main.shake(160, 0.005);
@@ -359,6 +388,10 @@ export class World extends Phaser.Scene {
     this.fogRT.clear(); this.fogRT.draw(fg);
     for (const bl of this.blds) this.tintBld(bl);
     for (const r of this.rocks) { const st = this.tileState(r.x, r.y); r.img.setTint(st === 2 ? 0xffffff : st === 1 ? 0x9a9a9a : 0x4a4a4a); }
+  }
+  floatText(x: number, y: number, t: string, c: string) {
+    const tx = this.add.text(x, y, t, { fontFamily: '"Chakra Petch", system-ui, sans-serif', fontSize: '15px', color: c, fontStyle: '600', stroke: '#000', strokeThickness: 3 }).setOrigin(0.5).setDepth(2.5e5);
+    this.tweens.add({ targets: tx, y: y - 30, alpha: 0, duration: 1400, onComplete: () => tx.destroy() });
   }
   muzzle(u: Unit) {
     const s = toScreen(u.x + Math.cos(u.torso) * 0.35, u.y + Math.sin(u.torso) * 0.35);
@@ -431,6 +464,13 @@ export class World extends Phaser.Scene {
         if (s.y - 70 < b.base && s.y > b.top) b.img.setAlpha(0.35);
       }
     }
+    // salvage crates on the ground (seen once explored)
+    for (const c of this.sim.crates) if (!this.crateViews.has(c.id)) { const q = toScreen(c.x, c.y); this.crateViews.set(c.id, this.add.image(q.x + 10, q.y + 6, 'crate').setOrigin(0.5, 30 / 36).setDepth(q.y + 1).setScale(0.8)); }
+    for (const [id, img] of this.crateViews) {
+      const c = this.sim.crates.find(q => q.id === id);
+      if (!c) { img.destroy(); this.crateViews.delete(id); continue; }
+      img.setVisible(this.tileState(c.x, c.y) > 0).setTint(Math.sin(this.time.now / 200) > 0 ? 0xffe6a0 : 0xffffff);
+    }
     // projectiles
     const live = new Set<number>();
     for (const p of this.sim.projs) {
@@ -474,6 +514,18 @@ export class World extends Phaser.Scene {
       for (const img of sv.imgs) this.tweens.add({ targets: img, alpha: 0, scale: img.scale * 1.3, duration: 900, onComplete: () => img.destroy() });
     }
     this.smokeViews = this.smokeViews.filter(sv => !sv.gone);
+    // hold and extraction zones: a ring that fills as the timer runs
+    for (const o of this.sim.objectives) {
+      if (o.done || !o.active || o.kind === 'destroy') continue;
+      const c = toScreen(o.x, o.y), col = o.kind === 'extract' ? 0x8fe388 : 0x7fdcff, rx = o.r * 45.25, ry = o.r * 22.63;
+      gg.lineStyle(2, col, 0.35 + 0.25 * Math.sin(this.time.now / 300)); gg.strokeEllipse(c.x, c.y, rx * 2, ry * 2);
+      if (o.prog > 0) {
+        gg.lineStyle(4, col, 0.95); gg.beginPath();
+        const f = o.prog / o.need, n = Math.max(2, Math.ceil(48 * f));
+        for (let k = 0; k <= n; k++) { const a = -Math.PI / 2 + f * Math.PI * 2 * k / n, x = c.x + Math.cos(a) * rx, y = c.y + Math.sin(a) * ry; if (k) gg.lineTo(x, y); else gg.moveTo(x, y); }
+        gg.strokePath();
+      }
+    }
     // armed ability: show how far it reaches
     const au = this.ui.mode === 'ability' ? this.ui.abUnit : null;
     if (au?.ability) {

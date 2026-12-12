@@ -341,3 +341,60 @@ export function buildingKey(scene: Phaser.Scene, h: number, seed: number) {
   });
   return key;
 }
+
+// mission set pieces, drawn to sit on their footprint like the town blocks
+export function siteKey(scene: Phaser.Scene, kind: 'fuel' | 'obelisk' | 'core') {
+  const key = `site_${kind}`;
+  if (scene.textures.exists(key)) return key;
+  if (kind === 'core') {
+    // a crashed courier pod, half buried, with its data core glowing
+    gen(scene, key, 96, 64, g => {
+      g.fillStyle(0x000000, 0.3); g.fillEllipse(48, 46, 80, 26);
+      g.fillStyle(0x5a5650); g.fillEllipse(48, 40, 70, 30);
+      g.fillStyle(0x7a766c); g.fillEllipse(44, 34, 58, 24);
+      g.fillStyle(0x3a3834); g.fillEllipse(58, 32, 18, 10);
+      g.fillStyle(0x7fdcff, 0.35); g.fillCircle(58, 30, 11);
+      g.fillStyle(0x9fe8ff); g.fillRect(55, 24, 6, 9);
+      g.lineStyle(2, 0x2c2a26); g.lineBetween(20, 34, 36, 26); g.lineBetween(30, 44, 42, 38);
+      g.fillStyle(0x8a8174); g.fillCircle(14, 46, 5); g.fillCircle(82, 44, 4); g.fillCircle(24, 50, 3);
+    });
+    return key;
+  }
+  if (kind === 'fuel') {
+    gen(scene, key, 64, 76, g => {
+      const cx = 32, by = 60, ty = 18, rx = 20, ry = 10;
+      g.fillStyle(0x000000, 0.25); g.fillEllipse(cx + 2, by + 2, rx * 2 + 6, ry * 2 + 4);
+      g.fillStyle(0x8c5a32); g.fillRect(cx - rx, ty, rx, by - ty); g.fillEllipse(cx, by, rx * 2, ry * 2);
+      g.fillStyle(0x6b4226); g.fillRect(cx, ty, rx, by - ty);
+      g.fillStyle(0x6b4226); g.slice(cx, by, rx, 0, Math.PI / 2, false); g.fillPath();
+      // hazard band
+      g.fillStyle(0xe0b040); g.fillRect(cx - rx, ty + 20, rx * 2, 5);
+      g.fillStyle(0x2a2420); for (let k = 0; k < 5; k++) g.fillRect(cx - rx + 2 + k * 8, ty + 20, 3, 5);
+      g.fillStyle(0xb07a48); g.fillEllipse(cx, ty, rx * 2, ry * 2);
+      g.lineStyle(1, 0x3a2618, 0.9); g.strokeEllipse(cx, ty, rx * 2, ry * 2);
+      g.fillStyle(0x5a3a22); g.fillRect(cx - 3, ty - 4, 6, 5);
+    });
+  } else {
+    // comms array: concrete plinth, lattice mast, a dish and a warning light
+    gen(scene, key, 128, 196, g => {
+      const H = 196, base = H - 32, pt = 12;
+      const top = [{ x: 64, y: base - 32 - pt }, { x: 124, y: base - pt }, { x: 64, y: base + 30 - pt }, { x: 4, y: base - pt }];
+      const L = [{ x: 4, y: base - pt }, { x: 64, y: base + 30 - pt }, { x: 64, y: base + 30 }, { x: 4, y: base }];
+      const R = [{ x: 64, y: base + 30 - pt }, { x: 124, y: base - pt }, { x: 124, y: base }, { x: 64, y: base + 30 }];
+      g.fillStyle(0x6e6b62); g.fillPoints(L, true); g.fillStyle(0x55534c); g.fillPoints(R, true); g.fillStyle(0x8d8a80); g.fillPoints(top, true);
+      g.lineStyle(1, 0x2b2a26, 0.8); g.strokePoints(top, true, true);
+      const mx = 64, my = base - pt, tip = 26;
+      g.lineStyle(3, 0x4a4f55); g.lineBetween(mx - 22, my - 4, mx - 3, tip); g.lineBetween(mx + 22, my - 4, mx + 3, tip); g.lineBetween(mx, my + 8, mx, tip);
+      g.lineStyle(1.5, 0x6a737c);
+      for (let k = 0; k < 8; k++) {
+        const t0 = k / 8, t1 = (k + 1) / 8, y0 = my - (my - tip) * t0, y1 = my - (my - tip) * t1;
+        const w0 = 22 - 19 * t0, w1 = 22 - 19 * t1;
+        g.lineBetween(mx - w0, y0, mx + w1, y1); g.lineBetween(mx + w0, y0, mx - w1, y1);
+      }
+      g.fillStyle(0xc9cfd4); g.fillEllipse(mx + 16, 52, 26, 34); g.fillStyle(0x8d969e); g.fillEllipse(mx + 18, 52, 16, 24);
+      g.lineStyle(2, 0x4a4f55); g.lineBetween(mx, 56, mx + 14, 52);
+      g.fillStyle(0xff3a2a); g.fillCircle(mx, tip - 4, 4); g.fillStyle(0xffffff, 0.8); g.fillCircle(mx - 1, tip - 5, 1.5);
+    });
+  }
+  return key;
+}

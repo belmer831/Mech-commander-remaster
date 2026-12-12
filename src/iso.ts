@@ -1,6 +1,6 @@
 // Isometric projection helpers. World units are tiles; tile (i,j) spans [i,i+1) x [j,j+1).
 export const TW = 64, TH = 32, HW = TW / 2, HH = TH / 2;
-export const MW = 40, MH = 40;
+export const MW = 56, MH = 56;
 export const OX = MH * HW + 64, OY = 160;
 export const MAP_PX_W = (MW + MH) * HW + 128, MAP_PX_H = (MW + MH) * HH + OY + 120;
 
