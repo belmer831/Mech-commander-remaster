@@ -81,16 +81,7 @@ export class World extends Phaser.Scene {
       img.setOrigin(0.5, oy[p.kind] ?? 1).setDepth(s.y);
       return { p, img, down: false };
     });
-    for (const u of this.sim.units) {
-      const team = u.team;
-      const shadow = this.add.image(0, 0, 'shadow').setDepth(-50).setScale(u.kind === 'tank' ? 1.5 : 1.3);
-      const lowKey = u.kind === 'mech' ? `legs_${team}_0` : u.kind === 'tank' ? 'hull_0' : 'tbase';
-      const highKey = u.kind === 'mech' ? `torso_${team}_0` : u.kind === 'tank' ? 'tturret_0' : 'tgun_0';
-      const low = this.add.image(0, 0, lowKey).setOrigin(SPR_CX / SPR, SPR_CY / SPR);
-      const high = this.add.image(0, 0, highKey).setOrigin(SPR_CX / SPR, SPR_CY / SPR);
-      const k = this.scaleOf(u); low.setScale(k); high.setScale(k); shadow.setScale(shadow.scaleX * k);
-      this.views.push({ u, shadow, low, high, smokeT: 0 });
-    }
+    for (const u of this.sim.units) this.addView(u);
     this.ground = this.add.graphics().setDepth(-60);
     this.fog = this.make.graphics({}, false); this.fogRT = this.add.renderTexture(0, 0, Math.ceil(MAP_PX_W / 2), Math.ceil(MAP_PX_H / 2)).setOrigin(0).setScale(2).setDepth(-40); this.fog.setScale(0.5); this.fogV = -1;
     this.fx = this.add.graphics().setDepth(1e5);
@@ -251,6 +242,17 @@ export class World extends Phaser.Scene {
   }
   // where a finger is aiming: on touch the aim point sits a little above the fingertip so the preview isn't hidden under it
   aimPoint(p: Phaser.Input.Pointer) { return this.pickWorld(p.x, p.y - (p.wasTouch ? 56 * DPR : 0)); }
+  // sprites for a unit; also called for units that join mid-mission (dropship reinforcements)
+  addView(u: Unit) {
+    const team = u.team;
+    const shadow = this.add.image(0, 0, 'shadow').setDepth(-50).setScale(u.kind === 'tank' ? 1.5 : 1.3);
+    const lowKey = u.kind === 'mech' ? `legs_${team}_0` : u.kind === 'tank' ? 'hull_0' : 'tbase';
+    const highKey = u.kind === 'mech' ? `torso_${team}_0` : u.kind === 'tank' ? 'tturret_0' : 'tgun_0';
+    const low = this.add.image(0, 0, lowKey).setOrigin(SPR_CX / SPR, SPR_CY / SPR);
+    const high = this.add.image(0, 0, highKey).setOrigin(SPR_CX / SPR, SPR_CY / SPR);
+    const k = this.scaleOf(u); low.setScale(k); high.setScale(k); shadow.setScale(shadow.scaleX * k);
+    this.views.push({ u, shadow, low, high, smokeT: 0 });
+  }
   castAt(u: Unit, x: number, y: number) {
     const t = this.sim.abilityTarget(u, x, y);
     if (this.sim.useAbility(u, x, y)) this.mark(t.x, t.y, 0x7fdcff);
@@ -425,6 +427,7 @@ export class World extends Phaser.Scene {
   render(dt: number) {
     const a = this.alpha;
     const sec = this.paused ? 0 : dt * this.speed;
+    if (this.views.length < this.sim.units.length) for (const u of this.sim.units.slice(this.views.length)) this.addView(u);
     if (this.fogV !== this.sim.visVersion) { this.fogV = this.sim.visVersion; this.drawFog(); }
     for (const v of this.views) {
       const u = v.u;
