@@ -2,7 +2,7 @@
 // Phaser draws the space; the menus (repair, refit, research, deploy) are an HTML layer on top, which suits lists and touch.
 import Phaser from 'phaser';
 import { makeArt, SPR, SPR_CX, SPR_CY } from './art';
-import { DPR, saveStore } from './world';
+import { DPR, UIS, UI_SIZES, uiSizePref, saveStore } from './world';
 import { CHASSIS, LOCS, type Loc } from './sim';
 import { ITEMS, HARDPOINTS, LOC_NAME, fits, type Item } from './items';
 import {
@@ -18,7 +18,7 @@ export class Hangar extends Phaser.Scene {
   static lastPage = 0;
   W = 0; H = 0; HH = 0; floorY = 0; S = 4; bayX: number[] = []; bayW = 100; tall = false; page = 0;
   live!: Phaser.GameObjects.Graphics; crew: Crew[] = []; crane = { x: 100, v: 26, carry: 0 };
-  hud!: HTMLDivElement; open: { kind: 'mech'; i: number; slot: number } | { kind: 'research' } | null = null;
+  hud!: HTMLDivElement; open: { kind: 'mech'; i: number; slot: number } | { kind: 'research' } | { kind: 'settings' } | null = null;
   drag: { x: number; y: number; sx: number; sy: number; moved: boolean; axis: '' | 'x' | 'y' } | null = null; sparkT = 0; confirmReset = false; msg = ''; msgT = 0;
   constructor() { super('hangar'); }
 
@@ -177,7 +177,7 @@ export class Hangar extends Phaser.Scene {
     if (!document.getElementById('hud-css')) {
       const st = document.createElement('style'); st.id = 'hud-css';
       st.textContent = `
-#hud{position:fixed;inset:0;pointer-events:none;font:600 14px/1.35 "Chakra Petch",system-ui,sans-serif;color:#eef1f4;z-index:3}
+#hud{position:fixed;left:0;top:0;transform-origin:0 0;pointer-events:none;font:600 14px/1.35 "Chakra Petch",system-ui,sans-serif;color:#eef1f4;z-index:3}
 #hud *{box-sizing:border-box}
 #hud .bar,#hud .bay,#hud .dock,#hud .scrim,#hud .sheet,#hud .msg{pointer-events:auto}
 #hud .bar{position:absolute;top:calc(8px + env(safe-area-inset-top));left:calc(12px + env(safe-area-inset-left));right:calc(12px + env(safe-area-inset-right));display:flex;gap:8px;align-items:center}
@@ -192,7 +192,9 @@ export class Hangar extends Phaser.Scene {
 #hud button.sm{min-height:34px;padding:0 10px;font-size:13px}
 #hud button.fix{background:#2b2618;border-color:#7a6430;color:#ffd07a}
 #hud .grow{flex:1}
-#hud .bay{position:absolute;bottom:calc(8px + env(safe-area-inset-bottom));width:calc(33.3vw - 14px);max-width:270px;transform:translateX(-50%);background:rgba(13,16,19,.92);border:1px solid #333b44;border-radius:12px;padding:9px 12px 10px;display:flex;flex-direction:column;gap:7px;cursor:pointer}
+#hud .seg{display:flex;gap:6px}#hud .seg button{flex:1;max-width:160px}#hud .seg button.on{border-color:#7fdcff;color:#7fdcff}
+#hud button.icon{width:40px;padding:0;font-size:18px}
+#hud .bay{position:absolute;bottom:calc(8px + env(safe-area-inset-bottom));width:calc(33.3% - 14px);max-width:270px;transform:translateX(-50%);background:rgba(13,16,19,.92);border:1px solid #333b44;border-radius:12px;padding:9px 12px 10px;display:flex;flex-direction:column;gap:7px;cursor:pointer}
 #hud .bay:hover{border-color:#5a6570}
 #hud .bay .t{display:flex;align-items:baseline;gap:8px}
 #hud .bay .t b{font-size:17px}
@@ -212,7 +214,7 @@ export class Hangar extends Phaser.Scene {
 #hud .dot{width:7px;height:7px;border-radius:50%;background:#8fe388}#hud .dot.warn{background:#ffc24a}#hud .dot.bad{background:#ff5a36}
 #hud .dock .acts{display:flex;gap:8px}#hud .dock .acts .go{flex:1;min-height:48px}
 #hud .scrim{position:absolute;inset:0;background:rgba(4,6,8,.62)}
-#hud .sheet{position:absolute;left:50%;top:calc(8px + env(safe-area-inset-top));bottom:calc(8px + env(safe-area-inset-bottom));transform:translateX(-50%);width:min(820px,calc(100vw - 24px));background:#11151a;border:1px solid #3a424b;border-radius:14px;overflow-y:auto;padding:0 18px 18px}
+#hud .sheet{position:absolute;left:50%;top:calc(8px + env(safe-area-inset-top));bottom:calc(8px + env(safe-area-inset-bottom));transform:translateX(-50%);width:min(820px,calc(100% - 24px));background:#11151a;border:1px solid #3a424b;border-radius:14px;overflow-y:auto;padding:0 18px 18px}
 #hud .hd{position:sticky;top:0;z-index:1;background:#11151a;display:flex;align-items:center;gap:12px;padding:12px 0 10px;border-bottom:1px solid #262d34;margin-bottom:6px}
 #hud .hd h2{margin:0;font-size:22px;line-height:1.1}
 #hud .cols{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:22px}
@@ -228,18 +230,19 @@ export class Hangar extends Phaser.Scene {
 #hud .stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
 #hud .stat{background:#171c21;border-radius:10px;padding:7px 10px}#hud .stat b{display:block;font-size:18px}
 #hud .rcard{display:flex;gap:12px;align-items:center;padding:10px 12px;margin-bottom:8px;background:#171c21;border:1px solid #2a3239;border-radius:10px}
-#hud .msg{z-index:5;position:absolute;top:calc(58px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);background:rgba(13,16,19,.96);border:1px solid #8fe388;border-radius:10px;padding:9px 16px;max-width:90vw;text-align:center}
-@media (max-width:640px){
-  #hud .sheet{left:0;right:0;top:0;bottom:0;transform:none;width:auto;border-radius:0;border:0;padding:0 calc(14px + env(safe-area-inset-right)) 24px calc(14px + env(safe-area-inset-left))}
-  #hud .hd{padding-top:calc(12px + env(safe-area-inset-top))}
-  #hud .cols{grid-template-columns:1fr;gap:0}
-  #hud .res{flex:1;justify-content:space-between}
-}
-@media (max-height:420px){#hud .bay{padding:7px 10px 8px;gap:5px}#hud .bay .t b{font-size:16px}}
+#hud .msg{z-index:5;position:absolute;top:calc(58px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);background:rgba(13,16,19,.96);border:1px solid #8fe388;border-radius:10px;padding:9px 16px;max-width:90%;text-align:center}
+  #hud.narrow .sheet{left:0;right:0;top:0;bottom:0;transform:none;width:auto;border-radius:0;border:0;padding:0 calc(14px + env(safe-area-inset-right)) 24px calc(14px + env(safe-area-inset-left))}
+  #hud.narrow .hd{padding-top:calc(12px + env(safe-area-inset-top))}
+  #hud.narrow .cols{grid-template-columns:1fr;gap:0}
+  #hud.narrow .res{flex:1;justify-content:space-between}
+#hud.short .bay{padding:7px 10px 8px;gap:5px}#hud.short .bay .t b{font-size:16px}
 `;
       document.head.appendChild(st);
     }
     this.hud = document.createElement('div'); this.hud.id = 'hud';
+    // menus are laid out in the same layout px as the canvas, then scaled down to fit phones (see UIS)
+    Object.assign(this.hud.style, { width: `${window.innerWidth / UIS}px`, height: `${window.innerHeight / UIS}px`, transform: `scale(${UIS})` });
+    this.hud.classList.toggle('narrow', this.W < 640); this.hud.classList.toggle('short', this.H < 420);
     document.body.appendChild(this.hud);
     this.hud.addEventListener('click', e => this.onClick(e));
     // keep swipes on menus from scrolling the hangar behind them
@@ -254,6 +257,8 @@ export class Hangar extends Phaser.Scene {
     else if (a === 'close') this.open = null;
     else if (a === 'page') { this.goPage(+v); return; }
     else if (a === 'research') this.open = { kind: 'research' };
+    else if (a === 'settings') this.open = { kind: 'settings' };
+    else if (a === 'uisize') { try { localStorage.setItem('mech-ui-size', v); } catch { /* storage blocked */ } window.dispatchEvent(new Event('resize')); this.scene.restart(); return; }
     else if (a === 'repair') { const [i, l] = v.split(':'); repair(c.roster[+i], (l || undefined) as Loc | undefined); }
     else if (a === 'slot' && this.open?.kind === 'mech') this.open.slot = this.open.slot === +v ? -1 : +v;
     else if (a === 'fit' && this.open?.kind === 'mech') { c.roster[this.open.i].loadout[this.open.slot] = v || null; this.open.slot = -1; saveCampaign(); }
@@ -292,9 +297,9 @@ export class Hangar extends Phaser.Scene {
     let body: string;
     if (this.tall) {
       const tabs = c.roster.map((m, i) => `<button class="${i === this.page ? 'on' : ''}" data-a="page" data-v="${i}"><span class="dot ${this.state(m).cls}"></span>${m.chassis}</button>`).join('');
-      body = `<div class="bar">${res}</div>` + (this.open ? '' : `<div class="dock"><div class="tabs">${tabs}</div>${this.plate(this.page, '')}<div class="acts"><button data-a="research">Research</button>${go}</div></div>`);
+      body = `<div class="bar">${res}<button class="icon" data-a="settings" aria-label="Settings">⚙</button></div>` + (this.open ? '' : `<div class="dock"><div class="tabs">${tabs}</div>${this.plate(this.page, '')}<div class="acts"><button data-a="research">Research</button>${go}</div></div>`);
     } else {
-      body = `<div class="bar">${res}<span class="grow"></span><button data-a="research">Research</button>${go}</div>` + (this.open ? '' : c.roster.map((_, i) => this.plate(i, `style="left:${(this.bayX[i] / this.W) * 100}%"`)).join(''));
+      body = `<div class="bar">${res}<span class="grow"></span><button class="icon" data-a="settings" aria-label="Settings">⚙</button><button data-a="research">Research</button>${go}</div>` + (this.open ? '' : c.roster.map((_, i) => this.plate(i, `style="left:${(this.bayX[i] / this.W) * 100}%"`)).join(''));
     }
     const msg = this.msgT > 0 ? `<div class="msg">${this.msg}</div>` : '';
     this.hud.innerHTML = body + msg + (this.open ? `<div class="scrim" data-a="close"></div>${this.sheet()}` : '');
@@ -303,6 +308,13 @@ export class Hangar extends Phaser.Scene {
   sheet() {
     const c = campaign(), o = this.open!;
     const close = '<button class="sm" style="margin-left:auto" data-a="close">Close</button>';
+    if (o.kind === 'settings') {
+      const cur = uiSizePref(), names = ['Small', 'Standard', 'Large'];
+      const sizes = UI_SIZES.map((v, k) => `<button class="${Math.abs(v - cur) < 0.01 ? 'on' : ''}" data-a="uisize" data-v="${v}">${names[k]}</button>`).join('');
+      return `<div class="sheet"><div class="hd"><h2>Settings</h2>${close}</div>
+        <h3>Interface size</h3><div class="dim" style="margin-bottom:8px">Scales buttons, panels and text, and how much of the battlefield fits on screen. It already adapts to your screen; this nudges it.</div><div class="seg">${sizes}</div>
+        <h3>Campaign</h3><button class="sm" data-a="reset">${this.confirmReset ? 'Tap again to wipe credits, salvage, research and loadouts' : 'Start a new campaign'}</button></div>`;
+    }
     if (o.kind === 'research') {
       const rows = Object.values(ITEMS).filter(i => i.research > 0).map(i => {
         const have = unlocked(i.id);
@@ -312,7 +324,7 @@ export class Hangar extends Phaser.Scene {
       }).join('');
       return `<div class="sheet"><div class="hd"><h2>Research</h2><span class="dim">You have <b class="sv">${c.salvage}</b> salvage</span>${close}</div>
         <div class="dim">Spend salvage from missions to unlock new weapons, then fit them in the mech bays.</div>
-        <h3>Weapons</h3>${rows}<h3>Campaign</h3><button class="sm" data-a="reset">${this.confirmReset ? 'Tap again to wipe credits, salvage, research and loadouts' : 'Start a new campaign'}</button></div>`;
+        <h3>Weapons</h3>${rows}</div>`;
     }
     const m = c.roster[o.i], ch = CHASSIS[m.chassis], hp = HARDPOINTS[m.chassis], mx = maxArmor(m), tons = loadoutTons(m), st = this.state(m), all = repairCost(m);
     const armor = LOCS.map(l => {

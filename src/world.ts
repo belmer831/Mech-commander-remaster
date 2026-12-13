@@ -13,7 +13,17 @@ export const saveStore = {
   set(v: string) { try { localStorage.setItem(SAVE_KEY, v); } catch { /* storage blocked: no resume */ } },
   clear() { try { localStorage.removeItem(SAVE_KEY); } catch { /* ignore */ } },
 };
-export const DPR = Math.min(window.devicePixelRatio || 1, 2);
+// RES: canvas pixels per CSS pixel (full phone density, up to 3x).
+// UIS: CSS pixels per layout pixel. Phones get a smaller UI so a short landscape screen still shows the map;
+// it scales with the screen's short side, times the player's own size setting.
+// DPR: canvas pixels per layout pixel, which every scene uses for its cameras and hit tests.
+export const RES = Math.min(window.devicePixelRatio || 1, 3);
+export const UI_SIZES = [0.8, 1, 1.2];
+export function uiSizePref() { try { const v = +(localStorage.getItem('mech-ui-size') ?? 1); return v > 0 ? v : 1; } catch { return 1; } }
+export function calcUIS() { const short = Math.min(window.innerWidth, window.innerHeight); return Math.min(1, Math.max(0.55, short / 500)) * uiSizePref(); }
+export let UIS = calcUIS();
+export let DPR = RES * UIS;
+export function updateScale() { UIS = calcUIS(); DPR = RES * UIS; }
 // zoom is fixed: one tuned distance for every screen (tweak here)
 export const ZOOM = 0.9;
 const MOVE_PX = 10;
@@ -111,7 +121,7 @@ export class World extends Phaser.Scene {
     this.events.once('shutdown', () => document.removeEventListener('visibilitychange', vis));
   }
 
-  onResize(size: Phaser.Structs.Size) { this.cameras.main.setSize(size.width, size.height); }
+  onResize(size: Phaser.Structs.Size) { this.cameras.main.setSize(size.width, size.height); this.setZoom(this.zoom); }
   setZoom(z: number) { this.zoom = z; this.cameras.main.setZoom(z * DPR); }
   // screen (game px) -> world px, computed directly so it is right mid-gesture
   toWorldPx(sx: number, sy: number, zoom = this.zoom, sc = this.cameras.main) {

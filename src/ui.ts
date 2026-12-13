@@ -43,7 +43,7 @@ export class UI extends Phaser.Scene {
   mode: 'move' | 'attackmove' | 'fire' | 'ability' = 'move'; abUnit: Unit | null = null;
   // ability aiming: the current aim point in tiles, and whether it is a drag out of the card
   aim: { x: number; y: number } | null = null; dragCast = false; downAt = { x: 0, y: 0 };
-  toastT = 0; objLines: number[] = []; fpsOn = true; hintT = 9; W = 0; H = 0; cw = 112; narrow = false;
+  toastT = 0; objLines: number[] = []; fpsOn = false; hintT = 9; W = 0; H = 0; cw = 112; narrow = false; stackTop = 0; hintY = 0;
   constructor() { super('ui'); }
   get world() { return this.scene.get('world') as World; }
 
@@ -58,13 +58,15 @@ export class UI extends Phaser.Scene {
     for (let i = 0; i < 4; i++) { t(`ob${i}`, 12); t(`pin${i}`, 13, '#0b0d0f').setOrigin(0.5); }
     for (let i = 0; i < 3; i++) { t(`cn${i}`, 13); t(`cc${i}`, 11, '#9ba5af'); }
     t('all', 14).setOrigin(0.5);
-    t('pause', 15, '#140804').setOrigin(0.5); t('slow', 13).setOrigin(0.5);
+    t('pause', 14, '#140804').setOrigin(0.5); t('slow', 15).setOrigin(0.5);
     t('banner', 16, '#e9ecef', 'center').setOrigin(0.5); t('end', 34).setOrigin(0.5); t('again', 17, '#140804').setOrigin(0.5);
     t('hint', 14, '#e9ecef', 'center').setOrigin(0.5);
     // weapon preview card shown next to a hovered or pressed enemy
     t('tipT', 13); t('tipL', 10, '#9ba5af');
     for (let i = 0; i < 3; i++) { t(`tipN${i}`, 12, '#c9cfd4'); for (let j = 0; j < 3; j++) t(`tipW${i}_${j}`, 11, '#0b0d0f').setOrigin(0.5); }
     
+    t('sysT', 13); t('sysH', 11, '#b6bfc8', 'right').setOrigin(1, 0); t('sysF', 11, '#b6bfc8');
+    for (let j = 0; j < 4; j++) { t(`sysN${j}`, 12); t(`sysR${j}`, 11, '#b6bfc8'); t(`sysS${j}`, 11, '#b6bfc8', 'right').setOrigin(1, 0); }
     this.texts.hint.setText('Tap a card or mech to select, or All for the squad. Tap ground to move, an enemy to attack.\nDrag to draw a path. Card corner chips are abilities. Tap an objective (top left) to look at it.');
     this.hintT = 9; this.mode = 'move';
     if (this.world.resumed) { this.hintT = 0; this.toast('Mission resumed where you left off'); }
@@ -104,8 +106,8 @@ export class UI extends Phaser.Scene {
     // portrait phones get slimmer cards (the class label is dropped to make room for the ability chip)
     this.narrow = W < 440; const cw = this.cw = this.narrow ? 96 : 112, cs = cw + 6, aw = this.narrow ? 46 : 52;
     this.btns = [
-      { id: 'pause', x: r - 76, y: this.narrow ? b - 72 - 12 - 76 : b - 76, w: 76, h: 76, on: () => this.world.togglePause(), show: () => !end() },
-      { id: 'slow', x: W < 600 ? r - 68 : r - 76 - 12 - 60, y: this.narrow ? b - 72 - 12 - 76 - 12 - 60 : W < 600 ? b - 76 - 12 - 60 : b - 60, w: 60, h: 60, on: () => this.world.toggleSlow(), show: () => !end() },
+      { id: 'pause', x: r - 92, y: this.narrow ? b - 72 - 12 - 48 : b - 48, w: 92, h: 48, on: () => this.world.togglePause(), show: () => !end() },
+      { id: 'slow', x: r - 92 - 8 - 64, y: this.narrow ? b - 72 - 12 - 48 : b - 48, w: 64, h: 48, on: () => this.world.toggleSlow(), show: () => !end() },
       // ability chip in each card's corner: arms that mech's ability (listed before the cards so it wins the tap)
       ...[0, 1, 2].map(i => ({ id: `ab${i}`, x: l + i * cs + cw - 30, y: b - 72 + 4, w: 26, h: 26, on: () => this.onAbility(i), show: () => !end() && !!this.world.sim?.player[i]?.alive && !!this.world.sim.player[i].ability })),
       ...[0, 1, 2].map(i => ({ id: `card${i}`, x: l + i * cs, y: b - 72, w: cw, h: 72, on: () => this.onCard(i), show: () => !end() && !!this.world.sim?.player[i] })),
@@ -121,17 +123,18 @@ export class UI extends Phaser.Scene {
       ...CMDS.map((c, i) => ({ id: c, x: 0, y: 0, w: 52, h: 52, on: () => this.cmd(c), show: () => !end(), i })),
     ];
     // centre the bar between the unit card and the pause buttons; stack it above the card if too narrow
-    const bw = CMDS.length * 52 + (CMDS.length - 1) * 8, left = l + 3 * cs + aw + 12, right = W < 600 ? r - 88 : r - 148 - 12;
+    const bw = CMDS.length * 52 + (CMDS.length - 1) * 8, left = l + 3 * cs + aw + 12, right = r - 164 - 12;
     const fits = right - left >= bw;
     const bx = fits ? left + (right - left - bw) / 2 : l, by = fits ? b - 52 : b - 72 - 12 - 52;
+    this.stackTop = Math.min(by, b - 72, this.narrow ? b - 72 - 12 - 48 : b - 72);
     CMDS.forEach((c, i) => { const q = this.btn(c); q.x = bx + i * 60; q.y = by; });
     const T = this.texts;
     T.fps.setPosition(r - 50, m + SAFE.t + 6);
-    { const pb = this.btn('pause'); T.pause.setPosition(pb.x + 38, pb.y + 38); } { const sb = this.btn('slow'); T.slow.setPosition(sb.x + 30, sb.y + 30); }
+    { const pb = this.btn('pause'); T.pause.setPosition(pb.x + pb.w / 2, pb.y + pb.h / 2); } { const sb = this.btn('slow'); T.slow.setPosition(sb.x + sb.w / 2, sb.y + sb.h / 2); }
     for (let i = 0; i < 3; i++) { T[`cn${i}`].setPosition(l + i * cs + 8, b - 68); T[`cc${i}`].setPosition(l + i * cs + 40, b - 50); }
     T.all.setPosition(l + 3 * cs + aw / 2, b - 36);
     T.end.setPosition(W / 2, H / 2 - 16); T.again.setPosition(W / 2, H / 2 + 70);
-    T.hint.setWordWrapWidth(Math.min(620, W - 56)); T.hint.setPosition(W / 2, Math.min(by, b - 72) - 18 - T.hint.height / 2);
+    T.hint.setWordWrapWidth(Math.min(620, W - 56)); this.hintY = Math.min(by, b - 72) - 18 - T.hint.height / 2; T.hint.setPosition(W / 2, this.hintY);
     T.banner.setPosition(W / 2, 78 + SAFE.t);
   }
 
@@ -168,7 +171,7 @@ export class UI extends Phaser.Scene {
   update(_t: number, dms: number) {
     const w = this.world, sim = w.sim; if (!sim) return;
     const g = this.g, T = this.texts; g.clear();
-    const panel = (x: number, y: number, ww: number, h: number, a = 0.78) => { g.fillStyle(0x15181b, a); g.fillRoundedRect(x, y, ww, h, 8); g.lineStyle(1, 0x3a424b, 1); g.strokeRoundedRect(x, y, ww, h, 8); };
+    const panel = (x: number, y: number, ww: number, h: number, a = 0.84) => { g.fillStyle(0x0f1215, a); g.fillRoundedRect(x, y, ww, h, 6); g.lineStyle(1, 0x2f363d, 1); g.strokeRoundedRect(x, y, ww, h, 6); };
     // fps
     T.fps.setText(this.fpsOn ? `${Math.round(this.game.loop.actualFps)} fps` : 'fps').setVisible(true);
     const end = sim.result;
@@ -262,13 +265,12 @@ export class UI extends Phaser.Scene {
     if (qb.show()) panel(qb.x, qb.y, qb.w, qb.h, 0.88);
     // pause & slow buttons
     const pb = this.btn('pause'), sb = this.btn('slow');
-    T.pause.setVisible(!end).setText(w.paused ? 'Resume' : 'Pause');
-    T.slow.setVisible(!end).setText(w.speed < 1 ? '1x' : 'Slow');
+    T.pause.setVisible(!end).setText(w.paused ? '▶  Resume' : '❚❚  Pause').setColor(w.paused ? '#0b1a0d' : '#eef1f4');
+    T.slow.setVisible(!end).setText(w.speed < 1 ? '1×' : '½×').setColor(w.speed < 1 ? '#7fdcff' : '#eef1f4');
     if (!end) {
-      g.fillStyle(w.paused ? 0x8fe388 : 0xff5a36); g.fillCircle(pb.x + pb.w / 2, pb.y + pb.h / 2, pb.w / 2);
-      if (!w.paused) { g.fillStyle(0x140804); }
-      g.fillStyle(0x15181b, 0.85); g.fillCircle(sb.x + sb.w / 2, sb.y + sb.h / 2, sb.w / 2);
-      g.lineStyle(2, w.speed < 1 ? 0x7fdcff : 0x3a424b); g.strokeCircle(sb.x + sb.w / 2, sb.y + sb.h / 2, sb.w / 2);
+      if (w.paused) { g.fillStyle(0x8fe388); g.fillRoundedRect(pb.x, pb.y, pb.w, pb.h, 6); } else panel(pb.x, pb.y, pb.w, pb.h, 0.9);
+      panel(sb.x, sb.y, sb.w, sb.h, 0.9);
+      if (w.speed < 1) { g.lineStyle(2, 0x7fdcff); g.strokeRoundedRect(sb.x, sb.y, sb.w, sb.h, 6); }
     }
     // squad cards: name, paper-doll armor, armor and heat bars, weapon readiness
     for (let i = 0; i < 3; i++) {
@@ -325,9 +327,44 @@ export class UI extends Phaser.Scene {
       g.lineStyle(on ? 2 : 1, on ? (c === 'move' ? 0x8fe388 : 0xff5a36) : 0x3a424b); g.strokeRoundedRect(b.x, b.y, b.w, b.h, 10);
       icon(g, c, b.x + b.w / 2, b.y + b.h / 2, on ? 0xffffff : 0xc9cfd4);
     }
+    // systems panel for a single selected mech: every weapon's reach, damage, reload and whether it can hit what it is aiming at
+    let sysH = 0;
+    {
+      const sel = w.selected.filter(u => u.alive), u = sel.length === 1 && !end ? sel[0] : null;
+      const keys = ['sysT', 'sysH', 'sysF', ...[0, 1, 2, 3].flatMap(j => [`sysN${j}`, `sysR${j}`, `sysS${j}`])];
+      for (const k of keys) T[k].setVisible(false);
+      if (u && u.parts) {
+        const pw = Math.min(390, this.W - 28 - SAFE.l - SAFE.r), n = Math.min(4, u.weapons.length), ph = 32 + n * 20 + 22;
+        const px = 14 + SAFE.l, py = this.stackTop - 8 - ph; sysH = ph + 8;
+        panel(px, py, pw, ph, 0.88);
+        T.sysT.setVisible(true).setPosition(px + 10, py + 7).setText(`${u.name.toUpperCase()}  ·  ${u.cls}`);
+        // heat bar in the header
+        const hf = Math.min(1, u.heat / 100), hx = px + pw - 92;
+        T.sysH.setVisible(true).setPosition(hx - 6, py + 8).setText(u.shutdown > 0 ? 'SHUTDOWN' : 'Heat').setColor(u.shutdown > 0 ? '#ff7a5a' : '#b6bfc8');
+        g.fillStyle(0x000000, 0.6); g.fillRect(hx, py + 12, 80, 6); g.fillStyle(hf > 0.8 ? 0xff5a36 : 0xff9a40); g.fillRect(hx, py + 12, 80 * hf, 6);
+        g.fillStyle(0x2f363d); g.fillRect(px + 8, py + 27, pw - 16, 1);
+        const tgt = u.target?.alive ? u.target : u.aim?.alive ? u.aim : null;
+        const KC = { ballistic: 0xffd07a, energy: 0x7fdcff, missile: 0xff9a40 } as const;
+        u.weapons.slice(0, n).forEach((wp, j) => {
+          const y = py + 32 + j * 20;
+          g.fillStyle(wp.off ? 0x3a3f45 : KC[wp.kind]); g.fillRect(px + 10, y + 3, 4, 12);
+          T[`sysN${j}`].setVisible(true).setPosition(px + 20, y + 1).setText(wp.name).setColor(wp.off ? '#7d878f' : '#eef1f4');
+          T[`sysR${j}`].setVisible(true).setPosition(px + 112, y + 2).setText(`rng ${wp.range}  ·  ${wp.shots > 1 ? wp.shots + '×' : ''}${wp.dmg} dmg`);
+          // reload bar
+          const rx = px + pw - 148, rf = wp.off ? 0 : Math.max(0, Math.min(1, 1 - wp.t / wp.cd));
+          g.fillStyle(0x000000, 0.6); g.fillRect(rx, y + 7, 40, 4); g.fillStyle(rf >= 1 ? KC[wp.kind] : 0x5a646e); g.fillRect(rx, y + 7, 40 * rf, 4);
+          const st = wp.off ? 'off' : tgt ? this.world.sim.weaponStatus(u, wp, tgt) : null;
+          const [txt, col] = wp.off ? ['Destroyed', '#ff7a5a'] : st === 'far' ? ['Out of range', '#9aa3ab'] : st === 'blocked' ? ['No line of fire', '#ffc24a'] : wp.t > 0 ? [`Reload ${wp.t.toFixed(1)}s`, '#b6bfc8'] : st === 'ok' ? ['Firing', '#8fe388'] : ['Ready', '#8fe388'];
+          T[`sysS${j}`].setVisible(true).setPosition(px + pw - 10, y + 2).setText(txt).setColor(col);
+        });
+        const mx = u.parts ? Object.values(u.parts).reduce((a, p) => a + p.max, 0) : 0, cur = u.parts ? Object.values(u.parts).reduce((a, p) => a + Math.max(0, p.hp), 0) : 0;
+        const AB2 = u.ability ? ABILITY[u.ability] : null;
+        T.sysF.setVisible(true).setPosition(px + 10, py + ph - 18).setText(`Armor ${Math.round(cur)}/${mx}${tgt ? `   ·   Target: ${tgt.name}` : ''}${AB2 ? `   ·   ${AB2.name} ${this.world.sim.canUse(u) ? 'ready' : u.abT > 0 ? Math.ceil(u.abT) + 's' : ''}` : ''}`);
+      }
+    }
     // hint
     this.hintT -= dms / 1000;
-    T.hint.setVisible(this.hintT > 0 && !end).setAlpha(Math.min(1, this.hintT));
+    T.hint.setVisible(this.hintT > 0 && !end).setAlpha(Math.min(1, this.hintT)).setY(this.hintY - sysH);
     if (T.hint.visible) panel(this.W / 2 - T.hint.width / 2 - 14, T.hint.y - T.hint.height / 2 - 8, T.hint.width + 28, T.hint.height + 16, 0.8 * Math.min(1, this.hintT));
     // end screen
     T.end.setVisible(!!end).setText(end === 'win' ? `Mission complete\n+${WIN_PAY} credits   +${sim.salvage} salvage` : `Squad destroyed\n+${LOSS_PAY} credits   +${sim.salvage} salvage`).setAlign('center');
