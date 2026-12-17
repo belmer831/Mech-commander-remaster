@@ -4,6 +4,7 @@ import type { GameMap, Building, Site, Spawn } from './map';
 import { findPath, nearestFree } from './path';
 import { ITEMS, HARDPOINTS } from './items';
 import type { RosterMech } from './campaign';
+import { defaultBehavior, type Behavior, type Range } from './behavior';
 
 export const TICK = 20, DT = 1 / TICK;
 export type Team = 'player' | 'enemy';
@@ -36,6 +37,8 @@ export interface Unit {
   patrol: { x: number; y: number }[]; patrolI: number; retreatT: number; retreated: boolean;
   wps?: { x: number; y: number }[];
   roster: number; group: string; ability: Ability | null; abT: number; over: number; jump: { sx: number; sy: number; tx: number; ty: number; t: number; dur: number } | null;
+  // player mechs: their behavior profile and what it has them doing (auto = the current attack was picked by the mech itself)
+  beh: Behavior | null; auto: boolean; holdT: number; fellBack: boolean; mv: '' | 'close' | 'spot';
   target: Unit | null; aim: Unit | null; fire: { x: number; y: number; b: Building | null } | null; repath: number; moving: boolean; stride: number;
 }
 export interface Proj {
@@ -59,7 +62,8 @@ export type Ev =
   | { e: 'land'; u: Unit }
   | { e: 'obj'; o: Objective }
   | { e: 'salvage'; u: Unit; v: number }
-  | { e: 'reinforce'; x: number; y: number };
+  | { e: 'reinforce'; x: number; y: number }
+  | { e: 'fallback'; u: Unit };
 export interface Objective extends Site { done: boolean; prog: number; active: boolean }
 export interface Crate { id: number; x: number; y: number; v: number }
 
@@ -94,7 +98,7 @@ export class Sim {
     else squad.forEach((r, i) => {
       if (r.armor.t <= 0) return;
       const [dx, dy] = spots[this.player.length], u = this.mech(r.chassis, 'player', p.x + dx, p.y + dy);
-      u.roster = i;
+      u.roster = i; u.beh = { ...(r.beh ?? defaultBehavior(r.chassis)) };
       u.weapons = HARDPOINTS[r.chassis].slots.flatMap((sl, k) => {
         const id = r.loadout[k]; if (!id) return [];
         const I = ITEMS[id];
@@ -127,7 +131,7 @@ export class Sim {
       maxHp: o.hp, alive: true, active: team === 'player', speed: 0, turn: 0, torsoTurn: 0, arc: 1, radius: 0.45,
       maxRange: Math.max(...o.weapons.map(w => w.range)), engage: Math.min(...o.weapons.map(w => w.range)) * 0.9, order: 'idle', path: [], dest: null,
       pace: 0, parts: null, heat: 0, sink: 0, shutdown: 0, cls: '', patrol: [], patrolI: 0, retreatT: 0, retreated: false,
-      roster: -1, group: '', ability: null, abT: 0, over: 0, jump: null, target: null, aim: null, fire: null, repath: 0, moving: false, stride: 0, ...o,
+      roster: -1, beh: null, auto: false, holdT: 0, fellBack: false, mv: '', group: '', ability: null, abT: 0, over: 0, jump: null, target: null, aim: null, fire: null, repath: 0, moving: false, stride: 0, ...o,
     } as Unit;
     u.ptorso = u.torso = u.pface = u.face;
     this.units.push(u);
@@ -139,6 +143,7 @@ export class Sim {
     const hp = LOCS.reduce((a, l) => a + c.parts[l], 0);
     const u = this.add('mech', team, name, x, y, { hp, speed: c.speed, turn: c.turn, torsoTurn: c.turn * 1.5, arc: 1.9, radius: 0.45, weapons: c.weapons(), sink: c.sink, cls: c.cls });
     u.parts = parts; u.ability = c.ability as Ability | null;
+    if (team === 'player') u.beh = defaultBehavior(name);
     u.face = team === 'player' ? 0 : Math.PI; u.pface = u.torso = u.ptorso = u.face;
     return u;
   }
@@ -151,7 +156,7 @@ export class Sim {
     const pts = [...via, { x, y }];
     let path: { x: number; y: number }[] = [], cx = u.x, cy = u.y;
     for (const p of pts) { const seg = findPath(this.map, cx, cy, p.x, p.y); if (seg.length) { path = path.concat(seg); const l = seg[seg.length - 1]; cx = l.x; cy = l.y; } }
-    u.path = path; u.order = path.length ? 'move' : 'idle'; u.target = null; u.fire = null; u.pace = 0;
+    u.path = path; u.order = path.length ? 'move' : 'idle'; u.target = null; u.fire = null; u.pace = 0; u.auto = false; u.mv = '';
     u.dest = path.length ? path[path.length - 1] : null; u.wps = [];
   }
   // plan mode: extend the current route to a new point; the old end becomes a waypoint
@@ -161,12 +166,12 @@ export class Sim {
     (u.wps ??= []).push(u.dest); u.path = u.path.concat(seg); u.dest = seg[seg.length - 1];
     if (attack) u.order = 'attackmove';
   }
-  orderAttack(u: Unit, t: Unit) { u.pace = 0; u.order = 'attack'; u.target = t; u.fire = null; u.repath = 0; u.dest = null; }
+  orderAttack(u: Unit, t: Unit) { u.pace = 0; u.order = 'attack'; u.target = t; u.fire = null; u.repath = 0; u.dest = null; u.auto = false; u.mv = ''; }
   // force fire: shoot a building or a patch of ground until told otherwise
   orderFire(u: Unit, x: number, y: number) {
     const b = this.buildingAt(Math.floor(x), Math.floor(y));
     u.fire = b ? { x: b.x + b.w / 2, y: b.y + b.d / 2, b } : { x, y, b: null };
-    u.order = 'attack'; u.target = null; u.repath = 0; u.dest = null; u.path = [];
+    u.order = 'attack'; u.target = null; u.repath = 0; u.dest = null; u.path = []; u.auto = false; u.mv = '';
   }
   buildingAt(tx: number, ty: number) { return this.map.buildings.find(b => b.alive && tx >= b.x && tx < b.x + b.w && ty >= b.y && ty < b.y + b.d) ?? null; }
   orderAttackMove(u: Unit, x: number, y: number) { this.orderMove(u, x, y); if (u.path.length) u.order = 'attackmove'; }
@@ -208,7 +213,8 @@ export class Sim {
     this.events.push({ e: 'ability', u, a, x, y });
     return true;
   }
-  orderStop(u: Unit) { u.order = 'idle'; u.path = []; u.target = null; u.fire = null; u.dest = null; }
+  // a player's Stop also keeps the mech from picking a fight on its own for a few seconds
+  orderStop(u: Unit) { u.order = 'idle'; u.path = []; u.target = null; u.fire = null; u.dest = null; u.auto = false; u.mv = ''; if (u.beh) u.holdT = 4; }
 
   // ---- tick ----
   step() {
@@ -247,8 +253,9 @@ export class Sim {
       u.heat = Math.max(0, u.heat - u.sink * DT * (u.shutdown > 0 ? 2.5 : 1));
       if (u.shutdown > 0) { u.shutdown -= DT; u.moving = false; for (const w of u.weapons) w.t -= DT; return; }
     }
-    if (u.target && !u.target.alive) { u.target = null; if (u.order === 'attack' && !u.fire) u.order = 'idle'; }
+    if (u.target && !u.target.alive) { u.target = null; u.mv = ''; if (u.order === 'attack' && !u.fire) u.order = 'idle'; }
     if (u.fire?.b && !u.fire.b.alive) { u.fire = null; if (u.order === 'attack') u.order = 'idle'; }
+    if (u.beh && u.team === 'player') this.playerAI(u, foes);
     const spot = u.fire;
     // pick what to shoot: ordered target first, else nearest foe in range
     let aim = u.target;
@@ -260,14 +267,15 @@ export class Sim {
     // movement
     if (u.speed > 0) {
       const goal = u.target ?? spot;
-      if (u.order === 'attack' && goal) {
+      if (u.beh && u.order === 'attack' && u.target) this.engageMove(u, u.target);
+      else if (u.order === 'attack' && goal) {
         const d = this.dist(u, goal);
         // keep closing in while walls block a clear shot
         const blind = u.target ? !this.canTarget(u, u.target, true) : !!spot && !this.los(u.x, u.y, spot.x, spot.y);
         if (d > u.engage || blind) { if ((u.repath -= DT) <= 0) { u.path = findPath(this.map, u.x, u.y, goal.x, goal.y); u.repath = 1; } }
         else u.path = [];
       }
-      const hold = u.order === 'attackmove' && aim && this.dist(u, aim) <= u.engage;
+      const hold = u.order === 'attackmove' && aim && this.dist(u, aim) <= (u.beh ? this.standoff(u) : u.engage);
       u.moving = false;
       if (!hold && u.path.length) this.walk(u);
       else if (!u.path.length && (u.order === 'move' || u.order === 'attackmove')) { u.order = 'idle'; u.dest = null; }
@@ -299,6 +307,95 @@ export class Sim {
       this.fire(u, w, tgt.x, tgt.y, aim); w.t = w.cd;
       if (u.parts) u.heat += w.heat * (u.over > 0 ? 0.5 : 1);
     }
+  }
+
+  // ---- player mech behavior profiles ----
+  // the profile's engage setting, except that a mech that has fallen back keeps its distance from then on
+  effRange(u: Unit): Range { const r = u.beh!.range; return u.fellBack && r !== 'hold' ? 'long' : r; }
+  // how far from its target the mech wants to stand
+  standoff(u: Unit) {
+    const ws = u.weapons.filter(w => !w.off);
+    if (!ws.length) return 1.5;
+    const lo = Math.min(...ws.map(w => w.range)), hi = Math.max(...ws.map(w => w.range)), r = this.effRange(u);
+    return r === 'long' ? hi * 0.92 : r === 'close' ? Math.min(2.5, lo * 0.9) : lo * 0.9;
+  }
+  // does any working weapon have a shot at t from (x, y), range aside? (missiles need the team to see it, guns a clear line)
+  canHitFrom(u: Unit, x: number, y: number, t: Unit) {
+    return u.weapons.some(w => !w.off && (w.kind === 'missile' ? this.teamSees(u.team, t) : this.los(x, y, t.x, t.y)));
+  }
+  playerAI(u: Unit, foes: Unit[]) {
+    const b = u.beh!;
+    if (u.holdT > 0) u.holdT -= DT;
+    const seen = foes.filter(f => this.teamSees(u.team, f));
+    let near: Unit | null = null, nd = 1e9;
+    for (const f of seen) { const d = this.dist(u, f); if (d < nd) { nd = d; near = f; } }
+    // fall back once when armor drops below the threshold: get clear of the nearest enemy, toward where the squad came in
+    if (b.fallback > 0 && !u.fellBack && u.hp / u.maxHp < b.fallback && u.order !== 'move') {
+      u.fellBack = true;
+      const from = near ?? foes.reduce<Unit | null>((a, f) => (!a || this.dist(u, f) < this.dist(u, a) ? f : a), null);
+      if (from) {
+        const ax = u.x - from.x, ay = u.y - from.y, al = Math.hypot(ax, ay) || 1;
+        const hx = this.map.playerStart.x - u.x, hy = this.map.playerStart.y - u.y, hl = Math.hypot(hx, hy) || 1;
+        const dx = ax / al * 0.7 + hx / hl * 0.3, dy = ay / al * 0.7 + hy / hl * 0.3, dl = Math.hypot(dx, dy) || 1;
+        const f = nearestFree(this.map, u.x + dx / dl * 7, u.y + dy / dl * 7);
+        if (f) { this.orderMove(u, f.x + 0.5, f.y + 0.5); u.auto = true; u.holdT = 6; this.events.push({ e: 'fallback', u }); return; }
+      }
+    }
+    // an attack the mech picked for itself is dropped when the target slips out of sight
+    if (u.auto && u.order === 'attack' && u.target && (!u.target.alive || !this.teamSees(u.team, u.target))) { u.order = 'idle'; u.target = null; u.path = []; u.mv = ''; }
+    // idle mechs go after the nearest enemy the squad can see, unless told to hold
+    if (u.order === 'idle' && !u.fire && b.range !== 'hold' && u.holdT <= 0 && near && nd <= this.sight(u) + 2) { this.orderAttack(u, near); u.auto = true; }
+    // a self-picked target gives way to a much closer one
+    else if (u.auto && u.order === 'attack' && u.target && near && near !== u.target && nd < this.dist(u, u.target) - 2.5) { this.orderAttack(u, near); u.auto = true; }
+  }
+  // movement while attacking a unit, per the profile: close to the standoff distance, back off if rushed (max range), use cover
+  engageMove(u: Unit, t: Unit) {
+    const b = u.beh!, r = this.effRange(u), d = this.dist(u, t), want = this.standoff(u);
+    const blind = !this.canHitFrom(u, u.x, u.y, t);
+    // walking toward the target: stop as soon as it is in reach with a clear shot
+    if (u.mv === 'close' && d <= want && !blind) { u.path = []; u.mv = ''; }
+    if (u.mv === 'spot' && !u.path.length) u.mv = '';
+    if ((u.repath -= DT) > 0) return;
+    u.repath = 1;
+    if (r === 'hold') {
+      // hold: never moves on its own; an order to attack something out of reach or out of sight still walks it in
+      if (u.auto) { u.path = []; return; }
+    }
+    const go = (x: number, y: number, mv: 'close' | 'spot') => { const p = findPath(this.map, u.x, u.y, x, y); if (p.length) { u.path = p; u.mv = mv; return true; } return false; };
+    if (u.mv === 'spot' && u.path.length) return; // already heading to a chosen spot
+    if (d > want + 0.3 || blind) {
+      // approaching: duck into cover in the firing band if there is some on the way
+      if (b.cover && r !== 'hold' && d <= want + 4) { const c = this.findCover(u, t, want, 5); if (c && go(c.x, c.y, 'spot')) return; }
+      go(t.x, t.y, 'close');
+      return;
+    }
+    if (r === 'long' && d < want - 2.5) {
+      // rushed: step back out to max range (into cover if there is some)
+      const c = b.cover ? this.findCover(u, t, want, 5, want - 1.5) : null;
+      if (c && go(c.x, c.y, 'spot')) return;
+      const f = nearestFree(this.map, t.x + (u.x - t.x) / (d || 1) * want, t.y + (u.y - t.y) / (d || 1) * want);
+      if (f && go(f.x + 0.5, f.y + 0.5, 'spot')) return;
+    }
+    if (b.cover && r !== 'hold' && !this.coverFrom(u, t.x, t.y)) { const c = this.findCover(u, t, want, 3); if (c && go(c.x, c.y, 'spot')) return; }
+    u.path = []; u.mv = '';
+  }
+  // the best nearby tile that is in the firing band, has something solid between it and the target, and still has a shot
+  findCover(u: Unit, t: Unit, want: number, R: number, min?: number) {
+    const r = this.effRange(u), lo = min ?? (r === 'long' ? want - 2.5 : r === 'close' ? 0.8 : Math.max(1.2, want - 3.5));
+    let best: { x: number; y: number } | null = null, bs = 1e9;
+    const ux = Math.floor(u.x), uy = Math.floor(u.y);
+    for (let dy = -R; dy <= R; dy++) for (let dx = -R; dx <= R; dx++) {
+      const x = ux + dx, y = uy + dy;
+      if (x < 0 || y < 0 || x >= this.map.w || y >= this.map.h || this.map.blocked[y * this.map.w + x]) continue;
+      const cx = x + 0.5, cy = y + 0.5, dt = Math.hypot(cx - t.x, cy - t.y), walk = Math.hypot(cx - u.x, cy - u.y);
+      if (walk > R + 0.5 || dt > want + 0.3 || dt < lo) continue;
+      if (!this.coverFrom({ x: cx, y: cy }, t.x, t.y) || !this.canHitFrom(u, cx, cy, t)) continue;
+      // leave a squadmate's spot to them
+      if (this.units.some(o => { if (o === u || !o.alive || o.team !== u.team) return false; const e = o.path.length ? o.path[o.path.length - 1] : o; return Math.hypot(e.x - cx, e.y - cy) < 0.9; })) continue;
+      const sc = walk + 0.4 * Math.abs(dt - want);
+      if (sc < bs) { bs = sc; best = { x: cx, y: cy }; }
+    }
+    return best;
   }
 
   // ---- sight, fog of war and cover ----
@@ -335,7 +432,7 @@ export class Sim {
     return !strict && u.weapons.some(w => w.kind === 'missile' && !w.off) && this.teamSees(u.team, f);
   }
   // a building or rock right beside the target, on the shooter's side, gives cover
-  coverFrom(t: Unit, sx: number, sy: number) {
+  coverFrom(t: { x: number; y: number }, sx: number, sy: number) {
     const d = Math.hypot(sx - t.x, sy - t.y) || 1;
     const cx = Math.floor(t.x + (sx - t.x) / d * 0.8), cy = Math.floor(t.y + (sy - t.y) / d * 0.8);
     if ((cx !== Math.floor(t.x) || cy !== Math.floor(t.y)) && this.solid(cx, cy)) return { x: cx, y: cy };

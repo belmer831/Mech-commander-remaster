@@ -8,6 +8,8 @@ import { ITEMS, HARDPOINTS, LOC_NAME, fits, type Item } from './items';
 import {
   campaign, saveCampaign, resetCampaign, repair, REPAIR_PER_POINT, repairCost, research, unlocked, wrecked, maxArmor, loadoutTons, damage, type RosterMech,
 } from './campaign';
+import { defaultBehavior, presetName, PRESETS } from './behavior';
+import { openBehavior, closeBehavior } from './behaviorPanel';
 
 interface Crew { x: number; y: number; a: number; b: number; v: number; c: number; weld: number }
 const MH = 92; // a mech sprite's drawn height at scale 1 (Bastion's, the tallest)
@@ -51,7 +53,7 @@ export class Hangar extends Phaser.Scene {
     });
     this.input.on('wheel', (_p: unknown, _o: unknown, _dx: number, dy: number) => { const c = this.cameras.main; c.scrollY = Phaser.Math.Clamp(c.scrollY + dy * 0.5, 0, this.HH - this.H); });
     this.scale.on('resize', this.onResize, this);
-    this.events.once('shutdown', () => { this.scale.off('resize', this.onResize, this); this.hud?.remove(); });
+    this.events.once('shutdown', () => { this.scale.off('resize', this.onResize, this); this.hud?.remove(); closeBehavior(); });
     this.makeHud();
     const last = campaign().last;
     if (last) { this.flash(last.result === 'win' ? `Mission complete. +${last.credits} credits, +${last.salvage} salvage.` : last.result === 'retreat' ? `The squad pulled out. No pay, +${last.salvage} salvage kept.` : `The squad was driven off. +${last.credits} credits, +${last.salvage} salvage.`); campaign().last = null; saveCampaign(); }
@@ -259,6 +261,15 @@ export class Hangar extends Phaser.Scene {
     else if (a === 'research') this.open = { kind: 'research' };
     else if (a === 'settings') this.open = { kind: 'settings' };
     else if (a === 'uisize') { try { localStorage.setItem('mech-ui-size', v); } catch { /* storage blocked */ } window.dispatchEvent(new Event('resize')); this.scene.restart(); return; }
+    else if (a === 'beh') {
+      // the behavior sheet edits the roster directly; it is remembered for every mission after
+      openBehavior({
+        mechs: c.roster.map(m => ({ name: m.chassis, cls: CHASSIS[m.chassis].cls, beh: { ...(m.beh ?? defaultBehavior(m.chassis)) },
+          weapons: m.loadout.flatMap(id => id ? [{ ...ITEMS[id], off: false }] : []) })),
+        index: +v, onChange: (i, b) => { c.roster[i].beh = { ...b }; saveCampaign(); }, onClose: () => this.renderHud(),
+      });
+      return;
+    }
     else if (a === 'repair') { const [i, l] = v.split(':'); repair(c.roster[+i], (l || undefined) as Loc | undefined); }
     else if (a === 'slot' && this.open?.kind === 'mech') this.open.slot = this.open.slot === +v ? -1 : +v;
     else if (a === 'fit' && this.open?.kind === 'mech') { c.roster[this.open.i].loadout[this.open.slot] = v || null; this.open.slot = -1; saveCampaign(); }
@@ -361,6 +372,8 @@ export class Hangar extends Phaser.Scene {
         <h3>Armor</h3>${armor}
         <div class="row" style="margin-top:12px">${all ? `<button class="fix grow" data-a="repair" data-v="${o.i}" ${all > c.credits ? 'disabled' : ''}>Repair all · ${all}</button>` : '<span class="ok">Fully repaired</span>'}</div>
         <div class="dim" style="margin-top:6px">${c.credits} credits available · ${REPAIR_PER_POINT} per armor point</div>
+        <h3>Behavior</h3>
+        <div class="row"><span><b>${presetName(m.beh ?? defaultBehavior(m.chassis))}</b><br><span class="dim">${PRESETS.find(p => p.name === presetName(m.beh ?? defaultBehavior(m.chassis)))?.desc ?? 'Your own mix of settings'}</span></span><button class="sm" style="margin-left:auto" data-a="beh" data-v="${o.i}">Change</button></div>
       </div></div>
     </div>`;
   }

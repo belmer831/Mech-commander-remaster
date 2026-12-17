@@ -383,6 +383,8 @@ export class World extends Phaser.Scene {
         const s = toScreen(ev.x, ev.y); this.flash(s.x, s.y, 0xffb050, 2.5); this.puffs(s.x, s.y, 6, 0x8a8174); this.mark(ev.x, ev.y, 0xff5a36);
       } else if (ev.e === 'obj') {
         this.ui.toast(ev.o.done ? (ev.o.kind === 'extract' ? 'Extraction complete' : `Done: ${ev.o.name}`) : 'Extraction is open. Get the squad to the pad.');
+      } else if (ev.e === 'fallback') {
+        this.ui.toast(`${ev.u.name} is falling back`);
       } else if (ev.e === 'land') {
         const s = toScreen(ev.u.x, ev.u.y);
         this.puffs(s.x, s.y, 7, 0x8a8174); this.sparks(s.x, s.y, 0xffd07a, 6); this.cameras.main.shake(160, 0.005);

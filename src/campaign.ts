@@ -1,8 +1,9 @@
 // Campaign state between missions: money, salvage, the squad's loadouts and damage, research. Saved on the device.
 import { CHASSIS, LOCS, type Loc } from './sim';
 import { ITEMS, HARDPOINTS } from './items';
+import type { Behavior } from './behavior';
 
-export interface RosterMech { chassis: 'Warden' | 'Kestrel' | 'Bastion'; loadout: (string | null)[]; armor: Record<Loc, number> }
+export interface RosterMech { chassis: 'Warden' | 'Kestrel' | 'Bastion'; loadout: (string | null)[]; armor: Record<Loc, number>; beh?: Behavior }
 export interface Campaign {
   v: 1; credits: number; salvage: number; missions: number; wins: number;
   roster: RosterMech[]; researched: string[];
