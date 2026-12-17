@@ -3,12 +3,20 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
-<title>Mech tactics prototype</title>
+<title>Mech Commander Remaster</title>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Mech Cmdr">
+<meta name="theme-color" content="#1a1d1a">
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="apple-touch-icon" href="./apple-touch-icon.png">
+<link rel="icon" type="image/png" href="./icon-192.png">
 <meta name="claude:search" content="A playable prototype of an isometric real-time mech tactics game for phones. Tap to move a walking mech, tap enemies to attack, drag to draw a path and pause to give orders while turrets and a tank fight back. Placeholder pixel-style art on an isometric town map.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@600;700&display=swap" rel="stylesheet">
 <style>
-html,body{margin:0;height:100%;background:#1a1d1a;overflow:hidden;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+html,body{margin:0;height:100%;overscroll-behavior:none;background:#1a1d1a;overflow:hidden;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 #game{position:fixed;inset:0}
 canvas{display:block}
 #rot{display:none;position:fixed;inset:0;background:#1a1d1a;color:#e9ecef;font:600 20px "Chakra Petch",sans-serif;align-items:center;justify-content:center;flex-direction:column;gap:16px;text-align:center;padding:24px;z-index:5}
