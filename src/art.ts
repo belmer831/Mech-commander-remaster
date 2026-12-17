@@ -171,29 +171,33 @@ export function makeArt(scene: Phaser.Scene) {
   K = 1.45;
   for (let i = 0; i < DIRS; i++) {
     const th = (i / DIRS) * Math.PI * 2;
-    // mech legs: feet, shins, hip
+    // mech legs: pointed feet, shins with team-coloured knee plates on the front, hip with a front plate,
+    // so which way the legs face reads at a glance even when the torso is twisted another way
     for (const team of ['player', 'enemy'] as const) {
+      const [c, d, l] = team === 'player' ? [COL.player, COL.playerDark, COL.playerLite] : [COL.enemy, COL.enemyDark, COL.enemyLite];
       gen(scene, `legs_${team}_${i}`, SPR, SPR, g => {
         const parts: { pts: P[]; e: number; h: number; c: number; s: number }[] = [];
         for (const side of [-1, 1]) {
-          parts.push({ pts: box(-7, 10, side * 5 - 4, side * 5 + 4), e: 0, h: 4, c: COL.metal, s: COL.metalDark });
-          parts.push({ pts: box(-3, 3, side * 6 - 3, side * 6 + 3), e: 4, h: 14, c: COL.metalLite, s: COL.metal });
+          const y = side * 7;
+          parts.push({ pts: [{ x: -7, y: y - 4.5 }, { x: 12, y: y - 4.5 }, { x: 21, y }, { x: 12, y: y + 4.5 }, { x: -7, y: y + 4.5 }], e: 0, h: 4, c: COL.metal, s: COL.metalDark });
+          parts.push({ pts: box(-3, 3, y - 3, y + 3), e: 4, h: 18, c: COL.metalLite, s: COL.metal });
+          parts.push({ pts: box(3, 7.5, y - 4, y + 4), e: 10, h: 9, c: l, s: c });
         }
         parts.sort((a, b) => depthOf(a.pts, th) - depthOf(b.pts, th));
         for (const p of parts) prism(g, p.pts, th, SPR_CX, SPR_CY, p.e, p.h, p.c, p.s, COL.metalDark);
-        prism(g, box(-6, 6, -10, 10), th, SPR_CX, SPR_CY, 17, 5, COL.metalLite, COL.metalDark, COL.metalDark);
+        prism(g, box(-6, 6, -10, 10), th, SPR_CX, SPR_CY, 21, 5, COL.metalLite, COL.metalDark, COL.metalDark);
+        prism(g, [{ x: 6, y: -7 }, { x: 10, y: 0 }, { x: 6, y: 7 }], th, SPR_CX, SPR_CY, 21, 5, l, d, d);
       });
       // mech torso: body, cockpit, arm guns
-      const [c, d, l] = team === 'player' ? [COL.player, COL.playerDark, COL.playerLite] : [COL.enemy, COL.enemyDark, COL.enemyLite];
       gen(scene, `torso_${team}_${i}`, SPR, SPR, g => {
         const arms = [-1, 1].map(side => ({ pts: box(-6, 18, side * 15 - 3, side * 15 + 3), side }));
         arms.sort((a, b) => depthOf(a.pts, th) - depthOf(b.pts, th));
-        const drawArm = (a: { pts: P[] }) => { prism(g, a.pts, th, SPR_CX, SPR_CY, 24, 6, COL.metalLite, COL.metalDark, COL.metalDark); };
+        const drawArm = (a: { pts: P[] }) => { prism(g, a.pts, th, SPR_CX, SPR_CY, 28, 6, COL.metalLite, COL.metalDark, COL.metalDark); };
         const back = arms[0], front = arms[1];
         drawArm(back);
-        prism(g, [{ x: -11, y: -11 }, { x: 8, y: -11 }, { x: 14, y: -5 }, { x: 14, y: 5 }, { x: 8, y: 11 }, { x: -11, y: 11 }], th, SPR_CX, SPR_CY, 22, 13, c, d, d);
-        prism(g, box(6, 14, -5, 5), th, SPR_CX, SPR_CY, 30, 3, COL.glass, 0xa07a2a);
-        prism(g, box(-12, -4, -7, 7), th, SPR_CX, SPR_CY, 35, 4, l, d);
+        prism(g, [{ x: -11, y: -11 }, { x: 8, y: -11 }, { x: 14, y: -5 }, { x: 14, y: 5 }, { x: 8, y: 11 }, { x: -11, y: 11 }], th, SPR_CX, SPR_CY, 26, 13, c, d, d);
+        prism(g, box(6, 14, -5, 5), th, SPR_CX, SPR_CY, 34, 3, COL.glass, 0xa07a2a);
+        prism(g, box(-12, -4, -7, 7), th, SPR_CX, SPR_CY, 39, 4, l, d);
         drawArm(front);
       });
     }
