@@ -137,7 +137,11 @@ export class World extends Phaser.Scene {
     const zz = z * DPR, cx = cam.width / 2, cy = cam.height / 2;
     cam.setScroll(before.x - cx - (sx - cx) / zz, before.y - cy - (sy - cy) / zz);
   }
-  setPaused(p: boolean) { this.paused = p; this.planned.clear(); }
+  // entering Plan keeps routes already under way: a mech still walking (or mid-jump, or with orders queued) gets new taps chained on
+  setPaused(p: boolean) {
+    this.paused = p; this.planned.clear();
+    if (p) for (const u of this.sim.player) if (u.alive && (u.queue?.length || u.jump || ((u.order === 'move' || u.order === 'attackmove') && u.path.length))) this.planned.add(u);
+  }
   togglePause() { this.setPaused(!this.paused); }
   // plan mode = paused; mechs given an order since entering it get further taps as waypoints
   planned = new Set<Unit>();
