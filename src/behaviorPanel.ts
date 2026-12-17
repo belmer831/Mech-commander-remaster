@@ -35,19 +35,24 @@ const CSS = `
 #beh .foe{position:absolute;top:-4px;bottom:-4px;width:0;border-left:2px dashed #ff5a36}
 #beh .foe b{position:absolute;top:50%;left:-7px;transform:translateY(-50%) rotate(45deg);width:12px;height:12px;background:#ff5a36}
 #beh .cap{display:flex;justify-content:space-between;font-size:11px;color:#8f99a3;margin-top:3px}
-#beh .step{display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;border-radius:50%;background:#7fdcff;color:#0b0e11;font-size:11px;margin-right:6px;vertical-align:1px}
-#beh .pre button.cus{border-style:dashed;cursor:default}#beh .pre button.cus.on{border-color:#ffc24a;color:#ffc24a;background:#2a2412}
-#beh .flow{display:flex;align-items:center;gap:8px;margin:4px 0 0 100px;color:#7fdcff;font-size:12px}
-#beh .flow i{display:block;width:2px;height:14px;background:#7fdcff;position:relative}
-#beh .flow i:after{content:'';position:absolute;left:-4px;bottom:-5px;border:5px solid transparent;border-top-color:#7fdcff}
-#beh .grp{border:1px solid #2c4654;border-left:3px solid #7fdcff;border-radius:10px;background:#0d151a;padding:4px 10px 6px;margin-top:4px}
-#beh .grp .gh{display:flex;align-items:center;gap:8px;font-size:13px;color:#b6bfc8}
-#beh .grp .gh b{color:#eef1f4}#beh .grp .gh .tag{margin-left:auto;font-size:12px;padding:2px 8px;border-radius:20px;background:#13232c;color:#7fdcff}
-#beh .grp .gh .tag.cus{background:#2a2412;color:#ffc24a}
-#beh .grp .row{grid-template-columns:84px 1fr}
-@keyframes behflash{0%{background:rgba(127,220,255,.28)}100%{background:transparent}}
-#beh .row.flash{animation:behflash 1.1s ease-out;border-radius:8px}
-#beh.narrow .flow{margin-left:0}
+/* profiles are tabs; the selected tab opens onto the settings panel below it */
+#beh .tabs{display:flex;gap:4px;margin-top:6px;padding:0 6px;position:relative;z-index:1}
+#beh .tab{flex:1;display:flex;flex-direction:column;justify-content:center;line-height:1.15;min-height:44px;border-radius:10px 10px 0 0;border:1px solid #2a333c;border-bottom:none;background:#222a32;color:#c9d1d8;font-size:15px}
+#beh .tab small{font-size:10px;color:#8f99a3}
+#beh .tab.on{background:#12313f;border-color:#3d8fb0;color:#ffffff;margin-bottom:-1px;padding-bottom:1px;box-shadow:inset 0 3px 0 #7fdcff}
+#beh .tab.on small{color:#9fe4ff}
+#beh .tab.cus{flex:.8;border-style:dashed;background:transparent;color:#6b747d;cursor:default}
+#beh .tab.cus.on{background:#2e2610;border-style:solid;border-color:#a8822e;color:#ffd07a;box-shadow:inset 0 3px 0 #ffc24a}#beh .tab.cus.on small{color:#e8c070}
+#beh .pnl{border:1px solid #3d8fb0;border-radius:10px;background:#12313f;padding:4px 12px 10px}
+#beh .pnl.cus{border-color:#a8822e;background:#1f1d14}
+#beh .pnl .row{grid-template-columns:96px 1fr}
+#beh .pnl .lab{color:#c3d3dc}
+#beh .pnl button{background:#0d1a21;border-color:#2b4250}
+#beh .pnl button.on{background:#7fdcff;border-color:#7fdcff;color:#06141b;font-weight:700}
+#beh .pnl.cus button{background:#14130d;border-color:#3d3a2a}#beh .pnl.cus button.on{background:#ffd07a;border-color:#ffd07a;color:#1d1505}
+#beh .pnl .dia{background:#0a1519;border-color:#24404d}
+@keyframes behflash{0%,50%,100%{box-shadow:0 0 0 0 rgba(127,220,255,0)}20%,70%{box-shadow:0 0 0 3px rgba(127,220,255,.9)}}
+#beh .row.flash .seg button.on{animation:behflash 1.2s ease-out}
 #beh.narrow .row{grid-template-columns:1fr}#beh.narrow .desc,#beh.narrow .dia{grid-column:1}
 `;
 
@@ -71,8 +76,9 @@ export function openBehavior(o: Opts) {
   const render = () => {
     const m = lead, b = m.beh, name = presetName(b);
     const who = o.mechs.map(q => q.name).join(' + ');
-    const pre = PRESETS.map(p => `<button class="${sameBeh(p.b, b) ? 'on' : ''}" data-a="pre" data-v="${p.name}">${p.name}<small>${p.desc.split(',')[0]}</small></button>`).join('')
-      + `<button class="cus ${name === 'Custom' ? 'on' : ''}" tabindex="-1">Custom<small>${name === 'Custom' ? 'your own mix' : 'edit below'}</small></button>`;
+    const cus = name === 'Custom';
+    const pre = PRESETS.map(p => `<button class="tab ${sameBeh(p.b, b) ? 'on' : ''}" data-a="pre" data-v="${p.name}">${p.name}<small>${p.desc.split(',')[0]}</small></button>`).join('')
+      + `<button class="tab cus ${cus ? 'on' : ''}" tabindex="-1">Custom<small>${cus && base !== 'Custom' ? `from ${base}` : '&nbsp;'}</small></button>`;
     const fl = (k: string) => flash.has(k) ? ' flash' : '';
     const rng = RANGES.map(r => `<button class="${b.range === r.id ? 'on' : ''}" data-a="rng" data-v="${r.id}">${r.name}</button>`).join('');
     const cov = [['0', 'Off'], ['1', 'Seek cover']].map(([v, n]) => `<button class="${+b.cover === +v ? 'on' : ''}" data-a="cov" data-v="${v}">${n}</button>`).join('');
@@ -80,18 +86,13 @@ export function openBehavior(o: Opts) {
     const fb = FALLBACKS.map(f => `<button class="${b.fallback === f.v ? 'on' : ''}" data-a="fb" data-v="${f.v}">${f.name}</button>`).join('');
     el.innerHTML = `<div class="scrim" data-a="close"></div><div class="box">
       <div class="hd"><h2>Behavior</h2><span class="who">${who}</span><button class="done" data-a="close">Done</button></div>
-      <div class="row"><span class="lab"><span class="step">1</span>Profile</span><div class="seg pre">${pre}</div>
-</div>
-      <div class="flow"><i></i>${name === 'Custom' ? `Custom mix${base !== 'Custom' ? `, edited from ${base}` : ''}. Tap a profile to reset all four settings below.` : `${name} sets all four settings below. Change any of them to make your own.`}</div>
-      <div class="grp"><div class="gh"><span class="step">2</span><b>Settings</b><span>fine-tune any of them</span><span class="tag ${name === 'Custom' ? 'cus' : ''}">${name === 'Custom' ? 'Custom' : `From ${name}`}</span></div>
+      <div class="tabs">${pre}</div>
+      <div class="pnl ${cus ? 'cus' : ''}">
       <div class="row${fl('range')}"><span class="lab">Engage at</span><div class="seg">${rng}</div>
-        <div class="desc">${RANGES.find(r => r.id === b.range)!.desc}</div>${diagram(m)}</div>
-      <div class="row${fl('cover')}"><span class="lab">Cover</span><div class="seg">${cov}</div>
-        <div class="desc">${b.cover ? 'Stands behind barricades and wall corners where it still has a shot.' : 'Stands wherever it ends up.'}</div></div>
-      <div class="row${fl('kite')}"><span class="lab">Keep distance</span><div class="seg">${kite}</div>
-        <div class="desc">${b.kite ? 'Backs away from any enemy that gets inside its range setting, even while holding.' : 'Stands its ground when enemies close in.'}</div></div>
-      <div class="row${fl('fallback')}"><span class="lab">Fall back</span><div class="seg">${fb}</div>
-        <div class="desc">${b.fallback ? `Below ${b.fallback * 100}% armor it retreats out of every enemy's reach and stays out until you order it back in.` : 'Stays in the fight until you pull it out.'}</div></div>
+        ${diagram(m)}</div>
+      <div class="row${fl('cover')}"><span class="lab">Cover</span><div class="seg">${cov}</div></div>
+      <div class="row${fl('kite')}"><span class="lab">Keep distance</span><div class="seg">${kite}</div></div>
+      <div class="row${fl('fallback')}"><span class="lab">Fall back</span><div class="seg">${fb}</div></div>
       </div>
     </div>`;
   };
