@@ -354,6 +354,8 @@ export class World extends Phaser.Scene {
         this.knockProps(ev.x, ev.y, ev.rad);
       } else if (ev.e === 'ability') {
         const s = toScreen(ev.u.x, ev.u.y);
+        this.floatText(s.x, s.y - 100, ABILITY[ev.a as keyof typeof ABILITY].name.toUpperCase() + '!', '#9fe8ff', 20, 1900);
+        this.shock(s.x, s.y, 0x7fdcff);
         if (ev.a === 'jump') { this.flash(s.x, s.y, 0xffb050, 1.6); this.puffs(s.x, s.y, 5, 0x8a8174); }
         else if (ev.a === 'overcharge') { this.flash(s.x, s.y - 36, 0x7fdcff, 2.2); this.sparks(s.x, s.y - 36, 0x9fe8ff, 12); }
         else {
@@ -419,9 +421,14 @@ export class World extends Phaser.Scene {
     for (const bl of this.blds) this.tintBld(bl);
     for (const r of this.rocks) { const st = this.tileState(r.x, r.y); r.img.setTint(st === 2 ? 0xffffff : st === 1 ? 0x9a9a9a : 0x4a4a4a); }
   }
-  floatText(x: number, y: number, t: string, c: string) {
-    const tx = this.add.text(x, y, t, { fontFamily: '"Chakra Petch", system-ui, sans-serif', fontSize: '15px', color: c, fontStyle: '600', stroke: '#000', strokeThickness: 3 }).setOrigin(0.5).setDepth(2.5e5);
-    this.tweens.add({ targets: tx, y: y - 30, alpha: 0, duration: 1400, onComplete: () => tx.destroy() });
+  floatText(x: number, y: number, t: string, c: string, size = 15, dur = 1400) {
+    const tx = this.add.text(x, y, t, { fontFamily: '"Chakra Petch", system-ui, sans-serif', fontSize: `${size}px`, color: c, fontStyle: '600', stroke: '#000', strokeThickness: 3 }).setOrigin(0.5).setDepth(2.5e5).setResolution(DPR);
+    this.tweens.add({ targets: tx, y: y - 30, alpha: 0, duration: dur, ease: 'Quad.easeIn', onComplete: () => tx.destroy() });
+  }
+  // a flat ring that spreads out along the ground from a point
+  shock(x: number, y: number, c: number) {
+    const o = { k: 0 }, gr = this.add.graphics().setDepth(y + 1);
+    this.tweens.add({ targets: o, k: 1, duration: 650, ease: 'Cubic.easeOut', onUpdate: () => { gr.clear(); gr.lineStyle(4 * (1 - o.k) + 1, c, 1 - o.k); gr.strokeEllipse(x, y, 30 + o.k * 150, 15 + o.k * 75); }, onComplete: () => gr.destroy() });
   }
   muzzle(u: Unit) {
     const s = toScreen(u.x + Math.cos(u.torso) * 0.35, u.y + Math.sin(u.torso) * 0.35);
@@ -523,6 +530,13 @@ export class World extends Phaser.Scene {
 
     // ground overlays: selection, path, markers
     const gg = this.ground; gg.clear();
+    // overcharged mechs: a pulsing ring on the ground under them for as long as it runs
+    for (const u of this.sim.player) {
+      if (!u.alive || u.over <= 0) continue;
+      const s = toScreen(u.px + (u.x - u.px) * a, u.py + (u.y - u.py) * a), ph = (this.time.now / 500) % 1;
+      gg.lineStyle(3, 0x7fdcff, 0.9); gg.strokeEllipse(s.x, s.y, 64, 32);
+      gg.lineStyle(2, 0x9fe8ff, 1 - ph); gg.strokeEllipse(s.x, s.y, 64 + ph * 40, 32 + ph * 20);
+    }
     for (const u of this.live()) {
       const s = toScreen(u.px + (u.x - u.px) * a, u.py + (u.y - u.py) * a);
       gg.lineStyle(2, 0x8fe388, 0.9); gg.strokeEllipse(s.x, s.y, 72 * this.scaleOf(u), 34 * this.scaleOf(u));
