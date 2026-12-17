@@ -138,6 +138,17 @@ const { chromium } = require('playwright');
         }
       }
       if (!done) rec('Picks the enemy it can already hit', false, 'no suitable wall found on the map to stage it'); }
+    // GUNS ON THE ENEMY WHILE MOVING: backing away from a chaser, and falling back from a turret, the mech should keep
+    // the enemy inside its firing arc (legs turned no further than the torso can twist) and keep shooting
+    const ang = (a, b) => { let d = b - a; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; return Math.abs(d); };
+    { const { s, u, e } = setup(B({ range: 'long', kite: true }), 9, 'Warlord'); e.engage = 2.5; s.orderAttack(e, u); let mvT = 0, inArc = 0, bear = 0, lx = u.x, ly = u.y;
+      const r = run(s, 40, () => { if (Math.hypot(u.x - lx, u.y - ly) > 0.01) { mvT++; const dir = Math.atan2(e.y - u.y, e.x - u.x); if (ang(u.face, dir) <= u.arc) inArc++; if (ang(u.torso, dir) < 0.2) bear++; } lx = u.x; ly = u.y; });
+      rec('Backing away keeps its guns on the chaser', mvT > 100 && inArc / mvT > 0.95 && bear / mvT > 0.85 && r.fires >= 8, `while moving: enemy inside its firing arc ${Math.round(inArc / mvT * 100)}% of the time, torso on target ${Math.round(bear / mvT * 100)}%, fired ${r.fires} times in 40s`); }
+    { const { s, u, e } = setup(B({ fallback: 0.5 }), 6, 'turret'); e.weapons.forEach(w => w.range = 7.5); run(s, 2);
+      for (const l in u.parts) u.parts[l].hp = Math.floor(u.parts[l].max * 0.4); u.hp = Object.values(u.parts).reduce((a, q) => a + q.hp, 0);
+      let mvT = 0, inArc = 0, lx = u.x, ly = u.y; run(s, 20, () => { if (Math.hypot(u.x - lx, u.y - ly) > 0.01) { mvT++; if (ang(u.face, Math.atan2(e.y - u.y, e.x - u.x)) <= u.arc) inArc++; } lx = u.x; ly = u.y; });
+      const end = ang(u.face, Math.atan2(e.y - u.y, e.x - u.x));
+      rec('Falling back keeps facing the threat', mvT > 20 && inArc / mvT > 0.95 && end <= u.arc && s.dist(u, e) > e.maxRange + 1, `turret inside its firing arc ${Math.round(inArc / mvT * 100)}% of the retreat, ended facing ${Math.round(end * 57.3)} degrees off it (arc is ${Math.round(u.arc * 57.3)} either side)`); }
     return out;
   });
   console.log(res.join('\n'));

@@ -42,7 +42,7 @@ export interface Unit {
   queue?: Step[];
   roster: number; group: string; ability: Ability | null; abT: number; over: number; jump: { sx: number; sy: number; tx: number; ty: number; t: number; dur: number } | null;
   // player mechs: their behavior profile and what it has them doing (auto = the current attack was picked by the mech itself)
-  beh: Behavior | null; auto: boolean; holdT: number; fellBack: boolean; mv: '' | 'close' | 'spot'; kt?: number; // kt: when it last planned a back-off
+  beh: Behavior | null; auto: boolean; holdT: number; fellBack: boolean; mv: '' | 'close' | 'spot'; kt?: number; watch?: number | null; // watch: the bearing it keeps its guns on while walking // kt: when it last planned a back-off
   target: Unit | null; aim: Unit | null; fire: { x: number; y: number; b: Building | null } | null; repath: number; moving: boolean; stride: number;
 }
 export interface Proj {
@@ -299,6 +299,13 @@ export class Sim {
       for (const f of foes) { const d = this.dist(u, f); if (d < best && this.canTarget(u, f)) { best = d; aim = f; } }
     }
     u.aim = aim;
+    // while walking, a mech keeps its guns toward what it is shooting at, else the nearest known enemy close enough to matter
+    u.watch = null;
+    if (u.kind === 'mech') {
+      let w: { x: number; y: number } | null = aim ?? u.target ?? spot;
+      if (!w && u.team === 'player') { let bd = 1e9; for (const t of this.knownThreats()) { const d = this.dist(u, t); if (d < t.reach + 3 && d < bd) { bd = d; w = t; } } }
+      if (w) u.watch = Math.atan2(w.y - u.y, w.x - u.x);
+    }
     // movement
     if (u.speed > 0) {
       const goal = u.target ?? spot;
@@ -681,14 +688,24 @@ export class Sim {
     const wp = u.path[0];
     const dx = wp.x - u.x, dy = wp.y - u.y, d = Math.hypot(dx, dy);
     if (d < 0.08) { const r = u.path.shift(); if (r && u.wps?.length && u.wps[0] === r) u.wps.shift(); if (!u.path.length) u.wps = []; return; }
-    const want = Math.atan2(dy, dx), diff = angDiff(u.face, want), mx = u.turn * DT;
+    const want = Math.atan2(dy, dx), mx = u.turn * DT;
+    const legs = u.parts ? (u.parts.ll.hp > 0 ? 0.5 : 0) + (u.parts.rl.hp > 0 ? 0.5 : 0) : 1;
+    const spd = (u.pace ? Math.min(u.speed, u.pace) : u.speed) * (0.35 + 0.65 * legs);
+    if (u.watch != null && u.arc < Math.PI) {
+      // An enemy to keep the guns on: the legs turn only as far toward the route as the torso twist allows, and the mech
+      // sidesteps or backs along the route instead of turning its back. Walking backward is slower (60% flat out).
+      const lim = u.arc * 0.85, off = angDiff(u.watch, want), fw = u.watch + Math.max(-lim, Math.min(lim, off));
+      u.face += Math.max(-mx, Math.min(mx, angDiff(u.face, fw)));
+      const step = Math.min(d, spd * DT * (1 - 0.4 * Math.abs(angDiff(u.face, want)) / Math.PI));
+      u.x += dx / d * step; u.y += dy / d * step; u.stride += step; u.moving = true;
+      return;
+    }
+    const diff = angDiff(u.face, want);
     u.face += Math.max(-mx, Math.min(mx, diff));
     // mechs turn in place before striding off; they slow down while turning
     const k = Math.max(0, Math.cos(diff)) ** 3;
     if (Math.abs(diff) < 0.9) {
-      const legs = u.parts ? (u.parts.ll.hp > 0 ? 0.5 : 0) + (u.parts.rl.hp > 0 ? 0.5 : 0) : 1;
-      const spd = u.pace ? Math.min(u.speed, u.pace) : u.speed;
-      const step = Math.min(d, spd * DT * k * (0.35 + 0.65 * legs));
+      const step = Math.min(d, spd * DT * k);
       u.x += Math.cos(u.face) * step; u.y += Math.sin(u.face) * step;
       // keep exact track when nearly aligned so mechs don't wobble off the path
       if (Math.abs(diff) < 0.05) { u.x = wp.x - (dx / d) * (d - step); u.y = wp.y - (dy / d) * (d - step); }
