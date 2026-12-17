@@ -2,6 +2,7 @@
 
 Mobile-first isometric real-time mech squad tactics. Phase 0 and 1 of the feature plan: one mech, one fight.
 
+- Live build: https://belmer831.github.io/Mech-commander-remaster/ (every push to main rebuilds the gh-pages branch).
 - `npm install`, then `npm run dev` and open the printed URL on your phone (same Wi-Fi), or `npm run build`.
 - Stack: TypeScript, Phaser 3.90, Vite. Capacitor wrapping for iOS/Android comes later.
 
