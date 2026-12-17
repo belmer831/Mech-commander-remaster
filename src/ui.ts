@@ -308,7 +308,7 @@ export class UI extends Phaser.Scene {
     if (this.mode === 'ability' && (!this.abUnit?.alive || !sim.canUse(this.abUnit))) { this.mode = 'move'; this.abUnit = null; this.aim = null; this.dragCast = false; }
     const AB = this.abUnit?.ability ? ABILITY[this.abUnit.ability] : null;
     const prompt = this.mode === 'ability' && AB ? `${AB.name}: ${AB.desc}\n${this.dragCast ? 'Release to use it. Drag back onto the buttons to cancel.' : 'Touch and hold the map to aim, release to use. Tap the icon again to cancel.'}` : this.mode === 'fire' ? 'Force fire: tap a building or the ground' : this.mode === 'attackmove' ? 'Attack-move: tap where to go' : '';
-    T.banner.setVisible(!end && (!!prompt || w.paused || w.speed < 1)).setText(prompt || (w.paused ? 'Plan: battle paused. Tap to order, tap again to add waypoints.' : 'Slow motion'));
+    T.banner.setVisible(!end && (!!prompt || w.paused || w.speed < 1)).setText(prompt || (w.paused ? 'Plan: paused. Tap ground to add waypoints, an enemy to attack at the end.' : 'Slow motion'));
     // banner sits in the free space right of the objective panel (below it on narrow screens)
     const bL = this.W < 600 ? 14 : 14 + SAFE.l + 240 + 12, bR = this.W < 600 ? this.W - 14 : this.W - 14 - SAFE.r - 268;
     T.banner.setWordWrapWidth(Math.min(560, bR - bL - 28)).setFontSize(this.mode === 'ability' ? 14 : 16).setX((bL + bR) / 2).setY(T.banner.y + T.banner.height / 2 - 18);

@@ -239,6 +239,8 @@ export class World extends Phaser.Scene {
     if (u && u.team === 'player' && u.alive) { this.selected = [u]; return; }
     const sel = this.live(); if (!sel.length) return;
     const mode = this.ui.mode; this.ui.mode = 'move';
+    // in Plan, a mech with a planned route attacks after walking it (the reticle under the enemy shows the queued attack)
+    if (u && u.team === 'enemy' && this.paused) { for (const m of sel) { if (this.planned.has(m)) this.sim.queueAttack(m, u); else this.sim.orderAttack(m, u); this.planned.add(m); } this.sim.setPace(sel); u.active = true; this.mark(u.x, u.y, 0xff5a36); return; }
     if (u && u.team === 'enemy') { for (const m of sel) this.sim.orderAttack(m, u); this.sim.setPace(sel); u.active = true; this.mark(u.x, u.y, 0xff5a36); return; }
     if (mode === 'fire') {
       const bl = this.buildingAtScreen(sx, sy);
@@ -558,6 +560,18 @@ export class World extends Phaser.Scene {
       }
       for (const wq of u.path.length ? u.wps ?? [] : []) { const q = toScreen(wq.x, wq.y); gg.lineStyle(2, u.order === 'attackmove' ? 0xff7a4a : 0x8fe388, 0.8); gg.strokeEllipse(q.x, q.y, 14, 7); gg.fillStyle(u.order === 'attackmove' ? 0xff7a4a : 0x8fe388, 0.9); gg.fillEllipse(q.x, q.y, 6, 3); }
       if (u.dest) { const q = toScreen(u.dest.x, u.dest.y); gg.lineStyle(2, u.order === 'attackmove' ? 0xff7a4a : 0x8fe388); gg.strokeEllipse(q.x, q.y, 22, 11); }
+    }
+    // queued attacks (Plan mode): a reticle on the ground under the enemy, and a dashed red line from the end of the route
+    const reticled = new Set<Unit>();
+    for (const u of this.sim.player) {
+      const t = u.then; if (!u.alive || !t?.alive || !u.path.length) continue;
+      const e = u.dest ?? u.path[u.path.length - 1], q0 = toScreen(e.x, e.y), q1 = toScreen(t.px + (t.x - t.px) * a, t.py + (t.y - t.py) * a);
+      if (this.live().includes(u)) { gg.lineStyle(2, 0xff5a36, 0.75); for (let k = 0; k < 16; k += 2) gg.lineBetween(q0.x + (q1.x - q0.x) * k / 16, q0.y + (q1.y - q0.y) * k / 16, q0.x + (q1.x - q0.x) * (k + 1) / 16, q0.y + (q1.y - q0.y) * (k + 1) / 16); }
+      if (reticled.has(t)) continue; reticled.add(t);
+      const spin = this.time.now / 900;
+      gg.lineStyle(2.5, 0xff5a36, 0.95); gg.strokeEllipse(q1.x, q1.y, 60, 30);
+      for (let k = 0; k < 4; k++) { const an = spin + k * Math.PI / 2, c = Math.cos(an), sn = Math.sin(an); gg.lineBetween(q1.x + c * 22, q1.y + sn * 11, q1.x + c * 40, q1.y + sn * 20); }
+      gg.fillStyle(0xff5a36, 0.9); gg.fillEllipse(q1.x, q1.y, 6, 3);
     }
     for (const m of this.markers) {
       m.t -= dt; const q = toScreen(m.x, m.y), k = 1 - m.t / 0.9;
