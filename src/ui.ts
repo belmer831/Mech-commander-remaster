@@ -9,6 +9,7 @@ interface Btn { id: string; x: number; y: number; w: number; h: number; on: () =
 export const SAFE = { l: 0, r: 0, t: 0, b: 0 };
 type Cmd = 'move' | 'attackmove' | 'fire' | 'stop';
 const CMDS: Cmd[] = ['move', 'attackmove', 'fire', 'stop'];
+const CH = 60; // squad card height
 
 function abIcon(g: Phaser.GameObjects.Graphics, a: string, x: number, y: number, col: number) {
   g.lineStyle(2, col, 1); g.fillStyle(col, 1);
@@ -43,7 +44,8 @@ export class UI extends Phaser.Scene {
   mode: 'move' | 'attackmove' | 'fire' | 'ability' = 'move'; abUnit: Unit | null = null;
   // ability aiming: the current aim point in tiles, and whether it is a drag out of the card
   aim: { x: number; y: number } | null = null; dragCast = false; downAt = { x: 0, y: 0 };
-  toastT = 0; objLines: number[] = []; fpsOn = false; hintT = 9; W = 0; H = 0; cw = 112; narrow = false; stackTop = 0; hintY = 0;
+  sysOpen = false; sysFor: Unit | null = null;
+  toastT = 0; objLines: number[] = []; fpsOn = false; hintT = 9; W = 0; H = 0; cw = 112; narrow = false; stackTop = 0; hintY = 0; barX = 0; barY = 0;
   constructor() { super('ui'); }
   get world() { return this.scene.get('world') as World; }
 
@@ -65,9 +67,9 @@ export class UI extends Phaser.Scene {
     t('tipT', 13); t('tipL', 10, '#9ba5af');
     for (let i = 0; i < 3; i++) { t(`tipN${i}`, 12, '#c9cfd4'); for (let j = 0; j < 3; j++) t(`tipW${i}_${j}`, 11, '#0b0d0f').setOrigin(0.5); }
     
-    t('sysT', 13); t('sysH', 11, '#b6bfc8', 'right').setOrigin(1, 0); t('sysF', 11, '#b6bfc8');
+    t('sysT', 13); t('sysC', 14, '#b6bfc8').setOrigin(0.5); t('sysH', 11, '#b6bfc8', 'right').setOrigin(1, 0); t('sysF', 11, '#b6bfc8');
     for (let j = 0; j < 4; j++) { t(`sysN${j}`, 12); t(`sysR${j}`, 11, '#b6bfc8'); t(`sysS${j}`, 11, '#b6bfc8', 'right').setOrigin(1, 0); }
-    this.texts.hint.setText('Tap a card or mech to select, or All for the squad. Tap ground to move, an enemy to attack.\nDrag to draw a path. Card corner chips are abilities. Tap an objective (top left) to look at it.');
+    this.texts.hint.setText('Tap a card or mech to select, or All for the squad. Tap ground to move, an enemy to attack.\nDrag to draw a path. Blue buttons after Stop are abilities. Tap an objective to look at it.');
     this.hintT = 9; this.mode = 'move';
     if (this.world.resumed) { this.hintT = 0; this.toast('Mission resumed where you left off'); }
     t('restart', 13).setOrigin(0.5); t('retreat', 13).setOrigin(0.5);
@@ -104,14 +106,15 @@ export class UI extends Phaser.Scene {
     const W = this.W, H = this.H, m = 14, l = m + SAFE.l, r = W - m - SAFE.r, b = H - m - SAFE.b;
     const end = () => !!this.world.sim?.result;
     // portrait phones get slimmer cards (the class label is dropped to make room for the ability chip)
-    this.narrow = W < 440; const cw = this.cw = this.narrow ? 96 : 112, cs = cw + 6, aw = this.narrow ? 46 : 52;
+    // portrait: the cards and the pause buttons cannot share a row, so pause sits above the command bar
+    this.narrow = W < 620; const cw = this.cw = this.narrow ? 96 : 112, cs = cw + 6, aw = this.narrow ? 46 : 52;
     this.btns = [
-      { id: 'pause', x: r - 92, y: this.narrow ? b - 72 - 12 - 48 : b - 48, w: 92, h: 48, on: () => this.world.togglePause(), show: () => !end() },
-      { id: 'slow', x: r - 92 - 8 - 64, y: this.narrow ? b - 72 - 12 - 48 : b - 48, w: 64, h: 48, on: () => this.world.toggleSlow(), show: () => !end() },
-      // ability chip in each card's corner: arms that mech's ability (listed before the cards so it wins the tap)
-      ...[0, 1, 2].map(i => ({ id: `ab${i}`, x: l + i * cs + cw - 30, y: b - 72 + 4, w: 26, h: 26, on: () => this.onAbility(i), show: () => !end() && !!this.world.sim?.player[i]?.alive && !!this.world.sim.player[i].ability })),
-      ...[0, 1, 2].map(i => ({ id: `card${i}`, x: l + i * cs, y: b - 72, w: cw, h: 72, on: () => this.onCard(i), show: () => !end() && !!this.world.sim?.player[i] })),
-      { id: 'allbtn', x: l + 3 * cs, y: b - 72, w: aw, h: 72, on: () => { this.world.selected = this.world.sim.player.filter(u => u.alive); }, show: () => !end() },
+      { id: 'pause', x: r - 92, y: b - 48, w: 92, h: 48, on: () => this.world.togglePause(), show: () => !end() },
+      { id: 'slow', x: r - 92 - 8 - 64, y: b - 48, w: 64, h: 48, on: () => this.world.toggleSlow(), show: () => !end() },
+      // mech systems panel: tap to switch between the one-line strip and the full readout (placed each frame)
+      { id: 'sys', x: 0, y: 0, w: 0, h: 0, on: () => { this.sysOpen = !this.sysOpen; }, show: () => !end() && this.sysUnit() !== null },
+      ...[0, 1, 2].map(i => ({ id: `card${i}`, x: l + i * cs, y: b - CH, w: cw, h: CH, on: () => this.onCard(i), show: () => !end() && !!this.world.sim?.player[i] })),
+      { id: 'allbtn', x: l + 3 * cs, y: b - CH, w: aw, h: CH, on: () => { this.world.selected = this.world.sim.player.filter(u => u.alive); }, show: () => !end() },
       // objective list rows: tap one to look at that site
       ...[0, 1, 2, 3].map(i => ({ id: `obrow${i}`, x: l, y: m + SAFE.t + 4 + i * 18, w: 240, h: 18, on: () => this.lookAt(i), show: () => !end() && this.objLines[i] !== undefined })),
       // pull the squad out: keeps damage and salvage so far, no pay
@@ -121,20 +124,25 @@ export class UI extends Phaser.Scene {
       { id: 'again', x: W / 2 - 110, y: H / 2 + 44, w: 220, h: 52, on: () => this.toHangar(), show: end },
       // command bar: tap an icon, then tap the map. Stop acts at once.
       ...CMDS.map((c, i) => ({ id: c, x: 0, y: 0, w: 52, h: 52, on: () => this.cmd(c), show: () => !end(), i })),
+      // ability buttons sit in the same bar, after a gap: one per mech that has one (laid out each frame)
+      ...[0, 1, 2].map(i => ({ id: `ab${i}`, x: 0, y: 0, w: 52, h: 52, on: () => this.onAbility(i), show: () => !end() && !!this.world.sim?.player[i]?.alive && !!this.world.sim.player[i].ability })),
     ];
     // centre the bar between the unit card and the pause buttons; stack it above the card if too narrow
-    const bw = CMDS.length * 52 + (CMDS.length - 1) * 8, left = l + 3 * cs + aw + 12, right = r - 164 - 12;
+    const nAb = Math.max(1, (this.world.sim?.player ?? []).filter(u => u.ability).length);
+    const bw = (CMDS.length + nAb) * 52 + (CMDS.length + nAb - 1) * 8 + 10, left = l + 3 * cs + aw + 12, right = r - 164 - 12;
     const fits = right - left >= bw;
-    const bx = fits ? left + (right - left - bw) / 2 : l, by = fits ? b - 52 : b - 72 - 12 - 52;
-    this.stackTop = Math.min(by, b - 72, this.narrow ? b - 72 - 12 - 48 : b - 72);
+    const bx = fits ? left + (right - left - bw) / 2 : l, by = fits ? b - 52 : b - CH - 12 - 52;
+    this.barX = bx + CMDS.length * 60 + 10; this.barY = by;
+    if (this.narrow) { this.btn('pause').y = this.btn('slow').y = by - 12 - 48; }
+    this.stackTop = Math.min(by, b - CH, this.btn('pause').y);
     CMDS.forEach((c, i) => { const q = this.btn(c); q.x = bx + i * 60; q.y = by; });
     const T = this.texts;
     T.fps.setPosition(r - 50, m + SAFE.t + 6);
     { const pb = this.btn('pause'); T.pause.setPosition(pb.x + pb.w / 2, pb.y + pb.h / 2); } { const sb = this.btn('slow'); T.slow.setPosition(sb.x + sb.w / 2, sb.y + sb.h / 2); }
-    for (let i = 0; i < 3; i++) { T[`cn${i}`].setPosition(l + i * cs + 8, b - 68); T[`cc${i}`].setPosition(l + i * cs + 40, b - 50); }
-    T.all.setPosition(l + 3 * cs + aw / 2, b - 36);
+    for (let i = 0; i < 3; i++) { T[`cn${i}`].setPosition(l + i * cs + 8, b - CH + 4); T[`cc${i}`].setPosition(l + i * cs + 40, b - CH + 19); }
+    T.all.setPosition(l + 3 * cs + aw / 2, b - CH + 38);
     T.end.setPosition(W / 2, H / 2 - 16); T.again.setPosition(W / 2, H / 2 + 70);
-    T.hint.setWordWrapWidth(Math.min(620, W - 56)); this.hintY = Math.min(by, b - 72) - 18 - T.hint.height / 2; T.hint.setPosition(W / 2, this.hintY);
+    T.hint.setWordWrapWidth(Math.min(620, W - 56)); this.hintY = Math.min(by, b - CH) - 18 - T.hint.height / 2; T.hint.setPosition(W / 2, this.hintY);
     T.banner.setPosition(W / 2, 78 + SAFE.t);
   }
 
@@ -146,6 +154,7 @@ export class UI extends Phaser.Scene {
   btn(id: string) { return this.btns.find(b => b.id === id)!; }
   btnAt(x: number, y: number) { return this.btns.find(b => b.show() && x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h); }
   isOver(x: number, y: number) { return !!this.btnAt(x, y); }
+  sysUnit() { const sel = this.world.selected.filter(u => u.alive); return sel.length === 1 ? sel[0] : null; }
   onCard(i: number) {
     const w = this.world, u = w.sim.player[i];
     if (!u || !u.alive) return;
@@ -205,7 +214,7 @@ export class UI extends Phaser.Scene {
       const lab = T[`pin${i}`], show = !end && o.active && !o.done;
       lab.setVisible(show); if (!show) return;
       const s0 = toScreen(o.x, o.y), sx = (s0.x - wv.x) * cam.zoom / DPR, sy = (s0.y - 60 - wv.y) * cam.zoom / DPR;
-      const minY = sx < ox + objW + 24 ? oy + oh + 20 : (T.banner.visible ? 100 : 30) + SAFE.t, maxY = this.H - (this.narrow ? 270 : 110), minX = 22, maxX = this.W - 22;
+      const minY = sx < ox + objW + 24 ? oy + oh + 20 : (T.banner.visible ? 100 : 30) + SAFE.t, maxY = this.stackTop - 24, minX = 22, maxX = this.W - 22;
       let px = Phaser.Math.Clamp(sx, minX, maxX), py = Phaser.Math.Clamp(sy, minY, maxY);
       const off = px !== sx || py !== sy;
       // pins stacked on the same stretch of edge slide apart
@@ -251,7 +260,7 @@ export class UI extends Phaser.Scene {
     // paused banner
     if (this.mode === 'ability' && (!this.abUnit?.alive || !sim.canUse(this.abUnit))) { this.mode = 'move'; this.abUnit = null; this.aim = null; this.dragCast = false; }
     const AB = this.abUnit?.ability ? ABILITY[this.abUnit.ability] : null;
-    const prompt = this.mode === 'ability' && AB ? `${AB.name}: ${AB.desc}\n${this.dragCast ? 'Release to use it. Drag back onto the cards to cancel.' : 'Touch and hold the map to aim, release to use. Tap the icon again to cancel.'}` : this.mode === 'fire' ? 'Force fire: tap a building or the ground' : this.mode === 'attackmove' ? 'Attack-move: tap where to go' : '';
+    const prompt = this.mode === 'ability' && AB ? `${AB.name}: ${AB.desc}\n${this.dragCast ? 'Release to use it. Drag back onto the buttons to cancel.' : 'Touch and hold the map to aim, release to use. Tap the icon again to cancel.'}` : this.mode === 'fire' ? 'Force fire: tap a building or the ground' : this.mode === 'attackmove' ? 'Attack-move: tap where to go' : '';
     T.banner.setVisible(!end && (!!prompt || w.paused || w.speed < 1)).setText(prompt || (w.paused ? 'Paused. Give orders, then resume.' : 'Slow motion'));
     // banner sits in the free space right of the objective panel (below it on narrow screens)
     const bL = this.W < 600 ? 14 : 14 + SAFE.l + 240 + 12, bR = this.W < 600 ? this.W - 14 : this.W - 130;
@@ -281,9 +290,9 @@ export class UI extends Phaser.Scene {
       panel(cb.x, cb.y, cb.w, cb.h, u.alive ? 0.86 : 0.5);
       if (w.selected.includes(u) && u.alive) { g.lineStyle(2, 0x8fe388); g.strokeRoundedRect(cb.x, cb.y, cb.w, cb.h, 8); }
       T[`cn${i}`].setText(u.name).setAlpha(u.alive ? 1 : 0.5);
-      T[`cc${i}`].setVisible(!(this.narrow && u.alive && u.ability)).setText(u.alive ? u.cls : 'Destroyed').setColor(u.alive ? '#9ba5af' : '#ff5a36');
+      T[`cc${i}`].setText(u.alive ? u.cls : 'Destroyed').setColor(u.alive ? '#9ba5af' : '#ff5a36');
       if (u.parts) {
-        const dx = cb.x + 8, dy = cb.y + 26;
+        const dx = cb.x + 8, dy = cb.y + 22;
         const box: Record<string, number[]> = { la: [0, 3, 6, 14], t: [7, 0, 10, 18], ra: [18, 3, 6, 14], ll: [6, 19, 5, 16], rl: [13, 19, 5, 16] };
         for (const [k, [x, y, ww, hh]] of Object.entries(box)) {
           const p = u.parts[k as keyof typeof u.parts], f = p.hp / p.max;
@@ -292,24 +301,15 @@ export class UI extends Phaser.Scene {
       }
       if (!u.alive) continue;
       const bx = cb.x + 40, bw = cb.w - 48;
-      g.fillStyle(0x000000, 0.6); g.fillRect(bx, cb.y + 36, bw, 5); g.fillRect(bx, cb.y + 47, bw, 5);
+      g.fillStyle(0x000000, 0.6); g.fillRect(bx, cb.y + 36, bw, 5); g.fillRect(bx, cb.y + 44, bw, 5);
       const f = u.hp / u.maxHp; g.fillStyle(f > 0.35 ? 0x8fe388 : 0xffc24a); g.fillRect(bx, cb.y + 36, bw * f, 5);
-      const h = Math.min(1, u.heat / 100); g.fillStyle(h > 0.8 ? 0xff5a36 : 0xff9a40); g.fillRect(bx, cb.y + 47, bw * h, 5);
+      const h = Math.min(1, u.heat / 100); g.fillStyle(h > 0.8 ? 0xff5a36 : 0xff9a40); g.fillRect(bx, cb.y + 44, bw * h, 5);
       u.weapons.forEach((wp, j) => {
-        const x = bx + j * 12, y = cb.y + 58;
+        const x = bx + j * 12, y = cb.y + 52;
         if (wp.off) { g.lineStyle(2, 0xff5a36); g.lineBetween(x, y, x + 8, y + 6); g.lineBetween(x + 8, y, x, y + 6); return; }
         const ready = wp.t <= 0;
         g.fillStyle(ready ? ({ ballistic: 0xffd07a, energy: 0x7fdcff, missile: 0xff9a40 } as const)[wp.kind] : 0x4a525a); g.fillRect(x, y, 8, 6);
       });
-      if (u.ability) {
-        // ability chip: fills up as it recharges, glows when armed or running
-        const q = this.btn(`ab${i}`), A = ABILITY[u.ability], ready = sim.canUse(u), armed = this.mode === 'ability' && this.abUnit === u;
-        const live = u.over > 0 || !!u.jump;
-        g.fillStyle(armed ? 0x1d3a2a : 0x0e1113, 1); g.fillRoundedRect(q.x, q.y, q.w, q.h, 6);
-        if (!ready) { const f = Math.max(0, 1 - u.abT / A.cd); g.fillStyle(0x2c343c, 1); g.fillRect(q.x + 2, q.y + q.h - 2 - (q.h - 4) * f, q.w - 4, (q.h - 4) * f); }
-        g.lineStyle(armed || live ? 2 : 1, armed ? 0x8fe388 : live ? 0x7fdcff : ready ? 0x7fdcff : 0x3a424b); g.strokeRoundedRect(q.x, q.y, q.w, q.h, 6);
-        abIcon(g, u.ability, q.x + q.w / 2, q.y + q.h / 2, ready || live ? 0xe9f7ff : 0x6a737c);
-      }
     }
     const ab = this.btn('allbtn');
     T.all.setVisible(!end).setText('All');
@@ -327,19 +327,51 @@ export class UI extends Phaser.Scene {
       g.lineStyle(on ? 2 : 1, on ? (c === 'move' ? 0x8fe388 : 0xff5a36) : 0x3a424b); g.strokeRoundedRect(b.x, b.y, b.w, b.h, 10);
       icon(g, c, b.x + b.w / 2, b.y + b.h / 2, on ? 0xffffff : 0xc9cfd4);
     }
+    // ability buttons: same size as the commands, fill up as they recharge, glow when armed or running
+    let ax = this.barX;
+    for (let i = 0; i < 3; i++) {
+      const q = this.btn(`ab${i}`), u = sim.player[i];
+      if (!q.show() || !u?.ability) { q.w = 0; continue; }
+      q.w = 52; q.x = ax; q.y = this.barY; ax += 60;
+      const A = ABILITY[u.ability], ready = sim.canUse(u), armed = this.mode === 'ability' && this.abUnit === u, live = u.over > 0 || !!u.jump;
+      g.fillStyle(armed ? 0x1d3a2a : 0x101c24, 0.9); g.fillRoundedRect(q.x, q.y, q.w, q.h, 10);
+      if (!ready) { const f = Math.max(0, 1 - u.abT / A.cd); g.fillStyle(0x24323d, 1); g.fillRect(q.x + 3, q.y + q.h - 3 - (q.h - 6) * f, q.w - 6, (q.h - 6) * f); }
+      g.lineStyle(armed || live || ready ? 2 : 1, armed ? 0x8fe388 : ready || live ? 0x7fdcff : 0x3a424b); g.strokeRoundedRect(q.x, q.y, q.w, q.h, 10);
+      abIcon(g, u.ability, q.x + q.w / 2, q.y + q.h / 2, ready || live ? 0xe9f7ff : 0x6a737c);
+    }
     // systems panel for a single selected mech: every weapon's reach, damage, reload and whether it can hit what it is aiming at
     let sysH = 0;
     {
       const sel = w.selected.filter(u => u.alive), u = sel.length === 1 && !end ? sel[0] : null;
-      const keys = ['sysT', 'sysH', 'sysF', ...[0, 1, 2, 3].flatMap(j => [`sysN${j}`, `sysR${j}`, `sysS${j}`])];
+      const keys = ['sysT', 'sysC', 'sysH', 'sysF', ...[0, 1, 2, 3].flatMap(j => [`sysN${j}`, `sysR${j}`, `sysS${j}`])];
       for (const k of keys) T[k].setVisible(false);
-      if (u && u.parts) {
+      if (u !== this.sysFor) { this.sysFor = u; this.sysOpen = false; }
+      const sb = this.btn('sys'); sb.w = 0;
+      if (u && u.parts && !this.sysOpen) {
+        // collapsed: one line with name, a pip per weapon (green firing/ready, amber blocked, grey out of range or reloading), heat and an expand chevron
+        const tgt = u.target?.alive ? u.target : u.aim?.alive ? u.aim : null;
+        const pw = Math.min(250, this.W - 28 - SAFE.l - SAFE.r), ph = 30, px = 14 + SAFE.l, py = this.stackTop - 8 - ph; sysH = ph + 8;
+        Object.assign(sb, { x: px, y: py, w: pw, h: ph });
+        panel(px, py, pw, ph, 0.88);
+        T.sysT.setVisible(true).setPosition(px + 10, py + 7).setText(u.name.toUpperCase());
+        const wx = px + 10 + T.sysT.width + 10;
+        u.weapons.slice(0, 4).forEach((wp, j) => {
+          const st = wp.off ? 'off' : tgt ? sim.weaponStatus(u, wp, tgt) : null;
+          const col = wp.off ? 0x3a3f45 : st === 'blocked' ? 0xffc24a : st === 'far' || wp.t > 0 ? 0x5a646e : 0x8fe388;
+          g.fillStyle(col); g.fillRoundedRect(wx + j * 14, py + 10, 10, 10, 2);
+        });
+        const hx = px + pw - 92, hf = Math.min(1, u.heat / 100);
+        g.fillStyle(0x000000, 0.6); g.fillRect(hx, py + 12, 56, 6); g.fillStyle(hf > 0.8 || u.shutdown > 0 ? 0xff5a36 : 0xff9a40); g.fillRect(hx, py + 12, 56 * hf, 6);
+        T.sysC.setVisible(true).setPosition(px + pw - 16, py + ph / 2).setText('▴');
+      } else if (u && u.parts) {
         const pw = Math.min(390, this.W - 28 - SAFE.l - SAFE.r), n = Math.min(4, u.weapons.length), ph = 32 + n * 20 + 22;
         const px = 14 + SAFE.l, py = this.stackTop - 8 - ph; sysH = ph + 8;
+        Object.assign(sb, { x: px, y: py, w: pw, h: ph });
         panel(px, py, pw, ph, 0.88);
         T.sysT.setVisible(true).setPosition(px + 10, py + 7).setText(`${u.name.toUpperCase()}  ·  ${u.cls}`);
+        T.sysC.setVisible(true).setPosition(px + pw - 16, py + 14).setText('▾');
         // heat bar in the header
-        const hf = Math.min(1, u.heat / 100), hx = px + pw - 92;
+        const hf = Math.min(1, u.heat / 100), hx = px + pw - 116;
         T.sysH.setVisible(true).setPosition(hx - 6, py + 8).setText(u.shutdown > 0 ? 'SHUTDOWN' : 'Heat').setColor(u.shutdown > 0 ? '#ff7a5a' : '#b6bfc8');
         g.fillStyle(0x000000, 0.6); g.fillRect(hx, py + 12, 80, 6); g.fillStyle(hf > 0.8 ? 0xff5a36 : 0xff9a40); g.fillRect(hx, py + 12, 80 * hf, 6);
         g.fillStyle(0x2f363d); g.fillRect(px + 8, py + 27, pw - 16, 1);
