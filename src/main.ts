@@ -20,7 +20,14 @@ async function start() {
   document.getElementById('anyway')?.addEventListener('click', () => document.body.classList.add('anyway'));
   try { await Promise.race([document.fonts.load('600 16px "Chakra Petch"'), new Promise(r => setTimeout(r, 1500))]); } catch { /* fonts optional */ }
   readSafe();
-  const size = () => ({ w: Math.round(window.innerWidth * RES), h: Math.round(window.innerHeight * RES) });
+  // Measure the full-screen #game box rather than window.innerWidth/innerHeight: iOS (especially a
+  // home-screen web app) reports stale inner sizes at launch and right after rotation.
+  const host = document.getElementById('game')!;
+  const size = () => {
+    const r = host.getBoundingClientRect();
+    const w = r.width || window.innerWidth, h = r.height || window.innerHeight;
+    return { w: Math.round(w * RES), h: Math.round(h * RES) };
+  };
   const s = size();
   const game = new Phaser.Game({
     type: Phaser.AUTO, parent: 'game', width: s.w, height: s.h, zoom: 1 / RES,
@@ -33,9 +40,22 @@ async function start() {
   (window as unknown as { __mk: typeof makeMap }).__mk = makeMap;
   (window as unknown as { __camp: typeof campaign; __saveCamp: typeof saveCampaign }).__camp = campaign;
   (window as unknown as { __saveCamp: typeof saveCampaign }).__saveCamp = saveCampaign;
-  window.addEventListener('resize', () => {
+  let last = '';
+  const fit = () => {
+    const n = size(); const key = n.w + 'x' + n.h;
+    if (key === last) return;
+    last = key;
     updateScale(); readSafe();
-    const n = size(); game.scale.resize(n.w, n.h); game.scale.setZoom(1 / RES);
-  });
+    game.scale.resize(n.w, n.h); game.scale.setZoom(1 / RES);
+  };
+  last = s.w + 'x' + s.h;
+  // iOS fires resize/orientationchange before the new size settles, so re-check a few times after.
+  const refit = () => { fit(); for (const t of [60, 250, 600, 1200]) setTimeout(fit, t); };
+  window.addEventListener('resize', refit);
+  window.addEventListener('orientationchange', refit);
+  window.visualViewport?.addEventListener('resize', refit);
+  window.addEventListener('pageshow', refit);
+  new ResizeObserver(refit).observe(host);
+  refit();
 }
 start();
