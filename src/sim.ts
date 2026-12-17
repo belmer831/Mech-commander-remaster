@@ -1,7 +1,7 @@
 // Fixed-tick simulation. No Phaser here, so it stays deterministic and easy to snapshot later.
 import { angDiff } from './iso';
 import type { GameMap, Building, Site, Spawn } from './map';
-import { findPath, nearestFree } from './path';
+import { findPath, nearestFree, clearLine, isBlocked } from './path';
 import { ITEMS, HARDPOINTS } from './items';
 import type { RosterMech } from './campaign';
 import { defaultBehavior, normBeh, type Behavior, type Range } from './behavior';
@@ -69,6 +69,8 @@ export type Ev =
   | { e: 'reinforce'; x: number; y: number }
   | { e: 'fallback'; u: Unit };
 export interface Objective extends Site { done: boolean; prog: number; active: boolean }
+// an enemy the squad knows about: in view now, or remembered where it was last seen
+export interface Threat { u: Unit; x: number; y: number; reach: number; now: boolean }
 export interface Crate { id: number; x: number; y: number; v: number }
 
 const W = (name: string, kind: WKind, range: number, cd: number, dmg: number, shots = 1, heat = 0, loc: Loc = 't'): Weapon =>
@@ -88,11 +90,15 @@ export const CHASSIS = {
 } as const;
 export type ChassisName = keyof typeof CHASSIS;
 
+const N8 = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
+
 export class Sim {
   units: Unit[] = []; projs: Proj[] = []; events: Ev[] = [];
   time = 0; nid = 1; objectives: Objective[] = []; salvage = 0; crates: Crate[] = []; reinforced = false; smokes: { x: number; y: number; r: number; t: number }[] = []; result: null | 'win' | 'lose' = null;
   // fog of war for the player's side, and which player units the enemy can currently see
-  vis!: Uint8Array; explored!: Uint8Array; visVersion = 0; enemySees = new Set<Unit>(); tick = 0;
+  vis!: Uint8Array; explored!: Uint8Array; visVersion = 0; enemySees = new Set<Unit>(); playerSees = new Set<Unit>(); tick = 0;
+  // where the squad last saw each enemy; kept after it slips back into the fog, dropped once that spot is seen empty
+  known = new Map<number, { u: Unit; x: number; y: number; t: number }>();
   roster?: RosterMech[];
   constructor(public map: GameMap, squad?: RosterMech[]) {
     this.roster = squad;
@@ -368,9 +374,11 @@ export class Sim {
     if (u.fellBack && u.order === 'idle' && !u.queue?.length) {
       if ((u.repath -= DT) <= 0) {
         u.repath = 1;
-        // threatened = inside some enemy's reach (plus a tile); a mech already walking to safety keeps going
-        if (!u.path.length && this.threats(u).some(e => this.dist(u, e) < e.maxRange + 1)) {
-          const s = this.findSafe(u); if (s) { const p = findPath(this.map, u.x, u.y, s.x, s.y); if (p.length) { u.path = p; u.mv = 'spot'; } }
+        // It moves only when it has to: standing where some known enemy can hit it, or walking to a spot that has stopped being safe.
+        const th = this.knownThreats(), end = u.path.length ? u.path[u.path.length - 1] : u;
+        if (th.some(e => this.covers(e, end.x, end.y, 1))) {
+          const p = this.safeRoute(u, th);
+          if (p && p.length) { u.path = p; u.mv = 'spot'; } else if (p) { u.path = []; u.mv = ''; }
         }
       }
       return;
@@ -381,14 +389,28 @@ export class Sim {
     // (checked every tick; only the route planning is rate-limited)
     if (this.kites(u) && u.order === 'idle' && !u.path.length && !u.queue?.length && near && near.active) {
       const want = this.standoff(u);
-      if (nd < this.kiteAt(u, want, nd)) { if ((u.repath -= DT) <= 0) { u.repath = 0.5; this.backOff(u, near, want + 2.5); } } else u.repath = 0;
+      if (nd < this.kiteAt(u, want, nd)) { if ((u.repath -= DT) <= 0) { u.repath = 0.5; this.backOff(u, near, want); } } else u.repath = 0;
     }
     // an attack the mech picked for itself is dropped when the target slips out of sight
     if (u.auto && u.order === 'attack' && u.target && (!u.target.alive || !this.teamSees(u.team, u.target))) { u.order = 'idle'; u.target = null; u.path = []; u.mv = ''; }
-    // idle mechs go after the nearest enemy the squad can see, unless told to hold
-    if (u.order === 'idle' && !u.fire && b.range !== 'hold' && u.holdT <= 0 && near && nd <= this.sight(u) + 2) { this.orderAttack(u, near); u.auto = true; }
-    // a self-picked target gives way to a much closer one
-    else if (u.auto && u.order === 'attack' && u.target && near && near !== u.target && nd < this.dist(u, u.target) - 2.5) { this.orderAttack(u, near); u.auto = true; }
+    // idle mechs pick a fight with an enemy the squad can see, unless told to hold: the one that takes the least walking
+    // to bring under its guns (already in reach with a clear shot beats a nearer one behind a wall)
+    const want = this.standoff(u);
+    const need = (f: Unit) => { const d = this.dist(u, f); return Math.max(0, d - want) + (this.canHitFrom(u, u.x, u.y, f) ? 0 : 2) + 0.1 * d; };
+    if (u.order === 'idle' && !u.fire && b.range !== 'hold' && u.holdT <= 0 && near && nd <= this.sight(u) + 2) {
+      let pick = near, pn = need(near);
+      for (const f of seen) if (f !== near && this.dist(u, f) <= this.sight(u) + 2) { const n = need(f); if (n < pn - 0.01) { pn = n; pick = f; } }
+      this.orderAttack(u, pick); u.auto = true;
+    }
+    // a self-picked target gives way to a much closer one, or, while it would still have to walk, to one it can shoot from where it stands
+    else if (u.auto && u.order === 'attack' && u.target) {
+      const t = u.target, td = this.dist(u, t);
+      if (near && near !== t && nd < td - 2.5) { this.orderAttack(u, near); u.auto = true; }
+      else if (b.range !== 'hold' && (td > want + 0.3 || !this.canHitFrom(u, u.x, u.y, t))) {
+        const easy = seen.filter(f => f !== t && this.dist(u, f) <= want && this.canHitFrom(u, u.x, u.y, f)).sort((x, y) => this.dist(u, x) - this.dist(u, y))[0];
+        if (easy) { this.orderAttack(u, easy); u.auto = true; }
+      }
+    }
   }
   // movement while attacking a unit, per the profile: close to the standoff distance, back off if rushed (max range), use cover
   engageMove(u: Unit, t: Unit) {
@@ -407,7 +429,7 @@ export class Sim {
     if (u.mv === 'spot' && u.path.length && !this.kiteStale(u, want)) return; // already heading to a chosen spot
     // keep distance: whichever enemy has closed inside the range setting (not just the target), back away from it first
     const th = this.kites(u) ? this.threat(u) : null;
-    if (th && this.dist(u, th) < this.kiteAt(u, want, this.dist(u, th)) && this.backOff(u, th, want + 2.5)) return;
+    if (th && this.dist(u, th) < this.kiteAt(u, want, this.dist(u, th)) && this.backOff(u, th, want)) return;
     if (d > want + 0.3 || blind) {
       // approaching: duck into cover in the firing band if there is some on the way
       if (b.cover && r !== 'hold' && d <= want + 4) { const c = this.findCover(u, t, want, 5); if (c && go(c.x, c.y, 'spot')) return; }
@@ -425,25 +447,98 @@ export class Sim {
   // how close an enemy may get before it backs off; once it is backing off it keeps going until it is back at the full distance
   kiteAt(u: Unit, want: number, d: number) { if (d >= want) u.kt = undefined; return u.kt !== undefined ? want : want - 1; }
   kites(u: Unit) { return !!u.beh && !!normBeh(u.beh).kite; }
-  // awake enemies the squad can see
-  threats(u: Unit) { return this.units.filter(f => f.alive && f.team !== u.team && f.active && this.teamSees(u.team, f)); }
-  // nearest tile out of reach of every known enemy (a tile clear of their reach), preferring spots they can't see and the way home
-  findSafe(u: Unit) {
-    const th = this.threats(u); if (!th.length) return null;
-    const R = 12, ux = Math.floor(u.x), uy = Math.floor(u.y), home = this.map.playerStart;
-    let best: { x: number; y: number } | null = null, bs = 1e9, alt: { x: number; y: number } | null = null, am = -1e9;
-    for (let dy = -R; dy <= R; dy++) for (let dx = -R; dx <= R; dx++) {
-      const x = ux + dx, y = uy + dy;
-      if (x < 0 || y < 0 || x >= this.map.w || y >= this.map.h || this.map.blocked[y * this.map.w + x]) continue;
-      const cx = x + 0.5, cy = y + 0.5, walk = Math.hypot(cx - u.x, cy - u.y); if (walk > R) continue;
-      let margin = 1e9, seen = false;
-      for (const e of th) { margin = Math.min(margin, Math.hypot(cx - e.x, cy - e.y) - (e.maxRange + 1.5)); if (!seen && this.los(e.x, e.y, cx, cy, this.eye(e))) seen = true; }
-      if (margin > am) { am = margin; alt = { x: cx, y: cy }; }
-      if (margin <= 0) continue;
-      const sc = walk + (seen ? 4 : 0) + 0.15 * Math.hypot(cx - home.x, cy - home.y);
-      if (sc < bs) { bs = sc; best = { x: cx, y: cy }; }
+  // every enemy the squad knows about: the ones in view, plus the others where they were last seen.
+  // A walker that has been out of sight a while may have moved, so its reach is padded a little.
+  knownThreats(): Threat[] {
+    const out: Threat[] = [];
+    for (const k of this.known.values()) {
+      if (!k.u.alive) continue;
+      const now = this.teamSees('player', k.u);
+      out.push({ u: k.u, x: now ? k.u.x : k.x, y: now ? k.u.y : k.y, now, reach: k.u.maxRange + (now || k.u.speed === 0 ? 0 : Math.min(3, (this.time - k.t) * 0.25)) });
     }
-    return best ?? alt;
+    return out;
+  }
+  // can this enemy hit that point (with some slack)? Walkers can step round a corner, so their whole reach counts;
+  // a gun emplacement only covers ground it has a line of fire to.
+  covers(t: Threat, x: number, y: number, pad: number) {
+    if (Math.hypot(x - t.x, y - t.y) >= t.reach + pad) return false;
+    return t.u.speed > 0 || t.u.weapons.some(w => w.kind === 'missile' && !w.off) || this.los(t.x, t.y, x, y);
+  }
+  // how exposed a point is: one for every known enemy that can reach it, more if it has a clear line of fire
+  exposure(th: Threat[], x: number, y: number) {
+    let e = 0;
+    for (const t of th) if (this.covers(t, x, y, 1.5)) e += this.los(t.x, t.y, x, y) ? 1.6 : 1;
+    return e;
+  }
+  // Cheapest routes outward from a mech over the tiles within R. A tile costs more to cross the more enemies cover it
+  // (and a little more if nobody has scouted it), so routes bend around known fights instead of through them.
+  // bar: tiles the route may not use at all.
+  flood(u: Unit, R: number, th: Threat[], bar?: (x: number, y: number) => boolean) {
+    const m = this.map, S = 2 * R + 1, ox = Math.floor(u.x) - R, oy = Math.floor(u.y) - R, n = S * S;
+    const cost = new Float32Array(n).fill(Infinity), came = new Int32Array(n).fill(-1), exp = new Float32Array(n).fill(-1), closed = new Uint8Array(n);
+    const ex = (i: number) => exp[i] >= 0 ? exp[i] : (exp[i] = this.exposure(th, ox + (i % S) + 0.5, oy + ((i / S) | 0) + 0.5));
+    const s = R * S + R, open: number[] = [s]; cost[s] = 0;
+    while (open.length) {
+      let bi = 0; for (let i = 1; i < open.length; i++) if (cost[open[i]] < cost[open[bi]]) bi = i;
+      const c = open[bi]; open[bi] = open[open.length - 1]; open.pop();
+      if (closed[c]) continue; closed[c] = 1;
+      const lx = c % S, ly = (c / S) | 0;
+      for (const [dx, dy] of N8) {
+        const nx = lx + dx, ny = ly + dy; if (nx < 0 || ny < 0 || nx >= S || ny >= S) continue;
+        const mx = ox + nx, my = oy + ny;
+        if (isBlocked(m, mx, my) || (dx && dy && (isBlocked(m, mx, oy + ly) || isBlocked(m, ox + lx, my)))) continue;
+        if (bar && bar(mx + 0.5, my + 0.5)) continue;
+        const ni = ny * S + nx, ng = cost[c] + (dx && dy ? 1.414 : 1) * (1 + 2.5 * ex(ni) + (this.explored[my * m.w + mx] ? 0 : 0.3));
+        if (ng < cost[ni]) { cost[ni] = ng; came[ni] = c; open.push(ni); }
+      }
+    }
+    // the walkable route to tile i, straightened wherever the short cut is no more exposed than the tiles it skips
+    const path = (i: number) => {
+      const raw: number[] = []; for (let c = i; c !== s && c !== -1; c = came[c]) raw.push(c); raw.reverse();
+      const pt = (c: number) => ({ x: ox + (c % S) + 0.5, y: oy + ((c / S) | 0) + 0.5 });
+      const lineOk = (ax: number, ay: number, b: { x: number; y: number }, cap: number) => {
+        if (!clearLine(m, ax, ay, b.x, b.y)) return false;
+        const d = Math.hypot(b.x - ax, b.y - ay), k = Math.ceil(d / 0.5);
+        for (let q = 1; q < k; q++) {
+          const x = ax + (b.x - ax) * q / k, y = ay + (b.y - ay) * q / k, lx = Math.floor(x) - ox, ly = Math.floor(y) - oy;
+          if (lx < 0 || ly < 0 || lx >= S || ly >= S || ex(ly * S + lx) > cap + 0.01 || (bar && bar(x, y))) return false;
+        }
+        return true;
+      };
+      const out: { x: number; y: number }[] = []; let ax = u.x, ay = u.y, a = 0;
+      while (a < raw.length) {
+        let j = raw.length - 1, cap = 0; for (let q = a; q <= j; q++) cap = Math.max(cap, ex(raw[q]));
+        while (j > a && !lineOk(ax, ay, pt(raw[j]), cap)) j--;
+        const p = pt(raw[j]); out.push(p); ax = p.x; ay = p.y; a = j + 1;
+      }
+      return out;
+    };
+    return { cost, S, ox, oy, s, path };
+  }
+  // Falling back: the cheapest walk to a tile no known enemy can hit. Cheapest counts the ground crossed on the way, so it
+  // neither runs further than it must nor cuts through (or ends in) another fight it knows about. Ties lean toward spots
+  // enemies can't see, scouted ground and the way home. [] = already as safe as it gets; null = nothing known to run from.
+  safeRoute(u: Unit, th = this.knownThreats()) {
+    if (!th.length) return null;
+    const R = 16, f = this.flood(u, R, th), home = this.map.playerStart, w = this.map.w;
+    let best = -1, bs = 1e9, alt = -1, am = -1e9;
+    for (let i = 0; i < f.cost.length; i++) {
+      if (f.cost[i] === Infinity) continue;
+      const x = f.ox + (i % f.S), y = f.oy + ((i / f.S) | 0), cx = x + 0.5, cy = y + 0.5;
+      let margin = 1e9, safe = true, seen = false;
+      for (const e of th) {
+        margin = Math.min(margin, Math.hypot(cx - e.x, cy - e.y) - (e.reach + 1.5));
+        if (safe && this.covers(e, cx, cy, 1.5)) safe = false;
+        if (!seen && Math.hypot(cx - e.x, cy - e.y) < this.sight(e.u) + 1 && this.los(e.x, e.y, cx, cy, this.eye(e.u))) seen = true;
+      }
+      if (margin > am) { am = margin; alt = i; }
+      if (!safe) continue;
+      if (this.units.some(o => { if (o === u || !o.alive || o.team !== u.team) return false; const e = o.path.length ? o.path[o.path.length - 1] : o; return Math.hypot(e.x - cx, e.y - cy) < 0.9; })) continue;
+      const sc = f.cost[i] + (seen ? 3 : 0) + (this.explored[y * w + x] ? 0 : 1.5) + 0.1 * Math.hypot(cx - home.x, cy - home.y);
+      if (sc < bs) { bs = sc; best = i; }
+    }
+    const pick = best >= 0 ? best : alt;
+    return pick < 0 || pick === f.s ? [] : f.path(pick);
   }
   // nearest awake enemy the squad can see
   threat(u: Unit) {
@@ -451,32 +546,32 @@ export class Sim {
     for (const f of this.units) if (f.alive && f.team !== u.team && f.active && this.teamSees(u.team, f)) { const d = this.dist(u, f); if (d < bd) { bd = d; best = f; } }
     return best;
   }
-  // step back out to the range setting, away from an enemy that got too close (into cover facing it if there is some)
+  // Step back out to the range setting, away from an enemy that got too close. It takes the cheapest walk that restores the
+  // distance (a walker gets a little extra room since it will keep coming), never dips toward that enemy on the way,
+  // and weighs every other known enemy too, so it won't back out of one fight into another. Spots that keep a shot,
+  // and cover if the profile asks for it, are worth a slightly longer walk.
   backOff(u: Unit, th: Unit, want: number) {
-    const dNow = this.dist(u, th);
-    const take = (p: { x: number; y: number }[]) => { u.path = p; u.mv = 'spot'; u.kt = this.time; return true; };
-    // how far a route dips toward the enemy, compared with where the mech stands now (0 = never gets closer)
-    const dip = (p: { x: number; y: number }[]) => {
-      let px = u.x, py = u.y, worst = 0;
-      for (const q of p) { for (let k = 1; k <= 4; k++) { const x = px + (q.x - px) * k / 4, y = py + (q.y - py) * k / 4; worst = Math.max(worst, dNow - Math.hypot(x - th.x, y - th.y)); } px = q.x; py = q.y; }
-      return worst;
-    };
-    const c = u.beh!.cover ? this.findCover(u, th, want, 5, want - 1.5) : null;
-    if (c) { const p = findPath(this.map, u.x, u.y, c.x, c.y); if (p.length && dip(p) < 0.5) return take(p); }
-    // spots straight away from the enemy first, then swinging round to either side; a far ring at the wanted distance,
-    // then a short hop. Off the map's edges where possible so it doesn't back itself into a corner.
-    const base = Math.atan2(u.y - th.y, u.x - th.x), tried = new Set<number>();
-    const edge = (x: number, y: number) => x < 3 || y < 3 || x > this.map.w - 4 || y > this.map.h - 4;
-    for (const [rad, slack, edgeOk] of [[want, 0.3, false], [dNow + 2.5, 0.3, false], [dNow + 2.5, 1.2, true], [want, 1.2, true]] as [number, number, boolean][])
-      for (const o of [0, 0.4, -0.4, 0.8, -0.8, 1.2, -1.2, 1.6, -1.6, 2.0, -2.0]) {
-        const f = nearestFree(this.map, th.x + Math.cos(base + o) * rad, th.y + Math.sin(base + o) * rad);
-        if (!f || (!edgeOk && edge(f.x, f.y))) continue;
-        const key = f.y * this.map.w + f.x + slack * 1e6; if (tried.has(key)) continue; tried.add(key);
-        if (Math.hypot(f.x + 0.5 - th.x, f.y + 0.5 - th.y) < dNow + 0.5) continue;
-        const p = findPath(this.map, u.x, u.y, f.x + 0.5, f.y + 0.5);
-        if (p.length && dip(p) < slack) return take(p);
-      }
-    return false;
+    const dNow = this.dist(u, th), all = this.knownThreats().filter(o => o.u !== th), m = this.map;
+    const lo = want + (th.speed > 0 ? 1.5 : 0.2), far = (x: number, y: number) => Math.hypot(x - th.x, y - th.y);
+    const f = this.flood(u, 10, all, (x, y) => far(x, y) < dNow - 0.6);
+    const edge = (x: number, y: number) => x < 3 || y < 3 || x > m.w - 4 || y > m.h - 4;
+    let best = -1, bs = 1e9;
+    for (let i = 0; i < f.cost.length; i++) {
+      if (f.cost[i] === Infinity || i === f.s) continue;
+      const x = f.ox + (i % f.S), y = f.oy + ((i / f.S) | 0), cx = x + 0.5, cy = y + 0.5, dt = far(cx, cy);
+      if (dt < dNow + 0.5) continue;
+      if (this.units.some(o => { if (o === u || !o.alive || o.team !== u.team) return false; const e = o.path.length ? o.path[o.path.length - 1] : o; return Math.hypot(e.x - cx, e.y - cy) < 0.9; })) continue;
+      // short of the wanted distance (boxed in): still better than standing still, the further the better
+      let sc = f.cost[i] + (dt < lo ? 6 + 3 * (lo - dt) : 0.3 * (dt - lo)) + (edge(x, y) ? 4 : 0);
+      // keep some room from the other enemies it knows of, so the next step back isn't into their guns
+      for (const o of all) sc += 0.6 * Math.max(0, o.reach + 5 - Math.hypot(cx - o.x, cy - o.y));
+      if (!this.canHitFrom(u, cx, cy, th) || dt > u.maxRange) sc += 3;
+      else if (u.beh!.cover && this.coverFrom({ x: cx, y: cy }, th.x, th.y)) sc -= 2;
+      if (sc < bs) { bs = sc; best = i; }
+    }
+    if (best < 0) return false;
+    const p = f.path(best); if (!p.length) return false;
+    u.path = p; u.mv = 'spot'; u.kt = this.time; return true;
   }
   // the best nearby tile that is in the firing band, has something solid between it and the target, and still has a shot
   findCover(u: Unit, t: Unit, want: number, R: number, min?: number) {
@@ -523,7 +618,7 @@ export class Sim {
   eye(u: Unit) { return u.kind === 'mech' ? 3 : 2; }
   sight(u: Unit) { return u.cls === 'Light' ? 10 : u.kind === 'tank' ? 7 : 8.5; }
   teamSees(team: Team, f: Unit) {
-    if (team === 'player') return this.vis[Math.floor(f.y) * this.map.w + Math.floor(f.x)] === 1;
+    if (team === 'player') return this.vis[Math.floor(f.y) * this.map.w + Math.floor(f.x)] === 1 || this.playerSees.has(f);
     return this.enemySees.has(f);
   }
   canTarget(u: Unit, f: Unit, strict = false) {
@@ -554,10 +649,19 @@ export class Sim {
         if (this.los(u.x, u.y, x + 0.5, y + 0.5, this.eye(u))) { vis[y * w + x] = 1; this.explored[y * w + x] = 1; }
       }
     }
-    this.enemySees.clear();
+    this.enemySees.clear(); this.playerSees.clear();
     for (const e of this.enemies) {
       if (!e.alive) continue;
+      // the fog is per tile; an enemy peeking round a corner counts as seen if a mech has a direct line to it
+      for (const p of this.player) if (p.alive && this.dist(e, p) <= this.sight(p) && this.los(p.x, p.y, e.x, e.y, this.eye(p))) { this.playerSees.add(e); break; }
       for (const p of this.player) if (p.alive && this.dist(e, p) <= this.sight(e) + 1 && this.los(e.x, e.y, p.x, p.y, this.eye(e))) this.enemySees.add(p);
+    }
+    // remember where enemies were seen; forget a remembered spot once the squad can see it is empty
+    for (const e of this.enemies) {
+      if (!e.alive) { this.known.delete(e.id); continue; }
+      const k = this.known.get(e.id);
+      if (e.x >= 0 && e.y >= 0 && (vis[Math.floor(e.y) * w + Math.floor(e.x)] || this.playerSees.has(e))) this.known.set(e.id, { u: e, x: e.x, y: e.y, t: this.time });
+      else if (k && e.speed > 0 && vis[Math.floor(k.y) * w + Math.floor(k.x)]) this.known.delete(e.id);
     }
     this.visVersion++;
   }

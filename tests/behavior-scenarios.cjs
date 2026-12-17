@@ -87,6 +87,57 @@ const { chromium } = require('playwright');
       if (want) rec(label, r.fb === 1 && r.d > r.reach && !r.tgt, `fell back, ended ${r.d.toFixed(1)} tiles away (enemy reach ${r.reach - 1}), not re-engaging (${r.order})`);
       else rec(label, r.fb === 0 && r.d < 7, `did not fall back, still fighting at ${r.d.toFixed(1)} tiles`);
     }
+    // FALL BACK economy: walks no further than it needs to, and not at all when nothing can reach it
+    { const { s, u, e } = setup(B({ fallback: 0.5 }), 6, 'turret'); e.weapons.forEach(w => w.range = 7.5); run(s, 2);
+      for (const l in u.parts) u.parts[l].hp = Math.floor(u.parts[l].max * 0.4); u.hp = Object.values(u.parts).reduce((a, q) => a + q.hp, 0);
+      let walked = 0, lx = u.x, ly = u.y; const d0 = s.dist(u, e); run(s, 25, () => { walked += Math.hypot(u.x - lx, u.y - ly); lx = u.x; ly = u.y; });
+      const needed = e.maxRange + 1.5 - d0, d = s.dist(u, e);
+      rec('Fall back walks only as far as needed', d > e.maxRange + 1 && walked < needed + 1.5, `walked ${walked.toFixed(1)} tiles (needed about ${needed.toFixed(1)}), ended ${d.toFixed(1)} from a turret that reaches ${e.maxRange}`); }
+    { const { s, u, e } = setup(B({ fallback: 0.5 }), 8.4, 'turret'); e.weapons.forEach(w => w.range = 7.5); e.maxRange = 7.5; u.beh.range = 'hold';
+      // 8.6 tiles from a turret that reaches 7.5: nothing can hit it where it stands
+      for (const l in u.parts) u.parts[l].hp = Math.floor(u.parts[l].max * 0.4); u.hp = Object.values(u.parts).reduce((a, q) => a + q.hp, 0);
+      const ex = e.x - u.x, ey = e.y - u.y, k = 8.6 / Math.hypot(ex, ey); u.x = u.px = e.x - ex * k; u.y = u.py = e.y - ey * k; s.updateVision();
+      const x0 = u.x, y0 = u.y; const r = run(s, 15); const mv = Math.hypot(u.x - x0, u.y - y0);
+      rec('Fall back when already out of reach', r.fb === 1 && mv < 0.3, `fell back, moved ${mv.toFixed(2)} tiles (was already safe)`); }
+    // TWO FIGHTS: enemies ahead (pinned heavy mech, reach 9) and a turret the squad saw earlier, now back in the fog, behind.
+    // Straight back from the mech leads into the turret's reach; the only safe ground is off to the side.
+    const twoFights = (beh, lane = 30) => {
+      const s = fresh(), u = s.player.find(q => q.alive); let L0 = null;
+      // a lane with open ground on both sides
+      for (const len of [lane, 26, 22]) { L0 = findLine(s, len); if (L0) break; }
+      const M = { x: L0.x + L0.dx * 14, y: L0.y + L0.dy * 14 };
+      const tur = dummy(s, 'turret', L0.x + L0.dx * 3, L0.y + L0.dy * 3); tur.weapons.forEach(w => w.range = 7.5); tur.maxRange = 7.5;
+      // scout the turret first, then walk away so it is only remembered
+      u.x = u.px = tur.x + L0.dx * 4; u.y = u.py = tur.y + L0.dy * 4; s.updateVision();
+      u.x = u.px = M.x; u.y = u.py = M.y; u.beh = { ...beh }; u.face = Math.atan2(L0.dy, L0.dx);
+      const foe = dummy(s, 'Warlord', M.x + L0.dx * 6, M.y + L0.dy * 6);
+      s.updateVision(); return { s, u, tur, foe, seesTur: s.teamSees('player', tur) };
+    };
+    { const { s, u, tur, foe, seesTur } = twoFights(B({ fallback: 0.5 })); foe.speed = 0; run(s, 2);
+      for (const l in u.parts) u.parts[l].hp = Math.floor(u.parts[l].max * 0.4); u.hp = Object.values(u.parts).reduce((a, q) => a + q.hp, 0);
+      let mn = 99; const r = run(s, 30, () => { mn = Math.min(mn, s.dist(u, tur)); }); const df = s.dist(u, foe);
+      rec('Fall back with a second known fight behind it', !seesTur && r.fb === 1 && mn > 7.5 && df > foe.maxRange + 1, `never came closer than ${mn.toFixed(1)} tiles to the remembered turret (reach 7.5), ended ${df.toFixed(1)} from the mech it ran from (reach ${foe.maxRange})`); }
+    { const { s, u, tur, foe, seesTur } = twoFights(B({ range: 'long', kite: true })); foe.engage = 2.5; s.orderAttack(foe, u);
+      let inside = 0, n = 0, near = 0; run(s, 30, () => { n++; if (s.dist(u, tur) < 7.5) inside++; if (s.dist(u, foe) < 4 && s.los(foe.x, foe.y, u.x, u.y)) near++; });
+      rec('Keep distance with a second known fight behind it (chased 30s)', !seesTur && inside / n < 0.05 && near / n < 0.25, `inside the remembered turret's reach ${Math.round(inside / n * 100)}% of the time, chaser inside 4 tiles with a line of fire ${Math.round(near / n * 100)}% of the time`); }
+    // TARGET CHOICE: guns only (missiles off). One enemy is nearer but behind a wall, another a bit further with a clear shot:
+    // it should fight the one it can already hit and stay put.
+    { let done = false; const s0 = fresh();
+      for (let y = 6; y < s0.map.h - 6 && !done; y++) for (let x = 6; x < s0.map.w - 6 && !done; x++) {
+        if (s0.map.height[y * s0.map.w + x] !== 2) continue;
+        for (const [dx, dy] of [[1, 0], [0, 1], [-1, 0], [0, -1]]) {
+          const s = fresh(), u = s.player.find(q => q.alive), free = (X, Y) => !s.map.blocked[Math.floor(Y) * s.map.w + Math.floor(X)];
+          const ux = x + .5 - dx * 2, uy = y + .5 - dy * 2, bx = x + .5 + dx * 2.6, by = y + .5 + dy * 2.6, ax = ux - dy * 5.2, ay = uy + dx * 5.2;
+          if (!free(ux, uy) || !free(bx, by) || !free(ax, ay)) continue;
+          u.x = u.px = ux; u.y = u.py = uy; u.beh = B({}); u.weapons.forEach(w => { if (w.kind === 'missile') w.off = true; });
+          const hid = dummy(s, 'turret', bx, by), open = dummy(s, 'turret', ax, ay); s.updateVision();
+          if (!s.teamSees('player', hid) || !s.teamSees('player', open) || s.los(ux, uy, bx, by) || !s.los(ux, uy, ax, ay)) continue;
+          const r = run(s, 10); const mv = Math.hypot(u.x - ux, u.y - uy);
+          rec('Picks the enemy it can already hit', u.target === open && mv < 0.3 && r.fires > 0, `nearer enemy (4.6 tiles) is behind a wall, further one (5.2) is in the open: attacked the ${u.target === open ? 'open' : u.target === hid ? 'walled' : 'neither'} one, moved ${mv.toFixed(2)} tiles, fired ${r.fires} times`);
+          done = true; break;
+        }
+      }
+      if (!done) rec('Picks the enemy it can already hit', false, 'no suitable wall found on the map to stage it'); }
     return out;
   });
   console.log(res.join('\n'));
