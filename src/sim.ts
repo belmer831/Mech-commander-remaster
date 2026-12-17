@@ -4,7 +4,7 @@ import type { GameMap, Building, Site, Spawn } from './map';
 import { findPath, nearestFree } from './path';
 import { ITEMS, HARDPOINTS } from './items';
 import type { RosterMech } from './campaign';
-import { defaultBehavior, type Behavior, type Range } from './behavior';
+import { defaultBehavior, normBeh, type Behavior, type Range } from './behavior';
 
 export const TICK = 20, DT = 1 / TICK;
 export type Team = 'player' | 'enemy';
@@ -104,7 +104,7 @@ export class Sim {
     else squad.forEach((r, i) => {
       if (r.armor.t <= 0) return;
       const [dx, dy] = spots[this.player.length], u = this.mech(r.chassis, 'player', p.x + dx, p.y + dy);
-      u.roster = i; u.beh = { ...(r.beh ?? defaultBehavior(r.chassis)) };
+      u.roster = i; u.beh = normBeh({ ...(r.beh ?? defaultBehavior(r.chassis)) });
       u.weapons = HARDPOINTS[r.chassis].slots.flatMap((sl, k) => {
         const id = r.loadout[k]; if (!id) return [];
         const I = ITEMS[id];
@@ -370,6 +370,11 @@ export class Sim {
         if (f) { this.orderMove(u, f.x + 0.5, f.y + 0.5); u.auto = true; u.holdT = 6; this.events.push({ e: 'fallback', u }); return; }
       }
     }
+    // keep distance: a mech with no move of its own (holding, or idle) still steps back from an enemy inside its range setting
+    if (this.kites(u) && u.order === 'idle' && !u.path.length && !u.queue?.length && near && near.active && (u.repath -= DT) <= 0) {
+      u.repath = 1; const want = this.standoff(u);
+      if (nd < want - 2) this.backOff(u, near, want);
+    }
     // an attack the mech picked for itself is dropped when the target slips out of sight
     if (u.auto && u.order === 'attack' && u.target && (!u.target.alive || !this.teamSees(u.team, u.target))) { u.order = 'idle'; u.target = null; u.path = []; u.mv = ''; }
     // idle mechs go after the nearest enemy the squad can see, unless told to hold
@@ -392,21 +397,33 @@ export class Sim {
     }
     const go = (x: number, y: number, mv: 'close' | 'spot') => { const p = findPath(this.map, u.x, u.y, x, y); if (p.length) { u.path = p; u.mv = mv; return true; } return false; };
     if (u.mv === 'spot' && u.path.length) return; // already heading to a chosen spot
+    // keep distance: whichever enemy has closed inside the range setting (not just the target), back away from it first
+    const th = this.kites(u) ? this.threat(u) : null;
+    if (th && this.dist(u, th) < want - 2 && this.backOff(u, th, want)) return;
     if (d > want + 0.3 || blind) {
       // approaching: duck into cover in the firing band if there is some on the way
       if (b.cover && r !== 'hold' && d <= want + 4) { const c = this.findCover(u, t, want, 5); if (c && go(c.x, c.y, 'spot')) return; }
       go(t.x, t.y, 'close');
       return;
     }
-    if (r === 'long' && d < want - 2.5) {
-      // rushed: step back out to max range (into cover if there is some)
-      const c = b.cover ? this.findCover(u, t, want, 5, want - 1.5) : null;
-      if (c && go(c.x, c.y, 'spot')) return;
-      const f = nearestFree(this.map, t.x + (u.x - t.x) / (d || 1) * want, t.y + (u.y - t.y) / (d || 1) * want);
-      if (f && go(f.x + 0.5, f.y + 0.5, 'spot')) return;
-    }
     if (b.cover && r !== 'hold' && !this.coverFrom(u, t.x, t.y)) { const c = this.findCover(u, t, want, 3); if (c && go(c.x, c.y, 'spot')) return; }
     u.path = []; u.mv = '';
+  }
+  kites(u: Unit) { return !!u.beh && (u.fellBack && u.beh.range !== 'hold' ? true : !!normBeh(u.beh).kite); }
+  // nearest awake enemy the squad can see
+  threat(u: Unit) {
+    let best: Unit | null = null, bd = 1e9;
+    for (const f of this.units) if (f.alive && f.team !== u.team && f.active && this.teamSees(u.team, f)) { const d = this.dist(u, f); if (d < bd) { bd = d; best = f; } }
+    return best;
+  }
+  // step back out to the range setting, away from an enemy that got too close (into cover facing it if there is some)
+  backOff(u: Unit, th: Unit, want: number) {
+    const go = (x: number, y: number) => { const p = findPath(this.map, u.x, u.y, x, y); if (p.length) { u.path = p; u.mv = 'spot'; return true; } return false; };
+    const c = u.beh!.cover ? this.findCover(u, th, want, 5, want - 1.5) : null;
+    if (c && go(c.x, c.y)) return true;
+    const d = this.dist(u, th) || 1;
+    const f = nearestFree(this.map, th.x + (u.x - th.x) / d * want, th.y + (u.y - th.y) / d * want);
+    return !!f && go(f.x + 0.5, f.y + 0.5);
   }
   // the best nearby tile that is in the firing band, has something solid between it and the target, and still has a shot
   findCover(u: Unit, t: Unit, want: number, R: number, min?: number) {
@@ -734,7 +751,7 @@ export class Sim {
     }
     // missions saved before behavior profiles existed: give the squad their profiles now
     for (const u of this.units) if (u.team === 'player' && u.kind === 'mech') {
-      u.beh ??= { ...(this.roster?.[u.roster]?.beh ?? defaultBehavior(u.name)) };
+      u.beh = normBeh({ ...(u.beh ?? this.roster?.[u.roster]?.beh ?? defaultBehavior(u.name)) });
       u.auto ??= false; u.holdT ??= 0; u.fellBack ??= false; u.mv ??= '';
     }
     this.explored.fill(0); for (const i of d.explored) this.explored[i] = 1;
