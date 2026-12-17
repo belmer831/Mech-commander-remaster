@@ -204,7 +204,7 @@ export class Hangar extends Phaser.Scene {
 #hud .row{display:flex;gap:6px;align-items:center;min-height:34px}
 #hud .dim{color:#b6bfc8;font-size:13px}#hud .bad{color:#ff7a5a}#hud .ok{color:#8fe388}
 #hud .tag{display:inline-block;padding:1px 6px;border-radius:4px;font-size:12px;color:#0b0d0f;font-weight:700}
-#hud .tB{background:#ffd07a}#hud .tE{background:#7fdcff}#hud .tM{background:#ff9a40}
+#hud .tB{background:#ffd07a}#hud .tE{background:#7fdcff}#hud .tM{background:#ff7ab8}
 #hud .open{margin-left:auto;color:#b6bfc8;font-size:13px;white-space:nowrap}
 #hud .dock{position:absolute;left:0;right:0;bottom:0;padding:0 calc(12px + env(safe-area-inset-right)) calc(10px + env(safe-area-inset-bottom)) calc(12px + env(safe-area-inset-left));display:flex;flex-direction:column;gap:8px}
 #hud .dock .bay{position:static;transform:none;width:auto;max-width:none}

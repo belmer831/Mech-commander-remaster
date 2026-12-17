@@ -10,6 +10,9 @@ export const SAFE = { l: 0, r: 0, t: 0, b: 0 };
 type Cmd = 'move' | 'attackmove' | 'fire' | 'stop';
 const CMDS: Cmd[] = ['move', 'attackmove', 'fire', 'stop'];
 const CH = 60; // squad card height
+// weapon colours, shared with the range rings on the map
+const KC = { ballistic: 0xffd07a, energy: 0x7fdcff, missile: 0xff7ab8 } as const;
+const SH: Record<string, string> = { Autocannon: 'AC', Laser: 'LAS', 'Missile rack': 'SRM' };
 
 function abIcon(g: Phaser.GameObjects.Graphics, a: string, x: number, y: number, col: number) {
   g.lineStyle(2, col, 1); g.fillStyle(col, 1);
@@ -68,7 +71,7 @@ export class UI extends Phaser.Scene {
     for (let i = 0; i < 3; i++) { t(`tipN${i}`, 12, '#c9cfd4'); for (let j = 0; j < 3; j++) t(`tipW${i}_${j}`, 11, '#0b0d0f').setOrigin(0.5); }
     
     t('sysT', 13); t('sysC', 14, '#b6bfc8').setOrigin(0.5); t('sysH', 11, '#b6bfc8', 'right').setOrigin(1, 0); t('sysF', 11, '#b6bfc8');
-    for (let j = 0; j < 4; j++) { t(`sysN${j}`, 12); t(`sysR${j}`, 11, '#b6bfc8'); t(`sysS${j}`, 11, '#b6bfc8', 'right').setOrigin(1, 0); }
+    for (let j = 0; j < 4; j++) { t(`sysQ${j}`, 10); t(`sysN${j}`, 12); t(`sysR${j}`, 11, '#b6bfc8'); t(`sysS${j}`, 11, '#b6bfc8', 'right').setOrigin(1, 0); }
     this.texts.hint.setText('Tap a card or mech to select, or All for the squad. Tap ground to move, an enemy to attack.\nDrag to draw a path. Blue buttons after Stop are abilities of the selected mechs. Tap an objective to look at it.');
     this.hintT = 9; this.mode = 'move';
     if (this.world.resumed) { this.hintT = 0; this.toast('Mission resumed where you left off'); }
@@ -314,7 +317,7 @@ export class UI extends Phaser.Scene {
         const x = bx + j * 12, y = cb.y + 52;
         if (wp.off) { g.lineStyle(2, 0xff5a36); g.lineBetween(x, y, x + 8, y + 6); g.lineBetween(x + 8, y, x, y + 6); return; }
         const ready = wp.t <= 0;
-        g.fillStyle(ready ? ({ ballistic: 0xffd07a, energy: 0x7fdcff, missile: 0xff9a40 } as const)[wp.kind] : 0x4a525a); g.fillRect(x, y, 8, 6);
+        g.fillStyle(ready ? KC[wp.kind] : 0x4a525a); g.fillRect(x, y, 8, 6);
       });
     }
     const ab = this.btn('allbtn');
@@ -364,25 +367,25 @@ export class UI extends Phaser.Scene {
     let sysH = 0;
     {
       const sel = w.selected.filter(u => u.alive), u = sel.length === 1 && !end ? sel[0] : null;
-      const keys = ['sysT', 'sysC', 'sysH', 'sysF', ...[0, 1, 2, 3].flatMap(j => [`sysN${j}`, `sysR${j}`, `sysS${j}`])];
+      const keys = ['sysT', 'sysC', 'sysQ0', 'sysQ1', 'sysQ2', 'sysQ3', 'sysH', 'sysF', ...[0, 1, 2, 3].flatMap(j => [`sysN${j}`, `sysR${j}`, `sysS${j}`])];
       for (const k of keys) T[k].setVisible(false);
       if (u !== this.sysFor) { this.sysFor = u; this.sysOpen = false; }
       const sb = this.btn('sys'); sb.w = 0;
       if (u && u.parts && !this.sysOpen) {
-        // collapsed: one line with name, a pip per weapon (green firing/ready, amber blocked, grey out of range or reloading), heat and an expand chevron
-        const tgt = u.target?.alive ? u.target : u.aim?.alive ? u.aim : null;
-        const pw = Math.min(250, this.W - 28 - SAFE.l - SAFE.r), ph = 30, px = 14 + SAFE.l, py = this.stackTop - 8 - ph; sysH = ph + 8;
+        // collapsed: name, then one labelled reload bar per weapon in the colour of its range ring on the map
+        // (full and bright = ready, dim and filling = reloading, red cross = destroyed), and an expand chevron
+        const n = Math.min(4, u.weapons.length), ph = 34, px = 14 + SAFE.l, py = this.stackTop - 8 - ph; sysH = ph + 8;
+        T.sysT.setVisible(true).setPosition(px + 10, py + 9).setText(u.name.toUpperCase());
+        const wx = px + 10 + T.sysT.width + 14, pw = Math.min(wx - px + n * 54 + 28, this.W - 28 - SAFE.l - SAFE.r);
         Object.assign(sb, { x: px, y: py, w: pw, h: ph });
         panel(px, py, pw, ph, 0.88);
-        T.sysT.setVisible(true).setPosition(px + 10, py + 7).setText(u.name.toUpperCase());
-        const wx = px + 10 + T.sysT.width + 10;
-        u.weapons.slice(0, 4).forEach((wp, j) => {
-          const st = wp.off ? 'off' : tgt ? sim.weaponStatus(u, wp, tgt) : null;
-          const col = wp.off ? 0x3a3f45 : st === 'blocked' ? 0xffc24a : st === 'far' || wp.t > 0 ? 0x5a646e : 0x8fe388;
-          g.fillStyle(col); g.fillRoundedRect(wx + j * 14, py + 10, 10, 10, 2);
+        u.weapons.slice(0, n).forEach((wp, j) => {
+          const x = wx + j * 54, col = KC[wp.kind], f = wp.off ? 0 : Math.max(0, Math.min(1, 1 - wp.t / wp.cd)), ready = !wp.off && f >= 1;
+          T[`sysQ${j}`].setVisible(true).setPosition(x, py + 4).setText(wp.short ?? SH[wp.name] ?? wp.name.slice(0, 3)).setColor(wp.off ? '#7d878f' : ready ? '#eef1f4' : '#9ba5af');
+          g.fillStyle(0x000000, 0.6); g.fillRect(x, py + 21, 44, 6);
+          if (wp.off) { g.lineStyle(2, 0xff5a36); g.lineBetween(x + 16, py + 19, x + 28, py + 29); g.lineBetween(x + 28, py + 19, x + 16, py + 29); return; }
+          g.fillStyle(col, ready ? 1 : 0.45); g.fillRect(x, py + 21, 44 * f, 6);
         });
-        const hx = px + pw - 92, hf = Math.min(1, u.heat / 100);
-        g.fillStyle(0x000000, 0.6); g.fillRect(hx, py + 12, 56, 6); g.fillStyle(hf > 0.8 || u.shutdown > 0 ? 0xff5a36 : 0xff9a40); g.fillRect(hx, py + 12, 56 * hf, 6);
         T.sysC.setVisible(true).setPosition(px + pw - 16, py + ph / 2).setText('▴');
       } else if (u && u.parts) {
         const pw = Math.min(390, this.W - 28 - SAFE.l - SAFE.r), n = Math.min(4, u.weapons.length), ph = 32 + n * 20 + 22;
@@ -397,7 +400,6 @@ export class UI extends Phaser.Scene {
         g.fillStyle(0x000000, 0.6); g.fillRect(hx, py + 12, 80, 6); g.fillStyle(hf > 0.8 ? 0xff5a36 : 0xff9a40); g.fillRect(hx, py + 12, 80 * hf, 6);
         g.fillStyle(0x2f363d); g.fillRect(px + 8, py + 27, pw - 16, 1);
         const tgt = u.target?.alive ? u.target : u.aim?.alive ? u.aim : null;
-        const KC = { ballistic: 0xffd07a, energy: 0x7fdcff, missile: 0xff9a40 } as const;
         u.weapons.slice(0, n).forEach((wp, j) => {
           const y = py + 32 + j * 20;
           g.fillStyle(wp.off ? 0x3a3f45 : KC[wp.kind]); g.fillRect(px + 10, y + 3, 4, 12);
