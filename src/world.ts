@@ -239,9 +239,9 @@ export class World extends Phaser.Scene {
     if (u && u.team === 'player' && u.alive) { this.selected = [u]; return; }
     const sel = this.live(); if (!sel.length) return;
     const mode = this.ui.mode; this.ui.mode = 'move';
-    // in Plan, a mech with a planned route attacks after walking it (the reticle under the enemy shows the queued attack)
-    if (u && u.team === 'enemy' && this.paused) { for (const m of sel) { if (this.planned.has(m)) this.sim.queueAttack(m, u); else this.sim.orderAttack(m, u); this.planned.add(m); } this.sim.setPace(sel); u.active = true; this.mark(u.x, u.y, 0xff5a36); return; }
-    if (u && u.team === 'enemy') { for (const m of sel) this.sim.orderAttack(m, u); this.sim.setPace(sel); u.active = true; this.mark(u.x, u.y, 0xff5a36); return; }
+    // in Plan, the attack joins each mech's queue after what it already has planned (a reticle marks the enemy)
+    if (u && u.team === 'enemy' && this.paused) { for (const m of sel) { if (this.planned.has(m)) this.sim.plan(m, { k: 'attack', t: u }); else { m.queue = []; this.sim.orderAttack(m, u); } this.planned.add(m); } this.sim.setPace(sel); u.active = true; this.mark(u.x, u.y, 0xff5a36); return; }
+    if (u && u.team === 'enemy') { for (const m of sel) { m.queue = []; this.sim.orderAttack(m, u); } this.sim.setPace(sel); u.active = true; this.mark(u.x, u.y, 0xff5a36); return; }
     if (mode === 'fire') {
       const bl = this.buildingAtScreen(sx, sy);
       this.command('fire', bl ? { x: bl.b.x + bl.b.w / 2, y: bl.b.y + bl.b.d / 2 } : this.pickWorld(sx, sy));
@@ -255,7 +255,7 @@ export class World extends Phaser.Scene {
   command(kind: 'attackmove' | 'stop' | 'move' | 'fire', w: { x: number; y: number }) {
     const sel = this.live(); if (!sel.length) return;
     if (kind === 'stop') for (const m of sel) this.sim.orderStop(m);
-    else if (kind === 'fire') { for (const m of sel) this.sim.orderFire(m, w.x, w.y); this.mark(w.x, w.y, 0xff5a36); }
+    else if (kind === 'fire') { for (const m of sel) { m.queue = []; this.sim.orderFire(m, w.x, w.y); } this.mark(w.x, w.y, 0xff5a36); }
     else if (kind === 'move') { this.groupMove(w.x, w.y); this.mark(w.x, w.y, 0x8fe388); }
     else { this.groupMove(w.x, w.y, [], true); this.mark(w.x, w.y, 0xff7a4a); }
   }
@@ -272,9 +272,13 @@ export class World extends Phaser.Scene {
     const k = this.scaleOf(u); low.setScale(k); high.setScale(k); shadow.setScale(shadow.scaleX * k);
     this.views.push({ u, shadow, low, high, smokeT: 0 });
   }
+  // use an ability now, or in Plan add it to the mech's queue after what it already has planned
   castAt(u: Unit, x: number, y: number) {
+    if (this.paused && this.planned.has(u)) { this.sim.plan(u, { k: 'ability', x, y }); this.mark(x, y, 0x7fdcff); return true; }
     const t = this.sim.abilityTarget(u, x, y);
-    if (this.sim.useAbility(u, x, y)) this.mark(t.x, t.y, 0x7fdcff);
+    if (!this.sim.useAbility(u, x, y)) return false;
+    u.queue = []; if (this.paused) this.planned.add(u);
+    this.mark(t.x, t.y, 0x7fdcff); return true;
   }
   mark(x: number, y: number, c: number) { this.markers.push({ x, y, t: 0.9, c }); }
   live() { return this.selected.filter(u => u.alive); }
@@ -286,11 +290,21 @@ export class World extends Phaser.Scene {
       const o = sel.length > 1 ? offs[i % offs.length] : [0, 0];
       const f = this.sim.freeSpot(x + o[0], y + o[1]) ?? { x: Math.floor(x), y: Math.floor(y) };
       const tx = i === 0 || sel.length === 1 ? x : f.x + 0.5, ty = i === 0 || sel.length === 1 ? y : f.y + 0.5;
-      if (this.paused && this.planned.has(m) && !via.length) this.sim.appendMove(m, tx, ty, attack);
-      else if (attack) this.sim.orderAttackMove(m, tx, ty); else this.sim.orderMove(m, tx, ty, via);
+      if (this.paused && this.planned.has(m) && !via.length) this.sim.plan(m, { k: 'move', x: tx, y: ty, atk: attack });
+      else { m.queue = []; if (attack) this.sim.orderAttackMove(m, tx, ty); else this.sim.orderMove(m, tx, ty, via); }
       if (this.paused) this.planned.add(m);
     });
     this.sim.setPace(sel);
+  }
+  // where a mech ends up after its current order and everything queued behind it
+  planEnd(u: Unit) {
+    let at: { x: number; y: number } = u.jump ? { x: u.jump.tx, y: u.jump.ty } : u.dest ?? (u.order === 'attack' && u.target?.alive ? u.target : u);
+    for (const st of u.queue ?? []) {
+      if (st.k === 'move') at = st;
+      else if (st.k === 'attack') { if (st.t.alive) at = st.t; }
+      else if (u.ability === 'jump') { const t = this.sim.abilityTarget({ ...u, x: at.x, y: at.y } as Unit, st.x, st.y); at = { x: t.x, y: t.y }; }
+    }
+    return { x: at.x, y: at.y };
   }
   centerOnSel() { const u = this.live()[0]; if (!u) return; const s = toScreen(u.x, u.y); this.cameras.main.pan(s.x, s.y, 250, 'Sine.easeOut'); }
 
@@ -561,17 +575,45 @@ export class World extends Phaser.Scene {
       for (const wq of u.path.length ? u.wps ?? [] : []) { const q = toScreen(wq.x, wq.y); gg.lineStyle(2, u.order === 'attackmove' ? 0xff7a4a : 0x8fe388, 0.8); gg.strokeEllipse(q.x, q.y, 14, 7); gg.fillStyle(u.order === 'attackmove' ? 0xff7a4a : 0x8fe388, 0.9); gg.fillEllipse(q.x, q.y, 6, 3); }
       if (u.dest) { const q = toScreen(u.dest.x, u.dest.y); gg.lineStyle(2, u.order === 'attackmove' ? 0xff7a4a : 0x8fe388); gg.strokeEllipse(q.x, q.y, 22, 11); }
     }
-    // queued attacks (Plan mode): a reticle on the ground under the enemy, and a dashed red line from the end of the route
-    const reticled = new Set<Unit>();
+    // Plan mode queues: dashed legs from where each order ends to the next step. Walks get a green ring, abilities a blue
+    // one (jump jets show the landing spot), attacks a spinning red reticle on the ground under the enemy.
+    const reticled = new Set<Unit>(), dash = (p0: { x: number; y: number }, p1: { x: number; y: number }, c: number) => {
+      gg.lineStyle(2, c, 0.75); for (let k = 0; k < 16; k += 2) gg.lineBetween(p0.x + (p1.x - p0.x) * k / 16, p0.y + (p1.y - p0.y) * k / 16, p0.x + (p1.x - p0.x) * (k + 1) / 16, p0.y + (p1.y - p0.y) * (k + 1) / 16);
+    };
     for (const u of this.sim.player) {
-      const t = u.then; if (!u.alive || !t?.alive || !u.path.length) continue;
-      const e = u.dest ?? u.path[u.path.length - 1], q0 = toScreen(e.x, e.y), q1 = toScreen(t.px + (t.x - t.px) * a, t.py + (t.y - t.py) * a);
-      if (this.live().includes(u)) { gg.lineStyle(2, 0xff5a36, 0.75); for (let k = 0; k < 16; k += 2) gg.lineBetween(q0.x + (q1.x - q0.x) * k / 16, q0.y + (q1.y - q0.y) * k / 16, q0.x + (q1.x - q0.x) * (k + 1) / 16, q0.y + (q1.y - q0.y) * (k + 1) / 16); }
-      if (reticled.has(t)) continue; reticled.add(t);
-      const spin = this.time.now / 900;
-      gg.lineStyle(2.5, 0xff5a36, 0.95); gg.strokeEllipse(q1.x, q1.y, 60, 30);
-      for (let k = 0; k < 4; k++) { const an = spin + k * Math.PI / 2, c = Math.cos(an), sn = Math.sin(an); gg.lineBetween(q1.x + c * 22, q1.y + sn * 11, q1.x + c * 40, q1.y + sn * 20); }
-      gg.fillStyle(0xff5a36, 0.9); gg.fillEllipse(q1.x, q1.y, 6, 3);
+      if (!u.alive || !u.queue?.length) continue;
+      const sel = this.live().includes(u);
+      let at: { x: number; y: number } = u.jump ? { x: u.jump.tx, y: u.jump.ty } : u.dest ?? (u.order === 'attack' && u.target?.alive ? u.target : u);
+      for (const st of u.queue) {
+        const p0 = toScreen(at.x, at.y);
+        if (st.k === 'attack') {
+          const t = st.t; if (!t.alive) continue;
+          const q1 = toScreen(t.px + (t.x - t.px) * a, t.py + (t.y - t.py) * a);
+          if (sel) dash(p0, q1, 0xff5a36);
+          if (!reticled.has(t)) {
+            reticled.add(t); const spin = this.time.now / 900;
+            gg.lineStyle(2.5, 0xff5a36, 0.95); gg.strokeEllipse(q1.x, q1.y, 60, 30);
+            for (let k = 0; k < 4; k++) { const an = spin + k * Math.PI / 2, c = Math.cos(an), sn = Math.sin(an); gg.lineBetween(q1.x + c * 22, q1.y + sn * 11, q1.x + c * 40, q1.y + sn * 20); }
+            gg.fillStyle(0xff5a36, 0.9); gg.fillEllipse(q1.x, q1.y, 6, 3);
+          }
+          at = t;
+        } else if (st.k === 'move') {
+          const q1 = toScreen(st.x, st.y), c = st.atk ? 0xff7a4a : 0x8fe388;
+          if (sel) dash(p0, q1, c);
+          gg.lineStyle(2, c, sel ? 0.9 : 0.5); gg.strokeEllipse(q1.x, q1.y, 22, 11);
+          at = st;
+        } else {
+          const ab = u.ability; if (!ab) continue;
+          if (ABILITY[ab].target) {
+            const t = this.sim.abilityTarget({ ...u, x: at.x, y: at.y } as Unit, st.x, st.y), q1 = toScreen(t.x, t.y);
+            if (sel) dash(p0, q1, 0x7fdcff);
+            gg.lineStyle(2.5, 0x7fdcff, sel ? 0.95 : 0.55); gg.strokeEllipse(q1.x, q1.y, ab === 'smoke' ? 2.3 * 2 * 45.25 : 34, ab === 'smoke' ? 2.3 * 2 * 22.63 : 17);
+            if (ab === 'jump') at = { x: t.x, y: t.y };
+          } else {
+            gg.lineStyle(2.5, 0x7fdcff, sel ? 0.95 : 0.55); gg.strokeEllipse(p0.x, p0.y, 44, 22); gg.strokeEllipse(p0.x, p0.y, 30, 15);
+          }
+        }
+      }
     }
     for (const m of this.markers) {
       m.t -= dt; const q = toScreen(m.x, m.y), k = 1 - m.t / 0.9;
@@ -623,7 +665,9 @@ export class World extends Phaser.Scene {
       }
     }
     // armed ability: reach ring, then a live preview of exactly what it will do at the aim point
-    const au = this.ui.mode === 'ability' ? this.ui.abUnit : null;
+    // in Plan, aim from where the mech will be once its queued orders are done
+    const au0 = this.ui.mode === 'ability' ? this.ui.abUnit : null;
+    const au = au0 && this.paused && this.planned.has(au0) ? { ...au0, ...this.planEnd(au0) } as Unit : au0;
     if (au?.ability) {
       const R = ABILITY[au.ability].range, c = toScreen(au.x, au.y);
       gg.lineStyle(2, 0x7fdcff, 0.6); gg.strokeEllipse(c.x, c.y, R * 2 * 45.25, R * 2 * 22.63);
