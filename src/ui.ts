@@ -477,7 +477,7 @@ export class UI extends Phaser.Scene {
       const q = this.btn('beh'), sb = this.btn('sys'), sel = w.live().filter(u => u.beh), Tb = T.behT;
       if (q.show() && sel.length) {
         const names = new Set(sel.map(u => presetName(u.beh!))), h = 34;
-        Tb.setText(names.size > 1 ? 'Mixed' : [...names][0]);
+        Tb.setText(`Behavior: ${names.size > 1 ? 'Mixed' : [...names][0]}`);
         const bw = 34 + Tb.width + 12;
         if (sb.w > 0) { q.x = sb.x + sb.w + 6; q.y = sb.y + sb.h - h; } else { q.x = 14 + SAFE.l; q.y = this.stackTop - 8 - h; sysH = Math.max(sysH, h + 8); }
         q.w = bw; q.h = h;
