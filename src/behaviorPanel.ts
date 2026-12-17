@@ -1,6 +1,6 @@
 // Behavior sheet: an HTML overlay (like the hangar menus) for setting how each mech fights on its own.
 // Used from the mission (the gear chip by the mech strip) and from a mech's hangar sheet.
-import { RANGES, FALLBACKS, PRESETS, presetName, sameBeh, type Behavior } from './behavior';
+import { RANGES, FALLBACKS, PRESETS, presetName, sameBeh, normBeh, type Behavior } from './behavior';
 import { UIS } from './world';
 
 export interface BehMech { name: string; cls: string; beh: Behavior; weapons: { name: string; short?: string; kind: string; range: number; off: boolean }[] }
@@ -13,13 +13,13 @@ const CSS = `
 #beh *{box-sizing:border-box}
 #beh .scrim{position:absolute;inset:0;background:rgba(5,7,9,.55)}
 #beh .box{position:absolute;left:50%;top:calc(8px + env(safe-area-inset-top));max-height:calc(100% - 16px - env(safe-area-inset-top) - env(safe-area-inset-bottom));transform:translateX(-50%);width:min(700px,calc(100% - 24px - env(safe-area-inset-left) - env(safe-area-inset-right)));background:#11151a;border:1px solid #3a424b;border-radius:14px;overflow-y:auto;padding:10px 16px 14px}
-#beh button{font:inherit;color:#eef1f4;background:#1c2127;border:1px solid #3e4852;border-radius:9px;min-height:40px;padding:0 10px;cursor:pointer}
+#beh button{font:inherit;color:#eef1f4;background:#1c2127;border:1px solid #3e4852;border-radius:9px;min-height:36px;padding:0 10px;cursor:pointer}
 #beh button.on{border-color:#7fdcff;color:#7fdcff;background:#13232c}
 #beh .hd{display:flex;align-items:center;gap:8px;margin-bottom:8px}
 #beh .hd h2{margin:0 6px 0 0;font-size:17px;letter-spacing:.04em}
 #beh .tabs{display:flex;gap:6px;flex:1}#beh .tabs button{flex:1;max-width:130px;min-height:36px}
 #beh .done{background:#ff5a36;border-color:#ff7a5a;color:#170904;font-weight:700;padding:0 18px}
-#beh .row{display:grid;grid-template-columns:92px 1fr;gap:8px;align-items:center;margin-top:8px}
+#beh .row{display:grid;grid-template-columns:92px 1fr;gap:6px 8px;align-items:center;margin-top:6px}
 #beh .lab{color:#b6bfc8;font-size:12px;letter-spacing:.06em;text-transform:uppercase}
 #beh .seg{display:flex;gap:6px}#beh .seg button{flex:1;padding:0 4px}
 #beh .pre button{display:flex;flex-direction:column;justify-content:center;line-height:1.1}
@@ -49,6 +49,7 @@ export function openBehavior(o: Opts) {
   Object.assign(el.style, { width: `${window.innerWidth / UIS}px`, height: `${window.innerHeight / UIS}px`, transform: `scale(${UIS})` });
   el.classList.toggle('narrow', window.innerWidth / UIS < 560);
   let i = o.index;
+  for (const m of o.mechs) m.beh = normBeh(m.beh);
   const close = () => { closeBehavior(); o.onClose(); };
   const set = (b: Behavior) => { o.mechs[i].beh = b; o.onChange(i, { ...b }); render(); };
   const render = () => {
@@ -57,6 +58,7 @@ export function openBehavior(o: Opts) {
     const pre = PRESETS.map(p => `<button class="${sameBeh(p.b, b) ? 'on' : ''}" data-a="pre" data-v="${p.name}">${p.name}<small>${p.desc.split(',')[0]}</small></button>`).join('');
     const rng = RANGES.map(r => `<button class="${b.range === r.id ? 'on' : ''}" data-a="rng" data-v="${r.id}">${r.name}</button>`).join('');
     const cov = [['0', 'Off'], ['1', 'Seek cover']].map(([v, n]) => `<button class="${+b.cover === +v ? 'on' : ''}" data-a="cov" data-v="${v}">${n}</button>`).join('');
+    const kite = [['0', 'Off'], ['1', 'Back off']].map(([v, n]) => `<button class="${+!!b.kite === +v ? 'on' : ''}" data-a="kite" data-v="${v}">${n}</button>`).join('');
     const fb = FALLBACKS.map(f => `<button class="${b.fallback === f.v ? 'on' : ''}" data-a="fb" data-v="${f.v}">${f.name}</button>`).join('');
     el.innerHTML = `<div class="scrim" data-a="close"></div><div class="box">
       <div class="hd"><h2>Behavior</h2><div class="tabs">${tabs}</div><button class="done" data-a="close">Done</button></div>
@@ -65,7 +67,9 @@ export function openBehavior(o: Opts) {
       <div class="row"><span class="lab">Engage at</span><div class="seg">${rng}</div>
         <div class="desc">${RANGES.find(r => r.id === b.range)!.desc}</div>${diagram(m)}</div>
       <div class="row"><span class="lab">Cover</span><div class="seg">${cov}</div>
-        <div class="desc">${b.cover ? 'Moves to a spot in its firing band with a barricade or wall corner between it and the target. Shots from the far side often hit the cover.' : 'Stands wherever it ends up.'}</div></div>
+        <div class="desc">${b.cover ? 'Stands behind barricades and wall corners, where it still has a shot. Enemy fire often hits the cover.' : 'Stands wherever it ends up.'}</div></div>
+      <div class="row"><span class="lab">Keep distance</span><div class="seg">${kite}</div>
+        <div class="desc">${b.kite ? (b.range === 'close' ? 'Point blank is already as close as it gets, so this rarely matters here.' : 'Backs away from any enemy that gets inside its range setting, even while holding.') : 'Stands its ground when enemies close in.'}</div></div>
       <div class="row"><span class="lab">Fall back</span><div class="seg">${fb}</div>
         <div class="desc">${b.fallback ? `Below ${b.fallback * 100}% armor it pulls back once, away from the enemy toward the landing zone, and then fights from max range.` : 'Stays in the fight until you pull it out.'}</div></div>
     </div>`;
@@ -90,6 +94,7 @@ export function openBehavior(o: Opts) {
     if (a === 'pre') return set({ ...PRESETS.find(p => p.name === v)!.b });
     if (a === 'rng') b.range = v as Behavior['range'];
     else if (a === 'cov') b.cover = v === '1';
+    else if (a === 'kite') b.kite = v === '1';
     else if (a === 'fb') b.fallback = +v;
     set(b);
   });

@@ -6,7 +6,8 @@
 // all: closes until every working weapon reaches
 // close: walks right up to the target
 export type Range = 'hold' | 'long' | 'all' | 'close';
-export interface Behavior { range: Range; cover: boolean; fallback: number } // fallback: armor fraction that triggers it, 0 = never
+// fallback: armor fraction that triggers it, 0 = never. kite: when an enemy gets inside its range setting, back away to restore it
+export interface Behavior { range: Range; cover: boolean; fallback: number; kite?: boolean }
 
 export const RANGES: { id: Range; name: string; desc: string }[] = [
   { id: 'hold', name: 'Hold', desc: 'Stays where you put it and fires at anything in reach. Never advances on its own.' },
@@ -18,10 +19,10 @@ export const FALLBACKS: { v: number; name: string }[] = [
   { v: 0, name: 'Never' }, { v: 0.5, name: 'At 50% armor' }, { v: 0.25, name: 'At 25% armor' },
 ];
 export const PRESETS: { name: string; b: Behavior; desc: string }[] = [
-  { name: 'Sniper', b: { range: 'long', cover: true, fallback: 0.5 }, desc: 'Max range, in cover, pulls back at half armor' },
-  { name: 'Skirmisher', b: { range: 'all', cover: true, fallback: 0.25 }, desc: 'All weapons in reach, in cover, pulls back late' },
-  { name: 'Brawler', b: { range: 'close', cover: false, fallback: 0 }, desc: 'Point blank, never backs down' },
-  { name: 'Guard', b: { range: 'hold', cover: false, fallback: 0.25 }, desc: 'Holds its spot, pulls back late' },
+  { name: 'Sniper', b: { range: 'long', cover: true, fallback: 0.5, kite: true }, desc: 'Max range, keeps its distance, in cover, pulls back at half armor' },
+  { name: 'Skirmisher', b: { range: 'all', cover: true, fallback: 0.25, kite: true }, desc: 'All weapons in reach, keeps that distance, in cover, pulls back late' },
+  { name: 'Brawler', b: { range: 'close', cover: false, fallback: 0, kite: false }, desc: 'Point blank, never backs down' },
+  { name: 'Guard', b: { range: 'hold', cover: false, fallback: 0.25, kite: false }, desc: 'Holds its spot, pulls back late' },
 ];
 // each chassis starts with a profile that suits it
 export const DEFAULT_BEH: Record<string, string> = { Warden: 'Skirmisher', Kestrel: 'Sniper', Bastion: 'Brawler' };
@@ -29,5 +30,11 @@ export function defaultBehavior(chassis: string): Behavior {
   const p = PRESETS.find(q => q.name === (DEFAULT_BEH[chassis] ?? 'Skirmisher'))!;
   return { ...p.b };
 }
-export const sameBeh = (a: Behavior, b: Behavior) => a.range === b.range && a.cover === b.cover && a.fallback === b.fallback;
+// profiles saved before Keep distance existed: take it from the matching preset (max range always backed off before)
+export function normBeh(b: Behavior): Behavior {
+  if (b.kite !== undefined) return b;
+  const p = PRESETS.find(q => q.b.range === b.range && q.b.cover === b.cover && q.b.fallback === b.fallback);
+  return { ...b, kite: p ? p.b.kite : b.range === 'long' };
+}
+export const sameBeh = (a: Behavior, b: Behavior) => a.range === b.range && a.cover === b.cover && a.fallback === b.fallback && !!normBeh(a).kite === !!normBeh(b).kite;
 export const presetName = (b: Behavior) => PRESETS.find(p => sameBeh(p.b, b))?.name ?? 'Custom';
