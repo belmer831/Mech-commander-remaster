@@ -34,6 +34,7 @@ export interface Unit {
   pace: number; // squad orders move at the slowest member's speed
   parts: Record<Loc, Part> | null; heat: number; sink: number; shutdown: number; cls: string;
   patrol: { x: number; y: number }[]; patrolI: number; retreatT: number; retreated: boolean;
+  wps?: { x: number; y: number }[];
   roster: number; group: string; ability: Ability | null; abT: number; over: number; jump: { sx: number; sy: number; tx: number; ty: number; t: number; dur: number } | null;
   target: Unit | null; aim: Unit | null; fire: { x: number; y: number; b: Building | null } | null; repath: number; moving: boolean; stride: number;
 }
@@ -151,7 +152,14 @@ export class Sim {
     let path: { x: number; y: number }[] = [], cx = u.x, cy = u.y;
     for (const p of pts) { const seg = findPath(this.map, cx, cy, p.x, p.y); if (seg.length) { path = path.concat(seg); const l = seg[seg.length - 1]; cx = l.x; cy = l.y; } }
     u.path = path; u.order = path.length ? 'move' : 'idle'; u.target = null; u.fire = null; u.pace = 0;
-    u.dest = path.length ? path[path.length - 1] : null;
+    u.dest = path.length ? path[path.length - 1] : null; u.wps = [];
+  }
+  // plan mode: extend the current route to a new point; the old end becomes a waypoint
+  appendMove(u: Unit, x: number, y: number, attack = false) {
+    if (!u.dest || !u.path.length || (u.order !== 'move' && u.order !== 'attackmove')) { if (attack) this.orderAttackMove(u, x, y); else this.orderMove(u, x, y); return; }
+    const seg = findPath(this.map, u.dest.x, u.dest.y, x, y); if (!seg.length) return;
+    (u.wps ??= []).push(u.dest); u.path = u.path.concat(seg); u.dest = seg[seg.length - 1];
+    if (attack) u.order = 'attackmove';
   }
   orderAttack(u: Unit, t: Unit) { u.pace = 0; u.order = 'attack'; u.target = t; u.fire = null; u.repath = 0; u.dest = null; }
   // force fire: shoot a building or a patch of ground until told otherwise
@@ -372,7 +380,7 @@ export class Sim {
   walk(u: Unit) {
     const wp = u.path[0];
     const dx = wp.x - u.x, dy = wp.y - u.y, d = Math.hypot(dx, dy);
-    if (d < 0.08) { u.path.shift(); return; }
+    if (d < 0.08) { const r = u.path.shift(); if (r && u.wps?.length && u.wps[0] === r) u.wps.shift(); if (!u.path.length) u.wps = []; return; }
     const want = Math.atan2(dy, dx), diff = angDiff(u.face, want), mx = u.turn * DT;
     u.face += Math.max(-mx, Math.min(mx, diff));
     // mechs turn in place before striding off; they slow down while turning

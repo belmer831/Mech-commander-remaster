@@ -26,6 +26,8 @@ export let DPR = RES * UIS;
 export function updateScale() { UIS = calcUIS(); DPR = RES * UIS; }
 // zoom is fixed: one tuned distance for every screen (tweak here)
 export const ZOOM = 0.9;
+// game clock at the 1x setting (Brent: the old 1x felt too fast; the new 1x is the old 0.75x and ½x is half of that)
+export const BASE_SPEED = 0.75;
 const MOVE_PX = 10;
 
 interface Bld { img: Phaser.GameObjects.Image; b: Building; x: number; y: number; top: number; base: number; bx: number; l: number; r: number }
@@ -135,9 +137,11 @@ export class World extends Phaser.Scene {
     const zz = z * DPR, cx = cam.width / 2, cy = cam.height / 2;
     cam.setScroll(before.x - cx - (sx - cx) / zz, before.y - cy - (sy - cy) / zz);
   }
-  setPaused(p: boolean) { this.paused = p; }
+  setPaused(p: boolean) { this.paused = p; this.planned.clear(); }
   togglePause() { this.setPaused(!this.paused); }
-  toggleSlow() { this.speed = this.speed === 1 ? 0.35 : 1; }
+  // plan mode = paused; mechs given an order since entering it get further taps as waypoints
+  planned = new Set<Unit>();
+  toggleSlow() { this.speed = this.speed === 1 ? 0.5 : 1; }
 
   // ---------- gestures ----------
   activePtrs() { return this.input.manager.pointers.filter(p => p.isDown && !this.uiPointers.has(p.id)); }
@@ -280,7 +284,9 @@ export class World extends Phaser.Scene {
       const o = sel.length > 1 ? offs[i % offs.length] : [0, 0];
       const f = this.sim.freeSpot(x + o[0], y + o[1]) ?? { x: Math.floor(x), y: Math.floor(y) };
       const tx = i === 0 || sel.length === 1 ? x : f.x + 0.5, ty = i === 0 || sel.length === 1 ? y : f.y + 0.5;
-      if (attack) this.sim.orderAttackMove(m, tx, ty); else this.sim.orderMove(m, tx, ty, via);
+      if (this.paused && this.planned.has(m) && !via.length) this.sim.appendMove(m, tx, ty, attack);
+      else if (attack) this.sim.orderAttackMove(m, tx, ty); else this.sim.orderMove(m, tx, ty, via);
+      if (this.paused) this.planned.add(m);
     });
     this.sim.setPace(sel);
   }
@@ -290,10 +296,10 @@ export class World extends Phaser.Scene {
   update(_t: number, dms: number) {
     const dt = Math.min(dms / 1000, 0.1);
     if (!this.paused) {
-      this.acc += dt * this.speed;
+      this.acc += dt * this.speed * BASE_SPEED;
       while (this.acc >= DT) { this.sim.step(); this.acc -= DT; this.handleEvents(); }
       // autosave every few seconds of play; a finished mission clears it
-      if ((this.saveT -= dt * this.speed) <= 0 || this.sim.result) { this.saveT = 5; this.saveNow(); }
+      if ((this.saveT -= dt * this.speed * BASE_SPEED) <= 0 || this.sim.result) { this.saveT = 5; this.saveNow(); }
       this.settle();
     }
     this.alpha = this.acc / DT;
@@ -454,7 +460,7 @@ export class World extends Phaser.Scene {
 
   render(dt: number) {
     const a = this.alpha;
-    const sec = this.paused ? 0 : dt * this.speed;
+    const sec = this.paused ? 0 : dt * this.speed * BASE_SPEED;
     if (this.views.length < this.sim.units.length) for (const u of this.sim.units.slice(this.views.length)) this.addView(u);
     if (this.fogV !== this.sim.visVersion) { this.fogV = this.sim.visVersion; this.drawFog(); }
     for (const v of this.views) {
@@ -548,6 +554,7 @@ export class World extends Phaser.Scene {
         for (let k = 1; k <= n; k++) { const q = toScreen(prev.x + (wp.x - prev.x) * k / n, prev.y + (wp.y - prev.y) * k / n); gg.fillRect(q.x - 1.5, q.y - 1, 3, 2); }
         prev = wp;
       }
+      for (const wq of u.path.length ? u.wps ?? [] : []) { const q = toScreen(wq.x, wq.y); gg.lineStyle(2, u.order === 'attackmove' ? 0xff7a4a : 0x8fe388, 0.8); gg.strokeEllipse(q.x, q.y, 14, 7); gg.fillStyle(u.order === 'attackmove' ? 0xff7a4a : 0x8fe388, 0.9); gg.fillEllipse(q.x, q.y, 6, 3); }
       if (u.dest) { const q = toScreen(u.dest.x, u.dest.y); gg.lineStyle(2, u.order === 'attackmove' ? 0xff7a4a : 0x8fe388); gg.strokeEllipse(q.x, q.y, 22, 11); }
     }
     for (const m of this.markers) {
