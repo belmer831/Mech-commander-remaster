@@ -91,7 +91,9 @@ export class Sim {
   time = 0; nid = 1; objectives: Objective[] = []; salvage = 0; crates: Crate[] = []; reinforced = false; smokes: { x: number; y: number; r: number; t: number }[] = []; result: null | 'win' | 'lose' = null;
   // fog of war for the player's side, and which player units the enemy can currently see
   vis!: Uint8Array; explored!: Uint8Array; visVersion = 0; enemySees = new Set<Unit>(); tick = 0;
+  roster?: RosterMech[];
   constructor(public map: GameMap, squad?: RosterMech[]) {
+    this.roster = squad;
     this.vis = new Uint8Array(map.w * map.h); this.explored = new Uint8Array(map.w * map.h);
     const p = map.playerStart;
     const spots = [[0, 0], [1.4, -1.3], [-0.6, 1.5]];
@@ -706,6 +708,11 @@ export class Sim {
       u.target = byId.get(u.target as unknown as number) ?? null; u.aim = byId.get(u.aim as unknown as number) ?? null; u.then = byId.get(u.then as unknown as number) ?? null;
       const f = u.fire as unknown as { x: number; y: number; b: number } | null;
       u.fire = f ? { x: f.x, y: f.y, b: f.b >= 0 ? this.map.buildings[f.b] : null } : null;
+    }
+    // missions saved before behavior profiles existed: give the squad their profiles now
+    for (const u of this.units) if (u.team === 'player' && u.kind === 'mech') {
+      u.beh ??= { ...(this.roster?.[u.roster]?.beh ?? defaultBehavior(u.name)) };
+      u.auto ??= false; u.holdT ??= 0; u.fellBack ??= false; u.mv ??= '';
     }
     this.explored.fill(0); for (const i of d.explored) this.explored[i] = 1;
     d.objectives.forEach(([prog, done, active]: number[], i: number) => Object.assign(this.objectives[i], { prog, done: !!done, active: !!active }));
