@@ -208,7 +208,8 @@ export class UI extends Phaser.Scene {
   openBeh() {
     const w = this.world, mechs = w.sim.player.filter(u => u.alive && u.beh);
     if (!mechs.length) return;
-    const was = w.paused; w.setPaused(true);
+    // set the flag directly: setPaused would drop routes being planned in plan mode
+    const was = w.paused; w.paused = true;
     openBehavior({
       mechs: mechs.map(u => ({ name: u.name, cls: u.cls, beh: { ...u.beh! }, weapons: u.weapons })),
       index: Math.max(0, mechs.indexOf(w.live()[0])),
@@ -217,7 +218,7 @@ export class UI extends Phaser.Scene {
         // remembered for the next mission too
         const r = campaign().roster[u.roster]; if (r) { r.beh = { ...b }; saveCampaign(); }
       },
-      onClose: () => w.setPaused(was),
+      onClose: () => { w.paused = was; },
     });
   }
   toHangar() { saveStore.clear(); this.world.scene.stop(); this.scene.stop(); this.scene.start('hangar'); }
