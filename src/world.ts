@@ -673,10 +673,17 @@ export class World extends Phaser.Scene {
         st.t = wp.t; st.p = Math.max(0, st.p - sec * 2.2); this.ringFx.set(wp, st);
         if (!wp.off) flare.set(wp.range, Math.max(flare.get(wp.range) ?? 0, st.p));
       }
+      // firing arc: how far the torso twists either side of where the legs point; its two edges close the outline
+      const fc = lerpAng(m.pface, m.face, a), mxr = Math.max(0, ...m.weapons.filter(wp => !wp.off).map(wp => wp.range));
+      const arcPt = (r: number, o: number) => toScreen(m.px + (m.x - m.px) * a + Math.cos(fc + o) * r, m.py + (m.y - m.py) * a + Math.sin(fc + o) * r);
+      if (m.arc < Math.PI && mxr > 0) { gg.lineStyle(1.5, 0xe8f0f4, this.hover ? 0.5 : 0.32); for (const o of [-m.arc, m.arc]) { const q0 = arcPt(0.7, o), q1 = arcPt(mxr, o); gg.lineBetween(q0.x, q0.y, q1.x, q1.y); } }
       for (const wp of m.weapons) {
         if (wp.off || seen.has(wp.range)) continue; seen.add(wp.range);
         const p = flare.get(wp.range) ?? 0, rx = wp.range * 2 * 45.25, ry = wp.range * 2 * 22.63;
-        gg.lineStyle(1.5 + p * 3, KC[wp.kind], Math.min(1, (this.hover ? 0.6 : 0.35) + p * 0.6)); gg.strokeEllipse(c.x, c.y, rx, ry);
+        // the whole ring faintly, and the part the torso can swing onto (its firing arc) as the bright outline
+        const al = Math.min(1, (this.hover ? 0.6 : 0.35) + p * 0.6), full = m.arc >= Math.PI;
+        gg.lineStyle(1.5 + p * 3, KC[wp.kind], full ? al : al * 0.3); gg.strokeEllipse(c.x, c.y, rx, ry);
+        if (!full) { gg.lineStyle(2 + p * 3, KC[wp.kind], Math.min(1, al + 0.25)); gg.beginPath(); for (let k = 0; k <= 32; k++) { const q = arcPt(wp.range, -m.arc + 2 * m.arc * k / 32); if (k) gg.lineTo(q.x, q.y); else gg.moveTo(q.x, q.y); } gg.strokePath(); }
         if (p > 0) { const k = 1 + (1 - p) * 0.08; gg.lineStyle(2, KC[wp.kind], p * 0.7); gg.strokeEllipse(c.x, c.y, rx * k, ry * k); }
       }
       if (this.hover) {
