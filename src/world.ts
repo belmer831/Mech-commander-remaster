@@ -296,6 +296,24 @@ export class World extends Phaser.Scene {
     });
     this.sim.setPace(sel);
   }
+  // jump jets: dotted flight arc from a to b (tile coords), the landing pad and the area the landing jars
+  jumpArc(gg: Phaser.GameObjects.Graphics, a: { x: number; y: number }, b: { x: number; y: number }, col: number, al = 1) {
+    const c = toScreen(a.x, a.y), q = toScreen(b.x, b.y), d = Math.hypot(b.x - a.x, b.y - a.y), hgt = 40 + (0.6 + d * 0.08) * 30;
+    for (let k = 1; k < 24; k += 2) {
+      const f = k / 24, x = c.x + (q.x - c.x) * f, y = c.y + (q.y - c.y) * f - Math.sin(Math.PI * f) * hgt;
+      gg.fillStyle(col, 0.9 * al); gg.fillCircle(x, y, 2.2);
+    }
+    gg.lineStyle(2, col, al); gg.strokeEllipse(q.x, q.y, 46, 23);
+    gg.fillStyle(0xff7a4a, 0.18 * al); gg.fillEllipse(q.x, q.y, 1.4 * 2 * 45.25, 1.4 * 2 * 22.63);
+    gg.lineStyle(2, 0xff7a4a, 0.8 * al); gg.strokeEllipse(q.x, q.y, 1.4 * 2 * 45.25, 1.4 * 2 * 22.63);
+    return q;
+  }
+  // smoke: the cloud's footprint at a point
+  smokeArea(gg: Phaser.GameObjects.Graphics, p: { x: number; y: number }, al = 1) {
+    const q = toScreen(p.x, p.y);
+    gg.fillStyle(0xc9cfd4, 0.22 * al); gg.fillEllipse(q.x, q.y, 2.3 * 2 * 45.25, 2.3 * 2 * 22.63);
+    gg.lineStyle(2, 0xe9ecef, 0.9 * al); gg.strokeEllipse(q.x, q.y, 2.3 * 2 * 45.25, 2.3 * 2 * 22.63);
+  }
   // where a mech ends up after its current order and everything queued behind it
   planEnd(u: Unit) {
     let at: { x: number; y: number } = u.jump ? { x: u.jump.tx, y: u.jump.ty } : u.dest ?? (u.order === 'attack' && u.target?.alive ? u.target : u);
@@ -580,6 +598,7 @@ export class World extends Phaser.Scene {
     const reticled = new Set<Unit>(), dash = (p0: { x: number; y: number }, p1: { x: number; y: number }, c: number) => {
       gg.lineStyle(2, c, 0.75); for (let k = 0; k < 16; k += 2) gg.lineBetween(p0.x + (p1.x - p0.x) * k / 16, p0.y + (p1.y - p0.y) * k / 16, p0.x + (p1.x - p0.x) * (k + 1) / 16, p0.y + (p1.y - p0.y) * (k + 1) / 16);
     };
+    for (const u of this.sim.player) if (u.alive && u.jump) this.jumpArc(gg, { x: u.jump.sx, y: u.jump.sy }, { x: u.jump.tx, y: u.jump.ty }, 0x7fdcff, this.paused ? 1 : 0.6);
     for (const u of this.sim.player) {
       if (!u.alive || !u.queue?.length) continue;
       const sel = this.live().includes(u);
@@ -605,10 +624,9 @@ export class World extends Phaser.Scene {
         } else {
           const ab = u.ability; if (!ab) continue;
           if (ABILITY[ab].target) {
-            const t = this.sim.abilityTarget({ ...u, x: at.x, y: at.y } as Unit, st.x, st.y), q1 = toScreen(t.x, t.y);
-            if (sel) dash(p0, q1, 0x7fdcff);
-            gg.lineStyle(2.5, 0x7fdcff, sel ? 0.95 : 0.55); gg.strokeEllipse(q1.x, q1.y, ab === 'smoke' ? 2.3 * 2 * 45.25 : 34, ab === 'smoke' ? 2.3 * 2 * 22.63 : 17);
-            if (ab === 'jump') at = { x: t.x, y: t.y };
+            const t = this.sim.abilityTarget({ ...u, x: at.x, y: at.y } as Unit, st.x, st.y);
+            if (ab === 'jump') { this.jumpArc(gg, at, t, 0x7fdcff, sel ? 1 : 0.55); at = { x: t.x, y: t.y }; }
+            else { const q1 = toScreen(t.x, t.y); if (sel) gg.lineStyle(1.5, 0xe9ecef, 0.5), gg.lineBetween(p0.x, p0.y - 40, q1.x, q1.y); this.smokeArea(gg, t, sel ? 1 : 0.55); }
           } else {
             gg.lineStyle(2.5, 0x7fdcff, sel ? 0.95 : 0.55); gg.strokeEllipse(p0.x, p0.y, 44, 22); gg.strokeEllipse(p0.x, p0.y, 30, 15);
           }
@@ -676,14 +694,7 @@ export class World extends Phaser.Scene {
         const t = this.sim.abilityTarget(au, aim.x, aim.y), q = toScreen(t.x, t.y), col = t.ok ? 0x7fdcff : 0xff5a36;
         if (au.ability === 'jump') {
           // flight arc in screen space, landing pad, and the impact radius with enemies inside it marked
-          const d = Math.hypot(t.x - au.x, t.y - au.y), hgt = 40 + (0.6 + d * 0.08) * 30;
-          for (let k = 1; k < 24; k += 2) {
-            const f = k / 24, x = c.x + (q.x - c.x) * f, y = c.y + (q.y - c.y) * f - Math.sin(Math.PI * f) * hgt;
-            gg.fillStyle(col, 0.9); gg.fillCircle(x, y, 2.2);
-          }
-          gg.lineStyle(2, col, 1); gg.strokeEllipse(q.x, q.y, 46, 23);
-          gg.fillStyle(0xff7a4a, 0.18); gg.fillEllipse(q.x, q.y, 1.4 * 2 * 45.25, 1.4 * 2 * 22.63);
-          gg.lineStyle(2, 0xff7a4a, 0.8); gg.strokeEllipse(q.x, q.y, 1.4 * 2 * 45.25, 1.4 * 2 * 22.63);
+          this.jumpArc(gg, au, t, col);
           for (const e of this.sim.enemies) if (e.alive && this.seen(e) && Math.hypot(e.x - t.x, e.y - t.y) < 1.4) { const s2 = toScreen(e.x, e.y); gg.lineStyle(3, 0xff5a36, 1); gg.strokeEllipse(s2.x, s2.y, 60, 30); }
         } else if (au.ability === 'smoke') {
           gg.fillStyle(0xc9cfd4, 0.22); gg.fillEllipse(q.x, q.y, 2.3 * 2 * 45.25, 2.3 * 2 * 22.63);
