@@ -81,7 +81,7 @@ export class UI extends Phaser.Scene {
     this.layout();
     this.scale.on('resize', this.layout, this);
     this.events.once('shutdown', () => this.scale.off('resize', this.layout, this));
-    this.input.on('pointerdown', (p: Phaser.Input.Pointer) => { this.downBtn = this.btnAt(p.x / DPR, p.y / DPR)?.id ?? null; this.downAt = { x: p.x, y: p.y }; this.dragCast = false; });
+    this.input.on('pointerdown', (p: Phaser.Input.Pointer) => { this.downBtn = this.btnAt(p.x / DPR, p.y / DPR)?.id ?? null; if (this.downBtn !== 'sys') this.sysOpen = false; this.downAt = { x: p.x, y: p.y }; this.dragCast = false; });
     // drag out of an ability chip onto the map: the preview follows the finger, release to use, back onto the cards to cancel
     this.input.on('pointermove', (p: Phaser.Input.Pointer) => {
       if (!p.isDown || !this.downBtn?.startsWith('ab')) return;
@@ -284,7 +284,7 @@ export class UI extends Phaser.Scene {
     // pause & slow buttons
     const pb = this.btn('pause'), sb = this.btn('slow');
     T.pause.setVisible(!end).setText(w.paused ? '▶  Resume' : '❚❚  Pause').setColor(w.paused ? '#0b1a0d' : '#eef1f4');
-    T.slow.setVisible(!end).setText(w.speed < 1 ? '1×' : '½×').setColor(w.speed < 1 ? '#7fdcff' : '#eef1f4');
+    T.slow.setVisible(!end).setText(w.speed < 1 ? '½×' : '1×').setColor(w.speed < 1 ? '#7fdcff' : '#eef1f4');
     if (!end) {
       if (w.paused) { g.fillStyle(0x8fe388); g.fillRoundedRect(pb.x, pb.y, pb.w, pb.h, 6); } else panel(pb.x, pb.y, pb.w, pb.h, 0.9);
       panel(sb.x, sb.y, sb.w, sb.h, 0.9);
