@@ -47,7 +47,7 @@ export class UI extends Phaser.Scene {
   mode: 'move' | 'attackmove' | 'fire' | 'ability' = 'move'; abUnit: Unit | null = null;
   // ability aiming: the current aim point in tiles, and whether it is a drag out of the card
   aim: { x: number; y: number } | null = null; dragCast = false; downAt = { x: 0, y: 0 };
-  sysOpen = false; sysFor: Unit | null = null; dbgOpen = false; abPrev = [0, 0, 0]; abFlash = [0, 0, 0];
+  sysOpen = false; sysFor: Unit | null = null; dbgOpen = false; cardHold: { i: number; t: number; swept: number[]; done: boolean; moved?: boolean } | null = null; abPrev = [0, 0, 0]; abFlash = [0, 0, 0];
   toastT = 0; objLines: number[] = []; fpsOn = false; hintT = 9; W = 0; H = 0; cw = 112; narrow = false; stackTop = 0; hintY = 0; barX = 0; barY = 0;
   constructor() { super('ui'); }
   get world() { return this.scene.get('world') as World; }
@@ -63,7 +63,7 @@ export class UI extends Phaser.Scene {
     for (let i = 0; i < 4; i++) { t(`ob${i}`, 12); t(`pin${i}`, 13, '#0b0d0f').setOrigin(0.5); }
     for (let i = 0; i < 3; i++) { t(`cn${i}`, 13); t(`cc${i}`, 11, '#9ba5af'); }
     t('all', 14).setOrigin(0.5);
-    t('pause', 14, '#140804').setOrigin(0.5); t('slow', 15).setOrigin(0.5);
+    t('plan', 13).setOrigin(0.5); t('exec', 13).setOrigin(0.5); t('slow', 15).setOrigin(0.5);
     t('banner', 16, '#e9ecef', 'center').setOrigin(0.5); t('end', 34).setOrigin(0.5); t('again', 17, '#140804').setOrigin(0.5);
     t('hint', 14, '#e9ecef', 'center').setOrigin(0.5);
     // weapon preview card shown next to a hovered or pressed enemy
@@ -72,7 +72,7 @@ export class UI extends Phaser.Scene {
     
     t('sysT', 13); t('sysC', 14, '#b6bfc8').setOrigin(0.5); t('sysH', 11, '#b6bfc8', 'right').setOrigin(1, 0); t('sysF', 11, '#b6bfc8');
     for (let j = 0; j < 4; j++) { t(`sysQ${j}`, 10); t(`sysN${j}`, 12); t(`sysR${j}`, 11, '#b6bfc8'); t(`sysS${j}`, 11, '#b6bfc8', 'right').setOrigin(1, 0); }
-    this.texts.hint.setText('Tap a card or mech to select, or All for the squad. Tap ground to move, an enemy to attack.\nDrag to draw a path. Blue buttons after Stop are abilities of the selected mechs. Tap an objective to look at it.');
+    this.texts.hint.setText('Tap a card or mech to select, or All for the squad. Tap ground to move, an enemy to attack.\nDrag to draw a path. Hold a card to add or drop that mech, or slide across cards to pick several. Tap an objective to look at it.');
     this.hintT = 9; this.mode = 'move';
     if (this.world.resumed) { this.hintT = 0; this.toast('Mission resumed where you left off'); }
     t('restart', 12).setOrigin(0.5); t('retreat', 12).setOrigin(0.5); t('fpsb', 12).setOrigin(0.5); t('dbg', 16).setOrigin(0.5);
@@ -81,9 +81,13 @@ export class UI extends Phaser.Scene {
     this.layout();
     this.scale.on('resize', this.layout, this);
     this.events.once('shutdown', () => this.scale.off('resize', this.layout, this));
-    this.input.on('pointerdown', (p: Phaser.Input.Pointer) => { this.downBtn = this.btnAt(p.x / DPR, p.y / DPR)?.id ?? null; if (this.downBtn !== 'sys') this.sysOpen = false; this.downAt = { x: p.x, y: p.y }; this.dragCast = false; });
+    this.input.on('pointerdown', (p: Phaser.Input.Pointer) => { this.downBtn = this.btnAt(p.x / DPR, p.y / DPR)?.id ?? null; if (this.downBtn !== 'sys') this.sysOpen = false; this.downAt = { x: p.x, y: p.y }; this.dragCast = false;
+      this.cardHold = this.downBtn?.startsWith('card') ? { i: +this.downBtn.slice(4), t: this.time.now, swept: [+this.downBtn.slice(4)], done: false } : null;
+    });
     // drag out of an ability chip onto the map: the preview follows the finger, release to use, back onto the cards to cancel
     this.input.on('pointermove', (p: Phaser.Input.Pointer) => {
+      // sliding a finger across the squad cards selects every mech it passes over
+      if (p.isDown) this.sweep(p);
       if (!p.isDown || !this.downBtn?.startsWith('ab')) return;
       if (!this.dragCast && Math.hypot(p.x - this.downAt.x, p.y - this.downAt.y) / DPR > 12) {
         const u = this.world.sim.player[+this.downBtn.slice(2)];
@@ -98,6 +102,8 @@ export class UI extends Phaser.Scene {
         if (u && a && !this.isOver(p.x / DPR, p.y / DPR)) this.world.castAt(u, a.x, a.y);
         return;
       }
+      const ch = this.cardHold; this.cardHold = null;
+      if (ch && (ch.done || ch.swept.length > 1 || ch.moved)) { this.downBtn = null; return; } // a hold or a slide already chose
       const b = this.btnAt(p.x / DPR, p.y / DPR);
       if (b && b.id === this.downBtn) b.on();
       this.downBtn = null;
@@ -112,10 +118,12 @@ export class UI extends Phaser.Scene {
     const end = () => !!this.world.sim?.result;
     // portrait phones get slimmer cards
     this.narrow = W < 620; const cw = this.cw = this.narrow ? 96 : 112, cs = cw + 6, aw = this.narrow ? 46 : 52;
-    // top right: slow, pause and a small debug button; the debug menu opens below them
-    const top = m + SAFE.t, dbx = r - 36, pbx = dbx - 8 - 88, sbx = pbx - 8 - 52;
+    // top right: speed, a Plan | Execute switch and a small debug button; the debug menu opens below them
+    const top = m + SAFE.t, dbx = r - 36, pbx = dbx - 8 - 148, sbx = pbx - 8 - 52;
     this.btns = [
-      { id: 'pause', x: pbx, y: top, w: 88, h: 40, on: () => this.world.togglePause(), show: () => !end() },
+      // Plan pauses the battle: orders queue up and extra taps add waypoints. Execute runs it.
+      { id: 'plan', x: pbx, y: top, w: 74, h: 40, on: () => { if (!this.world.paused) this.world.setPaused(true); }, show: () => !end() },
+      { id: 'exec', x: pbx + 74, y: top, w: 74, h: 40, on: () => { if (this.world.paused) this.world.setPaused(false); }, show: () => !end() },
       { id: 'slow', x: sbx, y: top, w: 52, h: 40, on: () => this.world.toggleSlow(), show: () => !end() },
       { id: 'debug', x: dbx - 4, y: top, w: 40, h: 40, on: () => { this.dbgOpen = !this.dbgOpen; }, show: () => !end() },
       // debug menu: restart, retreat (keeps damage and salvage so far, no pay), fps counter
@@ -143,7 +151,7 @@ export class UI extends Phaser.Scene {
     CMDS.forEach((c, i) => { const q = this.btn(c); q.x = bx + i * 60; q.y = by; });
     const T = this.texts;
     T.fps.setPosition(sbx - 60, top + 12);
-    { const pb = this.btn('pause'); T.pause.setPosition(pb.x + pb.w / 2, pb.y + pb.h / 2); } { const sb = this.btn('slow'); T.slow.setPosition(sb.x + sb.w / 2, sb.y + sb.h / 2); }
+    for (const k of ['plan', 'exec']) { const q = this.btn(k); T[k].setPosition(q.x + q.w / 2, q.y + q.h / 2); } { const sb = this.btn('slow'); T.slow.setPosition(sb.x + sb.w / 2, sb.y + sb.h / 2); }
     for (let i = 0; i < 3; i++) { T[`cn${i}`].setPosition(l + i * cs + 8, b - CH + 4); T[`cc${i}`].setPosition(l + i * cs + 40, b - CH + 19); }
     T.all.setPosition(l + 3 * cs + aw / 2, b - CH + 38);
     T.end.setPosition(W / 2, H / 2 - 16); T.again.setPosition(W / 2, H / 2 + 70);
@@ -159,6 +167,17 @@ export class UI extends Phaser.Scene {
   btn(id: string) { return this.btns.find(b => b.id === id)!; }
   btnAt(x: number, y: number) { return this.btns.find(b => b.show() && x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h); }
   isOver(x: number, y: number) { return !!this.btnAt(x, y); }
+  // a finger held on the cards: every card it slides onto joins the selection
+  sweep(p: Phaser.Input.Pointer) {
+    const ch = this.cardHold; if (!ch || ch.done) return;
+    if (Math.hypot(p.x - this.downAt.x, p.y - this.downAt.y) / DPR > 10) ch.moved = true;
+    const id = this.btnAt(p.x / DPR, p.y / DPR)?.id;
+    if (id?.startsWith('card') && !ch.swept.includes(+id.slice(4))) {
+      ch.swept.push(+id.slice(4));
+      const sel = ch.swept.map(k => this.world.sim.player[k]).filter(u => u?.alive);
+      if (sel.length) this.world.selected = sel;
+    }
+  }
   sysUnit() { const sel = this.world.selected.filter(u => u.alive); return sel.length === 1 ? sel[0] : null; }
   onCard(i: number) {
     const w = this.world, u = w.sim.player[i];
@@ -226,7 +245,7 @@ export class UI extends Phaser.Scene {
       for (let tries = 0; tries < 4 && placed.some(q => Math.hypot(q.x - px, q.y - py) < 28); tries++) {
         if (px <= minX || px >= maxX) py = py + 30 > maxY ? py - 30 : py + 30; else px = px + 30 > maxX ? px - 30 : px + 30;
       }
-      if (px > this.W - 230) py = Math.max(py, (this.dbgOpen ? 196 : 76) + SAFE.t); // keep clear of the time controls and debug menu
+      if (px > this.W - 290) py = Math.max(py, (this.dbgOpen ? 196 : 76) + SAFE.t); // keep clear of the time controls and debug menu
       placed.push({ x: px, y: py });
       const col = o.kind === 'extract' ? 0x8fe388 : o.optional ? 0x7fdcff : 0xffc24a;
       if (off) { const a = Math.atan2(sy - py, sx - px); g.fillStyle(col, 0.95); g.fillTriangle(px + Math.cos(a) * 20, py + Math.sin(a) * 20, px + Math.cos(a + 0.5) * 13, py + Math.sin(a + 0.5) * 13, px + Math.cos(a - 0.5) * 13, py + Math.sin(a - 0.5) * 13); }
@@ -266,9 +285,9 @@ export class UI extends Phaser.Scene {
     if (this.mode === 'ability' && (!this.abUnit?.alive || !sim.canUse(this.abUnit))) { this.mode = 'move'; this.abUnit = null; this.aim = null; this.dragCast = false; }
     const AB = this.abUnit?.ability ? ABILITY[this.abUnit.ability] : null;
     const prompt = this.mode === 'ability' && AB ? `${AB.name}: ${AB.desc}\n${this.dragCast ? 'Release to use it. Drag back onto the buttons to cancel.' : 'Touch and hold the map to aim, release to use. Tap the icon again to cancel.'}` : this.mode === 'fire' ? 'Force fire: tap a building or the ground' : this.mode === 'attackmove' ? 'Attack-move: tap where to go' : '';
-    T.banner.setVisible(!end && (!!prompt || w.paused || w.speed < 1)).setText(prompt || (w.paused ? 'Paused. Give orders, then resume.' : 'Slow motion'));
+    T.banner.setVisible(!end && (!!prompt || w.paused || w.speed < 1)).setText(prompt || (w.paused ? 'Plan: battle paused. Tap to order, tap again to add waypoints.' : 'Slow motion'));
     // banner sits in the free space right of the objective panel (below it on narrow screens)
-    const bL = this.W < 600 ? 14 : 14 + SAFE.l + 240 + 12, bR = this.W < 600 ? this.W - 14 : this.W - 14 - SAFE.r - 200;
+    const bL = this.W < 600 ? 14 : 14 + SAFE.l + 240 + 12, bR = this.W < 600 ? this.W - 14 : this.W - 14 - SAFE.r - 268;
     T.banner.setWordWrapWidth(Math.min(560, bR - bL - 28)).setFontSize(this.mode === 'ability' ? 14 : 16).setX((bL + bR) / 2).setY(T.banner.y + T.banner.height / 2 - 18);
     if (T.banner.visible) { panel(T.banner.x - T.banner.width / 2 - 14, T.banner.y - T.banner.height / 2 - 9, T.banner.width + 28, T.banner.height + 18, 0.9); }
     // debug button (small circle, top right) and its menu
@@ -281,12 +300,14 @@ export class UI extends Phaser.Scene {
       T[k].setVisible(q.show()).setText(label).setPosition(q.x + q.w / 2, q.y + q.h / 2);
       if (q.show()) panel(q.x, q.y, q.w, q.h, 0.92);
     }
-    // pause & slow buttons
-    const pb = this.btn('pause'), sb = this.btn('slow');
-    T.pause.setVisible(!end).setText(w.paused ? '▶  Resume' : '❚❚  Pause').setColor(w.paused ? '#0b1a0d' : '#eef1f4');
+    // Plan | Execute switch (the lit half is the current mode) and the speed button
+    const pl = this.btn('plan'), ex = this.btn('exec'), sb = this.btn('slow');
+    T.plan.setVisible(!end).setText('PLAN').setColor(w.paused ? '#1a1204' : '#9ba5af');
+    T.exec.setVisible(!end).setText('EXECUTE').setColor(!w.paused ? '#0b1a0d' : '#9ba5af');
     T.slow.setVisible(!end).setText(w.speed < 1 ? '½×' : '1×').setColor(w.speed < 1 ? '#7fdcff' : '#eef1f4');
     if (!end) {
-      if (w.paused) { g.fillStyle(0x8fe388); g.fillRoundedRect(pb.x, pb.y, pb.w, pb.h, 6); } else panel(pb.x, pb.y, pb.w, pb.h, 0.9);
+      panel(pl.x, pl.y, pl.w + ex.w, pl.h, 0.9);
+      const on = w.paused ? pl : ex; g.fillStyle(w.paused ? 0xffc24a : 0x8fe388); g.fillRoundedRect(on.x + 3, on.y + 3, on.w - 6, on.h - 6, 5);
       panel(sb.x, sb.y, sb.w, sb.h, 0.9);
       if (w.speed < 1) { g.lineStyle(2, 0x7fdcff); g.strokeRoundedRect(sb.x, sb.y, sb.w, sb.h, 6); }
     }
@@ -319,6 +340,17 @@ export class UI extends Phaser.Scene {
         const ready = wp.t <= 0;
         g.fillStyle(ready ? KC[wp.kind] : 0x4a525a); g.fillRect(x, y, 8, 6);
       });
+    }
+    // holding a card adds that mech to the selection, or drops it (never leaving nobody selected)
+    { if (this.cardHold && this.input.activePointer.isDown) this.sweep(this.input.activePointer);
+      const ch = this.cardHold;
+      if (ch && !ch.done && ch.swept.length === 1 && !ch.moved) {
+        const k = (this.time.now - ch.t) / 380, cb = this.btn(`card${ch.i}`);
+        if (k >= 1) {
+          ch.done = true; const u = sim.player[ch.i];
+          if (u?.alive) { const has = w.selected.includes(u), next = has ? w.selected.filter(q => q !== u) : [...w.selected.filter(q => q.alive), u]; if (next.length) w.selected = next; this.toast(has ? `${u.name} dropped from the group` : `${u.name} added to the group`); }
+        } else if (k > 0.25) { g.fillStyle(0x8fe388, 0.25); g.fillRect(cb.x, cb.y + cb.h - 4, cb.w * k, 4); }
+      }
     }
     const ab = this.btn('allbtn');
     T.all.setVisible(!end).setText('All');
