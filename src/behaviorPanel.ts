@@ -4,7 +4,8 @@ import { RANGES, FALLBACKS, PRESETS, presetName, sameBeh, normBeh, type Behavior
 import { UIS } from './world';
 
 export interface BehMech { name: string; cls: string; beh: Behavior; weapons: { name: string; short?: string; kind: string; range: number; off: boolean }[] }
-interface Opts { mechs: BehMech[]; index: number; onChange: (i: number, b: Behavior) => void; onClose: () => void }
+// one or more mechs programmed together (several when the player opens it with several selected); the first one's settings and weapons are shown
+interface Opts { mechs: BehMech[]; onChange: (b: Behavior) => void; onClose: () => void }
 
 const KC: Record<string, string> = { ballistic: '#ffd07a', energy: '#7fdcff', missile: '#ff7ab8' };
 const SH: Record<string, string> = { Autocannon: 'AC', Laser: 'LAS', 'Missile rack': 'SRM' };
@@ -17,7 +18,7 @@ const CSS = `
 #beh button.on{border-color:#7fdcff;color:#7fdcff;background:#13232c}
 #beh .hd{display:flex;align-items:center;gap:8px;margin-bottom:8px}
 #beh .hd h2{margin:0 6px 0 0;font-size:17px;letter-spacing:.04em}
-#beh .tabs{display:flex;gap:6px;flex:1}#beh .tabs button{flex:1;max-width:130px;min-height:36px}
+#beh .who{flex:1;color:#7fdcff;font-size:15px}
 #beh .done{background:#ff5a36;border-color:#ff7a5a;color:#170904;font-weight:700;padding:0 18px}
 #beh .row{display:grid;grid-template-columns:92px 1fr;gap:6px 8px;align-items:center;margin-top:6px}
 #beh .lab{color:#b6bfc8;font-size:12px;letter-spacing:.06em;text-transform:uppercase}
@@ -48,20 +49,20 @@ export function openBehavior(o: Opts) {
   // laid out in the game's layout px, scaled to the phone like the rest of the UI
   Object.assign(el.style, { width: `${window.innerWidth / UIS}px`, height: `${window.innerHeight / UIS}px`, transform: `scale(${UIS})` });
   el.classList.toggle('narrow', window.innerWidth / UIS < 560);
-  let i = o.index;
-  for (const m of o.mechs) m.beh = normBeh(m.beh);
+  const lead = o.mechs[0];
+  lead.beh = normBeh(lead.beh);
   const close = () => { closeBehavior(); o.onClose(); };
-  const set = (b: Behavior) => { o.mechs[i].beh = b; o.onChange(i, { ...b }); render(); };
+  const set = (b: Behavior) => { lead.beh = b; o.onChange({ ...b }); render(); };
   const render = () => {
-    const m = o.mechs[i], b = m.beh, name = presetName(b);
-    const tabs = o.mechs.map((q, k) => `<button class="${k === i ? 'on' : ''}" data-a="tab" data-v="${k}">${q.name}</button>`).join('');
+    const m = lead, b = m.beh, name = presetName(b);
+    const who = o.mechs.map(q => q.name).join(' + ');
     const pre = PRESETS.map(p => `<button class="${sameBeh(p.b, b) ? 'on' : ''}" data-a="pre" data-v="${p.name}">${p.name}<small>${p.desc.split(',')[0]}</small></button>`).join('');
     const rng = RANGES.map(r => `<button class="${b.range === r.id ? 'on' : ''}" data-a="rng" data-v="${r.id}">${r.name}</button>`).join('');
     const cov = [['0', 'Off'], ['1', 'Seek cover']].map(([v, n]) => `<button class="${+b.cover === +v ? 'on' : ''}" data-a="cov" data-v="${v}">${n}</button>`).join('');
     const kite = [['0', 'Off'], ['1', 'Back off']].map(([v, n]) => `<button class="${+!!b.kite === +v ? 'on' : ''}" data-a="kite" data-v="${v}">${n}</button>`).join('');
     const fb = FALLBACKS.map(f => `<button class="${b.fallback === f.v ? 'on' : ''}" data-a="fb" data-v="${f.v}">${f.name}</button>`).join('');
     el.innerHTML = `<div class="scrim" data-a="close"></div><div class="box">
-      <div class="hd"><h2>Behavior</h2><div class="tabs">${tabs}</div><button class="done" data-a="close">Done</button></div>
+      <div class="hd"><h2>Behavior</h2><span class="who">${who}</span><button class="done" data-a="close">Done</button></div>
       <div class="row"><span class="lab">Profile</span><div class="seg pre">${pre}</div>
         <div class="desc">${name === 'Custom' ? 'Custom profile: your own mix of the settings below.' : `${name}: ${PRESETS.find(p => p.name === name)!.desc}.`}</div></div>
       <div class="row"><span class="lab">Engage at</span><div class="seg">${rng}</div>
@@ -69,9 +70,9 @@ export function openBehavior(o: Opts) {
       <div class="row"><span class="lab">Cover</span><div class="seg">${cov}</div>
         <div class="desc">${b.cover ? 'Stands behind barricades and wall corners, where it still has a shot. Enemy fire often hits the cover.' : 'Stands wherever it ends up.'}</div></div>
       <div class="row"><span class="lab">Keep distance</span><div class="seg">${kite}</div>
-        <div class="desc">${b.kite ? (b.range === 'close' ? 'Point blank is already as close as it gets, so this rarely matters here.' : 'Backs away from any enemy that gets inside its range setting, even while holding.') : 'Stands its ground when enemies close in.'}</div></div>
+        <div class="desc">${b.kite ? 'Backs away from any enemy that gets inside its range setting, even while holding.' : 'Stands its ground when enemies close in.'}</div></div>
       <div class="row"><span class="lab">Fall back</span><div class="seg">${fb}</div>
-        <div class="desc">${b.fallback ? `Below ${b.fallback * 100}% armor it pulls back once, away from the enemy toward the landing zone, and then fights from max range.` : 'Stays in the fight until you pull it out.'}</div></div>
+        <div class="desc">${b.fallback ? `Below ${b.fallback * 100}% armor it breaks off and retreats out of reach of every enemy it knows about, then stays out of the fight. It still fires at anything that comes in range. Give it an order to send it back in.` : 'Stays in the fight until you pull it out.'}</div></div>
     </div>`;
   };
   // where the mech stands against its weapons' reach
@@ -79,7 +80,7 @@ export function openBehavior(o: Opts) {
     const ws = m.weapons.filter(w => !w.off), b = m.beh;
     if (!ws.length) return '';
     const lo = Math.min(...ws.map(w => w.range)), hi = Math.max(...ws.map(w => w.range)), span = Math.max(10, hi + 1);
-    const at = b.range === 'long' ? hi * 0.92 : b.range === 'close' ? Math.min(2.5, lo * 0.9) : lo * 0.9;
+    const at = b.range === 'long' ? hi * 0.92 : lo * 0.9;
     const pct = (v: number) => `${(v / span) * 100}%`;
     const bars = ws.slice(0, 4).map(w => `<div class="wb"><i style="width:${pct(w.range)};background:${KC[w.kind]};opacity:${w.range >= at ? 1 : 0.3}"></i><span style="left:${pct(w.range)}">${w.short ?? SH[w.name] ?? w.name.slice(0, 3)} ${w.range}</span></div>`).join('');
     const reach = ws.filter(w => w.range >= at).length;
@@ -88,9 +89,8 @@ export function openBehavior(o: Opts) {
   };
   el.addEventListener('click', e => {
     const t = (e.target as HTMLElement).closest('[data-a]') as HTMLElement | null; if (!t) return;
-    const a = t.dataset.a!, v = t.dataset.v ?? '', b = { ...o.mechs[i].beh };
+    const a = t.dataset.a!, v = t.dataset.v ?? '', b = { ...lead.beh };
     if (a === 'close') return close();
-    if (a === 'tab') { i = +v; render(); return; }
     if (a === 'pre') return set({ ...PRESETS.find(p => p.name === v)!.b });
     if (a === 'rng') b.range = v as Behavior['range'];
     else if (a === 'cov') b.cover = v === '1';
