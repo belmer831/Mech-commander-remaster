@@ -38,6 +38,7 @@ export class World extends Phaser.Scene {
   crateViews = new Map<number, Phaser.GameObjects.Image>();
   smokeViews: { sm: Sim['smokes'][number]; imgs: Phaser.GameObjects.Image[]; gone: boolean }[] = [];
   ground!: Phaser.GameObjects.Graphics; fog!: Phaser.GameObjects.Graphics; fogRT!: Phaser.GameObjects.RenderTexture; fogV = -1; rocks: { img: Phaser.GameObjects.Image; x: number; y: number }[] = []; top!: Phaser.GameObjects.Graphics; fx!: Phaser.GameObjects.Graphics;
+  ringFx = new WeakMap<object, { t: number; p: number }>();
   paid = false; hover: Unit | null = null; hoverT = 0; resumed = false; saveT = 5; acc = 0; speed = 1; paused = false; alpha = 0; zoom = 1;
   selected: Unit[] = []; beams: { x1: number; y1: number; x2: number; y2: number; t: number; c: number }[] = [];
   markers: { x: number; y: number; t: number; c: number }[] = [];
@@ -574,12 +575,22 @@ export class World extends Phaser.Scene {
     // weapon reach for the selected mechs: one ring per weapon range, coloured like the card pips; brighter while an enemy is previewed
     if (this.hoverT > 0) { this.hoverT -= dt; if (this.hoverT <= 0) this.hover = null; }
     if (this.hover && (!this.hover.alive || !this.seen(this.hover))) this.hover = null;
-    const KC = { ballistic: 0xffd07a, energy: 0x7fdcff, missile: 0xff9a40 } as const;
+    const KC = { ballistic: 0xffd07a, energy: 0x7fdcff, missile: 0xff7ab8 } as const;
     for (const m of this.live()) {
       const c = toScreen(m.px + (m.x - m.px) * a, m.py + (m.y - m.py) * a), seen = new Set<number>();
+      // a ring flares and swells for a moment when one of its weapons fires (a weapon fired when its reload timer jumps back up)
+      const flare = new Map<number, number>();
+      for (const wp of m.weapons) {
+        const st = this.ringFx.get(wp) ?? { t: wp.t, p: 0 };
+        if (wp.t > st.t + 0.05) st.p = 1;
+        st.t = wp.t; st.p = Math.max(0, st.p - sec * 2.2); this.ringFx.set(wp, st);
+        if (!wp.off) flare.set(wp.range, Math.max(flare.get(wp.range) ?? 0, st.p));
+      }
       for (const wp of m.weapons) {
         if (wp.off || seen.has(wp.range)) continue; seen.add(wp.range);
-        gg.lineStyle(1.5, KC[wp.kind], this.hover ? 0.55 : 0.2); gg.strokeEllipse(c.x, c.y, wp.range * 2 * 45.25, wp.range * 2 * 22.63);
+        const p = flare.get(wp.range) ?? 0, rx = wp.range * 2 * 45.25, ry = wp.range * 2 * 22.63;
+        gg.lineStyle(1.5 + p * 3, KC[wp.kind], Math.min(1, (this.hover ? 0.6 : 0.35) + p * 0.6)); gg.strokeEllipse(c.x, c.y, rx, ry);
+        if (p > 0) { const k = 1 + (1 - p) * 0.08; gg.lineStyle(2, KC[wp.kind], p * 0.7); gg.strokeEllipse(c.x, c.y, rx * k, ry * k); }
       }
       if (this.hover) {
         const st = m.weapons.map(wp => this.sim.weaponStatus(m, wp, this.hover!)), h = toScreen(this.hover.x, this.hover.y);
