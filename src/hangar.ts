@@ -262,11 +262,11 @@ export class Hangar extends Phaser.Scene {
     else if (a === 'settings') this.open = { kind: 'settings' };
     else if (a === 'uisize') { try { localStorage.setItem('mech-ui-size', v); } catch { /* storage blocked */ } window.dispatchEvent(new Event('resize')); this.scene.restart(); return; }
     else if (a === 'beh') {
-      // the behavior sheet edits the roster directly; it is remembered for every mission after
+      // the behavior sheet edits this mech's roster entry; it is remembered for every mission after
+      const m = c.roster[+v];
       openBehavior({
-        mechs: c.roster.map(m => ({ name: m.chassis, cls: CHASSIS[m.chassis].cls, beh: { ...(m.beh ?? defaultBehavior(m.chassis)) },
-          weapons: m.loadout.flatMap(id => id ? [{ ...ITEMS[id], off: false }] : []) })),
-        index: +v, onChange: (i, b) => { c.roster[i].beh = { ...b }; saveCampaign(); }, onClose: () => this.renderHud(),
+        mechs: [{ name: m.chassis, cls: CHASSIS[m.chassis].cls, beh: { ...(m.beh ?? defaultBehavior(m.chassis)) }, weapons: m.loadout.flatMap(id => id ? [{ ...ITEMS[id], off: false }] : []) }],
+        onChange: b => { m.beh = { ...b }; saveCampaign(); }, onClose: () => this.renderHud(),
       });
       return;
     }

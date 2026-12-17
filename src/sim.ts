@@ -42,7 +42,7 @@ export interface Unit {
   queue?: Step[];
   roster: number; group: string; ability: Ability | null; abT: number; over: number; jump: { sx: number; sy: number; tx: number; ty: number; t: number; dur: number } | null;
   // player mechs: their behavior profile and what it has them doing (auto = the current attack was picked by the mech itself)
-  beh: Behavior | null; auto: boolean; holdT: number; fellBack: boolean; mv: '' | 'close' | 'spot';
+  beh: Behavior | null; auto: boolean; holdT: number; fellBack: boolean; mv: '' | 'close' | 'spot'; kt?: number; // kt: when it last planned a back-off
   target: Unit | null; aim: Unit | null; fire: { x: number; y: number; b: Building | null } | null; repath: number; moving: boolean; stride: number;
 }
 export interface Proj {
@@ -340,7 +340,7 @@ export class Sim {
 
   // ---- player mech behavior profiles ----
   // the profile's engage setting, except that a mech that has fallen back keeps its distance from then on
-  effRange(u: Unit): Range { const r = u.beh!.range; return u.fellBack && r !== 'hold' ? 'long' : r; }
+  effRange(u: Unit): Range { const r = u.beh!.range; return r === 'close' ? 'all' : r; }
   // how far from its target the mech wants to stand
   standoff(u: Unit) {
     const ws = u.weapons.filter(w => !w.off);
@@ -358,22 +358,30 @@ export class Sim {
     const seen = foes.filter(f => this.teamSees(u.team, f));
     let near: Unit | null = null, nd = 1e9;
     for (const f of seen) { const d = this.dist(u, f); if (d < nd) { nd = d; near = f; } }
-    // fall back once when armor drops below the threshold: get clear of the nearest enemy, toward where the squad came in
+    // fall back when armor drops below the threshold: break off, get out of reach of every enemy it knows about and stay out.
+    // It still shoots whatever wanders into range, but picks no fights; a player order sends it back in.
     if (b.fallback > 0 && !u.fellBack && u.hp / u.maxHp < b.fallback && u.order !== 'move') {
-      u.fellBack = true;
-      const from = near ?? foes.reduce<Unit | null>((a, f) => (!a || this.dist(u, f) < this.dist(u, a) ? f : a), null);
-      if (from) {
-        const ax = u.x - from.x, ay = u.y - from.y, al = Math.hypot(ax, ay) || 1;
-        const hx = this.map.playerStart.x - u.x, hy = this.map.playerStart.y - u.y, hl = Math.hypot(hx, hy) || 1;
-        const dx = ax / al * 0.7 + hx / hl * 0.3, dy = ay / al * 0.7 + hy / hl * 0.3, dl = Math.hypot(dx, dy) || 1;
-        const f = nearestFree(this.map, u.x + dx / dl * 7, u.y + dy / dl * 7);
-        if (f) { this.orderMove(u, f.x + 0.5, f.y + 0.5); u.auto = true; u.holdT = 6; this.events.push({ e: 'fallback', u }); return; }
+      u.fellBack = true; u.repath = 0;
+      if (u.order === 'attack' && !u.queue?.length) { u.order = 'idle'; u.target = null; u.path = []; u.mv = ''; }
+      this.events.push({ e: 'fallback', u });
+    }
+    if (u.fellBack && u.order === 'idle' && !u.queue?.length) {
+      if ((u.repath -= DT) <= 0) {
+        u.repath = 1;
+        // threatened = inside some enemy's reach (plus a tile); a mech already walking to safety keeps going
+        if (!u.path.length && this.threats(u).some(e => this.dist(u, e) < e.maxRange + 1)) {
+          const s = this.findSafe(u); if (s) { const p = findPath(this.map, u.x, u.y, s.x, s.y); if (p.length) { u.path = p; u.mv = 'spot'; } }
+        }
       }
+      return;
     }
     // keep distance: a mech with no move of its own (holding, or idle) still steps back from an enemy inside its range setting
-    if (this.kites(u) && u.order === 'idle' && !u.path.length && !u.queue?.length && near && near.active && (u.repath -= DT) <= 0) {
-      u.repath = 1; const want = this.standoff(u);
-      if (nd < want - 2) this.backOff(u, near, want);
+    if (u.mv === 'spot' && !u.path.length) { u.mv = ''; u.repath = 0; }
+    if (u.order === 'idle' && u.mv === 'spot' && this.kiteStale(u, this.standoff(u))) { u.path = []; u.mv = ''; u.repath = 0; }
+    // (checked every tick; only the route planning is rate-limited)
+    if (this.kites(u) && u.order === 'idle' && !u.path.length && !u.queue?.length && near && near.active) {
+      const want = this.standoff(u);
+      if (nd < this.kiteAt(u, want, nd)) { if ((u.repath -= DT) <= 0) { u.repath = 0.5; this.backOff(u, near, want + 2.5); } } else u.repath = 0;
     }
     // an attack the mech picked for itself is dropped when the target slips out of sight
     if (u.auto && u.order === 'attack' && u.target && (!u.target.alive || !this.teamSees(u.team, u.target))) { u.order = 'idle'; u.target = null; u.path = []; u.mv = ''; }
@@ -388,7 +396,7 @@ export class Sim {
     const blind = !this.canHitFrom(u, u.x, u.y, t);
     // walking toward the target: stop as soon as it is in reach with a clear shot
     if (u.mv === 'close' && d <= want && !blind) { u.path = []; u.mv = ''; }
-    if (u.mv === 'spot' && !u.path.length) u.mv = '';
+    if (u.mv === 'spot' && !u.path.length) { u.mv = ''; u.repath = 0; } // arrived: look again straight away
     if ((u.repath -= DT) > 0) return;
     u.repath = 1;
     if (r === 'hold') {
@@ -396,10 +404,10 @@ export class Sim {
       if (u.auto) { u.path = []; return; }
     }
     const go = (x: number, y: number, mv: 'close' | 'spot') => { const p = findPath(this.map, u.x, u.y, x, y); if (p.length) { u.path = p; u.mv = mv; return true; } return false; };
-    if (u.mv === 'spot' && u.path.length) return; // already heading to a chosen spot
+    if (u.mv === 'spot' && u.path.length && !this.kiteStale(u, want)) return; // already heading to a chosen spot
     // keep distance: whichever enemy has closed inside the range setting (not just the target), back away from it first
     const th = this.kites(u) ? this.threat(u) : null;
-    if (th && this.dist(u, th) < want - 2 && this.backOff(u, th, want)) return;
+    if (th && this.dist(u, th) < this.kiteAt(u, want, this.dist(u, th)) && this.backOff(u, th, want + 2.5)) return;
     if (d > want + 0.3 || blind) {
       // approaching: duck into cover in the firing band if there is some on the way
       if (b.cover && r !== 'hold' && d <= want + 4) { const c = this.findCover(u, t, want, 5); if (c && go(c.x, c.y, 'spot')) return; }
@@ -409,7 +417,34 @@ export class Sim {
     if (b.cover && r !== 'hold' && !this.coverFrom(u, t.x, t.y)) { const c = this.findCover(u, t, want, 3); if (c && go(c.x, c.y, 'spot')) return; }
     u.path = []; u.mv = '';
   }
-  kites(u: Unit) { return !!u.beh && (u.fellBack && u.beh.range !== 'hold' ? true : !!normBeh(u.beh).kite); }
+  // a back-off route that is no longer working: the enemy has closed well inside the range setting anyway
+  kiteStale(u: Unit, want: number) {
+    if (u.kt === undefined || this.time - u.kt < 0.6 || !this.kites(u)) return false;
+    const th = this.threat(u); return !!th && this.dist(u, th) < want - 3;
+  }
+  // how close an enemy may get before it backs off; once it is backing off it keeps going until it is back at the full distance
+  kiteAt(u: Unit, want: number, d: number) { if (d >= want) u.kt = undefined; return u.kt !== undefined ? want : want - 1; }
+  kites(u: Unit) { return !!u.beh && !!normBeh(u.beh).kite; }
+  // awake enemies the squad can see
+  threats(u: Unit) { return this.units.filter(f => f.alive && f.team !== u.team && f.active && this.teamSees(u.team, f)); }
+  // nearest tile out of reach of every known enemy (a tile clear of their reach), preferring spots they can't see and the way home
+  findSafe(u: Unit) {
+    const th = this.threats(u); if (!th.length) return null;
+    const R = 12, ux = Math.floor(u.x), uy = Math.floor(u.y), home = this.map.playerStart;
+    let best: { x: number; y: number } | null = null, bs = 1e9, alt: { x: number; y: number } | null = null, am = -1e9;
+    for (let dy = -R; dy <= R; dy++) for (let dx = -R; dx <= R; dx++) {
+      const x = ux + dx, y = uy + dy;
+      if (x < 0 || y < 0 || x >= this.map.w || y >= this.map.h || this.map.blocked[y * this.map.w + x]) continue;
+      const cx = x + 0.5, cy = y + 0.5, walk = Math.hypot(cx - u.x, cy - u.y); if (walk > R) continue;
+      let margin = 1e9, seen = false;
+      for (const e of th) { margin = Math.min(margin, Math.hypot(cx - e.x, cy - e.y) - (e.maxRange + 1.5)); if (!seen && this.los(e.x, e.y, cx, cy, this.eye(e))) seen = true; }
+      if (margin > am) { am = margin; alt = { x: cx, y: cy }; }
+      if (margin <= 0) continue;
+      const sc = walk + (seen ? 4 : 0) + 0.15 * Math.hypot(cx - home.x, cy - home.y);
+      if (sc < bs) { bs = sc; best = { x: cx, y: cy }; }
+    }
+    return best ?? alt;
+  }
   // nearest awake enemy the squad can see
   threat(u: Unit) {
     let best: Unit | null = null, bd = 1e9;
@@ -418,12 +453,30 @@ export class Sim {
   }
   // step back out to the range setting, away from an enemy that got too close (into cover facing it if there is some)
   backOff(u: Unit, th: Unit, want: number) {
-    const go = (x: number, y: number) => { const p = findPath(this.map, u.x, u.y, x, y); if (p.length) { u.path = p; u.mv = 'spot'; return true; } return false; };
+    const dNow = this.dist(u, th);
+    const take = (p: { x: number; y: number }[]) => { u.path = p; u.mv = 'spot'; u.kt = this.time; return true; };
+    // how far a route dips toward the enemy, compared with where the mech stands now (0 = never gets closer)
+    const dip = (p: { x: number; y: number }[]) => {
+      let px = u.x, py = u.y, worst = 0;
+      for (const q of p) { for (let k = 1; k <= 4; k++) { const x = px + (q.x - px) * k / 4, y = py + (q.y - py) * k / 4; worst = Math.max(worst, dNow - Math.hypot(x - th.x, y - th.y)); } px = q.x; py = q.y; }
+      return worst;
+    };
     const c = u.beh!.cover ? this.findCover(u, th, want, 5, want - 1.5) : null;
-    if (c && go(c.x, c.y)) return true;
-    const d = this.dist(u, th) || 1;
-    const f = nearestFree(this.map, th.x + (u.x - th.x) / d * want, th.y + (u.y - th.y) / d * want);
-    return !!f && go(f.x + 0.5, f.y + 0.5);
+    if (c) { const p = findPath(this.map, u.x, u.y, c.x, c.y); if (p.length && dip(p) < 0.5) return take(p); }
+    // spots straight away from the enemy first, then swinging round to either side; a far ring at the wanted distance,
+    // then a short hop. Off the map's edges where possible so it doesn't back itself into a corner.
+    const base = Math.atan2(u.y - th.y, u.x - th.x), tried = new Set<number>();
+    const edge = (x: number, y: number) => x < 3 || y < 3 || x > this.map.w - 4 || y > this.map.h - 4;
+    for (const [rad, slack, edgeOk] of [[want, 0.3, false], [dNow + 2.5, 0.3, false], [dNow + 2.5, 1.2, true], [want, 1.2, true]] as [number, number, boolean][])
+      for (const o of [0, 0.4, -0.4, 0.8, -0.8, 1.2, -1.2, 1.6, -1.6, 2.0, -2.0]) {
+        const f = nearestFree(this.map, th.x + Math.cos(base + o) * rad, th.y + Math.sin(base + o) * rad);
+        if (!f || (!edgeOk && edge(f.x, f.y))) continue;
+        const key = f.y * this.map.w + f.x + slack * 1e6; if (tried.has(key)) continue; tried.add(key);
+        if (Math.hypot(f.x + 0.5 - th.x, f.y + 0.5 - th.y) < dNow + 0.5) continue;
+        const p = findPath(this.map, u.x, u.y, f.x + 0.5, f.y + 0.5);
+        if (p.length && dip(p) < slack) return take(p);
+      }
+    return false;
   }
   // the best nearby tile that is in the firing band, has something solid between it and the target, and still has a shot
   findCover(u: Unit, t: Unit, want: number, R: number, min?: number) {

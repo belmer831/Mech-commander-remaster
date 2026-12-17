@@ -206,17 +206,20 @@ export class UI extends Phaser.Scene {
   }
   // behavior sheet for the squad, opened on the selected mech; the game pauses while it is up
   openBeh() {
-    const w = this.world, mechs = w.sim.player.filter(u => u.alive && u.beh);
+    // programs the selected mechs (together, if several are selected)
+    const w = this.world, mechs = w.live().filter(u => u.beh);
     if (!mechs.length) return;
     // set the flag directly: setPaused would drop routes being planned in plan mode
     const was = w.paused; w.paused = true;
     openBehavior({
       mechs: mechs.map(u => ({ name: u.name, cls: u.cls, beh: { ...u.beh! }, weapons: u.weapons })),
-      index: Math.max(0, mechs.indexOf(w.live()[0])),
-      onChange: (i, b) => {
-        const u = mechs[i]; u.beh = b; u.repath = 0; u.mv = '';
-        // remembered for the next mission too
-        const r = campaign().roster[u.roster]; if (r) { r.beh = { ...b }; saveCampaign(); }
+      onChange: b => {
+        for (const u of mechs) {
+          u.beh = { ...b }; u.repath = 0; u.mv = '';
+          // remembered for the next mission too
+          const r = campaign().roster[u.roster]; if (r) r.beh = { ...b };
+        }
+        saveCampaign();
       },
       onClose: () => { w.paused = was; },
     });
