@@ -3,6 +3,9 @@ import { DPR, World, saveStore } from './world';
 import { WIN_PAY, LOSS_PAY } from './campaign';
 import { toScreen } from './iso';
 import { ABILITY, type Unit } from './sim';
+import { presetName } from './behavior';
+import { openBehavior, closeBehavior } from './behaviorPanel';
+import { campaign, saveCampaign } from './campaign';
 
 const FONT = '"Chakra Petch", system-ui, sans-serif';
 interface Btn { id: string; x: number; y: number; w: number; h: number; on: () => void; show: () => boolean }
@@ -77,10 +80,11 @@ export class UI extends Phaser.Scene {
     if (this.world.resumed) { this.hintT = 0; this.toast('Mission resumed where you left off'); }
     t('restart', 12).setOrigin(0.5); t('retreat', 12).setOrigin(0.5); t('fpsb', 12).setOrigin(0.5); t('dbg', 16).setOrigin(0.5);
     for (let i = 0; i < 3; i++) t(`abS${i}`, 10, '#b6bfc8').setOrigin(0.5);
+    t('behT', 12, '#d6dde3').setOrigin(0, 0.5);
     this.dbgOpen = false; this.sysFor = null; this.sysOpen = false; this.abFlash = [0, 0, 0]; this.abPrev = (this.world.sim?.player ?? []).map(u => u.abT);
     this.layout();
     this.scale.on('resize', this.layout, this);
-    this.events.once('shutdown', () => this.scale.off('resize', this.layout, this));
+    this.events.once('shutdown', () => { this.scale.off('resize', this.layout, this); closeBehavior(); });
     this.input.on('pointerdown', (p: Phaser.Input.Pointer) => { this.downBtn = this.btnAt(p.x / DPR, p.y / DPR)?.id ?? null; if (this.downBtn !== 'sys') this.sysOpen = false; this.downAt = { x: p.x, y: p.y }; this.dragCast = false;
       this.cardHold = this.downBtn?.startsWith('card') ? { i: +this.downBtn.slice(4), t: this.time.now, swept: [+this.downBtn.slice(4)], done: false } : null;
     });
@@ -131,6 +135,8 @@ export class UI extends Phaser.Scene {
       { id: 'retreat', x: r - 150, y: top + 88, w: 150, h: 36, on: () => { this.dbgOpen = false; this.world.settle('retreat'); this.toHangar(); }, show: () => !end() && this.dbgOpen },
       { id: 'fps', x: r - 150, y: top + 128, w: 150, h: 36, on: () => { this.fpsOn = !this.fpsOn; }, show: () => !end() && this.dbgOpen },
       // mech systems panel: tap to switch between the one-line strip and the full readout (placed each frame)
+      // behavior profile chip beside the mech strip: opens the behavior sheet (placed each frame)
+      { id: 'beh', x: 0, y: 0, w: 0, h: 0, on: () => this.openBeh(), show: () => !end() && this.world.live().some(u => !!u.beh) },
       { id: 'sys', x: 0, y: 0, w: 0, h: 0, on: () => { this.sysOpen = !this.sysOpen; }, show: () => !end() && this.sysUnit() !== null },
       ...[0, 1, 2].map(i => ({ id: `card${i}`, x: l + i * cs, y: b - CH, w: cw, h: CH, on: () => this.onCard(i), show: () => !end() && !!this.world.sim?.player[i] })),
       { id: 'allbtn', x: l + 3 * cs, y: b - CH, w: aw, h: CH, on: () => { this.world.selected = this.world.sim.player.filter(u => u.alive); }, show: () => !end() },
@@ -197,6 +203,23 @@ export class UI extends Phaser.Scene {
     const w = this.world;
     if (c === 'stop') { for (const u of w.live()) w.sim.orderStop(u); this.mode = 'move'; return; }
     this.mode = this.mode === c ? 'move' : c;
+  }
+  // behavior sheet for the squad, opened on the selected mech; the game pauses while it is up
+  openBeh() {
+    const w = this.world, mechs = w.sim.player.filter(u => u.alive && u.beh);
+    if (!mechs.length) return;
+    // set the flag directly: setPaused would drop routes being planned in plan mode
+    const was = w.paused; w.paused = true;
+    openBehavior({
+      mechs: mechs.map(u => ({ name: u.name, cls: u.cls, beh: { ...u.beh! }, weapons: u.weapons })),
+      index: Math.max(0, mechs.indexOf(w.live()[0])),
+      onChange: (i, b) => {
+        const u = mechs[i]; u.beh = b; u.repath = 0; u.mv = '';
+        // remembered for the next mission too
+        const r = campaign().roster[u.roster]; if (r) { r.beh = { ...b }; saveCampaign(); }
+      },
+      onClose: () => { w.paused = was; },
+    });
   }
   toHangar() { saveStore.clear(); this.world.scene.stop(); this.scene.stop(); this.scene.start('hangar'); }
   restart() { saveStore.clear(); this.world.scene.restart(); this.scene.restart(); }
@@ -448,6 +471,23 @@ export class UI extends Phaser.Scene {
         const AB2 = u.ability ? ABILITY[u.ability] : null;
         T.sysF.setVisible(true).setPosition(px + 10, py + ph - 18).setText(`Armor ${Math.round(cur)}/${mx}${tgt ? `   ·   Target: ${tgt.name}` : ''}${AB2 ? `   ·   ${AB2.name} ${this.world.sim.canUse(u) ? 'ready' : u.abT > 0 ? Math.ceil(u.abT) + 's' : ''}` : ''}`);
       }
+    }
+    // behavior chip: gear and the selected mech's profile name, right of the strip (or alone when several are selected)
+    {
+      const q = this.btn('beh'), sb = this.btn('sys'), sel = w.live().filter(u => u.beh), Tb = T.behT;
+      if (q.show() && sel.length) {
+        const names = new Set(sel.map(u => presetName(u.beh!))), h = 34;
+        Tb.setText(names.size > 1 ? 'Mixed' : [...names][0]);
+        const bw = 34 + Tb.width + 12;
+        if (sb.w > 0) { q.x = sb.x + sb.w + 6; q.y = sb.y + sb.h - h; } else { q.x = 14 + SAFE.l; q.y = this.stackTop - 8 - h; sysH = Math.max(sysH, h + 8); }
+        q.w = bw; q.h = h;
+        panel(q.x, q.y, q.w, q.h, 0.88);
+        const gx = q.x + 17, gy = q.y + h / 2;
+        g.fillStyle(0x9fd8ff); g.fillCircle(gx, gy, 6.5);
+        for (let k = 0; k < 8; k++) { const a = k * Math.PI / 4; g.fillRect(gx + Math.cos(a) * 7 - 2, gy + Math.sin(a) * 7 - 2, 4, 4); }
+        g.fillStyle(0x0f1215); g.fillCircle(gx, gy, 2.8);
+        Tb.setVisible(true).setPosition(q.x + 30, gy);
+      } else { q.w = 0; Tb.setVisible(false); }
     }
     // hint
     this.hintT -= dms / 1000;
