@@ -11,6 +11,8 @@ export type Team = 'player' | 'enemy';
 export type Kind = 'mech' | 'turret' | 'tank';
 export type WKind = 'ballistic' | 'energy' | 'missile';
 export type Order = 'idle' | 'move' | 'attack' | 'attackmove';
+// one planned order: walk somewhere, attack an enemy, or use the mech's ability at a point
+export type Step = { k: 'move'; x: number; y: number; atk?: boolean } | { k: 'attack'; t: Unit } | { k: 'ability'; x: number; y: number };
 
 // one signature ability per chassis, on its own cooldown
 export type Ability = 'jump' | 'smoke' | 'overcharge';
@@ -36,8 +38,8 @@ export interface Unit {
   parts: Record<Loc, Part> | null; heat: number; sink: number; shutdown: number; cls: string;
   patrol: { x: number; y: number }[]; patrolI: number; retreatT: number; retreated: boolean;
   wps?: { x: number; y: number }[];
-  // plan mode: an enemy to attack once the current route is walked
-  then?: Unit | null;
+  // plan mode: orders that run one after another once the current one is done
+  queue?: Step[];
   roster: number; group: string; ability: Ability | null; abT: number; over: number; jump: { sx: number; sy: number; tx: number; ty: number; t: number; dur: number } | null;
   // player mechs: their behavior profile and what it has them doing (auto = the current attack was picked by the mech itself)
   beh: Behavior | null; auto: boolean; holdT: number; fellBack: boolean; mv: '' | 'close' | 'spot';
@@ -161,7 +163,7 @@ export class Sim {
     let path: { x: number; y: number }[] = [], cx = u.x, cy = u.y;
     for (const p of pts) { const seg = findPath(this.map, cx, cy, p.x, p.y); if (seg.length) { path = path.concat(seg); const l = seg[seg.length - 1]; cx = l.x; cy = l.y; } }
     u.path = path; u.order = path.length ? 'move' : 'idle'; u.target = null; u.fire = null; u.pace = 0; u.auto = false; u.mv = '';
-    u.dest = path.length ? path[path.length - 1] : null; u.wps = []; u.then = null;
+    u.dest = path.length ? path[path.length - 1] : null; u.wps = [];
   }
   // plan mode: extend the current route to a new point; the old end becomes a waypoint
   appendMove(u: Unit, x: number, y: number, attack = false) {
@@ -170,9 +172,29 @@ export class Sim {
     (u.wps ??= []).push(u.dest); u.path = u.path.concat(seg); u.dest = seg[seg.length - 1];
     if (attack) u.order = 'attackmove';
   }
-  // plan mode: walk the route first, then attack t; with no route, attack now
-  queueAttack(u: Unit, t: Unit) { if (u.path.length && (u.order === 'move' || u.order === 'attackmove')) u.then = t; else this.orderAttack(u, t); }
-  orderAttack(u: Unit, t: Unit) { u.then = null; u.pace = 0; u.order = 'attack'; u.target = t; u.fire = null; u.repath = 0; u.dest = null; u.auto = false; u.mv = ''; }
+  // ---- plan mode: a queue of orders per mech ----
+  // still carrying out its current order (walking a route, mid-jump, or attacking something alive)
+  busy(u: Unit) { return !!u.jump || u.path.length > 0 || (u.order === 'attack' && (!!u.target?.alive || !!u.fire)); }
+  // add a step: a walk straight after a walk extends the route (the old end becomes a waypoint); anything else waits its turn
+  plan(u: Unit, s: Step) {
+    const q = (u.queue ??= []);
+    if (s.k === 'move' && !q.length && !u.jump && u.path.length && (u.order === 'move' || u.order === 'attackmove')) { this.appendMove(u, s.x, s.y, s.atk); return; }
+    if (!q.length && !this.busy(u) && this.runStep(u, s)) return;
+    q.push(s);
+  }
+  // start a step; false if it has to wait (its ability is still recharging)
+  runStep(u: Unit, s: Step) {
+    if (s.k === 'move') { if (s.atk) this.orderAttackMove(u, s.x, s.y); else this.orderMove(u, s.x, s.y); return true; }
+    if (s.k === 'attack') { if (s.t.alive) this.orderAttack(u, s.t); return true; }
+    if (!this.canUse(u)) return false;
+    this.useAbility(u, s.x, s.y); return true;
+  }
+  nextStep(u: Unit) {
+    const q = u.queue; if (!q?.length) return;
+    while (q.length && q[0].k === 'attack' && !(q[0] as { t: Unit }).t.alive) q.shift();
+    if (q.length && this.runStep(u, q[0])) q.shift();
+  }
+  orderAttack(u: Unit, t: Unit) { u.pace = 0; u.order = 'attack'; u.target = t; u.fire = null; u.repath = 0; u.dest = null; u.auto = false; u.mv = ''; }
   // force fire: shoot a building or a patch of ground until told otherwise
   orderFire(u: Unit, x: number, y: number) {
     const b = this.buildingAt(Math.floor(x), Math.floor(y));
@@ -220,7 +242,7 @@ export class Sim {
     return true;
   }
   // a player's Stop also keeps the mech from picking a fight on its own for a few seconds
-  orderStop(u: Unit) { u.then = null; u.order = 'idle'; u.path = []; u.target = null; u.fire = null; u.dest = null; u.auto = false; u.mv = ''; if (u.beh) u.holdT = 4; }
+  orderStop(u: Unit) { u.queue = []; u.order = 'idle'; u.path = []; u.target = null; u.fire = null; u.dest = null; u.auto = false; u.mv = ''; if (u.beh) u.holdT = 4; }
 
   // ---- tick ----
   step() {
@@ -261,6 +283,7 @@ export class Sim {
     }
     if (u.target && !u.target.alive) { u.target = null; u.mv = ''; if (u.order === 'attack' && !u.fire) u.order = 'idle'; }
     if (u.fire?.b && !u.fire.b.alive) { u.fire = null; if (u.order === 'attack') u.order = 'idle'; }
+    if (u.queue?.length && !this.busy(u)) this.nextStep(u);
     if (u.beh && u.team === 'player') this.playerAI(u, foes);
     const spot = u.fire;
     // pick what to shoot: ordered target first, else nearest foe in range
@@ -284,7 +307,7 @@ export class Sim {
       const hold = u.order === 'attackmove' && aim && this.dist(u, aim) <= (u.beh ? this.standoff(u) : u.engage);
       u.moving = false;
       if (!hold && u.path.length) this.walk(u);
-      else if (!u.path.length && (u.order === 'move' || u.order === 'attackmove')) { u.order = 'idle'; u.dest = null; if (u.then?.alive) this.orderAttack(u, u.then); u.then = null; }
+      else if (!u.path.length && (u.order === 'move' || u.order === 'attackmove')) { u.order = 'idle'; u.dest = null; }
     }
     // torso aim, limited to its twist arc around the legs
     let want = u.face;
@@ -688,7 +711,7 @@ export class Sim {
     const ref = (u: Unit | null) => u ? u.id : null;
     return JSON.stringify({
       v: 1, time: this.time, nid: this.nid, tick: this.tick, salvage: this.salvage, reinforced: this.reinforced,
-      units: this.units.map(u => ({ ...u, target: ref(u.target), aim: ref(u.aim), then: ref(u.then ?? null), fire: u.fire ? { x: u.fire.x, y: u.fire.y, b: u.fire.b ? this.map.buildings.indexOf(u.fire.b) : -1 } : null })),
+      units: this.units.map(u => ({ ...u, target: ref(u.target), aim: ref(u.aim), queue: (u.queue ?? []).map(s => s.k === 'attack' ? { k: 'attack', t: s.t.id } : s), fire: u.fire ? { x: u.fire.x, y: u.fire.y, b: u.fire.b ? this.map.buildings.indexOf(u.fire.b) : -1 } : null })),
       blds: this.map.buildings.map(b => [b.hp, b.alive ? 1 : 0]),
       explored: Array.from(this.explored.reduce<number[]>((a, v, i) => (v && a.push(i), a), [])),
       smokes: this.smokes, crates: this.crates, objectives: this.objectives.map(o => [o.prog, o.done ? 1 : 0, o.active ? 1 : 0]),
@@ -705,7 +728,7 @@ export class Sim {
     this.units = d.units;
     const byId = new Map(this.units.map(u => [u.id, u]));
     for (const u of this.units as (Unit & { target: unknown; aim: unknown })[]) {
-      u.target = byId.get(u.target as unknown as number) ?? null; u.aim = byId.get(u.aim as unknown as number) ?? null; u.then = byId.get(u.then as unknown as number) ?? null;
+      u.target = byId.get(u.target as unknown as number) ?? null; u.aim = byId.get(u.aim as unknown as number) ?? null; u.queue = ((u.queue ?? []) as unknown as ({ k: string; t?: number })[]).map(s => s.k === 'attack' ? { k: 'attack', t: byId.get(s.t as number) } : s).filter(s => s.k !== 'attack' || s.t) as Step[];
       const f = u.fire as unknown as { x: number; y: number; b: number } | null;
       u.fire = f ? { x: f.x, y: f.y, b: f.b >= 0 ? this.map.buildings[f.b] : null } : null;
     }
