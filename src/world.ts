@@ -1,13 +1,24 @@
 import Phaser from 'phaser';
 import { makeArt, buildingKey, siteKey, wallKey, SPR_CX, SPR_CY, SPR } from './art';
 import { toScreen, toWorld, dirIndex, lerpAng, TW, TH, MAP_PX_W, MAP_PX_H } from './iso';
-import { makeMap, type Building, type Prop } from './map';
-import { Sim, DT, Unit, ABILITY } from './sim';
+import { MISSIONS, type MissionId, type Building, type Prop } from './map';
+import { Sim, DT, Unit, ABILITY, REAR_ARC } from './sim';
 import type { UI } from './ui';
-import { campaign, finishMission } from './campaign';
+import { campaign, finishMission, maxArmor, type RosterMech } from './campaign';
 import { LOCS, type Loc } from './sim';
 
 const SAVE_KEY = 'mech-proto-mission-v1';
+// which mission the squad is on (set by the hangar when it deploys; a resumed mission reads it back)
+const MISSION_KEY = 'mech-proto-mission-id';
+export const missionStore = {
+  get(): MissionId { try { const v = localStorage.getItem(MISSION_KEY); return v && v in MISSIONS ? v as MissionId : 'dustline'; } catch { return 'dustline'; } },
+  set(v: MissionId) { try { localStorage.setItem(MISSION_KEY, v); } catch { /* storage blocked */ } },
+};
+// the sandbox fields the hangar's mechs and loadouts at full armor, and nothing that happens there comes home
+function squadFor(id: MissionId): RosterMech[] {
+  const r = campaign().roster;
+  return id === 'sandbox' ? r.map(m => ({ ...m, armor: { ...maxArmor(m) } })) : r;
+}
 export const saveStore = {
   get() { try { return localStorage.getItem(SAVE_KEY); } catch { return null; } },
   set(v: string) { try { localStorage.setItem(SAVE_KEY, v); } catch { /* storage blocked: no resume */ } },
@@ -36,7 +47,7 @@ interface View { u: Unit; shadow: Phaser.GameObjects.Image; low: Phaser.GameObje
 type Gesture = 'none' | 'pending' | 'pan' | 'pinch' | 'path' | 'aim';
 
 export class World extends Phaser.Scene {
-  sim!: Sim; views: View[] = []; blds: Bld[] = []; props: PropV[] = []; projViews = new Map<number, Phaser.GameObjects.Image>();
+  sim!: Sim; mission: MissionId = 'dustline'; rearT = new Map<number, number>(); views: View[] = []; blds: Bld[] = []; props: PropV[] = []; projViews = new Map<number, Phaser.GameObjects.Image>();
   crateViews = new Map<number, Phaser.GameObjects.Image>();
   smokeViews: { sm: Sim['smokes'][number]; imgs: Phaser.GameObjects.Image[]; gone: boolean }[] = [];
   ground!: Phaser.GameObjects.Graphics; fog!: Phaser.GameObjects.Graphics; fogRT!: Phaser.GameObjects.RenderTexture; fogV = -1; rocks: { img: Phaser.GameObjects.Image; x: number; y: number }[] = []; top!: Phaser.GameObjects.Graphics; fx!: Phaser.GameObjects.Graphics;
@@ -52,11 +63,13 @@ export class World extends Phaser.Scene {
 
   create() {
     makeArt(this);
-    let map = makeMap();
-    this.sim = new Sim(map, campaign().roster); this.paid = false;
+    this.mission = missionStore.get();
+    const make = MISSIONS[this.mission];
+    let map = make();
+    this.sim = new Sim(map, squadFor(this.mission)); this.paid = false;
     // pick up an interrupted mission where it left off, paused
     const saved = saveStore.get(); let resumed = false;
-    if (saved) { try { resumed = this.sim.load(saved); } catch { resumed = false; } if (!resumed) { saveStore.clear(); this.sim = new Sim(makeMap(), campaign().roster); } }
+    if (saved) { try { resumed = this.sim.load(saved); } catch { resumed = false; } if (!resumed) { saveStore.clear(); this.sim = new Sim(make(), squadFor(this.mission)); } }
     const sim = this.sim; map = sim.map; this.saveT = 5;
     this.views = []; this.projViews.clear(); this.smokeViews = []; this.crateViews.clear(); this.beams = []; this.markers = []; this.acc = 0;
     this.paused = resumed; this.speed = 1; this.resumed = resumed;
@@ -252,9 +265,26 @@ export class World extends Phaser.Scene {
       return;
     }
     const w = this.pickWorld(sx, sy);
+    if (mode === 'move' && this.patrolTap(sx, sy)) return;
     if (mode === 'attackmove') { this.command('attackmove', w); return; }
     this.groupMove(w.x, w.y);
     this.mark(w.x, w.y, 0x8fe388);
+  }
+  // a tap (or move order) on a waypoint of a selected mech's own route turns that route into a patrol loop:
+  // from the tapped point through the rest of the route and back again, until it gets another order
+  patrolTap(sx: number, sy: number) {
+    const sel = this.live(), wp = this.toWorldPx(sx, sy), r = 26 / this.zoom;
+    let hit = -1, hn = 0, bd = r;
+    for (const m of sel) this.sim.routePts(m).forEach((p, i, a) => { const q = toScreen(p.x, p.y), d = Math.hypot(q.x - wp.x, q.y - wp.y); if (d < bd) { bd = d; hit = i; hn = a.length; } });
+    if (hit < 0) return false;
+    // the squad's routes run side by side, so the same point on each mech's route counts as tapped
+    let n = 0;
+    for (const m of sel) if (this.sim.routePts(m).length === hn && this.sim.loopFrom(m, hit)) { n++; if (this.paused) this.planned.add(m); }
+    if (!n) return false;
+    const L = sel.find(m => m.loop)!.loop!;
+    for (const p of L) this.mark(p.x, p.y, 0x8fe388);
+    this.ui.toast(`Patrol: ${L.length === 2 ? 'back and forth between 2 points' : `looping ${L.length} points`}`);
+    return true;
   }
   command(kind: 'attackmove' | 'stop' | 'move' | 'fire', w: { x: number; y: number }) {
     const sel = this.live(); if (!sel.length) return;
@@ -347,6 +377,7 @@ export class World extends Phaser.Scene {
   // first frame after the mission ends: pay out and carry the squad's damage back to the hangar
   settle(force?: 'retreat') {
     if (this.paid || (!this.sim.result && !force)) return; this.paid = true;
+    if (this.mission === 'sandbox') return;
     const armor: Record<Loc, number>[] = [];
     for (const u of this.sim.player) if (u.roster >= 0 && u.parts) armor[u.roster] = Object.fromEntries(LOCS.map(l => [l, u.alive ? u.parts![l].hp : 0])) as Record<Loc, number>;
     finishMission(force ?? this.sim.result!, this.sim.salvage, armor);
@@ -421,6 +452,10 @@ export class World extends Phaser.Scene {
         const s = toScreen(ev.x, ev.y); this.flash(s.x, s.y, 0xffb050, 2.5); this.puffs(s.x, s.y, 6, 0x8a8174); this.mark(ev.x, ev.y, 0xff5a36);
       } else if (ev.e === 'obj') {
         this.ui.toast(ev.o.done ? (ev.o.kind === 'extract' ? 'Extraction complete' : `Done: ${ev.o.name}`) : 'Extraction is open. Get the squad to the pad.');
+      } else if (ev.e === 'rear') {
+        // a hit from behind: a short call-out over the target (at most a couple a second per unit)
+        const now = this.time.now;
+        if ((this.rearT.get(ev.u.id) ?? 0) < now) { this.rearT.set(ev.u.id, now + 600); const s = toScreen(ev.u.x, ev.u.y); this.floatText(s.x, s.y - 96, 'REAR HIT', '#ffb050', 14, 900); }
       } else if (ev.e === 'fallback') {
         this.ui.toast(`${ev.u.name} is falling back`);
       } else if (ev.e === 'land') {
@@ -596,6 +631,29 @@ export class World extends Phaser.Scene {
       }
       for (const wq of u.path.length ? u.wps ?? [] : []) { const q = toScreen(wq.x, wq.y); gg.lineStyle(2, u.order === 'attackmove' ? 0xff7a4a : 0x8fe388, 0.8); gg.strokeEllipse(q.x, q.y, 14, 7); gg.fillStyle(u.order === 'attackmove' ? 0xff7a4a : 0x8fe388, 0.9); gg.fillEllipse(q.x, q.y, 6, 3); }
       if (u.dest) { const q = toScreen(u.dest.x, u.dest.y); gg.lineStyle(2, u.order === 'attackmove' ? 0xff7a4a : 0x8fe388); gg.strokeEllipse(q.x, q.y, 22, 11); }
+      // patrol: a dashed leg from the end of the lap back to where the loop starts, and turning arrows on each loop point
+      if (u.loop?.length && u.dest) {
+        const c = u.order === 'attackmove' ? 0xff7a4a : 0x8fe388, p0 = toScreen(u.dest.x, u.dest.y), p1 = toScreen(u.loop[0].x, u.loop[0].y);
+        gg.lineStyle(2, c, 0.7); for (let k = 0; k < 20; k += 2) gg.lineBetween(p0.x + (p1.x - p0.x) * k / 20, p0.y + (p1.y - p0.y) * k / 20, p0.x + (p1.x - p0.x) * (k + 1) / 20, p0.y + (p1.y - p0.y) * (k + 1) / 20);
+        const spin = this.time.now / 600;
+        for (const lp of u.loop) {
+          const q = toScreen(lp.x, lp.y); gg.lineStyle(2, c, 0.95); gg.beginPath();
+          for (let k = 0; k <= 10; k++) { const a = spin + k / 10 * Math.PI * 1.5, x = q.x + Math.cos(a) * 15, y = q.y + Math.sin(a) * 7.5; if (k) gg.lineTo(x, y); else gg.moveTo(x, y); }
+          gg.strokePath();
+          const a = spin + Math.PI * 1.5, hx = q.x + Math.cos(a) * 15, hy = q.y + Math.sin(a) * 7.5, ta = a + Math.PI / 2;
+          gg.fillStyle(c, 0.95); gg.fillTriangle(hx + Math.cos(ta) * 5, hy + Math.sin(ta) * 2.5, hx + Math.cos(ta + 2.3) * 4, hy + Math.sin(ta + 2.3) * 2, hx + Math.cos(ta - 2.3) * 4, hy + Math.sin(ta - 2.3) * 2);
+        }
+      }
+    }
+    // enemy mechs' rear arcs (hits from there do extra damage): an outline behind each one in view, shown in Plan and in the sandbox
+    if (this.paused || this.mission === 'sandbox') for (const e of this.sim.enemies) {
+      if (!e.alive || e.kind !== 'mech' || !this.seen(e)) continue;
+      const ex = e.px + (e.x - e.px) * a, ey = e.py + (e.y - e.py) * a, back = e.torso + Math.PI, half = Math.PI - REAR_ARC, R = 1.6;
+      const pt = (ang: number, r: number) => toScreen(ex + Math.cos(ang) * r, ey + Math.sin(ang) * r);
+      gg.lineStyle(2, 0xffb050, 0.85); gg.beginPath();
+      for (let k = 0; k <= 12; k++) { const q = pt(back - half + 2 * half * k / 12, R); if (k) gg.lineTo(q.x, q.y); else gg.moveTo(q.x, q.y); }
+      gg.strokePath();
+      for (const sd of [-1, 1]) { const q0 = pt(back + sd * half, 0.6), q1 = pt(back + sd * half, R); gg.lineStyle(1.5, 0xffb050, 0.6); gg.lineBetween(q0.x, q0.y, q1.x, q1.y); }
     }
     // Plan mode queues: dashed legs from where each order ends to the next step. Walks get a green ring, abilities a blue
     // one (jump jets show the landing spot), attacks a spinning red reticle on the ground under the enemy.
@@ -649,7 +707,7 @@ export class World extends Phaser.Scene {
     this.smokeViews = this.smokeViews.filter(sv => !sv.gone);
     // hold and extraction zones: a ring that fills as the timer runs
     for (const o of this.sim.objectives) {
-      if (o.done || !o.active || o.kind === 'destroy') continue;
+      if (o.done || !o.active || o.kind === 'destroy' || o.kind === 'kill') continue;
       const c = toScreen(o.x, o.y), col = o.kind === 'extract' ? 0x8fe388 : 0x7fdcff, rx = o.r * 45.25, ry = o.r * 22.63;
       gg.lineStyle(2, col, 0.35 + 0.25 * Math.sin(this.time.now / 300)); gg.strokeEllipse(c.x, c.y, rx * 2, ry * 2);
       if (o.prog > 0) {
