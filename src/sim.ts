@@ -23,7 +23,8 @@ export const ABILITY = {
 } as const;
 export type Loc = 'la' | 'ra' | 't' | 'll' | 'rl';
 export const LOCS: Loc[] = ['la', 'ra', 't', 'll', 'rl'];
-export interface Weapon { short?: string; name: string; kind: WKind; range: number; cd: number; t: number; dmg: number; shots: number; heat: number; loc: Loc; off: boolean }
+// arc: radians either side of where the legs point that the weapon can be brought to bear (Math.PI = all round)
+export interface Weapon { short?: string; name: string; kind: WKind; range: number; arc: number; cd: number; t: number; dmg: number; shots: number; heat: number; loc: Loc; off: boolean }
 export interface Part { hp: number; max: number }
 export interface Unit {
   id: number; kind: Kind; team: Team; name: string;
@@ -44,7 +45,7 @@ export interface Unit {
   queue?: Step[];
   roster: number; group: string; ability: Ability | null; abT: number; over: number; jump: { sx: number; sy: number; tx: number; ty: number; t: number; dur: number } | null;
   // player mechs: their behavior profile and what it has them doing (auto = the current attack was picked by the mech itself)
-  beh: Behavior | null; auto: boolean; holdT: number; fellBack: boolean; mv: '' | 'close' | 'spot'; kt?: number; watch?: number | null; // watch: the bearing it keeps its guns on while walking // kt: when it last planned a back-off
+  beh: Behavior | null; auto: boolean; holdT: number; fellBack: boolean; mv: '' | 'close' | 'spot'; kt?: number; watch?: number | null; wArc?: number; // watch: the bearing it keeps its guns on while walking // kt: when it last planned a back-off
   // facing point: where the torso keeps turning. Set when the unit engages an enemy (fires at it or is ordered to attack it), follows
   // that enemy while it is in sight, freezes where it was last seen, and is let go once the unit is FACE_RELEASE tiles from it.
   fp?: { x: number; y: number } | null; fpId?: number;
@@ -83,11 +84,15 @@ export interface Objective extends Site { done: boolean; prog: number; active: b
 export interface Threat { u: Unit; x: number; y: number; reach: number; now: boolean }
 export interface Crate { id: number; x: number; y: number; v: number }
 
-const W = (name: string, kind: WKind, range: number, cd: number, dmg: number, shots = 1, heat = 0, loc: Loc = 't'): Weapon =>
-  ({ name, kind, range, cd, t: Math.random() * cd * 0.5, dmg, shots, heat, loc, off: false });
-const AC = (loc: Loc) => W('Autocannon', 'ballistic', 7, 0.7, 7, 1, 3, loc);
-const LAS = (loc: Loc) => W('Laser', 'energy', 6, 2.2, 15, 1, 12, loc);
-const SRM = (n = 4) => W('Missile rack', 'missile', 9, 4.5, 6, n, 8, 't');
+const W = (name: string, kind: WKind, range: number, cd: number, dmg: number, shots = 1, heat = 0, loc: Loc = 't', arc = Math.PI): Weapon =>
+  ({ name, kind, range, arc, cd, t: Math.random() * cd * 0.5, dmg, shots, heat, loc, off: false });
+// a weapon from the catalog, firing arc and all
+const IW = (id: string, loc: Loc): Weapon => { const I = ITEMS[id]; return { ...W(I.name, I.kind, I.range, I.cd, I.dmg, I.shots, I.heat, loc, I.arc * Math.PI / 180), short: I.short }; };
+const AC = (loc: Loc) => IW('ac', loc);
+const LAS = (loc: Loc) => IW('las', loc);
+const SRM = (n = 4) => IW(n > 4 ? 'srm6' : 'srm4', 't');
+// a mech's torso twists as far as its widest working weapon can swing
+export const twist = (ws: Weapon[]) => { const a = ws.filter(w => !w.off).map(w => w.arc); return a.length ? Math.min(Math.PI, Math.max(...a)) : 1.9; };
 
 // chassis: armor per location (left arm, right arm, torso, left leg, right leg), mobility, heat sinks and weapons
 export const CHASSIS = {
@@ -125,11 +130,10 @@ export class Sim {
       u.roster = i; u.beh = normBeh({ ...(r.beh ?? defaultBehavior(r.chassis)) });
       u.weapons = HARDPOINTS[r.chassis].slots.flatMap((sl, k) => {
         const id = r.loadout[k]; if (!id) return [];
-        const I = ITEMS[id];
-        return [{ ...W(I.name, I.kind, I.range, I.cd, I.dmg, I.shots, I.heat, sl.loc), short: I.short }];
+        return [IW(id, sl.loc)];
       });
       for (const l of LOCS) { u.parts![l].hp = Math.max(0, Math.min(u.parts![l].max, r.armor[l])); if (u.parts![l].hp <= 0) for (const w of u.weapons) if (w.loc === l) w.off = true; }
-      u.hp = LOCS.reduce((a, l) => a + u.parts![l].hp, 0);
+      u.hp = LOCS.reduce((a, l) => a + u.parts![l].hp, 0); u.arc = twist(u.weapons);
       u.maxRange = Math.max(1, ...u.weapons.map(w => w.range)); u.engage = Math.min(...u.weapons.map(w => w.range), 99) * 0.9;
       if (!u.weapons.length) u.engage = 1;
     });
@@ -166,8 +170,8 @@ export class Sim {
     const c = CHASSIS[name];
     const parts = Object.fromEntries(LOCS.map(l => [l, { hp: c.parts[l], max: c.parts[l] }])) as Record<Loc, Part>;
     const hp = LOCS.reduce((a, l) => a + c.parts[l], 0);
-    const u = this.add('mech', team, name, x, y, { hp, speed: c.speed, turn: c.turn, torsoTurn: c.turn * 1.5, arc: 1.9, radius: 0.45, weapons: c.weapons(), sink: c.sink, cls: c.cls });
-    u.parts = parts; u.ability = c.ability as Ability | null;
+    const u = this.add('mech', team, name, x, y, { hp, speed: c.speed, turn: c.turn, torsoTurn: c.turn * 1.5, arc: 1.9, radius: 0.45, weapons: c.weapons() as Weapon[], sink: c.sink, cls: c.cls });
+    u.parts = parts; u.ability = c.ability as Ability | null; u.arc = twist(u.weapons);
     if (team === 'player') u.beh = defaultBehavior(name);
     u.face = team === 'player' ? 0 : Math.PI; u.pface = u.torso = u.ptorso = u.face;
     return u;
@@ -338,6 +342,8 @@ export class Sim {
     const look: { x: number; y: number } | null = spot ?? (aim && (!u.fp || this.dist(u, aim) <= u.maxRange + 0.01) ? aim : u.fp ?? aim);
     // while walking, a mech keeps its guns toward that point; with none it faces where it walks
     u.watch = u.kind === 'mech' && look ? Math.atan2(look.y - u.y, look.x - u.x) : null;
+    // while walking, the legs stay close enough to it that every gun in reach still bears
+    u.wArc = look ? this.needArc(u, look) : u.arc;
     // movement
     if (u.speed > 0) {
       const goal = u.target ?? spot;
@@ -360,7 +366,8 @@ export class Sim {
     if (look) want = Math.atan2(look.y - u.y, look.x - u.x);
     // standing still (no move order in progress) with its facing point outside the torso twist: turn the legs to face it.
     // While walking, the legs follow the path as far as the twist allows, so a mech can back away from a fight.
-    if (look && u.speed > 0 && !u.moving && !u.path.length && Math.abs(angDiff(u.face, want)) > u.arc * 0.7) {
+    // It turns far enough that every working weapon in reach of its target has it inside that weapon's own firing arc.
+    if (look && u.speed > 0 && !u.moving && !u.path.length && Math.abs(angDiff(u.face, want)) > this.needArc(u, tgt) * 0.7) {
       const mt = u.turn * DT, dd = angDiff(u.face, want); u.face += Math.max(-mt, Math.min(mt, dd));
     }
     const rel = Math.max(-u.arc, Math.min(u.arc, angDiff(u.face, want)));
@@ -374,7 +381,10 @@ export class Sim {
       if (u.parts && u.heat + w.heat > 100) continue;
       const dist = this.dist(u, tgt);
       if (dist > w.range) continue;
-      if (Math.abs(angDiff(u.torso, Math.atan2(tgt.y - u.y, tgt.x - u.x))) > 0.18) continue;
+      const brg = Math.atan2(tgt.y - u.y, tgt.x - u.x);
+      if (Math.abs(angDiff(u.torso, brg)) > 0.18) continue;
+      // each weapon only swings so far off the legs: big and long-range guns have narrow arcs
+      if (Math.abs(angDiff(u.face, brg)) > w.arc + 0.02) continue;
       // direct fire needs its own line of sight; missiles arc over cover onto anything the team can see
       if (aim && (w.kind === 'missile' ? !this.teamSees(u.team, aim) : !this.los(u.x, u.y, aim.x, aim.y))) continue;
       if (!aim && w.kind !== 'missile' && !this.los(u.x, u.y, tgt.x, tgt.y)) continue;
@@ -384,6 +394,11 @@ export class Sim {
     }
   }
 
+  // the narrowest firing arc among working weapons that can reach t (the unit's widest arc when none can)
+  needArc(u: Unit, t: { x: number; y: number } | null) {
+    const d = t ? this.dist(u, t) : 0, a = u.weapons.filter(w => !w.off && w.range >= d).map(w => w.arc);
+    return a.length ? Math.min(...a) : u.arc;
+  }
   // the unit engages an enemy: its facing point jumps to it and follows it while it is in sight
   engage(u: Unit, e: Unit) { u.fpId = e.id; u.fp = { x: e.x, y: e.y }; }
   // keep the facing point on the engaged enemy while it is in sight; otherwise it stays where that enemy was last seen,
@@ -751,10 +766,11 @@ export class Sim {
       // An enemy to keep the guns on: the legs turn only as far toward the route as the torso twist allows, and the mech
       // sidesteps or backs along the route instead of turning its back. Walking backward is slower (80% flat out).
       // Walking (nearly) straight away from it, either shoulder will do: keep the side the legs are already turned to, so they don't flip-flop.
-      const lim = u.arc * 0.85; let off = angDiff(u.watch, want);
+      const lim = (u.wArc ?? u.arc) * 0.85; let off = angDiff(u.watch, want);
       if (Math.abs(off) > Math.PI - 0.35) { const legs = angDiff(u.watch, u.face); off = Math.abs(legs) > 0.05 ? Math.sign(legs) * Math.PI : off; }
-      const fw = u.watch + Math.max(-lim, Math.min(lim, off));
-      u.face += Math.max(-mx, Math.min(mx, angDiff(u.face, fw)));
+      // turn the legs the way that passes in front (through the watched bearing), never round through the back
+      const turn = Math.max(-lim, Math.min(lim, off)) - angDiff(u.watch, u.face);
+      u.face += Math.max(-mx, Math.min(mx, turn));
       const step = Math.min(d, spd * DT * (1 - 0.2 * Math.abs(angDiff(u.face, want)) / Math.PI));
       u.x += dx / d * step; u.y += dy / d * step; u.stride += step; u.moving = true;
       return;
@@ -905,7 +921,7 @@ export class Sim {
       const spill = n - (before - part.hp);
       if (before > 0 && part.hp === 0) {
         this.events.push({ e: 'limb', u, loc });
-        for (const wp of u.weapons) if (wp.loc === loc) wp.off = true;
+        { for (const wp of u.weapons) if (wp.loc === loc) wp.off = true; u.arc = twist(u.weapons); }
       }
       if (spill > 0 && loc !== 't') u.parts.t.hp = Math.max(0, u.parts.t.hp - spill);
       u.hp = LOCS.reduce((a, l) => a + u.parts![l].hp, 0);
