@@ -45,7 +45,8 @@ export interface Unit {
   queue?: Step[];
   roster: number; group: string; ability: Ability | null; abT: number; over: number; jump: { sx: number; sy: number; tx: number; ty: number; t: number; dur: number } | null;
   // player mechs: their behavior profile and what it has them doing (auto = the current attack was picked by the mech itself)
-  beh: Behavior | null; auto: boolean; holdT: number; fellBack: boolean; mv: '' | 'close' | 'spot'; kt?: number; watch?: number | null; wArc?: number; // watch: the bearing it keeps its guns on while walking // kt: when it last planned a back-off
+  beh: Behavior | null; auto: boolean; holdT: number; fellBack: boolean; mv: '' | 'close' | 'spot'; kt?: number; watch?: number | null; wArc?: number; held?: boolean; // held: paused by the player, keeps its orders but does not walk until resumed
+  // watch: the bearing it keeps its guns on while walking // kt: when it last planned a back-off
   // facing point: where the torso keeps turning. Set when the unit engages an enemy (fires at it or is ordered to attack it), follows
   // that enemy while it is in sight, freezes where it was last seen, and is let go once the unit is FACE_RELEASE tiles from it.
   fp?: { x: number; y: number } | null; fpId?: number;
@@ -188,7 +189,7 @@ export class Sim {
     let path: { x: number; y: number }[] = [], cx = u.x, cy = u.y;
     for (const p of pts) { const seg = findPath(this.map, cx, cy, p.x, p.y); if (seg.length) { path = path.concat(seg); const l = seg[seg.length - 1]; cx = l.x; cy = l.y; } }
     u.path = path; u.order = path.length ? 'move' : 'idle'; u.target = null; u.fire = null; u.pace = 0; u.auto = false; u.mv = '';
-    u.dest = path.length ? path[path.length - 1] : null; u.wps = []; u.loop = null; u.rs = { x: u.x, y: u.y };
+    u.dest = path.length ? path[path.length - 1] : null; u.wps = []; u.loop = null; u.rs = { x: u.x, y: u.y }; u.held = false;
   }
   // the points of its current route: waypoints, then the end
   routePts(u: Unit) { return u.dest && u.path.length && (u.order === 'move' || u.order === 'attackmove') ? [...(u.wps ?? []), u.dest] : []; }
@@ -197,7 +198,7 @@ export class Sim {
   loopFrom(u: Unit, i: number) {
     const pts = this.routePts(u); if (!pts.length || i < 0 || i >= pts.length) return null;
     const loop = i < pts.length - 1 ? pts.slice(i) : [u.rs ?? { x: u.x, y: u.y }, ...pts];
-    u.loop = loop.map(p => ({ x: p.x, y: p.y })); u.queue = [];
+    u.loop = loop.map(p => ({ x: p.x, y: p.y })); u.queue = []; u.held = false;
     return u.loop;
   }
   // one lap: from where it stands through every loop point (each one but the last becomes a waypoint)
@@ -236,12 +237,12 @@ export class Sim {
     while (q.length && q[0].k === 'attack' && !(q[0] as { t: Unit }).t.alive) q.shift();
     if (q.length && this.runStep(u, q[0])) q.shift();
   }
-  orderAttack(u: Unit, t: Unit) { u.loop = null; this.engage(u, t); u.pace = 0; u.order = 'attack'; u.target = t; u.fire = null; u.repath = 0; u.dest = null; u.auto = false; u.mv = ''; }
+  orderAttack(u: Unit, t: Unit) { u.held = false; u.loop = null; this.engage(u, t); u.pace = 0; u.order = 'attack'; u.target = t; u.fire = null; u.repath = 0; u.dest = null; u.auto = false; u.mv = ''; }
   // force fire: shoot a building or a patch of ground until told otherwise
   orderFire(u: Unit, x: number, y: number) {
     const b = this.buildingAt(Math.floor(x), Math.floor(y));
     u.fire = b ? { x: b.x + b.w / 2, y: b.y + b.d / 2, b } : { x, y, b: null };
-    u.order = 'attack'; u.target = null; u.repath = 0; u.dest = null; u.path = []; u.auto = false; u.mv = ''; u.loop = null;
+    u.order = 'attack'; u.target = null; u.repath = 0; u.dest = null; u.path = []; u.auto = false; u.mv = ''; u.loop = null; u.held = false;
   }
   buildingAt(tx: number, ty: number) { return this.map.buildings.find(b => b.alive && tx >= b.x && tx < b.x + b.w && ty >= b.y && ty < b.y + b.d) ?? null; }
   orderAttackMove(u: Unit, x: number, y: number) { this.orderMove(u, x, y); if (u.path.length) u.order = 'attackmove'; }
@@ -284,7 +285,9 @@ export class Sim {
     return true;
   }
   // a player's Stop also keeps the mech from picking a fight on its own for a few seconds
-  orderStop(u: Unit) { u.loop = null; u.queue = []; u.order = 'idle'; u.path = []; u.target = null; u.fire = null; u.dest = null; u.auto = false; u.mv = ''; if (u.beh) u.holdT = 4; }
+  // pause one mech where it stands (keeps its orders) or let it carry on
+  setHeld(u: Unit, on: boolean) { u.held = on; if (on) u.moving = false; }
+  orderStop(u: Unit) { u.held = false; u.loop = null; u.queue = []; u.order = 'idle'; u.path = []; u.target = null; u.fire = null; u.dest = null; u.auto = false; u.mv = ''; if (u.beh) u.holdT = 4; }
 
   // ---- tick ----
   step() {
@@ -325,8 +328,9 @@ export class Sim {
     }
     if (u.target && !u.target.alive) { u.target = null; u.mv = ''; if (u.order === 'attack' && !u.fire) u.order = 'idle'; }
     if (u.fire?.b && !u.fire.b.alive) { u.fire = null; if (u.order === 'attack') u.order = 'idle'; }
-    if (u.queue?.length && !this.busy(u)) this.nextStep(u);
-    if (u.beh && u.team === 'player') this.playerAI(u, foes);
+    // a held mech keeps its route and queued steps but stands still, still shooting what comes into reach, until resumed
+    if (u.queue?.length && !this.busy(u) && !u.held) this.nextStep(u);
+    if (u.beh && u.team === 'player' && !u.held) this.playerAI(u, foes);
     const spot = u.fire;
     const eng = this.updateFacing(u);
     // pick what to shoot: ordered target first, then the enemy it is already engaging while that one is in reach, else nearest in reach
@@ -359,7 +363,7 @@ export class Sim {
       }
       const hold = u.order === 'attackmove' && aim && this.dist(u, aim) <= (u.beh ? this.standoff(u) : u.engage);
       u.moving = false;
-      if (!hold && u.path.length) this.walk(u);
+      if (!hold && !u.held && u.path.length) this.walk(u);
       else if (!u.path.length && (u.order === 'move' || u.order === 'attackmove') && !(u.loop?.length && this.lap(u))) { u.order = 'idle'; u.dest = null; }
     }
     // torso aim, limited to its twist arc around the legs
@@ -369,7 +373,7 @@ export class Sim {
     // standing still (no move order in progress) with its facing point outside the torso twist: turn the legs to face it.
     // While walking, the legs follow the path as far as the twist allows, so a mech can back away from a fight.
     // It turns far enough that every working weapon in reach of its target has it inside that weapon's own firing arc.
-    if (look && u.speed > 0 && !u.moving && !u.path.length && Math.abs(angDiff(u.face, want)) > this.needArc(u, tgt) * 0.7) {
+    if (look && u.speed > 0 && !u.moving && (!u.path.length || u.held) && Math.abs(angDiff(u.face, want)) > this.needArc(u, tgt) * 0.7) {
       const mt = u.turn * DT, dd = angDiff(u.face, want); u.face += Math.max(-mt, Math.min(mt, dd));
     }
     const rel = Math.max(-u.arc, Math.min(u.arc, angDiff(u.face, want)));

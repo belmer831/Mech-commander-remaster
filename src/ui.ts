@@ -12,8 +12,8 @@ import { campaign, saveCampaign } from './campaign';
 const FONT = '"Chakra Petch", system-ui, sans-serif';
 interface Btn { id: string; x: number; y: number; w: number; h: number; on: () => void; show: () => boolean }
 export const SAFE = { l: 0, r: 0, t: 0, b: 0 };
-type Cmd = 'move' | 'attackmove' | 'fire' | 'stop';
-const CMDS: Cmd[] = ['move', 'attackmove', 'fire', 'stop'];
+type Cmd = 'move' | 'attackmove' | 'fire' | 'stop' | 'pause';
+const CMDS: Cmd[] = ['move', 'attackmove', 'fire', 'stop', 'pause'];
 const CH = 60; // squad card height
 // weapon colours, shared with the range rings on the map
 const KC = { ballistic: 0xffd07a, energy: 0x7fdcff, missile: 0xff7ab8 } as const;
@@ -40,10 +40,14 @@ function icon(g: Phaser.GameObjects.Graphics, c: Cmd, x: number, y: number, col:
     g.lineBetween(x - 14, y, x - 5, y); g.lineBetween(x + 5, y, x + 14, y);
     g.lineBetween(x, y - 14, x, y - 5); g.lineBetween(x, y + 5, x, y + 14);
     g.fillCircle(x, y, 2);
+  } else if (c === 'pause') {
+    g.fillRect(x - 8, y - 9, 5, 18); g.fillRect(x + 3, y - 9, 5, 18);
   } else {
     g.fillRoundedRect(x - 8, y - 8, 16, 16, 2);
   }
 }
+// resume: a play triangle (the pause button turns into this while the selected mechs are held)
+function playIcon(g: Phaser.GameObjects.Graphics, x: number, y: number, col: number) { g.fillStyle(col, 1); g.fillTriangle(x - 6, y - 10, x - 6, y + 10, x + 10, y); }
 
 export class UI extends Phaser.Scene {
   g!: Phaser.GameObjects.Graphics;
@@ -203,9 +207,12 @@ export class UI extends Phaser.Scene {
     this.mode = 'ability'; this.abUnit = u; this.aim = null;
     if (!w.selected.includes(u)) w.selected = [u];
   }
+  allHeld() { const sel = this.world.live(); return sel.length > 0 && sel.every(u => u.held); }
   cmd(c: Cmd) {
     const w = this.world;
     if (c === 'stop') { for (const u of w.live()) w.sim.orderStop(u); this.mode = 'move'; return; }
+    // pause / resume the selected mechs: held ones keep their route and orders and wait where they stand
+    if (c === 'pause') { const sel = w.live(); const on = !this.allHeld(); for (const u of sel) w.sim.setHeld(u, on); this.mode = 'move'; if (sel.length) this.toast(on ? `${sel.length > 1 ? 'Squad' : sel[0].name} paused. Tap again to resume.` : `${sel.length > 1 ? 'Squad' : sel[0].name} resumed`); return; }
     this.mode = this.mode === c ? 'move' : c;
   }
   // behavior sheet for the squad, opened on the selected mech; the game pauses while it is up
@@ -352,7 +359,7 @@ export class UI extends Phaser.Scene {
       panel(cb.x, cb.y, cb.w, cb.h, u.alive ? 0.86 : 0.5);
       if (w.selected.includes(u) && u.alive) { g.lineStyle(2, 0x8fe388); g.strokeRoundedRect(cb.x, cb.y, cb.w, cb.h, 8); }
       T[`cn${i}`].setText(u.name).setAlpha(u.alive ? 1 : 0.5);
-      T[`cc${i}`].setText(u.alive ? u.cls : 'Destroyed').setColor(u.alive ? '#9ba5af' : '#ff5a36');
+      T[`cc${i}`].setText(!u.alive ? 'Destroyed' : u.held ? 'Paused' : u.cls).setColor(!u.alive ? '#ff5a36' : u.held ? '#ffc24a' : '#9ba5af');
       if (u.parts) {
         const dx = cb.x + 8, dy = cb.y + 22;
         const box: Record<string, number[]> = { la: [0, 3, 6, 14], t: [7, 0, 10, 18], ra: [18, 3, 6, 14], ll: [6, 19, 5, 16], rl: [13, 19, 5, 16] };
@@ -395,6 +402,14 @@ export class UI extends Phaser.Scene {
     // command bar
     for (const c of CMDS) {
       const b = this.btn(c); if (!b.show()) continue;
+      if (c === 'pause') {
+        // shows Resume (amber, play triangle) while every selected mech is held
+        const res = this.allHeld();
+        g.fillStyle(res ? 0x2a2312 : 0x15181b, 0.88); g.fillRoundedRect(b.x, b.y, b.w, b.h, 10);
+        g.lineStyle(res ? 2 : 1, res ? 0xffc24a : 0x3a424b); g.strokeRoundedRect(b.x, b.y, b.w, b.h, 10);
+        if (res) playIcon(g, b.x + b.w / 2, b.y + b.h / 2, 0xffc24a); else icon(g, c, b.x + b.w / 2, b.y + b.h / 2, 0xc9cfd4);
+        continue;
+      }
       const on = this.mode === c;
       g.fillStyle(on ? 0x2a1b17 : 0x15181b, 0.88); g.fillRoundedRect(b.x, b.y, b.w, b.h, 10);
       g.lineStyle(on ? 2 : 1, on ? (c === 'move' ? 0x8fe388 : 0xff5a36) : 0x3a424b); g.strokeRoundedRect(b.x, b.y, b.w, b.h, 10);
