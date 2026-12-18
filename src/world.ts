@@ -620,6 +620,13 @@ export class World extends Phaser.Scene {
       gg.lineStyle(3, 0x7fdcff, 0.9); gg.strokeEllipse(s.x, s.y, 64, 32);
       gg.lineStyle(2, 0x9fe8ff, 1 - ph); gg.strokeEllipse(s.x, s.y, 64 + ph * 40, 32 + ph * 20);
     }
+    // paused mechs: an amber ring and a small pause mark on the ground beside them
+    for (const u of this.sim.player) {
+      if (!u.alive || !u.held) continue;
+      const s = toScreen(u.px + (u.x - u.px) * a, u.py + (u.y - u.py) * a), k = this.scaleOf(u);
+      gg.lineStyle(2, 0xffc24a, 0.9); gg.strokeEllipse(s.x, s.y, 84 * k, 40 * k);
+      gg.fillStyle(0xffc24a, 0.95); gg.fillRect(s.x + 44 * k, s.y - 8, 4, 14); gg.fillRect(s.x + 51 * k, s.y - 8, 4, 14);
+    }
     for (const u of this.live()) {
       const s = toScreen(u.px + (u.x - u.px) * a, u.py + (u.y - u.py) * a);
       gg.lineStyle(2, 0x8fe388, 0.9); gg.strokeEllipse(s.x, s.y, 72 * this.scaleOf(u), 34 * this.scaleOf(u));
