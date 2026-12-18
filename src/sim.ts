@@ -54,7 +54,7 @@ export interface Unit {
 // how far from a frozen facing point (an enemy no longer in sight) a unit walks before its torso returns to its legs
 export const FACE_RELEASE = 10;
 // hits from behind a mech (more than REAR_ARC radians off where its torso points) do REAR times the damage
-export const REAR = 1.5, REAR_ARC = Math.PI * 2 / 3;
+export const REAR = 1.75, REAR_ARC = Math.PI * 2 / 3;
 export interface Proj {
   id: number; kind: WKind; team: Team;
   x: number; y: number; px: number; py: number; z: number; pz: number;
@@ -117,6 +117,8 @@ export class Sim {
   roster?: RosterMech[];
   // damage the squad has dealt, and how much of it landed from behind (the sandbox shows these)
   dealt = 0; rearDealt = 0;
+  // damage the squad has taken, and each side's shots fired and shots that hit a unit (a missile in a volley counts as one shot)
+  taken = 0; shots = { player: 0, enemy: 0 }; hits = { player: 0, enemy: 0 };
   constructor(public map: GameMap, squad?: RosterMech[]) {
     this.roster = squad;
     this.vis = new Uint8Array(map.w * map.h); this.explored = new Uint8Array(map.w * map.h);
@@ -847,6 +849,7 @@ export class Sim {
       let ex = hit ? t.x : t.x + (Math.random() - 0.5) * 1.6, ey = hit ? t.y : t.y + (Math.random() - 0.5) * 1.6;
       if (!hit && cov) { ex = cov.x + 0.5; ey = cov.y + 0.5; }
       this.events.push({ e: 'beam', x1: u.x, y1: u.y, x2: ex, y2: ey, hit, team: u.team });
+      this.shots[u.team]++; if (hit && unit) this.hits[u.team]++;
       if (hit && unit) { this.hurt(unit, w.dmg, u.x, u.y, u.team); this.struck(unit, u); }
       else this.hitBuilding(ex, ey, w.dmg);
       return;
@@ -873,11 +876,12 @@ export class Sim {
     p.x = p.sx + (p.tx - p.sx) * k; p.y = p.sy + (p.ty - p.sy) * k; p.z = 4 * p.arc * k * (1 - k);
     if (k < 1) return;
     p.done = true;
-    let hit = false;
+    let hit = false, struckUnit = false;
     for (const u of this.units) {
       if (!u.alive || u.team === p.team) continue;
-      if (Math.hypot(u.x - p.x, u.y - p.y) <= p.splash) { this.hurt(u, p.dmg, p.sx, p.sy, p.team); const s = p.src != null ? this.units.find(o => o.id === p.src) : null; if (s) this.struck(u, s); hit = true; if (p.kind !== 'missile') break; }
+      if (Math.hypot(u.x - p.x, u.y - p.y) <= p.splash) { this.hurt(u, p.dmg, p.sx, p.sy, p.team); const s = p.src != null ? this.units.find(o => o.id === p.src) : null; if (s) this.struck(u, s); hit = true; struckUnit = true; if (p.kind !== 'missile') break; }
     }
+    this.shots[p.team]++; if (struckUnit) this.hits[p.team]++;
     if (this.hitBuilding(p.x, p.y, p.dmg)) hit = true;
     this.events.push({ e: 'impact', x: p.x, y: p.y, hit, kind: p.kind });
   }
@@ -904,6 +908,7 @@ export class Sim {
     const rear = this.fromRear(u, sx, sy);
     if (rear) { n *= REAR; this.events.push({ e: 'rear', u, n }); }
     if (from === 'player' && u.team === 'enemy') { this.dealt += n; if (rear) this.rearDealt += n; }
+    if (from === 'enemy' && u.team === 'player') this.taken += Math.min(n, u.hp);
     this.damage(u, n);
   }
   damage(u: Unit, n: number) {
@@ -995,7 +1000,7 @@ export class Sim {
   save() {
     const ref = (u: Unit | null) => u ? u.id : null;
     return JSON.stringify({
-      v: 1, time: this.time, nid: this.nid, tick: this.tick, salvage: this.salvage, reinforced: this.reinforced, dealt: this.dealt, rearDealt: this.rearDealt,
+      v: 1, time: this.time, nid: this.nid, tick: this.tick, salvage: this.salvage, reinforced: this.reinforced, dealt: this.dealt, rearDealt: this.rearDealt, taken: this.taken, shots: this.shots, hits: this.hits,
       units: this.units.map(u => ({ ...u, target: ref(u.target), aim: ref(u.aim), queue: (u.queue ?? []).map(s => s.k === 'attack' ? { k: 'attack', t: s.t.id } : s), fire: u.fire ? { x: u.fire.x, y: u.fire.y, b: u.fire.b ? this.map.buildings.indexOf(u.fire.b) : -1 } : null })),
       blds: this.map.buildings.map(b => [b.hp, b.alive ? 1 : 0]),
       explored: Array.from(this.explored.reduce<number[]>((a, v, i) => (v && a.push(i), a), [])),
@@ -1005,7 +1010,7 @@ export class Sim {
   load(json: string) {
     const d = JSON.parse(json);
     if (d.v !== 1 || d.units.length < 3 || d.blds.length !== this.map.buildings.length || d.objectives.length !== this.objectives.length) return false;
-    Object.assign(this, { time: d.time, nid: d.nid, tick: d.tick, salvage: d.salvage, reinforced: d.reinforced, smokes: d.smokes, crates: d.crates, dealt: d.dealt ?? 0, rearDealt: d.rearDealt ?? 0 });
+    Object.assign(this, { time: d.time, nid: d.nid, tick: d.tick, salvage: d.salvage, reinforced: d.reinforced, smokes: d.smokes, crates: d.crates, dealt: d.dealt ?? 0, rearDealt: d.rearDealt ?? 0, taken: d.taken ?? 0, shots: d.shots ?? { player: 0, enemy: 0 }, hits: d.hits ?? { player: 0, enemy: 0 } });
     d.blds.forEach(([hp, alive]: number[], i: number) => {
       const b = this.map.buildings[i]; b.hp = hp; b.alive = !!alive;
       if (!alive) for (let yy = b.y; yy < b.y + b.d; yy++) for (let xx = b.x; xx < b.x + b.w; xx++) { this.map.blocked[yy * this.map.w + xx] = 0; this.map.height[yy * this.map.w + xx] = 0; }

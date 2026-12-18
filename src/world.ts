@@ -4,6 +4,7 @@ import { toScreen, toWorld, dirIndex, lerpAng, TW, TH, MAP_PX_W, MAP_PX_H } from
 import { MISSIONS, type MissionId, type Building, type Prop } from './map';
 import { Sim, DT, Unit, ABILITY, REAR_ARC } from './sim';
 import type { UI } from './ui';
+import { recordRun } from './sandboxReport';
 import { campaign, finishMission, maxArmor, type RosterMech } from './campaign';
 import { LOCS, type Loc } from './sim';
 
@@ -377,7 +378,7 @@ export class World extends Phaser.Scene {
   // first frame after the mission ends: pay out and carry the squad's damage back to the hangar
   settle(force?: 'retreat') {
     if (this.paid || (!this.sim.result && !force)) return; this.paid = true;
-    if (this.mission === 'sandbox') return;
+    if (this.mission === 'sandbox') { if (!force) recordRun(this.sim); return; }
     const armor: Record<Loc, number>[] = [];
     for (const u of this.sim.player) if (u.roster >= 0 && u.parts) armor[u.roster] = Object.fromEntries(LOCS.map(l => [l, u.alive ? u.parts![l].hp : 0])) as Record<Loc, number>;
     finishMission(force ?? this.sim.result!, this.sim.salvage, armor);

@@ -1,0 +1,85 @@
+// Sandbox score sheet: shown when a flank drill ends. Totals for this run, plus one small bar chart per measure
+// across the recent runs (oldest left, this run highlighted), so Brent can see whether a plan is getting better.
+import type { Sim } from './sim';
+
+export interface Run { n: number; win: boolean; time: number; dealt: number; rear: number; taken: number; ps: number; ph: number; es: number; eh: number }
+const KEY = 'mech-sandbox-runs', KEEP = 12;
+
+export function loadRuns(): Run[] { try { const v = JSON.parse(localStorage.getItem(KEY) ?? '[]'); return Array.isArray(v) ? v : []; } catch { return []; } }
+export function recordRun(s: Sim) {
+  const runs = loadRuns(), n = (runs[runs.length - 1]?.n ?? 0) + 1;
+  runs.push({ n, win: s.result === 'win', time: s.time, dealt: s.dealt, rear: s.rearDealt, taken: s.taken, ps: s.shots.player, ph: s.hits.player, es: s.shots.enemy, eh: s.hits.enemy });
+  try { localStorage.setItem(KEY, JSON.stringify(runs.slice(-KEEP))); } catch { /* storage blocked: this run only */ }
+}
+
+const pct = (a: number, b: number) => (b ? (a / b) * 100 : 0);
+const clock = (t: number) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
+const ratio = (r: Run) => (r.taken ? r.dealt / r.taken : r.dealt);
+// the measures charted, each with how to read it (higher or lower is better) and how to print a value
+const MEASURES: { name: string; hint: string; v: (r: Run) => number; f: (v: number) => string; cap?: number }[] = [
+  { name: 'Damage dealt per damage taken', hint: 'higher is better', v: ratio, f: v => `${v.toFixed(1)}x` },
+  { name: 'Damage from behind', hint: 'share of damage dealt', v: r => pct(r.rear, r.dealt), f: v => `${Math.round(v)}%` , cap: 100 },
+  { name: 'Your hit rate', hint: 'hits per shot', v: r => pct(r.ph, r.ps), f: v => `${Math.round(v)}%` , cap: 100 },
+  { name: 'Enemy hit rate', hint: 'lower is better', v: r => pct(r.eh, r.es), f: v => `${Math.round(v)}%` , cap: 100 },
+  { name: 'Time', hint: 'lower is better', v: r => r.time, f: clock },
+];
+
+const CSS = `
+#sbx{position:fixed;inset:0;z-index:5;background:rgba(8,10,12,.78);display:flex;align-items:center;justify-content:center;font:600 13px/1.3 "Chakra Petch",system-ui,sans-serif;color:#e9ecef;
+  padding:max(8px,env(safe-area-inset-top)) max(10px,env(safe-area-inset-right)) max(8px,env(safe-area-inset-bottom)) max(10px,env(safe-area-inset-left))}
+#sbx *{box-sizing:border-box}
+#sbx .card{background:#0f1215;border:1px solid #2f363d;border-radius:8px;width:min(820px,100%);max-height:100%;overflow:auto;padding:12px 14px;display:flex;flex-direction:column;gap:10px}
+#sbx h2{margin:0;font-size:18px}#sbx .sub{color:#9ba5af;font-size:12px;font-weight:500}
+#sbx .tot{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:6px}
+#sbx .tile{background:#161a1e;border-radius:6px;padding:6px 8px}#sbx .tile b{display:block;font-size:17px}#sbx .tile span{color:#9ba5af;font-size:11px;font-weight:500}
+#sbx .charts{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px}
+#sbx .ch{background:#161a1e;border-radius:6px;padding:6px 8px 4px}
+#sbx .ch .t{font-size:12px}#sbx .ch .h{color:#9ba5af;font-size:10px;font-weight:500}
+#sbx .plot{position:relative;height:64px;margin-top:16px;display:flex;align-items:flex-end;gap:2px;border-bottom:1px solid #3a424b}
+#sbx .col{flex:1;height:100%;display:flex;align-items:flex-end;position:relative;cursor:default}
+#sbx .bar{width:100%;background:#4f5a64;border-radius:4px 4px 0 0;min-height:2px}
+#sbx .col.now .bar{background:#ffc24a}
+#sbx .col .val{position:absolute;left:50%;transform:translateX(-50%);white-space:nowrap;font-size:11px;color:#e9ecef}
+#sbx .col:hover .bar{filter:brightness(1.25)}
+#sbx .xs{display:flex;gap:2px;margin-top:2px}#sbx .xs span{flex:1;text-align:center;color:#7d878f;font-size:9px;font-weight:500}
+#sbx .acts{display:flex;gap:8px;justify-content:flex-end}
+#sbx button{font:inherit;border-radius:6px;min-height:40px;padding:0 18px;border:1px solid #3a424b;background:#161a1e;color:#e9ecef}
+#sbx button.go{background:#ff5a36;border-color:#ff7a5a;color:#170904;font-weight:700}
+`;
+
+export function showReport(onAgain: () => void, onLeave: () => void) {
+  hideReport();
+  if (!document.getElementById('sbx-css')) { const st = document.createElement('style'); st.id = 'sbx-css'; st.textContent = CSS; document.head.appendChild(st); }
+  const runs = loadRuns(), r = runs[runs.length - 1]; if (!r) return false;
+  const tile = (v: string, l: string) => `<div class="tile"><b>${v}</b><span>${l}</span></div>`;
+  const chart = (m: typeof MEASURES[number]) => {
+    // percentages share a 0-100 scale; the others scale to the best (or worst) run shown
+    const vs = runs.map(m.v), max = m.cap ?? Math.max(...vs, 1e-6);
+    const cols = runs.map((x, i) => {
+      const h = (vs[i] / max) * 100, now = i === runs.length - 1;
+      return `<div class="col${now ? ' now' : ''}" title="Run ${x.n}: ${m.f(vs[i])}${x.win ? '' : ' (squad lost)'}"><div class="bar" style="height:${h}%"></div>${now ? `<div class="val" style="bottom:calc(${h}% + 2px)">${m.f(vs[i])}</div>` : ''}</div>`;
+    }).join('');
+    return `<div class="ch"><div class="t">${m.name}</div><div class="h">${m.hint}</div><div class="plot">${cols}</div><div class="xs">${runs.map(x => `<span>${x.n}</span>`).join('')}</div></div>`;
+  };
+  const el = document.createElement('div'); el.id = 'sbx';
+  el.innerHTML = `<div class="card">
+    <div><h2>${r.win ? `Target down in ${clock(r.time)}` : `Squad destroyed at ${clock(r.time)}`}</h2><div class="sub">Run ${r.n}. Charts show your last ${runs.length} run${runs.length > 1 ? 's' : ''}, this one in amber.</div></div>
+    <div class="tot">
+      ${tile(String(Math.round(r.dealt)), 'damage dealt')}
+      ${tile(String(Math.round(r.taken)), 'damage taken')}
+      ${tile(`${ratio(r).toFixed(1)}x`, 'dealt per taken')}
+      ${tile(`${Math.round(r.rear)} (${Math.round(pct(r.rear, r.dealt))}%)`, 'damage from behind')}
+      ${tile(`${r.ph}/${r.ps} (${Math.round(pct(r.ph, r.ps))}%)`, 'your hits / shots')}
+      ${tile(`${r.eh}/${r.es} (${Math.round(pct(r.eh, r.es))}%)`, 'enemy hits / shots')}
+    </div>
+    <div class="charts">${MEASURES.map(chart).join('')}</div>
+    <div class="acts"><button data-a="leave">Back to hangar</button><button class="go" data-a="again">Run it again</button></div>
+  </div>`;
+  el.addEventListener('click', e => {
+    const a = (e.target as HTMLElement).closest('button')?.dataset.a;
+    if (a === 'again') { hideReport(); onAgain(); } else if (a === 'leave') { hideReport(); onLeave(); }
+  });
+  document.body.appendChild(el);
+  return true;
+}
+export function hideReport() { document.getElementById('sbx')?.remove(); }
