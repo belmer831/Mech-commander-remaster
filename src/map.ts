@@ -173,9 +173,17 @@ export function makeSandbox(): GameMap {
   for (const [x, y] of [[25, 18], [26, 18], [31, 16], [32, 16], [25, 38], [26, 38], [31, 40], [32, 40], [42, 19], [42, 37]]) wall(x, y, 1);
   for (const [x, y] of [[29, 19], [29, 37], [41, 28], [18, 20], [18, 36]]) wall(x, y, 2);
   // the target carries triple armor so a drill lasts long enough to see whether the plan works
+  // a few buildings in the side lanes and behind the target: they block a mech's view, so a flanker can stay out of sight on the way round
+  const buildings: Building[] = [];
+  const bld = (x: number, y: number, bw: number, bd: number, bh: number) => {
+    for (let yy = y; yy < y + bd; yy++) for (let xx = x; xx < x + bw; xx++) { const i = at(xx, yy); if (blocked[i]) return; }
+    for (let yy = y; yy < y + bd; yy++) for (let xx = x; xx < x + bw; xx++) { blocked[at(xx, yy)] = 1; height[at(xx, yy)] = 3; }
+    buildings.push({ x, y, w: bw, d: bd, h: bh, kind: 'block', hp: 30 + bh * 2, maxHp: 30 + bh * 2, alive: true, seed: buildings.length, banner: false });
+  };
+  bld(27, 19, 2, 2, 30); bld(33, 17, 2, 2, 38); bld(27, 35, 2, 2, 38); bld(33, 38, 2, 2, 30); bld(42, 24, 1, 2, 30); bld(42, 31, 1, 2, 22);
   const spawns: Spawn[] = [{ type: 'Warlord', x: tx, y: ty, group: 'target', tough: 3 }];
   const sites: Site[] = [{ id: 'T', name: 'Take down the target', kind: 'kill', x: tx, y: ty, r: 1, optional: false, blds: [], need: 1, grp: 'target' }];
-  return { w, h, ground, blocked, height, walls, buildings: [], props: [], rocks, playerStart, spawns, sites };
+  return { w, h, ground, blocked, height, walls, buildings, props: [], rocks, playerStart, spawns, sites };
 }
 export const MISSIONS = { dustline: () => makeMap(), sandbox: makeSandbox } as const;
 export type MissionId = keyof typeof MISSIONS;

@@ -645,6 +645,14 @@ export class World extends Phaser.Scene {
         }
       }
     }
+    // awareness: an enemy that hasn't noticed the squad yet wakes when a player unit comes inside this ring with a clear line of sight
+    // (tanks within 11 tiles, sight or not). A faint dashed red ring on each one in view; it goes once the enemy is fighting.
+    for (const e of this.sim.enemies) {
+      if (!e.alive || e.active || !this.seen(e)) continue;
+      const R = e.kind === 'tank' ? 11 : 9, ex = e.px + (e.x - e.px) * a, ey = e.py + (e.y - e.py) * a, c = toScreen(ex, ey);
+      gg.lineStyle(2, 0xff5a36, 0.75);
+      for (let k = 0; k < 64; k += 2) { const a0 = k / 64 * Math.PI * 2, a1 = (k + 1) / 64 * Math.PI * 2; gg.lineBetween(c.x + Math.cos(a0) * R * 45.25, c.y + Math.sin(a0) * R * 22.63, c.x + Math.cos(a1) * R * 45.25, c.y + Math.sin(a1) * R * 22.63); }
+    }
     // enemy mechs' rear arcs (hits from there do extra damage): an outline behind each one in view, shown in Plan and in the sandbox
     if (this.paused || this.mission === 'sandbox') for (const e of this.sim.enemies) {
       if (!e.alive || e.kind !== 'mech' || !this.seen(e)) continue;
