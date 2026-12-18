@@ -38,6 +38,8 @@ export interface Unit {
   parts: Record<Loc, Part> | null; heat: number; sink: number; shutdown: number; cls: string;
   patrol: { x: number; y: number }[]; patrolI: number; retreatT: number; retreated: boolean;
   wps?: { x: number; y: number }[];
+  // patrol: the route points it walks round and round (set by tapping a waypoint of its own route), and where its route began
+  loop?: { x: number; y: number }[] | null; rs?: { x: number; y: number };
   // plan mode: orders that run one after another once the current one is done
   queue?: Step[];
   roster: number; group: string; ability: Ability | null; abT: number; over: number; jump: { sx: number; sy: number; tx: number; ty: number; t: number; dur: number } | null;
@@ -50,6 +52,8 @@ export interface Unit {
 }
 // how far from a frozen facing point (an enemy no longer in sight) a unit walks before its torso returns to its legs
 export const FACE_RELEASE = 10;
+// hits from behind a mech (more than REAR_ARC radians off where its torso points) do REAR times the damage
+export const REAR = 1.5, REAR_ARC = Math.PI * 2 / 3;
 export interface Proj {
   id: number; kind: WKind; team: Team;
   x: number; y: number; px: number; py: number; z: number; pz: number;
@@ -72,7 +76,8 @@ export type Ev =
   | { e: 'obj'; o: Objective }
   | { e: 'salvage'; u: Unit; v: number }
   | { e: 'reinforce'; x: number; y: number }
-  | { e: 'fallback'; u: Unit };
+  | { e: 'fallback'; u: Unit }
+  | { e: 'rear'; u: Unit; n: number };
 export interface Objective extends Site { done: boolean; prog: number; active: boolean }
 // an enemy the squad knows about: in view now, or remembered where it was last seen
 export interface Threat { u: Unit; x: number; y: number; reach: number; now: boolean }
@@ -105,6 +110,8 @@ export class Sim {
   // where the squad last saw each enemy; kept after it slips back into the fog, dropped once that spot is seen empty
   known = new Map<number, { u: Unit; x: number; y: number; t: number }>();
   roster?: RosterMech[];
+  // damage the squad has dealt, and how much of it landed from behind (the sandbox shows these)
+  dealt = 0; rearDealt = 0;
   constructor(public map: GameMap, squad?: RosterMech[]) {
     this.roster = squad;
     this.vis = new Uint8Array(map.w * map.h); this.explored = new Uint8Array(map.w * map.h);
@@ -140,6 +147,7 @@ export class Sim {
     else u = this.mech(sp.type, 'enemy', sp.x, sp.y);
     u.group = sp.group;
     if (sp.patrol) { u.patrol = sp.patrol; u.patrolI = 0; }
+    if (sp.tough && u.parts) { for (const l of LOCS) { u.parts[l].max *= sp.tough; u.parts[l].hp = u.parts[l].max; } u.hp = u.maxHp = LOCS.reduce((a, l) => a + u.parts![l].hp, 0); }
     return u;
   }
   add(kind: Kind, team: Team, name: string, x: number, y: number, o: Partial<Unit> & { hp: number; weapons: Weapon[] }) {
@@ -174,13 +182,30 @@ export class Sim {
     let path: { x: number; y: number }[] = [], cx = u.x, cy = u.y;
     for (const p of pts) { const seg = findPath(this.map, cx, cy, p.x, p.y); if (seg.length) { path = path.concat(seg); const l = seg[seg.length - 1]; cx = l.x; cy = l.y; } }
     u.path = path; u.order = path.length ? 'move' : 'idle'; u.target = null; u.fire = null; u.pace = 0; u.auto = false; u.mv = '';
-    u.dest = path.length ? path[path.length - 1] : null; u.wps = [];
+    u.dest = path.length ? path[path.length - 1] : null; u.wps = []; u.loop = null; u.rs = { x: u.x, y: u.y };
+  }
+  // the points of its current route: waypoints, then the end
+  routePts(u: Unit) { return u.dest && u.path.length && (u.order === 'move' || u.order === 'attackmove') ? [...(u.wps ?? []), u.dest] : []; }
+  // patrol: tapping point i of its own route loops the route from there to the end and back to point i, for good.
+  // Tapping the end closes the whole route, back to where it began. Returns the loop, or null if there is no route.
+  loopFrom(u: Unit, i: number) {
+    const pts = this.routePts(u); if (!pts.length || i < 0 || i >= pts.length) return null;
+    const loop = i < pts.length - 1 ? pts.slice(i) : [u.rs ?? { x: u.x, y: u.y }, ...pts];
+    u.loop = loop.map(p => ({ x: p.x, y: p.y })); u.queue = [];
+    return u.loop;
+  }
+  // one lap: from where it stands through every loop point (each one but the last becomes a waypoint)
+  lap(u: Unit) {
+    const L = u.loop!; let cx = u.x, cy = u.y, path: { x: number; y: number }[] = []; const wps: { x: number; y: number }[] = [];
+    for (const p of L) { const seg = findPath(this.map, cx, cy, p.x, p.y); if (!seg.length) continue; path = path.concat(seg); const e = seg[seg.length - 1]; wps.push(e); cx = e.x; cy = e.y; }
+    if (!path.length) { u.loop = null; return false; }
+    u.path = path; u.dest = wps.pop()!; u.wps = wps; return true;
   }
   // plan mode: extend the current route to a new point; the old end becomes a waypoint
   appendMove(u: Unit, x: number, y: number, attack = false) {
     if (!u.dest || !u.path.length || (u.order !== 'move' && u.order !== 'attackmove')) { if (attack) this.orderAttackMove(u, x, y); else this.orderMove(u, x, y); return; }
     const seg = findPath(this.map, u.dest.x, u.dest.y, x, y); if (!seg.length) return;
-    (u.wps ??= []).push(u.dest); u.path = u.path.concat(seg); u.dest = seg[seg.length - 1];
+    u.loop = null; (u.wps ??= []).push(u.dest); u.path = u.path.concat(seg); u.dest = seg[seg.length - 1];
     if (attack) u.order = 'attackmove';
   }
   // ---- plan mode: a queue of orders per mech ----
@@ -205,12 +230,12 @@ export class Sim {
     while (q.length && q[0].k === 'attack' && !(q[0] as { t: Unit }).t.alive) q.shift();
     if (q.length && this.runStep(u, q[0])) q.shift();
   }
-  orderAttack(u: Unit, t: Unit) { this.engage(u, t); u.pace = 0; u.order = 'attack'; u.target = t; u.fire = null; u.repath = 0; u.dest = null; u.auto = false; u.mv = ''; }
+  orderAttack(u: Unit, t: Unit) { u.loop = null; this.engage(u, t); u.pace = 0; u.order = 'attack'; u.target = t; u.fire = null; u.repath = 0; u.dest = null; u.auto = false; u.mv = ''; }
   // force fire: shoot a building or a patch of ground until told otherwise
   orderFire(u: Unit, x: number, y: number) {
     const b = this.buildingAt(Math.floor(x), Math.floor(y));
     u.fire = b ? { x: b.x + b.w / 2, y: b.y + b.d / 2, b } : { x, y, b: null };
-    u.order = 'attack'; u.target = null; u.repath = 0; u.dest = null; u.path = []; u.auto = false; u.mv = '';
+    u.order = 'attack'; u.target = null; u.repath = 0; u.dest = null; u.path = []; u.auto = false; u.mv = ''; u.loop = null;
   }
   buildingAt(tx: number, ty: number) { return this.map.buildings.find(b => b.alive && tx >= b.x && tx < b.x + b.w && ty >= b.y && ty < b.y + b.d) ?? null; }
   orderAttackMove(u: Unit, x: number, y: number) { this.orderMove(u, x, y); if (u.path.length) u.order = 'attackmove'; }
@@ -243,7 +268,7 @@ export class Sim {
       // leap over anything to a free tile; the landing jars nearby enemies
       const tx = x, ty = y;
       u.jump = { sx: u.x, sy: u.y, tx, ty, t: 0, dur: 0.6 + Math.hypot(tx - u.x, ty - u.y) * 0.08 };
-      u.path = []; u.order = u.target || u.fire ? u.order : 'idle'; u.dest = null; u.heat += 20;
+      u.path = []; u.loop = null; u.order = u.target || u.fire ? u.order : 'idle'; u.dest = null; u.heat += 20;
       u.face = Math.atan2(ty - u.y, tx - u.x);
     } else if (a === 'smoke') {
       this.smokes.push({ x, y, r: 2.3, t: 12 }); this.updateVision();
@@ -253,7 +278,7 @@ export class Sim {
     return true;
   }
   // a player's Stop also keeps the mech from picking a fight on its own for a few seconds
-  orderStop(u: Unit) { u.queue = []; u.order = 'idle'; u.path = []; u.target = null; u.fire = null; u.dest = null; u.auto = false; u.mv = ''; if (u.beh) u.holdT = 4; }
+  orderStop(u: Unit) { u.loop = null; u.queue = []; u.order = 'idle'; u.path = []; u.target = null; u.fire = null; u.dest = null; u.auto = false; u.mv = ''; if (u.beh) u.holdT = 4; }
 
   // ---- tick ----
   step() {
@@ -327,7 +352,7 @@ export class Sim {
       const hold = u.order === 'attackmove' && aim && this.dist(u, aim) <= (u.beh ? this.standoff(u) : u.engage);
       u.moving = false;
       if (!hold && u.path.length) this.walk(u);
-      else if (!u.path.length && (u.order === 'move' || u.order === 'attackmove')) { u.order = 'idle'; u.dest = null; }
+      else if (!u.path.length && (u.order === 'move' || u.order === 'attackmove') && !(u.loop?.length && this.lap(u))) { u.order = 'idle'; u.dest = null; }
     }
     // torso aim, limited to its twist arc around the legs
     let want = u.face;
@@ -402,8 +427,9 @@ export class Sim {
     for (const f of seen) { const d = this.dist(u, f); if (d < nd) { nd = d; near = f; } }
     // fall back when armor drops below the threshold: break off, get out of reach of every enemy it knows about and stay out.
     // It still shoots whatever wanders into range, but picks no fights; a player order sends it back in.
-    if (b.fallback > 0 && !u.fellBack && u.hp / u.maxHp < b.fallback && u.order !== 'move') {
+    if (b.fallback > 0 && !u.fellBack && u.hp / u.maxHp < b.fallback && (u.order !== 'move' || u.loop)) {
       u.fellBack = true; u.repath = 0;
+      if (u.loop) { u.loop = null; u.order = 'idle'; u.path = []; u.dest = null; u.wps = []; }
       if (u.order === 'attack' && !u.queue?.length) { u.order = 'idle'; u.target = null; u.path = []; u.mv = ''; }
       this.events.push({ e: 'fallback', u });
     }
@@ -675,9 +701,10 @@ export class Sim {
   }
   updateVision() {
     const { w, h } = this.map, vis = this.vis;
-    vis.fill(0);
+    // a map with reveal set (the sandbox) has no fog: the squad sees the whole field
+    vis.fill(this.map.reveal ? 1 : 0); if (this.map.reveal) this.explored.fill(1);
     for (const u of this.player) {
-      if (!u.alive) continue;
+      if (!u.alive || this.map.reveal) continue;
       const r = this.sight(u), x0 = Math.max(0, Math.floor(u.x - r)), x1 = Math.min(w - 1, Math.floor(u.x + r));
       const y0 = Math.max(0, Math.floor(u.y - r)), y1 = Math.min(h - 1, Math.floor(u.y + r));
       for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
@@ -804,7 +831,7 @@ export class Sim {
       let ex = hit ? t.x : t.x + (Math.random() - 0.5) * 1.6, ey = hit ? t.y : t.y + (Math.random() - 0.5) * 1.6;
       if (!hit && cov) { ex = cov.x + 0.5; ey = cov.y + 0.5; }
       this.events.push({ e: 'beam', x1: u.x, y1: u.y, x2: ex, y2: ey, hit, team: u.team });
-      if (hit && unit) { this.damage(unit, w.dmg); this.struck(unit, u); }
+      if (hit && unit) { this.hurt(unit, w.dmg, u.x, u.y, u.team); this.struck(unit, u); }
       else this.hitBuilding(ex, ey, w.dmg);
       return;
     }
@@ -833,7 +860,7 @@ export class Sim {
     let hit = false;
     for (const u of this.units) {
       if (!u.alive || u.team === p.team) continue;
-      if (Math.hypot(u.x - p.x, u.y - p.y) <= p.splash) { this.damage(u, p.dmg); const s = p.src != null ? this.units.find(o => o.id === p.src) : null; if (s) this.struck(u, s); hit = true; if (p.kind !== 'missile') break; }
+      if (Math.hypot(u.x - p.x, u.y - p.y) <= p.splash) { this.hurt(u, p.dmg, p.sx, p.sy, p.team); const s = p.src != null ? this.units.find(o => o.id === p.src) : null; if (s) this.struck(u, s); hit = true; if (p.kind !== 'missile') break; }
     }
     if (this.hitBuilding(p.x, p.y, p.dmg)) hit = true;
     this.events.push({ e: 'impact', x: p.x, y: p.y, hit, kind: p.kind });
@@ -853,6 +880,16 @@ export class Sim {
     return true;
   }
 
+  // is a shot from (sx, sy) coming at this mech from behind?
+  fromRear(u: Unit, sx: number, sy: number) { return u.kind === 'mech' && Math.abs(angDiff(u.torso, Math.atan2(sy - u.y, sx - u.x))) > REAR_ARC; }
+  // a weapon hit: extra damage from behind, and a tally of what the squad deals
+  hurt(u: Unit, n: number, sx: number, sy: number, from: Team) {
+    if (!u.alive) return;
+    const rear = this.fromRear(u, sx, sy);
+    if (rear) { n *= REAR; this.events.push({ e: 'rear', u, n }); }
+    if (from === 'player' && u.team === 'enemy') { this.dealt += n; if (rear) this.rearDealt += n; }
+    this.damage(u, n);
+  }
   damage(u: Unit, n: number) {
     if (!u.alive) return;
     if (!u.active) { u.active = true; this.events.push({ e: 'wake', u }); if (u.team === 'enemy') this.alertLance(u.group); }
@@ -896,6 +933,11 @@ export class Sim {
       if (o.done || !o.active) continue;
       const inside = live.filter(u => Math.hypot(u.x - o.x, u.y - o.y) <= o.r);
       if (o.kind === 'destroy') o.prog = o.blds.filter(i => !this.map.buildings[i].alive).length;
+      else if (o.kind === 'kill') {
+        const grp = this.units.filter(e => e.team === 'enemy' && e.group === o.grp), up = grp.filter(e => e.alive);
+        o.need = grp.length; o.prog = grp.length - up.length;
+        if (up.length) { o.x = up[0].x; o.y = up[0].y; }
+      }
       else if (o.kind === 'hold') { if (inside.length) o.prog += DT; }
       else {
         // extraction: everyone still standing has to be on the pad; enemy reinforcements drop in when you first arrive
@@ -909,6 +951,8 @@ export class Sim {
       }
     }
     const ex = this.objectives.find(o => o.kind === 'extract');
+    // a mission with no extraction is won once every primary is done
+    if (!ex && this.objectives.length && this.objectives.every(o => o.optional || o.done)) this.result = 'win';
     if (ex && !ex.active && this.objectives.every(o => o.optional || o.kind === 'extract' || o.done)) { ex.active = true; this.events.push({ e: 'obj', o: ex }); }
   }
   reinforce(o: Objective) {
@@ -935,7 +979,7 @@ export class Sim {
   save() {
     const ref = (u: Unit | null) => u ? u.id : null;
     return JSON.stringify({
-      v: 1, time: this.time, nid: this.nid, tick: this.tick, salvage: this.salvage, reinforced: this.reinforced,
+      v: 1, time: this.time, nid: this.nid, tick: this.tick, salvage: this.salvage, reinforced: this.reinforced, dealt: this.dealt, rearDealt: this.rearDealt,
       units: this.units.map(u => ({ ...u, target: ref(u.target), aim: ref(u.aim), queue: (u.queue ?? []).map(s => s.k === 'attack' ? { k: 'attack', t: s.t.id } : s), fire: u.fire ? { x: u.fire.x, y: u.fire.y, b: u.fire.b ? this.map.buildings.indexOf(u.fire.b) : -1 } : null })),
       blds: this.map.buildings.map(b => [b.hp, b.alive ? 1 : 0]),
       explored: Array.from(this.explored.reduce<number[]>((a, v, i) => (v && a.push(i), a), [])),
@@ -944,8 +988,8 @@ export class Sim {
   }
   load(json: string) {
     const d = JSON.parse(json);
-    if (d.v !== 1 || d.units.length < 3 || d.blds.length !== this.map.buildings.length) return false;
-    Object.assign(this, { time: d.time, nid: d.nid, tick: d.tick, salvage: d.salvage, reinforced: d.reinforced, smokes: d.smokes, crates: d.crates });
+    if (d.v !== 1 || d.units.length < 3 || d.blds.length !== this.map.buildings.length || d.objectives.length !== this.objectives.length) return false;
+    Object.assign(this, { time: d.time, nid: d.nid, tick: d.tick, salvage: d.salvage, reinforced: d.reinforced, smokes: d.smokes, crates: d.crates, dealt: d.dealt ?? 0, rearDealt: d.rearDealt ?? 0 });
     d.blds.forEach(([hp, alive]: number[], i: number) => {
       const b = this.map.buildings[i]; b.hp = hp; b.alive = !!alive;
       if (!alive) for (let yy = b.y; yy < b.y + b.d; yy++) for (let xx = b.x; xx < b.x + b.w; xx++) { this.map.blocked[yy * this.map.w + xx] = 0; this.map.height[yy * this.map.w + xx] = 0; }

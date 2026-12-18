@@ -17,11 +17,13 @@ export interface GameMap {
   playerStart: { x: number; y: number };
   spawns: Spawn[];
   sites: Site[];
+  reveal?: boolean;
 }
 // enemy placements: type, position, group (a group wakes together), optional patrol route
-export interface Spawn { type: 'turret' | 'tank' | 'Raider' | 'Warlord' | 'Jackal'; x: number; y: number; group: string; patrol?: { x: number; y: number }[] }
+export interface Spawn { type: 'turret' | 'tank' | 'Raider' | 'Warlord' | 'Jackal'; x: number; y: number; group: string; patrol?: { x: number; y: number }[]; tough?: number }
 // mission sites: destroy buildings, hold a spot, or extract
-export interface Site { id: string; name: string; kind: 'destroy' | 'hold' | 'extract'; x: number; y: number; r: number; optional: boolean; blds: number[]; need: number }
+// kill: take down every enemy of one group (the site follows them around)
+export interface Site { id: string; name: string; kind: 'destroy' | 'hold' | 'extract' | 'kill'; x: number; y: number; r: number; optional: boolean; blds: number[]; need: number; grp?: string }
 
 export function rng(seed: number) {
   return () => {
@@ -130,3 +132,50 @@ export function makeMap(seed = 7): GameMap {
   ];
   return { w, h, ground, blocked, height, walls, buildings, props, rocks, playerStart, spawns, sites };
 }
+
+// Sandbox "Flank drill": a small open arena to practise splitting the squad. One heavy enemy mech (the target) guards the
+// middle, facing the squad's landing zone. Medium walls make a north and a south lane around it, so one mech can draw its
+// fire from the front while another works round behind it. Hits from behind a mech do extra damage (see Sim.REAR).
+export function makeSandbox(): GameMap {
+  const w = MW, h = MH, n = w * h;
+  const ground = new Uint8Array(n), blocked = new Uint8Array(n), height = new Uint8Array(n);
+  const walls: { x: number; y: number; h: 1 | 2 }[] = [], rocks: { x: number; y: number }[] = [];
+  const at = (x: number, y: number) => y * w + x;
+  const r = rng(11);
+  for (let i = 0; i < 18; i++) {
+    const cx = 10 + r() * 36, cy = 12 + r() * 32, rad = 1 + r() * 2.5;
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if ((x - cx) ** 2 + (y - cy) ** 2 < rad * rad) ground[at(x, y)] = T.Dirt;
+  }
+  const pad = (cx: number, cy: number, rad: number) => {
+    for (let y = Math.floor(cy - rad); y <= cy + rad; y++) for (let x = Math.floor(cx - rad); x <= cx + rad; x++)
+      if (Math.hypot(x + 0.5 - cx, y + 0.5 - cy) <= rad) ground[at(x, y)] = T.Pad;
+  };
+  const wall = (x: number, y: number, hh: 1 | 2) => { const i = at(x, y); if (blocked[i]) return; blocked[i] = 1; height[i] = hh; walls.push({ x, y, h: hh }); };
+  const line = (x0: number, y0: number, x1: number, y1: number, hh: 1 | 2) => {
+    for (let x = Math.min(x0, x1); x <= Math.max(x0, x1); x++) for (let y = Math.min(y0, y1); y <= Math.max(y0, y1); y++) wall(x, y, hh);
+  };
+  // the arena: a rough ring of rocks keeps the fight in the middle of the map
+  for (let y = 12; y <= 44; y++) for (let x = 10; x <= 46; x++) {
+    const edge = x === 10 || x === 46 || y === 12 || y === 44;
+    if (edge && r() < 0.8) { blocked[at(x, y)] = 1; height[at(x, y)] = 2; rocks.push({ x, y }); }
+  }
+  const playerStart = { x: 15.5, y: 28.5 };
+  pad(playerStart.x, playerStart.y, 2.5);
+  const tx = 30.5, ty = 28.5;
+  pad(tx, ty, 1.5);
+  // north and south walls split the arena into three lanes; the target stands in the middle one
+  line(20, 22, 36, 22, 2); line(20, 34, 36, 34, 2);
+  // a wall behind the target with a gap in the middle: the rear lane joins the middle one there
+  line(38, 22, 38, 25, 2); line(38, 31, 38, 34, 2);
+  // low barricades (shoot over, can't walk through) in front of and behind the target
+  for (const [x, y] of [[23, 26], [23, 27], [23, 30], [23, 31], [35, 27], [35, 28], [35, 29]]) wall(x, y, 1);
+  // cover in the side lanes
+  for (const [x, y] of [[25, 18], [26, 18], [31, 16], [32, 16], [25, 38], [26, 38], [31, 40], [32, 40], [42, 19], [42, 37]]) wall(x, y, 1);
+  for (const [x, y] of [[29, 19], [29, 37], [41, 28], [18, 20], [18, 36]]) wall(x, y, 2);
+  // the target carries triple armor so a drill lasts long enough to see whether the plan works
+  const spawns: Spawn[] = [{ type: 'Warlord', x: tx, y: ty, group: 'target', tough: 3 }];
+  const sites: Site[] = [{ id: 'T', name: 'Take down the target', kind: 'kill', x: tx, y: ty, r: 1, optional: false, blds: [], need: 1, grp: 'target' }];
+  return { w, h, ground, blocked, height, walls, buildings: [], props: [], rocks, playerStart, spawns, sites, reveal: true };
+}
+export const MISSIONS = { dustline: () => makeMap(), sandbox: makeSandbox } as const;
+export type MissionId = keyof typeof MISSIONS;
