@@ -133,7 +133,7 @@ export function makeMap(seed = 7): GameMap {
   return { w, h, ground, blocked, height, walls, buildings, props, rocks, playerStart, spawns, sites };
 }
 
-// Sandbox "Flank drill": a small open arena to practise splitting the squad. One heavy enemy mech (the target) guards the
+// Sandbox "Flank drill" (same fog of war and line of sight as the missions): a small open arena to practise splitting the squad. One heavy enemy mech (the target) guards the
 // middle, facing the squad's landing zone. Medium walls make a north and a south lane around it, so one mech can draw its
 // fire from the front while another works round behind it. Hits from behind a mech do extra damage (see Sim.REAR).
 export function makeSandbox(): GameMap {
@@ -175,7 +175,7 @@ export function makeSandbox(): GameMap {
   // the target carries triple armor so a drill lasts long enough to see whether the plan works
   const spawns: Spawn[] = [{ type: 'Warlord', x: tx, y: ty, group: 'target', tough: 3 }];
   const sites: Site[] = [{ id: 'T', name: 'Take down the target', kind: 'kill', x: tx, y: ty, r: 1, optional: false, blds: [], need: 1, grp: 'target' }];
-  return { w, h, ground, blocked, height, walls, buildings: [], props: [], rocks, playerStart, spawns, sites, reveal: true };
+  return { w, h, ground, blocked, height, walls, buildings: [], props: [], rocks, playerStart, spawns, sites };
 }
 export const MISSIONS = { dustline: () => makeMap(), sandbox: makeSandbox } as const;
 export type MissionId = keyof typeof MISSIONS;
