@@ -149,6 +149,47 @@ const { chromium } = require('playwright');
       let mvT = 0, inArc = 0, lx = u.x, ly = u.y; run(s, 20, () => { if (Math.hypot(u.x - lx, u.y - ly) > 0.01) { mvT++; if (ang(u.face, Math.atan2(e.y - u.y, e.x - u.x)) <= u.arc) inArc++; } lx = u.x; ly = u.y; });
       const end = ang(u.face, Math.atan2(e.y - u.y, e.x - u.x));
       rec('Falling back keeps facing the threat', mvT > 20 && inArc / mvT > 0.95 && end <= u.arc && s.dist(u, e) > e.maxRange + 1, `turret inside its firing arc ${Math.round(inArc / mvT * 100)}% of the retreat, ended facing ${Math.round(end * 57.3)} degrees off it (arc is ${Math.round(u.arc * 57.3)} either side)`); }
+    // FACING POINT: the torso keeps to one point set by engaging an enemy, follows it in sight, freezes where it was last seen,
+    // moves only on a new engagement, and lets go 10 tiles out
+    const off = (u, pt) => ang(u.torso, Math.atan2(pt.y - u.y, pt.x - u.x));
+    // never engaged: a remembered enemy out of reach does not turn the torso; it walks facing forward
+    { const { s, u, e } = setup(B({ range: 'hold' }), 11.5); u.beh = null; s.updateVision(); const L = { dx: Math.cos(u.face), dy: Math.sin(u.face) };
+      s.orderMove(u, u.x - L.dx * 6, u.y - L.dy * 6); let worst = 0; run(s, 8, t => { if (t > 40 && u.moving) worst = Math.max(worst, ang(u.torso, u.face)); });
+      rec('Never engaged: faces forward', !u.fp && worst < 0.1, `facing point ${u.fp ? 'set' : 'none'}, torso up to ${Math.round(worst * 57.3)} degrees off its legs while walking away from an unengaged enemy`); }
+    // follows a moving enemy it fired at while it is in sight, then freezes where it died
+    { const { s, u, e } = setup(B({ range: 'hold' }), 6, 'Warlord'); const L = { dx: Math.cos(u.face), dy: Math.sin(u.face) };
+      s.orderMove(e, e.x - L.dy * 3, e.y + L.dx * 3); let fol = 0, n = 0; run(s, 8, t => { if (u.fpId === e.id && u.fp) { n++; if (Math.hypot(u.fp.x - e.x, u.fp.y - e.y) < 0.01) fol++; } });
+      const ex = e.x, ey = e.y; s.kill(e); run(s, 4); const frozen = u.fp && Math.hypot(u.fp.x - ex, u.fp.y - ey) < 0.01;
+      rec('Facing point follows the enemy it fired at, then stays where it died', n > 100 && fol === n && frozen && off(u, u.fp) < 0.1, `followed it ${fol}/${n} ticks; after the kill the point ${frozen ? 'stayed at the wreck' : 'moved'}, torso ${Math.round(off(u, u.fp ?? u) * 57.3)} degrees off it`);
+      // a second enemy walks into reach: it engages it and the point moves
+      const e2 = dummy(s, 'turret', u.x - L.dy * 5, u.y + L.dx * 5); s.updateVision(); const r = run(s, 6);
+      rec('Facing point moves only on a new engagement', u.fpId === e2.id && r.fires > 0 && Math.hypot(u.fp.x - e2.x, u.fp.y - e2.y) < 0.01, `fired ${r.fires} times at the new enemy, point now on ${u.fpId === e2.id ? 'it' : 'something else'}`); }
+    // release: walks away from a frozen point; at 10 tiles the torso goes back to the legs
+    { const { s, u, e } = setup(B({ range: 'hold' }), 6); run(s, 4); const had = u.fpId === e.id; const L = { dx: Math.cos(u.face), dy: Math.sin(u.face) }; u.beh = null;
+      s.kill(e); s.orderMove(u, u.x - L.dx * 9, u.y - L.dy * 9); let relD = -1, keptBefore = true;
+      run(s, 14, () => { const d = s.dist(u, { x: e.x, y: e.y }); if (u.fp && d < 9.5 && off(u, u.fp) > 0.25 && u.moving) keptBefore = false; if (!u.fp && relD < 0) relD = d; });
+      rec('Frozen facing point released at 10 tiles', had && keptBefore && relD > 9.9 && relD < 10.5 && ang(u.torso, u.face) < 0.05, `kept its guns on the wreck while backing off, let go at ${relD.toFixed(1)} tiles, torso now ${Math.round(ang(u.torso, u.face) * 57.3)} degrees off its legs`); }
+    // walking straight away from its facing point (legs held still so they point at it) goes at 80% of forward speed;
+    // with the legs free they twist sideways, so a real retreat is between the two
+    { const sp = (back, hold) => { const { s, u, e } = setup(B({ range: 'hold' }), 6); u.beh = null; e.alive = false; e.x = e.y = -99; const L = { dx: Math.cos(u.face), dy: Math.sin(u.face) };
+        if (back) s.engage(u, { id: 999999, x: u.x + L.dx * 5, y: u.y + L.dy * 5 }); else { u.fp = null; u.face += Math.PI; }
+        if (hold) u.turn = 0;
+        s.orderMove(u, u.x - L.dx * 6, u.y - L.dy * 6); let d = 0, n = 0, px = u.x, py = u.y;
+        run(s, 3, () => { if (u.moving) { d += Math.hypot(u.x - px, u.y - py); n++; } px = u.x; py = u.y; }); return d / n * 20; };
+      const f = sp(false, true), bk = sp(true, true), side = sp(true, false);
+      rec('Walking backward at 80% speed', Math.abs(bk / f - 0.8) < 0.02 && side / f >= 0.8, `forward ${f.toFixed(2)} tiles/s, straight backward ${bk.toFixed(2)} (${Math.round(bk / f * 100)}%), backing off with legs free ${side.toFixed(2)} (${Math.round(side / f * 100)}%)`); }
+    // hit from the side by an enemy it isn't facing while its own target is out of reach: turns to the attacker
+    { const { s, u, e } = setup(B({ range: 'hold' }), 13); u.beh = null; s.orderAttack(u, e); u.order = 'idle'; const L = { dx: Math.cos(u.face), dy: Math.sin(u.face) };
+      const a = s.spawn({ type: 'turret', x: u.x - L.dy * 5, y: u.y + L.dx * 5, group: 'dummy' }); a.active = true; a.weapons.forEach(w => w.dmg = 0.01); a.hp = a.maxHp = 1e6; s.updateVision();
+      run(s, 6); rec('Turns to an attacker when its target is out of reach', u.fpId === a.id && off(u, a) < 0.2, `facing point on the ${u.fpId === a.id ? 'attacker' : 'old target'}, torso ${Math.round(off(u, a) * 57.3)} degrees off the attacker`); }
+    { const { s, u, e } = setup(B({ range: 'hold' }), 6); u.beh = null; s.orderAttack(u, e); const L = { dx: Math.cos(u.face), dy: Math.sin(u.face) };
+      const a = s.spawn({ type: 'turret', x: u.x - L.dy * 5, y: u.y + L.dx * 5, group: 'dummy' }); a.active = true; a.weapons.forEach(w => w.dmg = 0.01); a.hp = a.maxHp = 1e6; s.updateVision();
+      const r = run(s, 6); rec('Keeps on its target in reach when hit from the side', u.fpId === e.id && r.fires > 0, `facing point stayed on ${u.fpId === e.id ? 'its target' : 'the attacker'}, fired ${r.fires} times`); }
+    // enemy mechs play by the same rule
+    { const { s, u, e } = setup(B({ range: 'hold' }), 6, 'Warlord'); e.weapons.forEach(w => w.dmg = 0); u.weapons.forEach(w => w.dmg = 0); e.speed = 0; let fired = 0;
+      for (let t = 0; t < 120; t++) { s.step(); for (const ev of s.events) if (ev.e === 'fire' && ev.u === e) fired++; s.events.length = 0; }
+      const ux = u.x, uy = u.y; s.kill(u); run(s, 2); const frozen = e.fp && Math.hypot(e.fp.x - ux, e.fp.y - uy) < 0.01;
+      rec('Enemy mechs keep the same facing point', fired > 0 && frozen && off(e, e.fp) < 0.1, `enemy fired ${fired} times; after its target went down its point ${frozen ? 'stayed there' : 'moved'}, torso ${Math.round(off(e, e.fp ?? e) * 57.3)} degrees off it`); }
     return out;
   });
   console.log(res.join('\n'));

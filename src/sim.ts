@@ -43,13 +43,18 @@ export interface Unit {
   roster: number; group: string; ability: Ability | null; abT: number; over: number; jump: { sx: number; sy: number; tx: number; ty: number; t: number; dur: number } | null;
   // player mechs: their behavior profile and what it has them doing (auto = the current attack was picked by the mech itself)
   beh: Behavior | null; auto: boolean; holdT: number; fellBack: boolean; mv: '' | 'close' | 'spot'; kt?: number; watch?: number | null; // watch: the bearing it keeps its guns on while walking // kt: when it last planned a back-off
+  // facing point: where the torso keeps turning. Set when the unit engages an enemy (fires at it or is ordered to attack it), follows
+  // that enemy while it is in sight, freezes where it was last seen, and is let go once the unit is FACE_RELEASE tiles from it.
+  fp?: { x: number; y: number } | null; fpId?: number;
   target: Unit | null; aim: Unit | null; fire: { x: number; y: number; b: Building | null } | null; repath: number; moving: boolean; stride: number;
 }
+// how far from a frozen facing point (an enemy no longer in sight) a unit walks before its torso returns to its legs
+export const FACE_RELEASE = 10;
 export interface Proj {
   id: number; kind: WKind; team: Team;
   x: number; y: number; px: number; py: number; z: number; pz: number;
   sx: number; sy: number; tx: number; ty: number; t: number; dur: number; delay: number;
-  dmg: number; splash: number; arc: number; done: boolean;
+  dmg: number; splash: number; arc: number; done: boolean; src?: number;
 }
 export type Ev =
   | { e: 'fire'; u: Unit; w: Weapon }
@@ -200,7 +205,7 @@ export class Sim {
     while (q.length && q[0].k === 'attack' && !(q[0] as { t: Unit }).t.alive) q.shift();
     if (q.length && this.runStep(u, q[0])) q.shift();
   }
-  orderAttack(u: Unit, t: Unit) { u.pace = 0; u.order = 'attack'; u.target = t; u.fire = null; u.repath = 0; u.dest = null; u.auto = false; u.mv = ''; }
+  orderAttack(u: Unit, t: Unit) { this.engage(u, t); u.pace = 0; u.order = 'attack'; u.target = t; u.fire = null; u.repath = 0; u.dest = null; u.auto = false; u.mv = ''; }
   // force fire: shoot a building or a patch of ground until told otherwise
   orderFire(u: Unit, x: number, y: number) {
     const b = this.buildingAt(Math.floor(x), Math.floor(y));
@@ -292,20 +297,22 @@ export class Sim {
     if (u.queue?.length && !this.busy(u)) this.nextStep(u);
     if (u.beh && u.team === 'player') this.playerAI(u, foes);
     const spot = u.fire;
-    // pick what to shoot: ordered target first, else nearest foe in range
+    const eng = this.updateFacing(u);
+    // pick what to shoot: ordered target first, then the enemy it is already engaging while that one is in reach, else nearest in reach
     let aim = u.target;
     if (!aim && !spot) {
-      let best = u.maxRange + 0.01;
-      for (const f of foes) { const d = this.dist(u, f); if (d < best && this.canTarget(u, f)) { best = d; aim = f; } }
+      if (eng && this.dist(u, eng) <= u.maxRange + 0.01 && this.canTarget(u, eng)) aim = eng;
+      else {
+        let best = u.maxRange + 0.01;
+        for (const f of foes) { const d = this.dist(u, f); if (d < best && this.canTarget(u, f)) { best = d; aim = f; } }
+      }
     }
     u.aim = aim;
-    // while walking, a mech keeps its guns toward what it is shooting at, else the nearest known enemy close enough to matter
-    u.watch = null;
-    if (u.kind === 'mech') {
-      let w: { x: number; y: number } | null = aim ?? u.target ?? spot;
-      if (!w && u.team === 'player') { let bd = 1e9; for (const t of this.knownThreats()) { const d = this.dist(u, t); if (d < t.reach + 3 && d < bd) { bd = d; w = t; } } }
-      if (w) u.watch = Math.atan2(w.y - u.y, w.x - u.x);
-    }
+    // where the torso looks: a ground spot it was told to shell, else what it can shoot now, else its facing point
+    // (an ordered target still out of reach gives way to the facing point, which may be an attacker it turned to)
+    const look: { x: number; y: number } | null = spot ?? (aim && (!u.fp || this.dist(u, aim) <= u.maxRange + 0.01) ? aim : u.fp ?? aim);
+    // while walking, a mech keeps its guns toward that point; with none it faces where it walks
+    u.watch = u.kind === 'mech' && look ? Math.atan2(look.y - u.y, look.x - u.x) : null;
     // movement
     if (u.speed > 0) {
       const goal = u.target ?? spot;
@@ -325,10 +332,10 @@ export class Sim {
     // torso aim, limited to its twist arc around the legs
     let want = u.face;
     const tgt = aim ?? spot;
-    if (tgt) want = Math.atan2(tgt.y - u.y, tgt.x - u.x);
-    // standing still (no move order in progress) with a target outside the torso twist: turn the legs to face it.
-    // While walking, the legs follow the path, so a mech can back away from a fight.
-    if (tgt && u.speed > 0 && !u.moving && !u.path.length && Math.abs(angDiff(u.face, want)) > u.arc * 0.7) {
+    if (look) want = Math.atan2(look.y - u.y, look.x - u.x);
+    // standing still (no move order in progress) with its facing point outside the torso twist: turn the legs to face it.
+    // While walking, the legs follow the path as far as the twist allows, so a mech can back away from a fight.
+    if (look && u.speed > 0 && !u.moving && !u.path.length && Math.abs(angDiff(u.face, want)) > u.arc * 0.7) {
       const mt = u.turn * DT, dd = angDiff(u.face, want); u.face += Math.max(-mt, Math.min(mt, dd));
     }
     const rel = Math.max(-u.arc, Math.min(u.arc, angDiff(u.face, want)));
@@ -346,9 +353,31 @@ export class Sim {
       // direct fire needs its own line of sight; missiles arc over cover onto anything the team can see
       if (aim && (w.kind === 'missile' ? !this.teamSees(u.team, aim) : !this.los(u.x, u.y, aim.x, aim.y))) continue;
       if (!aim && w.kind !== 'missile' && !this.los(u.x, u.y, tgt.x, tgt.y)) continue;
+      if (aim && aim.id !== u.fpId) this.engage(u, aim);
       this.fire(u, w, tgt.x, tgt.y, aim); w.t = w.cd;
       if (u.parts) u.heat += w.heat * (u.over > 0 ? 0.5 : 1);
     }
+  }
+
+  // the unit engages an enemy: its facing point jumps to it and follows it while it is in sight
+  engage(u: Unit, e: Unit) { u.fpId = e.id; u.fp = { x: e.x, y: e.y }; }
+  // keep the facing point on the engaged enemy while it is in sight; otherwise it stays where that enemy was last seen,
+  // until the unit is FACE_RELEASE tiles away from it. Returns the engaged enemy if it is alive.
+  updateFacing(u: Unit) {
+    if (!u.fpId && !u.fp) return null;
+    const e = u.fpId ? this.units.find(o => o.id === u.fpId) : undefined;
+    if (e && !e.alive) u.fpId = 0;
+    const live = e && e.alive ? e : null;
+    if (live && u.fp && this.teamSees(u.team, live)) { u.fp.x = live.x; u.fp.y = live.y; return live; }
+    if (u.fp && this.dist(u, u.fp) > FACE_RELEASE) { u.fp = null; u.fpId = 0; return null; }
+    return live;
+  }
+  // hit by an enemy it isn't facing while its own target is out of reach: it turns toward the attacker
+  struck(u: Unit, src: Unit) {
+    if (!u.alive || !src.alive || src.team === u.team || src.id === u.fpId) return;
+    const cur = u.target ?? (u.fpId ? this.units.find(o => o.id === u.fpId && o.alive) : null);
+    if (cur && this.dist(u, cur) <= u.maxRange + 0.01 && this.canTarget(u, cur)) return;
+    this.engage(u, src);
   }
 
   // ---- player mech behavior profiles ----
@@ -693,10 +722,13 @@ export class Sim {
     const spd = (u.pace ? Math.min(u.speed, u.pace) : u.speed) * (0.35 + 0.65 * legs);
     if (u.watch != null && u.arc < Math.PI) {
       // An enemy to keep the guns on: the legs turn only as far toward the route as the torso twist allows, and the mech
-      // sidesteps or backs along the route instead of turning its back. Walking backward is slower (60% flat out).
-      const lim = u.arc * 0.85, off = angDiff(u.watch, want), fw = u.watch + Math.max(-lim, Math.min(lim, off));
+      // sidesteps or backs along the route instead of turning its back. Walking backward is slower (80% flat out).
+      // Walking (nearly) straight away from it, either shoulder will do: keep the side the legs are already turned to, so they don't flip-flop.
+      const lim = u.arc * 0.85; let off = angDiff(u.watch, want);
+      if (Math.abs(off) > Math.PI - 0.35) { const legs = angDiff(u.watch, u.face); off = Math.abs(legs) > 0.05 ? Math.sign(legs) * Math.PI : off; }
+      const fw = u.watch + Math.max(-lim, Math.min(lim, off));
       u.face += Math.max(-mx, Math.min(mx, angDiff(u.face, fw)));
-      const step = Math.min(d, spd * DT * (1 - 0.4 * Math.abs(angDiff(u.face, want)) / Math.PI));
+      const step = Math.min(d, spd * DT * (1 - 0.2 * Math.abs(angDiff(u.face, want)) / Math.PI));
       u.x += dx / d * step; u.y += dy / d * step; u.stride += step; u.moving = true;
       return;
     }
@@ -737,6 +769,8 @@ export class Sim {
         u.path = findPath(this.map, u.x, u.y, wp.x + (u.id % 2) * 0.8, wp.y + (u.id % 2) * 0.8); u.order = 'move';
       }
       if (u.path.length) this.walk(u);
+      // nothing engaged yet: the torso follows the legs
+      { const dd = angDiff(u.torso, u.face), mx = u.torsoTurn * DT; u.torso += Math.max(-mx, Math.min(mx, dd)); }
       if (d < 9 && this.los(u.x, u.y, near.x, near.y, this.eye(u))) this.alertLance(u.group);
       return;
     }
@@ -770,7 +804,7 @@ export class Sim {
       let ex = hit ? t.x : t.x + (Math.random() - 0.5) * 1.6, ey = hit ? t.y : t.y + (Math.random() - 0.5) * 1.6;
       if (!hit && cov) { ex = cov.x + 0.5; ey = cov.y + 0.5; }
       this.events.push({ e: 'beam', x1: u.x, y1: u.y, x2: ex, y2: ey, hit, team: u.team });
-      if (hit && unit) this.damage(unit, w.dmg);
+      if (hit && unit) { this.damage(unit, w.dmg); this.struck(unit, u); }
       else this.hitBuilding(ex, ey, w.dmg);
       return;
     }
@@ -784,7 +818,7 @@ export class Sim {
       this.projs.push({
         id: this.nid++, kind: w.kind, team: u.team, x: u.x, y: u.y, px: u.x, py: u.y, z: 0, pz: 0,
         sx: u.x, sy: u.y, tx, ty, t: 0, dur: Math.hypot(tx - u.x, ty - u.y) / speed, delay: i * 0.12,
-        dmg: w.dmg, splash: w.kind === 'missile' ? 0.7 : 0.5, arc: w.kind === 'missile' ? 1.4 + Math.random() * 0.6 : 0, done: false,
+        dmg: w.dmg, splash: w.kind === 'missile' ? 0.7 : 0.5, arc: w.kind === 'missile' ? 1.4 + Math.random() * 0.6 : 0, done: false, src: u.id,
       });
     }
   }
@@ -799,7 +833,7 @@ export class Sim {
     let hit = false;
     for (const u of this.units) {
       if (!u.alive || u.team === p.team) continue;
-      if (Math.hypot(u.x - p.x, u.y - p.y) <= p.splash) { this.damage(u, p.dmg); hit = true; if (p.kind !== 'missile') break; }
+      if (Math.hypot(u.x - p.x, u.y - p.y) <= p.splash) { this.damage(u, p.dmg); const s = p.src != null ? this.units.find(o => o.id === p.src) : null; if (s) this.struck(u, s); hit = true; if (p.kind !== 'missile') break; }
     }
     if (this.hitBuilding(p.x, p.y, p.dmg)) hit = true;
     this.events.push({ e: 'impact', x: p.x, y: p.y, hit, kind: p.kind });
