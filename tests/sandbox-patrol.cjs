@@ -27,7 +27,7 @@ const { chromium } = require('playwright');
       const hp0 = t.hp; s.hurt(t, 10, t.x - 5, t.y, 'player'); const front = hp0 - t.hp;
       const hp1 = t.hp; s.hurt(t, 10, t.x + 5, t.y, 'player'); const back = hp1 - t.hp;
       const hp2 = t.hp; s.hurt(t, 10, t.x, t.y - 5, 'player'); const side = hp2 - t.hp;
-      rec('Rear hits do 1.5x', front === 10 && back === 15 && side === 10 && s.rearDealt === 15 && s.dealt === 35, `front ${front}, side ${side}, behind ${back}; tally ${s.dealt} dealt, ${s.rearDealt} from behind`);
+      rec('Rear hits do 1.75x', front === 10 && back === 17.5 && side === 10 && s.rearDealt === 17.5 && s.dealt === 37.5, `front ${front}, side ${side}, behind ${back}; tally ${s.dealt} dealt, ${s.rearDealt} from behind`);
     }
 
     // THE DRILL: all three straight at the target, versus a decoy pair in front while the Kestrel goes round the north lane
@@ -104,6 +104,22 @@ const { chromium } = require('playwright');
   await p.evaluate(() => { const W = window.game.scene.getScene('world'); W.setPaused(true); const t = W.sim.enemies[0]; W.sim.updateVision(); const s = { x: (t.x - t.y) * 32 + 56 * 32 + 64, y: (t.x + t.y) * 16 + 160 }; W.cameras.main.centerOn(s.x, s.y); });
   await p.waitForTimeout(300);
   await p.screenshot({ path: '/tmp/sandbox-target.png' });
+  // SCORE SHEET: play two quick runs to the end (all three attack head-on); the sheet shows totals and a bar per run
+  const playOut = () => p.evaluate(() => { const W = window.game.scene.getScene('world'); W.setPaused(true); const s = W.sim, t = s.enemies[0];
+    for (const u of s.player) s.orderAttack(u, t); for (let i = 0; i < 20 * 300 && !s.result; i++) s.step(); s.events.length = 0; W.setPaused(false);
+    return { res: s.result, dealt: Math.round(s.dealt), taken: Math.round(s.taken), shots: s.shots, hits: s.hits }; });
+  const r1 = await playOut(); await p.waitForTimeout(600);
+  const sheet1 = await p.evaluate(() => { const el = document.getElementById('sbx'); return el ? { cols: el.querySelectorAll('.ch')[0].querySelectorAll('.col').length, text: el.innerText.replace(/\s+/g, ' ').slice(0, 260) } : null; });
+  console.log(`${r1.res === 'win' && r1.taken > 0 && r1.shots.player > 0 && r1.hits.player > 0 && r1.hits.player <= r1.shots.player && r1.shots.enemy > 0 && r1.hits.enemy <= r1.shots.enemy ? 'PASS' : 'FAIL'}  Run stats tracked: ${JSON.stringify(r1)}`);
+  console.log(`${sheet1 && sheet1.cols === 1 ? 'PASS' : 'FAIL'}  Score sheet after run 1: ${sheet1 && sheet1.text}`);
+  await p.screenshot({ path: '/tmp/sandbox-sheet1.png' });
+  await p.click('#sbx button.go'); await p.waitForTimeout(1200);
+  const gone = await p.evaluate(() => !document.getElementById('sbx') && !window.game.scene.getScene('world').sim.result);
+  await playOut(); await p.waitForTimeout(600);
+  const cols2 = await p.evaluate(() => document.getElementById('sbx')?.querySelectorAll('.ch')[0].querySelectorAll('.col').length);
+  console.log(`${gone && cols2 === 2 ? 'PASS' : 'FAIL'}  Run it again: sheet closed and a fresh run started (${gone}); after run 2 the charts show ${cols2} runs`);
+  await p.screenshot({ path: '/tmp/sandbox-sheet2.png' });
+  await p.setViewportSize({ width: 390, height: 844 }); await p.waitForTimeout(400); await p.screenshot({ path: '/tmp/sandbox-sheet-portrait.png' });
   console.log(errs.length ? `FAIL  Page errors: ${errs.join(' | ')}` : 'PASS  No page errors');
   await b.close();
 })();
