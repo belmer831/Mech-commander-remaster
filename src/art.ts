@@ -171,36 +171,7 @@ export function makeArt(scene: Phaser.Scene) {
   K = 1.45;
   for (let i = 0; i < DIRS; i++) {
     const th = (i / DIRS) * Math.PI * 2;
-    // mech legs: pointed feet, shins with team-coloured knee plates on the front, hip with a front plate,
-    // so which way the legs face reads at a glance even when the torso is twisted another way
-    for (const team of ['player', 'enemy'] as const) {
-      const [c, d, l] = team === 'player' ? [COL.player, COL.playerDark, COL.playerLite] : [COL.enemy, COL.enemyDark, COL.enemyLite];
-      gen(scene, `legs_${team}_${i}`, SPR, SPR, g => {
-        const parts: { pts: P[]; e: number; h: number; c: number; s: number }[] = [];
-        for (const side of [-1, 1]) {
-          const y = side * 7;
-          parts.push({ pts: [{ x: -7, y: y - 4.5 }, { x: 12, y: y - 4.5 }, { x: 21, y }, { x: 12, y: y + 4.5 }, { x: -7, y: y + 4.5 }], e: 0, h: 4, c: COL.metal, s: COL.metalDark });
-          parts.push({ pts: box(-3, 3, y - 3, y + 3), e: 4, h: 18, c: COL.metalLite, s: COL.metal });
-          parts.push({ pts: box(3, 7.5, y - 4, y + 4), e: 10, h: 9, c: l, s: c });
-        }
-        parts.sort((a, b) => depthOf(a.pts, th) - depthOf(b.pts, th));
-        for (const p of parts) prism(g, p.pts, th, SPR_CX, SPR_CY, p.e, p.h, p.c, p.s, COL.metalDark);
-        prism(g, box(-6, 6, -10, 10), th, SPR_CX, SPR_CY, 21, 5, COL.metalLite, COL.metalDark, COL.metalDark);
-        prism(g, [{ x: 6, y: -7 }, { x: 10, y: 0 }, { x: 6, y: 7 }], th, SPR_CX, SPR_CY, 21, 5, l, d, d);
-      });
-      // mech torso: body, cockpit, arm guns
-      gen(scene, `torso_${team}_${i}`, SPR, SPR, g => {
-        const arms = [-1, 1].map(side => ({ pts: box(-6, 18, side * 15 - 3, side * 15 + 3), side }));
-        arms.sort((a, b) => depthOf(a.pts, th) - depthOf(b.pts, th));
-        const drawArm = (a: { pts: P[] }) => { prism(g, a.pts, th, SPR_CX, SPR_CY, 28, 6, COL.metalLite, COL.metalDark, COL.metalDark); };
-        const back = arms[0], front = arms[1];
-        drawArm(back);
-        prism(g, [{ x: -11, y: -11 }, { x: 8, y: -11 }, { x: 14, y: -5 }, { x: 14, y: 5 }, { x: 8, y: 11 }, { x: -11, y: 11 }], th, SPR_CX, SPR_CY, 26, 13, c, d, d);
-        prism(g, box(6, 14, -5, 5), th, SPR_CX, SPR_CY, 34, 3, COL.glass, 0xa07a2a);
-        prism(g, box(-12, -4, -7, 7), th, SPR_CX, SPR_CY, 39, 4, l, d);
-        drawArm(front);
-      });
-    }
+    for (const team of ['player', 'enemy'] as const) { mechKey(scene, 'legs', team, i, 0); mechKey(scene, 'torso', team, i, 0); }
     // turret gun (on a fixed base)
     gen(scene, `tgun_${i}`, SPR, SPR, g => {
       prism(g, oct(11), th, SPR_CX, SPR_CY, 12, 9, COL.enemy, COL.enemyDark, COL.enemyDark);
@@ -428,5 +399,55 @@ export function wallKey(scene: Phaser.Scene, h: 1 | 2, v: number) {
       g.fillStyle(0xb8a97a); g.fillEllipse(30 + (v % 2) * 2, 19, 15, 8); g.lineStyle(1, 0x5a5038, 0.8); g.strokeEllipse(30 + (v % 2) * 2, 19, 15, 8);
     });
   }
+  return key;
+}
+
+// a mech's legs or torso facing direction i. lost: bit 1 = left limb destroyed, bit 2 = right (legs for 'legs', arms for 'torso').
+// An intact mech uses the plain key; a damaged one gets a variant drawn the first time it is needed, with the lost limb
+// as a short charred stump so the damage stays visible on the map.
+const CHAR = 0x2c2826, CHAR_D = 0x1a1817;
+export function mechKey(scene: Phaser.Scene, part: 'legs' | 'torso', team: 'player' | 'enemy', i: number, lost: number) {
+  const key = lost ? `${part}_${team}_${i}_x${lost}` : `${part}_${team}_${i}`;
+  if (scene.textures.exists(key)) return key;
+  const th = (i / DIRS) * Math.PI * 2, K0 = K; K = 1.45;
+  const [c, d, l] = team === 'player' ? [COL.player, COL.playerDark, COL.playerLite] : [COL.enemy, COL.enemyDark, COL.enemyLite];
+  const gone = (side: number) => (lost & (side < 0 ? 1 : 2)) !== 0;
+  if (part === 'legs') {
+    // pointed feet, shins with team-coloured knee plates on the front, hip with a front plate,
+    // so which way the legs face reads at a glance even when the torso is twisted another way
+    gen(scene, key, SPR, SPR, g => {
+      const parts: { pts: P[]; e: number; h: number; c: number; s: number }[] = [];
+      for (const side of [-1, 1]) {
+        const y = side * 7;
+        if (gone(side)) {
+          // a blown-off leg: a scorched foot and a short broken shin
+          parts.push({ pts: [{ x: -7, y: y - 4.5 }, { x: 12, y: y - 4.5 }, { x: 21, y }, { x: 12, y: y + 4.5 }, { x: -7, y: y + 4.5 }], e: 0, h: 3, c: CHAR, s: CHAR_D });
+          parts.push({ pts: box(-3, 2, y - 2.5, y + 2), e: 3, h: 6, c: 0x4a3a30, s: CHAR_D });
+          continue;
+        }
+        parts.push({ pts: [{ x: -7, y: y - 4.5 }, { x: 12, y: y - 4.5 }, { x: 21, y }, { x: 12, y: y + 4.5 }, { x: -7, y: y + 4.5 }], e: 0, h: 4, c: COL.metal, s: COL.metalDark });
+        parts.push({ pts: box(-3, 3, y - 3, y + 3), e: 4, h: 18, c: COL.metalLite, s: COL.metal });
+        parts.push({ pts: box(3, 7.5, y - 4, y + 4), e: 10, h: 9, c: l, s: c });
+      }
+      parts.sort((a, b) => depthOf(a.pts, th) - depthOf(b.pts, th));
+      for (const p of parts) prism(g, p.pts, th, SPR_CX, SPR_CY, p.e, p.h, p.c, p.s, COL.metalDark);
+      prism(g, box(-6, 6, -10, 10), th, SPR_CX, SPR_CY, 21, 5, COL.metalLite, COL.metalDark, COL.metalDark);
+      prism(g, [{ x: 6, y: -7 }, { x: 10, y: 0 }, { x: 6, y: 7 }], th, SPR_CX, SPR_CY, 21, 5, l, d, d);
+    });
+  } else {
+    // body, cockpit, arm guns (a lost arm is a scorched stub at the shoulder)
+    gen(scene, key, SPR, SPR, g => {
+      const arms = [-1, 1].map(side => ({ pts: gone(side) ? box(-5, 1, side * 13 - 3, side * 13 + 3) : box(-6, 18, side * 15 - 3, side * 15 + 3), side }));
+      arms.sort((a, b) => depthOf(a.pts, th) - depthOf(b.pts, th));
+      const drawArm = (a: { pts: P[]; side: number }) => { if (gone(a.side)) prism(g, a.pts, th, SPR_CX, SPR_CY, 28, 6, CHAR, CHAR_D, CHAR_D); else prism(g, a.pts, th, SPR_CX, SPR_CY, 28, 6, COL.metalLite, COL.metalDark, COL.metalDark); };
+      const back = arms[0], front = arms[1];
+      drawArm(back);
+      prism(g, [{ x: -11, y: -11 }, { x: 8, y: -11 }, { x: 14, y: -5 }, { x: 14, y: 5 }, { x: 8, y: 11 }, { x: -11, y: 11 }], th, SPR_CX, SPR_CY, 26, 13, c, d, d);
+      prism(g, box(6, 14, -5, 5), th, SPR_CX, SPR_CY, 34, 3, COL.glass, 0xa07a2a);
+      prism(g, box(-12, -4, -7, 7), th, SPR_CX, SPR_CY, 39, 4, l, d);
+      drawArm(front);
+    });
+  }
+  K = K0;
   return key;
 }

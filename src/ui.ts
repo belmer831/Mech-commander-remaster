@@ -462,15 +462,15 @@ export class UI extends Phaser.Scene {
         // (full and bright = ready, dim and filling = reloading, red hatching, flat line and OFFLINE = destroyed), and an expand chevron
         const n = Math.min(4, u.weapons.length), ph = 34, px = 14 + SAFE.l, py = this.stackTop - 8 - ph; sysH = ph + 8;
         T.sysT.setVisible(true).setPosition(px + 10, py + 9).setText(u.name.toUpperCase());
-        // an offline gun gets a wider slot so its OFFLINE label fits
-        const sw = u.weapons.slice(0, n).map(wp => wp.off ? 84 : 54), sx = sw.map((_, j) => sw.slice(0, j).reduce((a, v) => a + v, 0));
+        // labels first: an offline gun reads "AC OFF"; a slot only grows if its label needs it
+        u.weapons.slice(0, n).forEach((wp, j) => { const nm = wp.short ?? SH[wp.name] ?? wp.name.slice(0, 3); T[`sysQ${j}`].setText(wp.off ? `${nm} OFF` : nm); });
+        const sw = u.weapons.slice(0, n).map((_, j) => Math.max(54, Math.ceil(T[`sysQ${j}`].width) + 8)), sx = sw.map((_, j) => sw.slice(0, j).reduce((a, v) => a + v, 0));
         const wx = px + 10 + T.sysT.width + 14, pw = Math.min(wx - px + sw.reduce((a, v) => a + v, 0) + 28, this.W - 28 - SAFE.l - SAFE.r);
         Object.assign(sb, { x: px, y: py, w: pw, h: ph });
         panel(px, py, pw, ph, 0.88);
         u.weapons.slice(0, n).forEach((wp, j) => {
           const x = wx + sx[j], bw = sw[j] - 10, col = KC[wp.kind], f = wp.off ? 0 : Math.max(0, Math.min(1, 1 - wp.t / wp.cd)), ready = !wp.off && f >= 1;
-          const nm = wp.short ?? SH[wp.name] ?? wp.name.slice(0, 3);
-          T[`sysQ${j}`].setVisible(true).setPosition(x, py + 4).setText(wp.off ? `${nm} OFFLINE` : nm).setColor(wp.off ? '#ff7a5a' : ready ? '#eef1f4' : '#9ba5af');
+          T[`sysQ${j}`].setVisible(true).setPosition(x, py + 4).setColor(wp.off ? '#ff7a5a' : ready ? '#eef1f4' : '#9ba5af');
           g.fillStyle(0x000000, 0.6); g.fillRect(x, py + 21, bw, 6);
           if (wp.off) { offBar(g, x, py + 21, bw, 6); return; }
           g.fillStyle(col, ready ? 1 : 0.45); g.fillRect(x, py + 21, bw * f, 6);

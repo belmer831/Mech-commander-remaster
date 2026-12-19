@@ -36,7 +36,7 @@ const { chromium } = require('playwright');
   await p.evaluate(() => { const W = window.game.scene.getScene('world'); W.selected = [W.sim.player[0]]; });
   await p.waitForTimeout(400); await p.screenshot({ path: '/tmp/limb-arm.png' });
   const strip = await p.evaluate(() => { const U = window.game.scene.getScene('ui'); return [0, 1, 2].map(j => U.texts[`sysQ${j}`]).filter(t => t.visible).map(t => t.text); });
-  rec('Weapon strip labels the gun OFFLINE', strip.some(t => t === 'AC OFFLINE'), JSON.stringify(strip));
+  rec('Weapon strip labels the gun AC OFF', strip.some(t => t === 'AC OFF'), JSON.stringify(strip));
   await p.evaluate(() => { window.game.scene.getScene('ui').sysOpen = true; }); await p.waitForTimeout(300);
   await p.screenshot({ path: '/tmp/limb-panel.png' });
   const st = await p.evaluate(() => window.game.scene.getScene('ui').texts.sysS0.text);
@@ -49,6 +49,19 @@ const { chromium } = require('playwright');
     return fromArm;
   });
   rec('Destroyed arm gun never fires', fire === 0, `${fire} shots from the right arm over 1200 ticks`);
+  // 4. lost limbs stay visible on the mech: stump textures for the torso (right arm) and legs (left leg)
+  const look = await p.evaluate(async () => {
+    const W = window.game.scene.getScene('world'), u = W.sim.player[0];
+    u.parts.ll.hp = 0; u.parts.t.hp = u.parts.t.max;
+    W.cameras.main.centerOn(...(() => { const v = W.views.find(q => q.u === u); return [v.low.x, v.low.y - 30]; })());
+    await new Promise(r => setTimeout(r, 400));
+    const v = W.views.find(q => q.u === u), other = W.views.find(q => q.u === W.sim.player[1]);
+    return { high: v.high.texture.key, low: v.low.texture.key, otherHigh: other.high.texture.key, otherLow: other.low.texture.key };
+  });
+  rec('Lost right arm shows as a stump on the torso sprite', /_x2$/.test(look.high), look.high);
+  rec('Lost left leg shows as a stump on the legs sprite', /_x1$/.test(look.low), look.low);
+  rec('An undamaged mech keeps its normal sprites', !/_x/.test(look.otherHigh + look.otherLow), `${look.otherHigh}, ${look.otherLow}`);
+  await p.screenshot({ path: '/tmp/limb-look.png' });
   rec('No page errors', errs.length === 0, errs.join(' | ') || 'none');
   console.log(out.join('\n'));
   await b.close();
