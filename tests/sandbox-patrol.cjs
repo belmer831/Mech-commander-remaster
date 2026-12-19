@@ -11,6 +11,10 @@ const { chromium } = require('playwright');
   await p.screenshot({ path: '/tmp/sandbox-start.png' });
   const res = await p.evaluate(() => {
     const W = window.game.scene.getScene('world'); W.setPaused(true);
+    // the game rolls hit locations and reload timers with Math.random: seed it so these fights play out the same every run
+    // (unseeded, the flank drill's rear-damage share wandered 15-23% around its 15% bar and failed about 1 run in 10)
+    const rnd0 = Math.random; let seed = 12345;
+    Math.random = () => { seed = (seed + 0x6D2B79F5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
     const Sim = W.sim.constructor, map0 = W.sim.map, out = [];
     const rec = (name, pass, detail) => out.push(`${pass ? 'PASS' : 'FAIL'}  ${name}: ${detail}`);
     const en = W.sim.enemies;
@@ -79,6 +83,7 @@ const { chromium } = require('playwright');
       // any new order ends the patrol
       s.orderMove(u, 15.5, 28.5); rec('New order ends the patrol', !u.loop, `loop after a move order: ${JSON.stringify(u.loop)}`);
     }
+    Math.random = rnd0;
     return out;
   });
   for (const r of res) console.log(r);
