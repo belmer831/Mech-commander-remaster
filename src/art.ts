@@ -435,16 +435,28 @@ export function mechKey(scene: Phaser.Scene, part: 'legs' | 'torso', team: 'play
       prism(g, [{ x: 6, y: -7 }, { x: 10, y: 0 }, { x: 6, y: 7 }], th, SPR_CX, SPR_CY, 21, 5, l, d, d);
     });
   } else {
-    // body, cockpit, arm guns (a lost arm is a scorched stub at the shoulder)
+    // body, cockpit, arm guns (a lost arm is a scorched stub at the shoulder). The front must read at a glance: the raised
+    // cockpit with its lit canopy sits at the front, a low dark engine pack at the back, and the gun barrels jut out
+    // well ahead of the body with dark muzzles.
     gen(scene, key, SPR, SPR, g => {
-      const arms = [-1, 1].map(side => ({ pts: gone(side) ? box(-5, 1, side * 13 - 3, side * 13 + 3) : box(-6, 18, side * 15 - 3, side * 15 + 3), side }));
+      const arms = [-1, 1].map(side => ({ pts: gone(side) ? box(-5, 1, side * 13 - 3, side * 13 + 3) : box(-6, 20, side * 15 - 3, side * 15 + 3), side }));
       arms.sort((a, b) => depthOf(a.pts, th) - depthOf(b.pts, th));
-      const drawArm = (a: { pts: P[]; side: number }) => { if (gone(a.side)) prism(g, a.pts, th, SPR_CX, SPR_CY, 28, 6, CHAR, CHAR_D, CHAR_D); else prism(g, a.pts, th, SPR_CX, SPR_CY, 28, 6, COL.metalLite, COL.metalDark, COL.metalDark); };
+      const drawArm = (a: { pts: P[]; side: number }) => {
+        if (gone(a.side)) { prism(g, a.pts, th, SPR_CX, SPR_CY, 28, 6, CHAR, CHAR_D, CHAR_D); return; }
+        prism(g, a.pts, th, SPR_CX, SPR_CY, 28, 6, COL.metalLite, COL.metalDark, COL.metalDark);
+        prism(g, box(20, 25, a.side * 15 - 2, a.side * 15 + 2), th, SPR_CX, SPR_CY, 29, 4, COL.metalDark, 0x1c1e20, 0x1c1e20);
+      };
+      const body = [{ x: -11, y: -11 }, { x: 8, y: -11 }, { x: 14, y: -5 }, { x: 14, y: 5 }, { x: 8, y: 11 }, { x: -11, y: 11 }];
+      const pack = box(-16, -10, -7, 7), packBehind = depthOf(pack, th) < depthOf(body, th);
+      const drawPack = () => prism(g, pack, th, SPR_CX, SPR_CY, 24, 10, d, COL.metalDark, COL.metalDark);
       const back = arms[0], front = arms[1];
       drawArm(back);
-      prism(g, [{ x: -11, y: -11 }, { x: 8, y: -11 }, { x: 14, y: -5 }, { x: 14, y: 5 }, { x: 8, y: 11 }, { x: -11, y: 11 }], th, SPR_CX, SPR_CY, 26, 13, c, d, d);
-      prism(g, box(6, 14, -5, 5), th, SPR_CX, SPR_CY, 34, 3, COL.glass, 0xa07a2a);
-      prism(g, box(-12, -4, -7, 7), th, SPR_CX, SPR_CY, 39, 4, l, d);
+      if (packBehind) drawPack();
+      prism(g, body, th, SPR_CX, SPR_CY, 26, 13, c, d, d);
+      if (!packBehind) drawPack();
+      // raised cockpit toward the front, with the canopy glass on its front face
+      prism(g, box(0, 11, -6, 6), th, SPR_CX, SPR_CY, 39, 5, l, d, d);
+      prism(g, box(9, 13, -4.5, 4.5), th, SPR_CX, SPR_CY, 39, 4, COL.glass, 0xa07a2a);
       drawArm(front);
     });
   }

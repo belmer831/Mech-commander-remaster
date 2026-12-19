@@ -195,6 +195,23 @@ const { chromium } = require('playwright');
       s.orderMove(u, u.x - L.dy * 5 - L.dx * 1.5, u.y + L.dx * 5 - L.dy * 1.5); let n = 0, bad = 0, worst = 0, onT = 0, px = u.x, py = u.y;
       run(s, 12, () => { const mx = u.x - px, my = u.y - py; if (Math.hypot(mx, my) > 0.005) { n++; const dir = Math.atan2(my, mx); const o = Math.min(ang(u.face, dir), ang(u.face, dir + Math.PI)); worst = Math.max(worst, o); if (o > 0.52) bad++; if (off(u, e) < 0.2) onT++; } px = u.x; py = u.y; });
       rec('Legs point along the walk (sidestepping past an enemy)', n > 40 && bad === 0 && onT / n > 0.8, `legs up to ${Math.round(worst * 57.3)} degrees off the line of travel (limit 30) over ${n} moving ticks, torso on the enemy ${Math.round(onT / n * 100)}% of them`); }
+    // TURNS THE SHORT WAY: torso twisted 100 degrees left, a new enemy appears 170 degrees to the right (190 to the left).
+    // The short way for the torso is 90 degrees left; it must not swing 270 degrees right. The torso never twists past its arc.
+    { const { s, u, e } = setup(B({ range: 'hold' }), 6); e.alive = false; e.x = e.y = -99; u.beh = null; const f0 = u.face;
+      u.torso = f0 - 100 / 57.3; const tb = f0 + 170 / 57.3; const t2 = dummy(s, 'turret', u.x + Math.cos(tb) * 6, u.y + Math.sin(tb) * 6); s.updateVision(); s.engage(u, t2);
+      let trav = 0, pt = u.torso, over = 0, done = -1;
+      run(s, 8, t => { trav += ang(pt, u.torso); pt = u.torso; const tw = ang(u.face, u.torso); if (tw > u.arc + 0.05) over++; if (done < 0 && off(u, t2) < 0.05) done = t; });
+      rec('Turns the short way to a target behind', done >= 0 && trav < 2.0 && over === 0, `torso turned ${Math.round(trav * 57.3)} degrees in all to reach it (short way is 90), on target after ${(done / 20).toFixed(1)}s, twisted past its arc ${over} ticks`); }
+    // and in general: from many starting twists to targets all round, torso travel stays close to the short way
+    { let worst = 0, wc = '', over = 0;
+      for (let t0 = -100; t0 <= 100; t0 += 50) for (let tg = -170; tg <= 180; tg += 25) {
+        const { s, u, e } = setup(B({ range: 'hold' }), 6); e.alive = false; e.x = e.y = -99; u.beh = null; const f0 = u.face;
+        u.torso = f0 + t0 / 57.3; const tb = f0 + tg / 57.3; const t2 = dummy(s, 'turret', u.x + Math.cos(tb) * 6, u.y + Math.sin(tb) * 6); s.updateVision(); s.engage(u, t2);
+        // turning back on itself: the torso turned one way, then the other (more than 5 degrees each)
+        let pos = 0, neg = 0, pt = u.torso; run(s, 6, () => { const d = Math.atan2(Math.sin(u.torso - pt), Math.cos(u.torso - pt)); if (d > 0) pos += d; else neg -= d; pt = u.torso; if (ang(u.face, u.torso) > u.arc + 0.05) over++; });
+        const ex = Math.min(pos, neg); if (ex > worst || (pos + neg > 4.2 && !wc)) { worst = Math.max(worst, ex); wc = `twist ${t0}, target ${tg}: ${Math.round(pos * 57.3)} right, ${Math.round(neg * 57.3)} left`; }
+      }
+      rec('Turns one way only, from any twist', worst < 0.09 && over === 0, `worst back-and-forth ${Math.round(worst * 57.3)} degrees${wc ? ` (${wc})` : ''}, twisted past its arc ${over} ticks`); }
     // hit from the side by an enemy it isn't facing while its own target is out of reach: turns to the attacker
     { const { s, u, e } = setup(B({ range: 'hold' }), 13); u.beh = null; s.orderAttack(u, e); u.order = 'idle'; const L = { dx: Math.cos(u.face), dy: Math.sin(u.face) };
       const a = s.spawn({ type: 'turret', x: u.x - L.dy * 5, y: u.y + L.dx * 5, group: 'dummy' }); a.active = true; a.weapons.forEach(w => w.dmg = 0.01); a.hp = a.maxHp = 1e6; s.updateVision();
