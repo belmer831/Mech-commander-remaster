@@ -798,23 +798,25 @@ export class World extends Phaser.Scene {
     for (const m of this.live()) {
       const c = toScreen(m.px + (m.x - m.px) * a, m.py + (m.y - m.py) * a), seen = new Set<string>();
       // a ring flares and swells for a moment when one of its weapons fires (a weapon fired when its reload timer jumps back up)
-      const flare = new Map<number, number>();
+      // keyed like the arcs below, so a shot flares only its own weapon's arc, not every ring of that range
+      const flare = new Map<string, number>(), arcKey = (wp: { range: number; arc: number; kind: string }) => `${wp.range}|${wp.arc.toFixed(3)}|${wp.kind}`;
       for (const wp of m.weapons) {
         const st = this.ringFx.get(wp) ?? { t: wp.t, p: 0 };
         if (wp.t > st.t + 0.05) st.p = 1;
         st.t = wp.t; st.p = Math.max(0, st.p - sec * 2.2); this.ringFx.set(wp, st);
-        if (!wp.off) flare.set(wp.range, Math.max(flare.get(wp.range) ?? 0, st.p));
+        if (!wp.off) flare.set(arcKey(wp), Math.max(flare.get(arcKey(wp)) ?? 0, st.p));
       }
       // firing arcs: each weapon has its own, measured either side of where the legs point. Its ring is drawn faintly all
       // round, the part inside its arc as the bright outline, and two edge lines close that outline back to the mech.
       const fc = lerpAng(m.pface, m.face, a);
       const arcPt = (r: number, o: number) => toScreen(m.px + (m.x - m.px) * a + Math.cos(fc + o) * r, m.py + (m.y - m.py) * a + Math.sin(fc + o) * r);
       for (const wp of [...m.weapons].sort((p, q) => q.range - p.range)) {
-        const key = `${wp.range}|${wp.arc.toFixed(3)}|${wp.kind}`;
+        const key = arcKey(wp);
         if (wp.off || seen.has(key)) continue; seen.add(key);
-        const p = flare.get(wp.range) ?? 0, rx = wp.range * 2 * 45.25, ry = wp.range * 2 * 22.63;
+        const p = flare.get(key) ?? 0, rx = wp.range * 2 * 45.25, ry = wp.range * 2 * 22.63;
         const al = Math.min(1, (this.hover ? 0.6 : 0.35) + p * 0.6), full = wp.arc >= Math.PI - 0.01;
-        gg.lineStyle(1.5 + p * 3, KC[wp.kind], full ? al : al * 0.3); gg.strokeEllipse(c.x, c.y, rx, ry);
+        // only a full-circle weapon's ring flares all round; a limited arc keeps its faint ring thin and flares its arc shape
+        gg.lineStyle(full ? 1.5 + p * 3 : 1.5, KC[wp.kind], full ? al : (this.hover ? 0.6 : 0.35) * 0.3); gg.strokeEllipse(c.x, c.y, rx, ry);
         if (!full) {
           gg.lineStyle(2 + p * 3, KC[wp.kind], Math.min(1, al + 0.25)); gg.beginPath();
           for (let k = 0; k <= 32; k++) { const q = arcPt(wp.range, -wp.arc + 2 * wp.arc * k / 32); if (k) gg.lineTo(q.x, q.y); else gg.moveTo(q.x, q.y); }
@@ -822,7 +824,17 @@ export class World extends Phaser.Scene {
           gg.lineStyle(1.5, KC[wp.kind], al * 0.75);
           for (const o of [-wp.arc, wp.arc]) { const q0 = arcPt(0.7, o), q1 = arcPt(wp.range, o); gg.lineBetween(q0.x, q0.y, q1.x, q1.y); }
         }
-        if (p > 0) { const k = 1 + (1 - p) * 0.08; gg.lineStyle(2, KC[wp.kind], p * 0.7); gg.strokeEllipse(c.x, c.y, rx * k, ry * k); }
+        // the swell after a shot: a copy of the same shape that grows and fades (the whole ring, or the arc wedge)
+        if (p > 0) {
+          const k = 1 + (1 - p) * 0.08; gg.lineStyle(2, KC[wp.kind], p * 0.7);
+          if (full) gg.strokeEllipse(c.x, c.y, rx * k, ry * k);
+          else {
+            const r = wp.range * k; gg.beginPath();
+            const q0 = arcPt(0.7, -wp.arc); gg.moveTo(q0.x, q0.y);
+            for (let j = 0; j <= 32; j++) { const q = arcPt(r, -wp.arc + 2 * wp.arc * j / 32); gg.lineTo(q.x, q.y); }
+            const q1 = arcPt(0.7, wp.arc); gg.lineTo(q1.x, q1.y); gg.strokePath();
+          }
+        }
       }
       if (this.hover) {
         const st = m.weapons.map(wp => this.sim.weaponStatus(m, wp, this.hover!)), h = toScreen(this.hover.x, this.hover.y);
