@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { makeArt, buildingKey, siteKey, wallKey, SPR_CX, SPR_CY, SPR } from './art';
+import { makeArt, buildingKey, siteKey, wallKey, mechKey, SPR_CX, SPR_CY, SPR } from './art';
 import { toScreen, toWorld, dirIndex, lerpAng, TW, TH, MAP_PX_W, MAP_PX_H } from './iso';
 import { MISSIONS, type MissionId, type Building, type Prop } from './map';
 import { Sim, DT, Unit, ABILITY, REAR_ARC } from './sim';
@@ -558,7 +558,10 @@ export class World extends Phaser.Scene {
       const fi = dirIndex(face), ti = dirIndex(torso);
       let bob = 0;
       if (u.kind === 'mech') {
-        v.low.setTexture(`legs_${u.team}_${fi}`); v.high.setTexture(`torso_${u.team}_${ti}`);
+        // lost limbs stay visible: charred stumps on the sprite, and a thin smoke trail from a mech that has lost one
+        const P = u.parts, legs = P ? (P.ll.hp <= 0 ? 1 : 0) | (P.rl.hp <= 0 ? 2 : 0) : 0, arms = P ? (P.la.hp <= 0 ? 1 : 0) | (P.ra.hp <= 0 ? 2 : 0) : 0;
+        v.low.setTexture(mechKey(this, 'legs', u.team, fi, u.alive ? legs : 0)); v.high.setTexture(mechKey(this, 'torso', u.team, ti, u.alive ? arms : 0));
+        if (u.alive && (legs || arms) && sec > 0 && Math.random() < 0.12) { const t = this.add.image(s.x + (Math.random() - 0.5) * 14, s.y - 34, 'puff').setTint(0x3a3633).setAlpha(0.55).setScale(0.35).setDepth(s.y + 1); this.tweens.add({ targets: t, alpha: 0, y: t.y - 26, x: t.x + 6, scale: 0.9, duration: 1100, onComplete: () => t.destroy() }); }
         bob = u.moving ? Math.abs(Math.sin(u.stride * 3.2)) * 3 : 0;
       } else if (u.kind === 'tank') { v.low.setTexture(`hull_${fi}`); v.high.setTexture(`tturret_${ti}`); }
       else v.high.setTexture(`tgun_${ti}`);
