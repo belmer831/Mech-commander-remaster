@@ -385,6 +385,7 @@ export class World extends Phaser.Scene {
   }
   saveNow() { if (this.sim.result) saveStore.clear(); else saveStore.set(this.sim.save()); }
   handleEvents() {
+    const LOC_NAME: Record<Loc, string> = { la: 'left arm', ra: 'right arm', t: 'torso', ll: 'left leg', rl: 'right leg' };
     for (const ev of this.sim.events) {
       if (ev.e === 'fire') {
         const u = ev.u, s = this.muzzle(u);
@@ -405,6 +406,10 @@ export class World extends Phaser.Scene {
       } else if (ev.e === 'limb') {
         const s = toScreen(ev.u.x, ev.u.y);
         this.flash(s.x, s.y - 30, 0xffb050, 1.6); this.sparks(s.x, s.y - 30, 0xffd07a, 10); this.puffs(s.x, s.y - 20, 3, 0x4a4540);
+        // say which part went and which guns went with it: a callout over the mech, and a toast for the squad's own mechs
+        const part = LOC_NAME[ev.loc], lost = ev.u.weapons.filter(w => w.loc === ev.loc).map(w => w.short ?? w.name);
+        if (ev.u.team === 'player' || this.sim.playerSees.has(ev.u)) this.floatText(s.x, s.y - 110, `${part.toUpperCase()} DESTROYED`, '#ff8a5a', 15, 1800);
+        if (ev.u.team === 'player') this.ui.toast(`${ev.u.name}: ${part} destroyed${lost.length ? `, ${lost.join(' + ')} offline` : ev.loc === 'll' || ev.loc === 'rl' ? ', slowed' : ''}`);
       } else if (ev.e === 'bhit') {
         const bl = this.blds.find(q => q.b === ev.b);
         if (bl) this.tintBld(bl);

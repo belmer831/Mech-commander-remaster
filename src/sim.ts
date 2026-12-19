@@ -23,6 +23,8 @@ export const ABILITY = {
 } as const;
 export type Loc = 'la' | 'ra' | 't' | 'll' | 'rl';
 export const LOCS: Loc[] = ['la', 'ra', 't', 'll', 'rl'];
+// chance a hit lands on torso, left arm, right arm, left leg, right leg
+export const HIT_ODDS = [0.25, 0.2, 0.2, 0.175, 0.175];
 // arc: radians either side of where the legs point that the weapon can be brought to bear (Math.PI = all round)
 export interface Weapon { short?: string; name: string; kind: WKind; range: number; arc: number; cd: number; t: number; dmg: number; shots: number; heat: number; loc: Loc; off: boolean }
 export interface Part { hp: number; max: number }
@@ -919,8 +921,9 @@ export class Sim {
     if (!u.alive) return;
     if (!u.active) { u.active = true; this.events.push({ e: 'wake', u }); if (u.team === 'enemy') this.alertLance(u.group); }
     if (u.parts) {
-      // hits land on a random location; damage past a destroyed location spills into the torso
-      const roll = Math.random(), order: Loc[] = ['t', 'la', 'ra', 'll', 'rl'], w = [0.4, 0.15, 0.15, 0.15, 0.15];
+      // hits land on a random location (torso 25%, each arm 20%, each leg 17.5%, so arms and their weapons can go before the mech dies);
+      // damage past a destroyed location spills into the torso
+      const roll = Math.random(), order: Loc[] = ['t', 'la', 'ra', 'll', 'rl'], w = HIT_ODDS;
       let acc = 0, loc: Loc = 't';
       for (let i = 0; i < 5; i++) { acc += w[i]; if (roll < acc) { loc = order[i]; break; } }
       let part = u.parts[loc];
