@@ -25,6 +25,21 @@ export type Loc = 'la' | 'ra' | 't' | 'll' | 'rl';
 export const LOCS: Loc[] = ['la', 'ra', 't', 'll', 'rl'];
 // chance a hit lands on torso, left arm, right arm, left leg, right leg
 export const HIT_ODDS = [0.25, 0.2, 0.2, 0.175, 0.175];
+// Cover. How much of a unit an obstacle hides depends on the obstacle's height (1 barricade, 2 wall or boulder, 3 building)
+// and how tall the unit stands (1 Light mechs, tanks and turrets; 2 Medium; 3 Heavy). Direct-fire hits that would land on a
+// hidden part strike the obstacle instead; arms show above everything a Medium or Heavy can fire over.
+const LEGS: Loc[] = ['ll', 'rl'], LT: Loc[] = ['ll', 'rl', 't'], ALLP: Loc[] = ['la', 'ra', 't', 'll', 'rl'];
+export const COVER_PARTS: Record<number, Record<number, Loc[]>> = {
+  1: { 1: LT, 2: LEGS, 3: [] },
+  2: { 1: ALLP, 2: LT, 3: LEGS },
+  3: { 1: ALLP, 2: ALLP, 3: ALLP },
+};
+// cover level: 0 none, 1 light, 2 heavy, 3 hidden (no direct fire gets through)
+export type CoverLvl = 0 | 1 | 2 | 3;
+export const coverLvl = (parts: Loc[]): CoverLvl => parts.length === 0 ? 0 : parts.length === 2 ? 1 : parts.length === 3 ? 2 : 3;
+export interface CoverInfo { x: number; y: number; h: number; parts: Loc[]; lvl: CoverLvl }
+// missiles drop in from above: against a unit hugging a wall or building they lose this share of their damage
+export const MISSILE_COVER = 0.25;
 // arc: radians either side of where the legs point that the weapon can be brought to bear (Math.PI = all round)
 export interface Weapon { short?: string; name: string; kind: WKind; range: number; arc: number; cd: number; t: number; dmg: number; shots: number; heat: number; loc: Loc; off: boolean }
 export interface Part { hp: number; max: number }
@@ -52,6 +67,8 @@ export interface Unit {
   // facing point: where the torso keeps turning. Set when the unit engages an enemy (fires at it or is ordered to attack it), follows
   // that enemy while it is in sight, freezes where it was last seen, and is let go once the unit is FACE_RELEASE tiles from it.
   fp?: { x: number; y: number } | null; fpId?: number;
+  // the enemy that last hit it, and when (the cover shield shows cover against that attacker first)
+  hitBy?: number; hitT?: number;
   target: Unit | null; aim: Unit | null; fire: { x: number; y: number; b: Building | null } | null; repath: number; moving: boolean; stride: number;
 }
 // how far from a frozen facing point (an enemy no longer in sight) a unit walks before its torso returns to its legs
@@ -63,6 +80,8 @@ export interface Proj {
   x: number; y: number; px: number; py: number; z: number; pz: number;
   sx: number; sy: number; tx: number; ty: number; t: number; dur: number; delay: number;
   dmg: number; splash: number; arc: number; done: boolean; src?: number;
+  // a direct-fire shell aimed at a unit: which unit, and the part it will strike if it lands on it
+  tgt?: number; loc?: Loc;
 }
 export type Ev =
   | { e: 'fire'; u: Unit; w: Weapon }
@@ -109,6 +128,8 @@ export const CHASSIS = {
 export type ChassisName = keyof typeof CHASSIS;
 
 const N8 = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
+// the 8 neighbours in order round the compass, starting east (angle 0) and turning toward +y
+export const N8S = [[1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, -1], [1, -1]];
 
 export class Sim {
   units: Unit[] = []; projs: Proj[] = []; events: Ev[] = [];
@@ -254,7 +275,7 @@ export class Sim {
   weaponStatus(u: Unit, w: Weapon, t: Unit): 'off' | 'far' | 'blocked' | 'ok' {
     if (w.off) return 'off';
     if (this.dist(u, t) > w.range) return 'far';
-    if (w.kind === 'missile' ? !this.teamSees(u.team, t) : !this.los(u.x, u.y, t.x, t.y)) return 'blocked';
+    if (w.kind === 'missile' ? !this.teamSees(u.team, t) : !this.lof(u, u.x, u.y, t)) return 'blocked';
     return 'ok';
   }
   canUse(u: Unit) { return !!u.ability && u.alive && u.abT <= 0 && !u.jump && u.shutdown <= 0; }
@@ -359,7 +380,7 @@ export class Sim {
       else if (u.order === 'attack' && goal) {
         const d = this.dist(u, goal);
         // keep closing in while walls block a clear shot
-        const blind = u.target ? !this.canTarget(u, u.target, true) : !!spot && !this.los(u.x, u.y, spot.x, spot.y);
+        const blind = u.target ? !this.canTarget(u, u.target, true) : !!spot && !this.los(u.x, u.y, spot.x, spot.y, 2, this.size(u));
         if (d > u.engage || blind) { if ((u.repath -= DT) <= 0) { u.path = findPath(this.map, u.x, u.y, goal.x, goal.y); u.repath = 1; } }
         else u.path = [];
       }
@@ -394,8 +415,8 @@ export class Sim {
       // each weapon only swings so far off the legs: big and long-range guns have narrow arcs
       if (Math.abs(angDiff(u.face, brg)) > w.arc + 0.02) continue;
       // direct fire needs its own line of sight; missiles arc over cover onto anything the team can see
-      if (aim && (w.kind === 'missile' ? !this.teamSees(u.team, aim) : !this.los(u.x, u.y, aim.x, aim.y))) continue;
-      if (!aim && w.kind !== 'missile' && !this.los(u.x, u.y, tgt.x, tgt.y)) continue;
+      if (aim && (w.kind === 'missile' ? !this.teamSees(u.team, aim) : !this.lof(u, u.x, u.y, aim))) continue;
+      if (!aim && w.kind !== 'missile' && !this.los(u.x, u.y, tgt.x, tgt.y, 2, this.size(u))) continue;
       if (aim && aim.id !== u.fpId) this.engage(u, aim);
       this.fire(u, w, tgt.x, tgt.y, aim); w.t = w.cd;
       if (u.parts) u.heat += w.heat * (u.over > 0 ? 0.5 : 1);
@@ -422,6 +443,7 @@ export class Sim {
   }
   // hit by an enemy it isn't facing while its own target is out of reach: it turns toward the attacker
   struck(u: Unit, src: Unit) {
+    if (u.alive && src.alive && src.team !== u.team) { u.hitBy = src.id; u.hitT = this.time; }
     if (!u.alive || !src.alive || src.team === u.team || src.id === u.fpId) return;
     const cur = u.target ?? (u.fpId ? this.units.find(o => o.id === u.fpId && o.alive) : null);
     if (cur && this.dist(u, cur) <= u.maxRange + 0.01 && this.canTarget(u, cur)) return;
@@ -440,7 +462,7 @@ export class Sim {
   }
   // does any working weapon have a shot at t from (x, y), range aside? (missiles need the team to see it, guns a clear line)
   canHitFrom(u: Unit, x: number, y: number, t: Unit) {
-    return u.weapons.some(w => !w.off && (w.kind === 'missile' ? this.teamSees(u.team, t) : this.los(x, y, t.x, t.y)));
+    return u.weapons.some(w => !w.off && (w.kind === 'missile' ? this.teamSees(u.team, t) : this.lof(u, x, y, t)));
   }
   playerAI(u: Unit, foes: Unit[]) {
     const b = u.beh!;
@@ -521,7 +543,9 @@ export class Sim {
       go(t.x, t.y, 'close');
       return;
     }
-    if (b.cover && r !== 'hold' && !this.coverFrom(u, t.x, t.y)) { const c = this.findCover(u, t, want, 3); if (c && go(c.x, c.y, 'spot')) return; }
+    // not in cover from the target, or only light cover: look close by for better (heavy beats light)
+    const cl = Math.min(2, this.coverInfo(u, t.x, t.y)?.lvl ?? 0);
+    if (b.cover && r !== 'hold' && cl < 2) { const c = this.findCover(u, t, want, 3, undefined, cl + 1); if (c && go(c.x, c.y, 'spot')) return; }
     u.path = []; u.mv = '';
   }
   // a back-off route that is no longer working: the enemy has closed well inside the range setting anyway
@@ -547,12 +571,12 @@ export class Sim {
   // a gun emplacement only covers ground it has a line of fire to.
   covers(t: Threat, x: number, y: number, pad: number) {
     if (Math.hypot(x - t.x, y - t.y) >= t.reach + pad) return false;
-    return t.u.speed > 0 || t.u.weapons.some(w => w.kind === 'missile' && !w.off) || this.los(t.x, t.y, x, y);
+    return t.u.speed > 0 || t.u.weapons.some(w => w.kind === 'missile' && !w.off) || this.los(t.x, t.y, x, y, 2, this.size(t.u));
   }
   // how exposed a point is: one for every known enemy that can reach it, more if it has a clear line of fire
   exposure(th: Threat[], x: number, y: number) {
     let e = 0;
-    for (const t of th) if (this.covers(t, x, y, 1.5)) e += this.los(t.x, t.y, x, y) ? 1.6 : 1;
+    for (const t of th) if (this.covers(t, x, y, 1.5)) e += this.los(t.x, t.y, x, y, 2, this.size(t.u)) ? 1.6 : 1;
     return e;
   }
   // Cheapest routes outward from a mech over the tiles within R. A tile costs more to cross the more enemies cover it
@@ -651,15 +675,16 @@ export class Sim {
       // keep some room from the other enemies it knows of, so the next step back isn't into their guns
       for (const o of all) sc += 0.6 * Math.max(0, o.reach + 5 - Math.hypot(cx - o.x, cy - o.y));
       if (!this.canHitFrom(u, cx, cy, th) || dt > u.maxRange) sc += 3;
-      else if (u.beh!.cover && this.coverFrom({ x: cx, y: cy }, th.x, th.y)) sc -= 2;
+      else if (u.beh!.cover) sc -= Math.min(2, this.coverInfo({ x: cx, y: cy }, th.x, th.y, this.size(u))?.lvl ?? 0);
       if (sc < bs) { bs = sc; best = i; }
     }
     if (best < 0) return false;
     const p = f.path(best); if (!p.length) return false;
     u.path = p; u.mv = 'spot'; u.kt = this.time; return true;
   }
-  // the best nearby tile that is in the firing band, has something solid between it and the target, and still has a shot
-  findCover(u: Unit, t: Unit, want: number, R: number, min?: number) {
+  // the best nearby tile that is in the firing band, has cover (at least minLvl, for this mech's size) between it and the
+  // target, and still has a shot. Heavy cover is worth a longer walk than light.
+  findCover(u: Unit, t: Unit, want: number, R: number, min?: number, minLvl = 1) {
     const r = this.effRange(u), lo = min ?? (r === 'long' ? want - 2.5 : r === 'close' ? 0.8 : Math.max(1.2, want - 3.5));
     let best: { x: number; y: number } | null = null, bs = 1e9;
     const ux = Math.floor(u.x), uy = Math.floor(u.y);
@@ -668,10 +693,11 @@ export class Sim {
       if (x < 0 || y < 0 || x >= this.map.w || y >= this.map.h || this.map.blocked[y * this.map.w + x]) continue;
       const cx = x + 0.5, cy = y + 0.5, dt = Math.hypot(cx - t.x, cy - t.y), walk = Math.hypot(cx - u.x, cy - u.y);
       if (walk > R + 0.5 || dt > want + 0.3 || dt < lo) continue;
-      if (!this.coverFrom({ x: cx, y: cy }, t.x, t.y) || !this.canHitFrom(u, cx, cy, t)) continue;
+      const lvl = Math.min(2, this.coverInfo({ x: cx, y: cy }, t.x, t.y, this.size(u))?.lvl ?? 0);
+      if (lvl < minLvl || !this.canHitFrom(u, cx, cy, t)) continue;
       // leave a squadmate's spot to them
       if (this.units.some(o => { if (o === u || !o.alive || o.team !== u.team) return false; const e = o.path.length ? o.path[o.path.length - 1] : o; return Math.hypot(e.x - cx, e.y - cy) < 0.9; })) continue;
-      const sc = walk + 0.4 * Math.abs(dt - want);
+      const sc = walk + 0.4 * Math.abs(dt - want) - (lvl - 1) * 2;
       if (sc < bs) { bs = sc; best = { x: cx, y: cy }; }
     }
     return best;
@@ -682,14 +708,21 @@ export class Sim {
   hgt(x: number, y: number) { return x < 0 || y < 0 || x >= this.map.w || y >= this.map.h ? 3 : this.map.height[y * this.map.w + x]; }
   solid(x: number, y: number) { return this.hgt(x, y) > 0; }
   // clear line between two points, ignoring the tiles at either end. block = lowest obstacle height that stops it:
-  // 2 for direct fire (walls and up), 3 for sight (mechs see over walls, not over buildings)
-  los(ax: number, ay: number, bx: number, by: number, block = 2) {
+  // 2 for direct fire (walls and up), 3 for sight (mechs see over walls, not over buildings).
+  // For direct fire, as and bs are how tall the units at either end stand: a Medium or Heavy mech right up against a wall
+  // fires over it, and can be fired at over it (a wall beside a short unit hides it, whoever is shooting).
+  los(ax: number, ay: number, bx: number, by: number, block = 2, as = 0, bs = 0) {
     const d = Math.hypot(bx - ax, by - ay), n = Math.ceil(d / 0.25);
     const sx = Math.floor(ax), sy = Math.floor(ay), ex = Math.floor(bx), ey = Math.floor(by);
     for (let i = 1; i < n; i++) {
       const x = Math.floor(ax + (bx - ax) * i / n), y = Math.floor(ay + (by - ay) * i / n);
       if ((x === sx && y === sy) || (x === ex && y === ey)) continue;
-      if (this.hgt(x, y) >= block) return false;
+      const h = this.hgt(x, y);
+      if (h >= block) {
+        if (h !== 2 || block !== 2) return false;
+        const nearB = Math.max(Math.abs(x - ex), Math.abs(y - ey)) <= 1, nearA = Math.max(Math.abs(x - sx), Math.abs(y - sy)) <= 1;
+        if (nearB ? bs < 2 : !(nearA && as >= 2)) return false;
+      }
       // smoke hides anything in or behind it; a unit standing inside a cloud can still see out
       for (const sm of this.smokes) {
         const px = ax + (bx - ax) * i / n, py = ay + (by - ay) * i / n;
@@ -707,7 +740,7 @@ export class Sim {
     return this.enemySees.has(f);
   }
   canTarget(u: Unit, f: Unit, strict = false) {
-    if (u.weapons.some(w => w.kind !== 'missile' && !w.off) && this.los(u.x, u.y, f.x, f.y)) return true;
+    if (u.weapons.some(w => w.kind !== 'missile' && !w.off) && this.lof(u, u.x, u.y, f)) return true;
     return !strict && u.weapons.some(w => w.kind === 'missile' && !w.off) && this.teamSees(u.team, f);
   }
   // a building or rock right beside the target, on the shooter's side, gives cover
@@ -717,10 +750,38 @@ export class Sim {
     if ((cx !== Math.floor(t.x) || cy !== Math.floor(t.y)) && this.solid(cx, cy)) return { x: cx, y: cy };
     return null;
   }
-  inCover(u: Unit) {
-    let near: Unit | null = null, nd = 99;
-    for (const f of this.units) if (f.alive && f.team !== u.team && f.active) { const d = this.dist(u, f); if (d < nd) { nd = d; near = f; } }
-    return near && nd < 12 ? !!this.coverFrom(u, near.x, near.y) : false;
+  // how tall a unit stands against cover: 1 Light mechs, tanks and turrets; 2 Medium; 3 Heavy
+  size(u: { kind?: Kind; cls?: string }) { return u.kind === 'mech' ? (u.cls === 'Heavy' ? 3 : u.cls === 'Medium' ? 2 : 1) : 1; }
+  // direct-fire line from u standing at (x, y) to t, counting both units' heights for walls they stand against
+  lof(u: Unit, x: number, y: number, t: Unit) { return this.los(x, y, t.x, t.y, 2, this.size(u), this.size(t)); }
+  // the cover t has against a shot from (sx, sy): the obstacle beside it on that side, and which of its parts it hides
+  coverInfo(t: { x: number; y: number; kind?: Kind; cls?: string }, sx: number, sy: number, size = this.size(t)): CoverInfo | null {
+    const c = this.coverFrom(t, sx, sy); if (!c) return null;
+    const h = Math.min(3, this.hgt(c.x, c.y)), parts = COVER_PARTS[h][size];
+    return { x: c.x, y: c.y, h, parts, lvl: coverLvl(parts) };
+  }
+  // cover on each of the 8 sides of a tile, for a unit of this size (east, then round through south, west and north)
+  sides(tx: number, ty: number, size: number): CoverLvl[] {
+    return N8S.map(([dx, dy]) => { const h = Math.min(3, this.hgt(tx + dx, ty + dy)); return h ? coverLvl(COVER_PARTS[h][size]) : 0; });
+  }
+  // the cover a unit has right now against the enemy that matters most: the one that just hit it, else the one it is
+  // fighting, else the nearest awake one in reach. flank: that enemy has a clear shot although it has cover on another side.
+  coverState(u: Unit): { lvl: CoverLvl; flank: boolean } | null {
+    const ok = (f: Unit | null | undefined) => !!f && f.alive && f.team !== u.team && f.active && this.dist(u, f) < 14;
+    let foe: Unit | null = null;
+    if (u.hitBy && this.time - (u.hitT ?? -99) < 4) { const f = this.units.find(o => o.id === u.hitBy); if (ok(f)) foe = f!; }
+    if (!foe && ok(u.target)) foe = u.target;
+    if (!foe) { let nd = 12; for (const f of this.units) if (ok(f)) { const d = this.dist(u, f); if (d < nd) { nd = d; foe = f; } } }
+    if (!foe) return null;
+    const lvl = this.coverInfo(u, foe.x, foe.y)?.lvl ?? 0;
+    if (lvl > 0) return { lvl, flank: false };
+    return this.sides(Math.floor(u.x), Math.floor(u.y), this.size(u)).some(l => l > 0) ? { lvl: 0, flank: true } : null;
+  }
+  // where a hit lands: torso 25%, each arm 20%, each leg 17.5%
+  rollLoc(): Loc {
+    const roll = Math.random(), order: Loc[] = ['t', 'la', 'ra', 'll', 'rl'];
+    let acc = 0; for (let i = 0; i < 5; i++) { acc += HIT_ODDS[i]; if (roll < acc) return order[i]; }
+    return 't';
   }
   updateVision() {
     const { w, h } = this.map, vis = this.vis;
@@ -850,27 +911,33 @@ export class Sim {
     const t = { x: txx, y: tyy };
     const d = this.dist(u, t);
     if (w.kind === 'energy') {
-      const cov = unit ? this.coverFrom(unit, u.x, u.y) : null;
-      const hit = Math.random() < (cov ? 0.5 : 0.9);
+      // 90% on target; a hit on a part the cover hides strikes the cover instead
+      const cov = unit ? this.coverInfo(unit, u.x, u.y) : null;
+      const loc = this.rollLoc(), blocked = !!cov && cov.parts.includes(loc);
+      const hit = Math.random() < 0.9 && !blocked;
       let ex = hit ? t.x : t.x + (Math.random() - 0.5) * 1.6, ey = hit ? t.y : t.y + (Math.random() - 0.5) * 1.6;
-      if (!hit && cov) { ex = cov.x + 0.5; ey = cov.y + 0.5; }
+      if (blocked) { ex = cov!.x + 0.5; ey = cov!.y + 0.5; }
       this.events.push({ e: 'beam', x1: u.x, y1: u.y, x2: ex, y2: ey, hit, team: u.team });
       this.shots[u.team]++; if (hit && unit) this.hits[u.team]++;
-      if (hit && unit) { this.hurt(unit, w.dmg, u.x, u.y, u.team); this.struck(unit, u); }
+      if (hit && unit) { this.hurt(unit, w.dmg, u.x, u.y, u.team, loc); this.struck(unit, u); }
       else this.hitBuilding(ex, ey, w.dmg);
       return;
     }
     for (let i = 0; i < w.shots; i++) {
       const spread = w.kind === 'missile' ? 0.9 : 0.55 * (d / w.range);
       let tx = t.x + (Math.random() - 0.5) * spread, ty = t.y + (Math.random() - 0.5) * spread;
-      // shells at a target in cover often smack into the cover instead
-      const cov = unit && w.kind !== 'missile' ? this.coverFrom(unit, u.x, u.y) : null;
-      if (cov && Math.random() < 0.45) { tx = cov.x + 0.5; ty = cov.y + 0.5; }
+      // each shell is headed for one part of the target; one headed for a part the cover hides smacks into the cover
+      let loc: Loc | undefined;
+      if (unit && w.kind !== 'missile') {
+        const cov = this.coverInfo(unit, u.x, u.y); loc = this.rollLoc();
+        if (cov && cov.parts.includes(loc)) { tx = cov.x + 0.5; ty = cov.y + 0.5; loc = undefined; }
+      }
       const speed = w.kind === 'missile' ? 7 : 15;
       this.projs.push({
         id: this.nid++, kind: w.kind, team: u.team, x: u.x, y: u.y, px: u.x, py: u.y, z: 0, pz: 0,
         sx: u.x, sy: u.y, tx, ty, t: 0, dur: Math.hypot(tx - u.x, ty - u.y) / speed, delay: i * 0.12,
         dmg: w.dmg, splash: w.kind === 'missile' ? 0.7 : 0.5, arc: w.kind === 'missile' ? 1.4 + Math.random() * 0.6 : 0, done: false, src: u.id,
+        tgt: loc ? unit!.id : undefined, loc,
       });
     }
   }
@@ -885,7 +952,10 @@ export class Sim {
     let hit = false, struckUnit = false;
     for (const u of this.units) {
       if (!u.alive || u.team === p.team) continue;
-      if (Math.hypot(u.x - p.x, u.y - p.y) <= p.splash) { this.hurt(u, p.dmg, p.sx, p.sy, p.team); const s = p.src != null ? this.units.find(o => o.id === p.src) : null; if (s) this.struck(u, s); hit = true; struckUnit = true; if (p.kind !== 'missile') break; }
+      if (Math.hypot(u.x - p.x, u.y - p.y) <= p.splash) {
+        // missiles drop in from above: a unit hugging a wall or building on that side takes less
+        const dmg = p.kind === 'missile' && (this.coverInfo(u, p.sx, p.sy)?.h ?? 0) >= 2 ? p.dmg * (1 - MISSILE_COVER) : p.dmg;
+        this.hurt(u, dmg, p.sx, p.sy, p.team, u.id === p.tgt ? p.loc : undefined); const s = p.src != null ? this.units.find(o => o.id === p.src) : null; if (s) this.struck(u, s); hit = true; struckUnit = true; if (p.kind !== 'missile') break; }
     }
     this.shots[p.team]++; if (struckUnit) this.hits[p.team]++;
     if (this.hitBuilding(p.x, p.y, p.dmg)) hit = true;
@@ -909,23 +979,21 @@ export class Sim {
   // is a shot from (sx, sy) coming at this mech from behind?
   fromRear(u: Unit, sx: number, sy: number) { return u.kind === 'mech' && Math.abs(angDiff(u.torso, Math.atan2(sy - u.y, sx - u.x))) > REAR_ARC; }
   // a weapon hit: extra damage from behind, and a tally of what the squad deals
-  hurt(u: Unit, n: number, sx: number, sy: number, from: Team) {
+  hurt(u: Unit, n: number, sx: number, sy: number, from: Team, loc?: Loc) {
     if (!u.alive) return;
     const rear = this.fromRear(u, sx, sy);
     if (rear) { n *= REAR; this.events.push({ e: 'rear', u, n }); }
     if (from === 'player' && u.team === 'enemy') { this.dealt += n; if (rear) this.rearDealt += n; }
     if (from === 'enemy' && u.team === 'player') this.taken += Math.min(n, u.hp);
-    this.damage(u, n);
+    this.damage(u, n, loc);
   }
-  damage(u: Unit, n: number) {
+  damage(u: Unit, n: number, at?: Loc) {
     if (!u.alive) return;
     if (!u.active) { u.active = true; this.events.push({ e: 'wake', u }); if (u.team === 'enemy') this.alertLance(u.group); }
     if (u.parts) {
       // hits land on a random location (torso 25%, each arm 20%, each leg 17.5%, so arms and their weapons can go before the mech dies);
       // damage past a destroyed location spills into the torso
-      const roll = Math.random(), order: Loc[] = ['t', 'la', 'ra', 'll', 'rl'], w = HIT_ODDS;
-      let acc = 0, loc: Loc = 't';
-      for (let i = 0; i < 5; i++) { acc += w[i]; if (roll < acc) { loc = order[i]; break; } }
+      let loc: Loc = at ?? this.rollLoc();
       let part = u.parts[loc];
       if (part.hp <= 0) { loc = 't'; part = u.parts.t; }
       const before = part.hp;
