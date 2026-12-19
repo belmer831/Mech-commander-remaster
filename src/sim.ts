@@ -62,7 +62,8 @@ export interface Unit {
   queue?: Step[];
   roster: number; group: string; ability: Ability | null; abT: number; over: number; jump: { sx: number; sy: number; tx: number; ty: number; t: number; dur: number } | null;
   // player mechs: their behavior profile and what it has them doing (auto = the current attack was picked by the mech itself)
-  beh: Behavior | null; auto: boolean; holdT: number; fellBack: boolean; mv: '' | 'close' | 'spot'; kt?: number; watch?: number | null; wArc?: number; held?: boolean; // held: paused by the player, keeps its orders but does not walk until resumed
+  beh: Behavior | null; auto: boolean; holdT: number; fellBack: boolean; mv: '' | 'close' | 'spot'; kt?: number; watch?: number | null; wArc?: number; tdir?: number; // tdir: which way round it is turning to a target behind it (+1/-1, 0 = none)
+  held?: boolean; // held: paused by the player, keeps its orders but does not walk until resumed
   // watch: the bearing it keeps its guns on while walking // kt: when it last planned a back-off
   // facing point: where the torso keeps turning. Set when the unit engages an enemy (fires at it or is ordered to attack it), follows
   // that enemy while it is in sight, freezes where it was last seen, and is let go once the unit is FACE_RELEASE tiles from it.
@@ -398,12 +399,26 @@ export class Sim {
     // standing still (no move order in progress) with its facing point outside the torso twist: turn the legs to face it.
     // While walking, the legs follow the path as far as the twist allows, so a mech can back away from a fight.
     // It turns far enough that every working weapon in reach of its target has it inside that weapon's own firing arc.
-    if (look && u.speed > 0 && !u.moving && (!u.path.length || u.held) && Math.abs(angDiff(u.face, want)) > this.needArc(u, tgt) * 0.7) {
-      const mt = u.turn * DT, dd = angDiff(u.face, want); u.face += Math.max(-mt, Math.min(mt, dd));
+    // Which way round: legs and torso turn the same way, the way that brings the torso onto the target soonest
+    // (the shorter way for the torso), so the mech never swings 270 degrees one way for a 90-degree turn the other.
+    // Kept until the target is back inside the twist, so it doesn't flip-flop halfway round.
+    const relW = angDiff(u.face, want);
+    if (!look || Math.abs(relW) <= u.arc) u.tdir = 0;
+    else if (!u.tdir) {
+      u.tdir = Math.sign(angDiff(u.torso, want)) || Math.sign(relW) || 1;
+      // but the legs only go the long way for it up to 240 degrees; past that both go the legs' short way
+      if (u.tdir !== Math.sign(relW) && Math.abs(relW) <= Math.PI * 2 / 3) u.tdir = Math.sign(relW);
     }
-    const rel = Math.max(-u.arc, Math.min(u.arc, angDiff(u.face, want)));
-    const goal = u.face + rel, d = angDiff(u.torso, goal), mx = u.torsoTurn * DT;
-    u.torso += Math.max(-mx, Math.min(mx, d));
+    if (look && u.speed > 0 && !u.moving && (!u.path.length || u.held) && Math.abs(relW) > this.needArc(u, tgt) * 0.7) {
+      // the legs go the torso's way round unless that is more than 240 degrees for them
+      let dd = relW; if (u.tdir && Math.sign(dd) !== u.tdir) dd += u.tdir * Math.PI * 2;
+      const mt = u.turn * DT; u.face += Math.max(-mt, Math.min(mt, dd));
+    }
+    // the torso twists on the legs, never round through the back: its angle on the legs moves straight to the goal
+    // (the target, or as near as the twist allows on the side the mech is turning toward)
+    const relG = angDiff(u.face, want), rel = Math.abs(relG) <= u.arc ? relG : (u.tdir || Math.sign(relG)) * u.arc;
+    const tr = Math.max(-u.arc - 0.3, Math.min(u.arc + 0.3, angDiff(u.face, u.torso))), mx = u.torsoTurn * DT;
+    u.torso = u.face + tr + Math.max(-mx, Math.min(mx, rel - tr));
     // fire
     for (const w of u.weapons) {
       w.t -= DT * (u.over > 0 ? 2 : 1);
