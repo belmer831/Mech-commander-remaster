@@ -17,6 +17,13 @@ const CMDS: Cmd[] = ['move', 'attackmove', 'fire', 'stop', 'pause'];
 const CH = 60; // squad card height
 // weapon colours, shared with the range rings on the map
 const KC = { ballistic: 0xffd07a, energy: 0x7fdcff, missile: 0xff7ab8 } as const;
+// a destroyed weapon's bar: dark red, red hatching, and a flat line through the middle (a dead heartbeat)
+const offBar = (g: Phaser.GameObjects.Graphics, x: number, y: number, w: number, h: number) => {
+  g.fillStyle(0x3a1410, 1); g.fillRect(x, y, w, h);
+  g.lineStyle(1, 0xff5a36, 0.8);
+  for (let i = -h; i < w; i += 4) { const x0 = Math.max(x, x + i), x1 = Math.min(x + w, x + i + h); if (x1 > x0) g.lineBetween(x0, y + h - (x0 - x - i), x1, y + h - (x1 - x - i)); }
+  g.lineStyle(1.5, 0xff7a5a, 1); g.lineBetween(x - 2, y + h / 2, x + w + 2, y + h / 2);
+};
 const SH: Record<string, string> = { Autocannon: 'AC', Laser: 'LAS', 'Missile rack': 'SRM' };
 
 function abIcon(g: Phaser.GameObjects.Graphics, a: string, x: number, y: number, col: number) {
@@ -375,7 +382,7 @@ export class UI extends Phaser.Scene {
       const h = Math.min(1, u.heat / 100); g.fillStyle(h > 0.8 ? 0xff5a36 : 0xff9a40); g.fillRect(bx, cb.y + 44, bw * h, 5);
       u.weapons.forEach((wp, j) => {
         const x = bx + j * 12, y = cb.y + 52;
-        if (wp.off) { g.lineStyle(2, 0xff5a36); g.lineBetween(x, y, x + 8, y + 6); g.lineBetween(x + 8, y, x, y + 6); return; }
+        if (wp.off) { offBar(g, x, y, 8, 6); return; }
         const ready = wp.t <= 0;
         g.fillStyle(ready ? KC[wp.kind] : 0x4a525a); g.fillRect(x, y, 8, 6);
       });
@@ -452,18 +459,21 @@ export class UI extends Phaser.Scene {
       const sb = this.btn('sys'); sb.w = 0;
       if (u && u.parts && !this.sysOpen) {
         // collapsed: name, then one labelled reload bar per weapon in the colour of its range ring on the map
-        // (full and bright = ready, dim and filling = reloading, red cross = destroyed), and an expand chevron
+        // (full and bright = ready, dim and filling = reloading, red hatching, flat line and OFFLINE = destroyed), and an expand chevron
         const n = Math.min(4, u.weapons.length), ph = 34, px = 14 + SAFE.l, py = this.stackTop - 8 - ph; sysH = ph + 8;
         T.sysT.setVisible(true).setPosition(px + 10, py + 9).setText(u.name.toUpperCase());
-        const wx = px + 10 + T.sysT.width + 14, pw = Math.min(wx - px + n * 54 + 28, this.W - 28 - SAFE.l - SAFE.r);
+        // an offline gun gets a wider slot so its OFFLINE label fits
+        const sw = u.weapons.slice(0, n).map(wp => wp.off ? 84 : 54), sx = sw.map((_, j) => sw.slice(0, j).reduce((a, v) => a + v, 0));
+        const wx = px + 10 + T.sysT.width + 14, pw = Math.min(wx - px + sw.reduce((a, v) => a + v, 0) + 28, this.W - 28 - SAFE.l - SAFE.r);
         Object.assign(sb, { x: px, y: py, w: pw, h: ph });
         panel(px, py, pw, ph, 0.88);
         u.weapons.slice(0, n).forEach((wp, j) => {
-          const x = wx + j * 54, col = KC[wp.kind], f = wp.off ? 0 : Math.max(0, Math.min(1, 1 - wp.t / wp.cd)), ready = !wp.off && f >= 1;
-          T[`sysQ${j}`].setVisible(true).setPosition(x, py + 4).setText(wp.short ?? SH[wp.name] ?? wp.name.slice(0, 3)).setColor(wp.off ? '#7d878f' : ready ? '#eef1f4' : '#9ba5af');
-          g.fillStyle(0x000000, 0.6); g.fillRect(x, py + 21, 44, 6);
-          if (wp.off) { g.lineStyle(2, 0xff5a36); g.lineBetween(x + 16, py + 19, x + 28, py + 29); g.lineBetween(x + 28, py + 19, x + 16, py + 29); return; }
-          g.fillStyle(col, ready ? 1 : 0.45); g.fillRect(x, py + 21, 44 * f, 6);
+          const x = wx + sx[j], bw = sw[j] - 10, col = KC[wp.kind], f = wp.off ? 0 : Math.max(0, Math.min(1, 1 - wp.t / wp.cd)), ready = !wp.off && f >= 1;
+          const nm = wp.short ?? SH[wp.name] ?? wp.name.slice(0, 3);
+          T[`sysQ${j}`].setVisible(true).setPosition(x, py + 4).setText(wp.off ? `${nm} OFFLINE` : nm).setColor(wp.off ? '#ff7a5a' : ready ? '#eef1f4' : '#9ba5af');
+          g.fillStyle(0x000000, 0.6); g.fillRect(x, py + 21, bw, 6);
+          if (wp.off) { offBar(g, x, py + 21, bw, 6); return; }
+          g.fillStyle(col, ready ? 1 : 0.45); g.fillRect(x, py + 21, bw * f, 6);
         });
         T.sysC.setVisible(true).setPosition(px + pw - 16, py + ph / 2).setText('▴');
       } else if (u && u.parts) {
@@ -486,9 +496,10 @@ export class UI extends Phaser.Scene {
           T[`sysR${j}`].setVisible(true).setPosition(px + 112, y + 2).setText(`rng ${wp.range}  ·  ${wp.shots > 1 ? wp.shots + '×' : ''}${wp.dmg} dmg`);
           // reload bar
           const rx = px + pw - 148, rf = wp.off ? 0 : Math.max(0, Math.min(1, 1 - wp.t / wp.cd));
-          g.fillStyle(0x000000, 0.6); g.fillRect(rx, y + 7, 40, 4); g.fillStyle(rf >= 1 ? KC[wp.kind] : 0x5a646e); g.fillRect(rx, y + 7, 40 * rf, 4);
+          if (wp.off) offBar(g, rx, y + 5, 40, 8);
+          else { g.fillStyle(0x000000, 0.6); g.fillRect(rx, y + 7, 40, 4); g.fillStyle(rf >= 1 ? KC[wp.kind] : 0x5a646e); g.fillRect(rx, y + 7, 40 * rf, 4); }
           const st = wp.off ? 'off' : tgt ? this.world.sim.weaponStatus(u, wp, tgt) : null;
-          const [txt, col] = wp.off ? ['Destroyed', '#ff7a5a'] : st === 'far' ? ['Out of range', '#9aa3ab'] : st === 'blocked' ? ['No line of fire', '#ffc24a'] : wp.t > 0 ? [`Reload ${wp.t.toFixed(1)}s`, '#b6bfc8'] : st === 'ok' ? ['Firing', '#8fe388'] : ['Ready', '#8fe388'];
+          const [txt, col] = wp.off ? ['OFFLINE', '#ff7a5a'] : st === 'far' ? ['Out of range', '#9aa3ab'] : st === 'blocked' ? ['No line of fire', '#ffc24a'] : wp.t > 0 ? [`Reload ${wp.t.toFixed(1)}s`, '#b6bfc8'] : st === 'ok' ? ['Firing', '#8fe388'] : ['Ready', '#8fe388'];
           T[`sysS${j}`].setVisible(true).setPosition(px + pw - 10, y + 2).setText(txt).setColor(col);
         });
         const mx = u.parts ? Object.values(u.parts).reduce((a, p) => a + p.max, 0) : 0, cur = u.parts ? Object.values(u.parts).reduce((a, p) => a + Math.max(0, p.hp), 0) : 0;
