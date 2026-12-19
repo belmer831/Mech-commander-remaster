@@ -51,8 +51,10 @@ interface PropV { p: Prop; img: Phaser.GameObjects.Image; down: boolean }
 interface View { u: Unit; shadow: Phaser.GameObjects.Image; low: Phaser.GameObjects.Image; high: Phaser.GameObjects.Image; smokeT: number }
 type Gesture = 'none' | 'pending' | 'pan' | 'pinch' | 'path' | 'aim';
 
+// seconds a freshly destroyed limb smokes heavily before settling to a thin wisp
+const LIMB_SMOKE_S = 4;
 export class World extends Phaser.Scene {
-  sim!: Sim; mission: MissionId = 'dustline'; rearT = new Map<number, number>(); views: View[] = []; blds: Bld[] = []; props: PropV[] = []; projViews = new Map<number, Phaser.GameObjects.Image>();
+  sim!: Sim; mission: MissionId = 'dustline'; rearT = new Map<number, number>(); limbAt = new Map<number, Partial<Record<Loc, number>>>(); views: View[] = []; blds: Bld[] = []; props: PropV[] = []; projViews = new Map<number, Phaser.GameObjects.Image>();
   crateViews = new Map<number, Phaser.GameObjects.Image>();
   smokeViews: { sm: Sim['smokes'][number]; imgs: Phaser.GameObjects.Image[]; gone: boolean }[] = [];
   ground!: Phaser.GameObjects.Graphics; fog!: Phaser.GameObjects.Graphics; fogRT!: Phaser.GameObjects.RenderTexture; fogV = -1; rocks: { img: Phaser.GameObjects.Image; x: number; y: number }[] = []; top!: Phaser.GameObjects.Graphics; fx!: Phaser.GameObjects.Graphics;
@@ -410,6 +412,7 @@ export class World extends Phaser.Scene {
         if (this.selected.includes(ev.u)) { this.selected = this.selected.filter(q => q !== ev.u); if (!this.selected.length) this.selected = this.sim.player.filter(q => q.alive); }
       } else if (ev.e === 'limb') {
         const s = toScreen(ev.u.x, ev.u.y);
+        this.limbAt.set(ev.u.id, { ...this.limbAt.get(ev.u.id), [ev.loc]: this.time.now });
         this.flash(s.x, s.y - 30, 0xffb050, 1.6); this.sparks(s.x, s.y - 30, 0xffd07a, 10); this.puffs(s.x, s.y - 20, 3, 0x4a4540);
         // say which part went and which guns went with it: a callout over the mech, and a toast for the squad's own mechs
         const part = LOC_NAME[ev.loc], lost = ev.u.weapons.filter(w => w.loc === ev.loc).map(w => w.short ?? w.name);
@@ -611,7 +614,17 @@ export class World extends Phaser.Scene {
         // lost limbs stay visible: charred stumps on the sprite, and a thin smoke trail from a mech that has lost one
         const P = u.parts, legs = P ? (P.ll.hp <= 0 ? 1 : 0) | (P.rl.hp <= 0 ? 2 : 0) : 0, arms = P ? (P.la.hp <= 0 ? 1 : 0) | (P.ra.hp <= 0 ? 2 : 0) : 0;
         v.low.setTexture(mechKey(this, 'legs', u.team, fi, u.alive ? legs : 0)); v.high.setTexture(mechKey(this, 'torso', u.team, ti, u.alive ? arms : 0));
-        if (u.alive && (legs || arms) && sec > 0 && Math.random() < 0.12) { const t = this.add.image(s.x + (Math.random() - 0.5) * 14, s.y - 34, 'puff').setTint(0x3a3633).setAlpha(0.55).setScale(0.35).setDepth(s.y + 1); this.tweens.add({ targets: t, alpha: 0, y: t.y - 26, x: t.x + 6, scale: 0.9, duration: 1100, onComplete: () => t.destroy() }); }
+        // smoke rises from each stump: a thicker plume for the first few seconds after the limb goes, then a thin wisp
+        if (u.alive && (legs || arms) && sec > 0) for (const l of ['la', 'ra', 'll', 'rl'] as Loc[]) {
+          if (P![l].hp > 0) continue;
+          const age = (this.time.now - (this.limbAt.get(u.id)?.[l] ?? -1e9)) / 1000, fresh = age < LIMB_SMOKE_S;
+          if (Math.random() > (fresh ? 0.45 : 0.07)) continue;
+          const arm = l === 'la' || l === 'ra', side = l === 'la' || l === 'll' ? -1 : 1, th = arm ? torso : face, k = this.scaleOf(u) * 1.45;
+          const lx = arm ? -2 : 0, ly = side * (arm ? 13 : 7), c = Math.cos(th), sn = Math.sin(th), wx = lx * c - ly * sn, wy = lx * sn + ly * c;
+          const x0 = s.x + (wx - wy) * 0.72 * k, y0 = s.y + (wx + wy) * 0.36 * k - (arm ? 31 : 9) * k - (arm ? bob : 0);
+          const t = this.add.image(x0 + (Math.random() - 0.5) * 3, y0, 'puff').setTint(fresh ? 0x5a5550 : 0x3a3633).setAlpha(fresh ? 0.6 : 0.4).setScale(fresh ? 0.4 : 0.25).setDepth(s.y + 1);
+          this.tweens.add({ targets: t, alpha: 0, y: y0 - (fresh ? 34 : 22), x: x0 + 5 + Math.random() * 4, scale: fresh ? 1.1 : 0.7, duration: fresh ? 1300 : 1000, onComplete: () => t.destroy() });
+        }
         bob = u.moving ? Math.abs(Math.sin(u.stride * 3.2)) * 3 : 0;
       } else if (u.kind === 'tank') { v.low.setTexture(`hull_${fi}`); v.high.setTexture(`tturret_${ti}`); }
       else v.high.setTexture(`tgun_${ti}`);

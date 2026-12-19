@@ -33,6 +33,13 @@ const { chromium } = require('playwright');
   rec('Right arm destroyed takes its autocannon offline', arm.ra === 0 && arm.ac.length > 0 && arm.ac.every(w => w.off) && arm.others, `arm ${arm.ra}, ${JSON.stringify(arm.ac)}, other guns working ${arm.others}`);
   rec('Mech survives losing an arm', arm.alive, `alive ${arm.alive}`);
   rec('Squad gets a toast naming the part and the gun', arm.toasts.some(t => /right arm destroyed, AC offline/.test(t)), JSON.stringify(arm.toasts));
+  // smoke from the stump: a thicker plume for the first seconds after the arm goes, thinner after
+  const puffs = (tint) => p.evaluate(tint => window.game.scene.getScene('world').children.list.filter(o => o.texture?.key === 'puff' && o.tintTopLeft === tint).length, tint);
+  await p.evaluate(() => { const W = window.game.scene.getScene('world'), v = W.views.find(q => q.u === W.sim.player[0]); W.cameras.main.centerOn(v.low.x, v.low.y - 30); });
+  await p.waitForTimeout(800); const fresh = await puffs(0x5a5550); await p.screenshot({ path: '/tmp/limb-smoke.png' });
+  await p.evaluate(() => { const W = window.game.scene.getScene('world'), u = W.sim.player[0]; W.limbAt.set(u.id, { ra: W.time.now - 10000 }); });
+  await p.waitForTimeout(1500); const late = await puffs(0x5a5550), wisp = await puffs(0x3a3633);
+  rec('Fresh stump smokes, then settles to a thin wisp', fresh >= 3 && late === 0 && wisp >= 1, `${fresh} thick puffs in the first second; after 10s ${late} thick, ${wisp} thin`);
   await p.evaluate(() => { const W = window.game.scene.getScene('world'); W.selected = [W.sim.player[0]]; });
   await p.waitForTimeout(400); await p.screenshot({ path: '/tmp/limb-arm.png' });
   const strip = await p.evaluate(() => { const U = window.game.scene.getScene('ui'); return [0, 1, 2].map(j => U.texts[`sysQ${j}`]).filter(t => t.visible).map(t => t.text); });
