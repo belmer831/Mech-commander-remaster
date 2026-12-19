@@ -17,9 +17,8 @@ export function dirIndex(theta: number) {
   return ((Math.round(theta / s) % DIRS) + DIRS) % DIRS;
 }
 export function angDiff(a: number, b: number) {
-  let d = b - a;
-  while (d > Math.PI) d -= Math.PI * 2;
-  while (d < -Math.PI) d += Math.PI * 2;
-  return d;
+  // modulo, not a loop: a huge or infinite angle must never spin forever (that hangs the whole page)
+  const T = Math.PI * 2, d = (((b - a) % T) + T) % T;
+  return Number.isFinite(d) ? (d > Math.PI ? d - T : d) : 0;
 }
 export function lerpAng(a: number, b: number, t: number) { return a + angDiff(a, b) * t; }

@@ -1,3 +1,4 @@
+import { guard } from './guard';
 import Phaser from 'phaser';
 import { makeArt, buildingKey, siteKey, wallKey, mechKey, SPR_CX, SPR_CY, SPR } from './art';
 import { toScreen, toWorld, dirIndex, lerpAng, TW, TH, MAP_PX_W, MAP_PX_H } from './iso';
@@ -369,7 +370,8 @@ export class World extends Phaser.Scene {
   centerOnSel() { const u = this.live()[0]; if (!u) return; const s = toScreen(u.x, u.y); this.cameras.main.pan(s.x, s.y, 250, 'Sine.easeOut'); }
 
   // ---------- loop ----------
-  update(_t: number, dms: number) {
+  update(t: number, dms: number) { guard('world', () => this.frame(t, dms), m => this.ui?.toast(m)); }
+  frame(_t: number, dms: number) {
     const dt = Math.min(dms / 1000, 0.1);
     if (!this.paused) {
       this.acc += dt * this.speed * BASE_SPEED;

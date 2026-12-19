@@ -1,3 +1,4 @@
+import { guard, lastErrors } from './guard';
 import Phaser from 'phaser';
 import { DPR, World, saveStore } from './world';
 import { WIN_PAY, LOSS_PAY } from './campaign';
@@ -93,7 +94,7 @@ export class UI extends Phaser.Scene {
     if (this.world.mission === 'sandbox') this.texts.hint.setText(`Flank drill: draw the target's fire with one mech while another gets behind it.\nHits from inside the orange arc behind it do ${REAR}x damage. Tap a waypoint of a route to make it a patrol loop.`);
     this.hintT = 9; this.mode = 'move';
     if (this.world.resumed) { this.hintT = 0; this.toast('Mission resumed where you left off'); }
-    t('restart', 12).setOrigin(0.5); t('retreat', 12).setOrigin(0.5); t('fpsb', 12).setOrigin(0.5); t('dbg', 16).setOrigin(0.5);
+    t('restart', 12).setOrigin(0.5); t('retreat', 12).setOrigin(0.5); t('fpsb', 12).setOrigin(0.5); t('errb', 12).setOrigin(0.5); t('dbg', 16).setOrigin(0.5);
     for (let i = 0; i < 3; i++) t(`abS${i}`, 10, '#b6bfc8').setOrigin(0.5);
     t('behT', 12, '#d6dde3').setOrigin(0, 0.5);
     this.dbgOpen = false; this.sysFor = null; this.sysOpen = false; this.abFlash = [0, 0, 0]; this.abPrev = (this.world.sim?.player ?? []).map(u => u.abT);
@@ -149,6 +150,8 @@ export class UI extends Phaser.Scene {
       { id: 'restart', x: r - 150, y: top + 48, w: 150, h: 36, on: () => { this.dbgOpen = false; saveStore.clear(); this.restart(); }, show: () => !end() && this.dbgOpen },
       { id: 'retreat', x: r - 150, y: top + 88, w: 150, h: 36, on: () => { this.dbgOpen = false; this.world.settle('retreat'); this.toHangar(); }, show: () => !end() && this.dbgOpen },
       { id: 'fps', x: r - 150, y: top + 128, w: 150, h: 36, on: () => { this.fpsOn = !this.fpsOn; }, show: () => !end() && this.dbgOpen },
+      // last error the game recovered from (also copied to the clipboard, to paste into a bug report)
+      { id: 'err', x: r - 150, y: top + 168, w: 150, h: 36, on: () => this.showLastError(), show: () => !end() && this.dbgOpen },
       // mech systems panel: tap to switch between the one-line strip and the full readout (placed each frame)
       // behavior profile chip beside the mech strip: opens the behavior sheet (placed each frame)
       { id: 'beh', x: 0, y: 0, w: 0, h: 0, on: () => this.openBeh(), show: () => !end() && this.world.live().some(u => !!u.beh) },
@@ -180,6 +183,12 @@ export class UI extends Phaser.Scene {
     T.banner.setPosition(W / 2, 78 + SAFE.t);
   }
 
+  showLastError() {
+    const all = lastErrors();
+    if (!all.length) { this.toast('No errors logged'); return; }
+    this.toast(all[0].split('\n').slice(0, 2).join('\n').slice(0, 220) + '\n(copied)');
+    navigator.clipboard?.writeText(all.join('\n\n')).catch(() => {});
+  }
   toast(msg: string) { this.texts.toast.setText(msg); this.toastT = 3.2; }
   lookAt(i: number) {
     const o = this.world.sim.objectives[this.objLines[i]]; if (!o) return;
@@ -246,7 +255,8 @@ export class UI extends Phaser.Scene {
   toHangar() { hideReport(); saveStore.clear(); this.world.scene.stop(); this.scene.stop(); this.scene.start('hangar'); }
   restart() { hideReport(); saveStore.clear(); this.world.scene.restart(); this.scene.restart(); }
 
-  update(_t: number, dms: number) {
+  update(t: number, dms: number) { guard('ui', () => this.frame(t, dms), m => this.toast(m)); }
+  frame(_t: number, dms: number) {
     const w = this.world, sim = w.sim; if (!sim) return;
     const g = this.g, T = this.texts; g.clear();
     const panel = (x: number, y: number, ww: number, h: number, a = 0.84) => { g.fillStyle(0x0f1215, a); g.fillRoundedRect(x, y, ww, h, 6); g.lineStyle(1, 0x2f363d, 1); g.strokeRoundedRect(x, y, ww, h, 6); };
@@ -340,9 +350,9 @@ export class UI extends Phaser.Scene {
     const db = this.btn('debug');
     T.dbg.setVisible(!end).setText('⋯').setPosition(db.x + db.w / 2, db.y + db.h / 2 - 2).setColor(this.dbgOpen ? '#0b0d0f' : '#9ba5af');
     if (!end) { g.fillStyle(this.dbgOpen ? 0xc9cfd4 : 0x0f1215, this.dbgOpen ? 1 : 0.7); g.fillCircle(db.x + db.w / 2, db.y + db.h / 2, 15); g.lineStyle(1, 0x3a424b); g.strokeCircle(db.x + db.w / 2, db.y + db.h / 2, 15); }
-    const items: [string, string][] = [['restart', 'Restart mission'], ['retreat', 'Retreat to hangar'], ['fpsb', this.fpsOn ? 'Hide fps counter' : 'Show fps counter']];
+    const items: [string, string][] = [['restart', 'Restart mission'], ['retreat', 'Retreat to hangar'], ['fpsb', this.fpsOn ? 'Hide fps counter' : 'Show fps counter'], ['errb', 'Last error']];
     for (const [k, label] of items) {
-      const q = this.btn(k === 'fpsb' ? 'fps' : k);
+      const q = this.btn(k === 'fpsb' ? 'fps' : k === 'errb' ? 'err' : k);
       T[k].setVisible(q.show()).setText(label).setPosition(q.x + q.w / 2, q.y + q.h / 2);
       if (q.show()) panel(q.x, q.y, q.w, q.h, 0.92);
     }
