@@ -55,9 +55,20 @@ const { chromium } = require('playwright');
     { const a = chase(B({ range: 'long', kite: true })), c = chase(B({ range: 'long', kite: false }));
       rec('Keep distance ON (Max range, chased 40s)', a.near < 0.15 && a.avg > c.avg + 1.5, fmt(a));
       rec('Keep distance OFF (Max range, chased 40s)', c.near > 0.5, fmt(c)); }
-    { const a = chase(B({ range: 'hold', kite: true })), c = chase(B({ range: 'hold', kite: false }));
-      rec('Keep distance ON with Hold (chased 40s)', a.avg > c.avg + 1.5 && a.mn > 2, fmt(a));
-      rec('Keep distance OFF with Hold (chased 40s)', c.near > 0.5, fmt(c)); }
+    // Hold never moves on its own: keep distance and fall back are ignored while holding, and squadmates can't shove it
+    { const { s, u, e } = setup(B({ range: 'hold', kite: true }), 9, 'Warlord'); e.engage = 2.5; s.orderAttack(e, u); const x0 = u.x, y0 = u.y; let far = 0;
+      run(s, 40, () => { far = Math.max(far, Math.hypot(u.x - x0, u.y - y0)); });
+      rec('Hold ignores keep distance (chased 40s)', far < 0.3, `drifted at most ${far.toFixed(2)} tiles from its spot with keep distance ON`); }
+    { const { s, u, e } = setup(B({ range: 'hold', fallback: 0.5 }), 6, 'turret'); e.weapons.forEach(w => w.range = 7.5); run(s, 2);
+      for (const l in u.parts) u.parts[l].hp = Math.floor(u.parts[l].max * 0.4); u.hp = Object.values(u.parts).reduce((a, q) => a + q.hp, 0);
+      const x0 = u.x, y0 = u.y; const r = run(s, 15); const mv = Math.hypot(u.x - x0, u.y - y0);
+      rec('Hold ignores fall back', r.fb === 0 && mv < 0.3, `armor at 40% with fall back at 50%: moved ${mv.toFixed(2)} tiles, fell back ${r.fb} times`); }
+    { const { s, u } = setup(B({ range: 'hold' }), 14); const o = s.player.find(q => q !== u && q.speed > 0); o.alive = true; o.beh = B({ range: 'all' });
+      const L = { dx: Math.cos(u.face), dy: Math.sin(u.face) }; o.x = o.px = u.x - L.dx * 3; o.y = o.py = u.y - L.dy * 3; s.updateVision(); const x0 = u.x, y0 = u.y;
+      s.orderMove(o, u.x + L.dx * 3, u.y + L.dy * 3); let far = 0; run(s, 8, () => { far = Math.max(far, Math.hypot(u.x - x0, u.y - y0)); });
+      rec('Hold is not shoved by a squadmate walking through', far < 0.05, `squadmate walked through its tile, it was pushed at most ${far.toFixed(2)} tiles`);
+      s.orderMove(u, u.x + L.dx * 2, u.y + L.dy * 2); run(s, 4); const mv = Math.hypot(u.x - x0, u.y - y0);
+      rec('Hold still moves on a player order', mv > 1.5, `ordered 2 tiles, moved ${mv.toFixed(2)}`); }
     // SEEK COVER: many placements near barricades; compare how often the mech ends in cover with a clear shot
     { let on = 0, off = 0, n = 0; const s0 = fresh(); const cands = [];
       for (let y = 3; y < s0.map.h - 3; y++) for (let x = 3; x < s0.map.w - 3; x++) if (s0.map.height[y * s0.map.w + x] === 1) cands.push([x, y]);
@@ -93,7 +104,7 @@ const { chromium } = require('playwright');
       let walked = 0, lx = u.x, ly = u.y; const d0 = s.dist(u, e); run(s, 25, () => { walked += Math.hypot(u.x - lx, u.y - ly); lx = u.x; ly = u.y; });
       const needed = e.maxRange + 1.5 - d0, d = s.dist(u, e);
       rec('Fall back walks only as far as needed', d > e.maxRange + 1 && walked < needed + 1.5, `walked ${walked.toFixed(1)} tiles (needed about ${needed.toFixed(1)}), ended ${d.toFixed(1)} from a turret that reaches ${e.maxRange}`); }
-    { const { s, u, e } = setup(B({ fallback: 0.5 }), 8.4, 'turret'); e.weapons.forEach(w => w.range = 7.5); e.maxRange = 7.5; u.beh.range = 'hold';
+    { const { s, u, e } = setup(B({ fallback: 0.5 }), 8.4, 'turret'); e.weapons.forEach(w => w.range = 7.5); e.maxRange = 7.5; u.beh.range = 'all';
       // 8.6 tiles from a turret that reaches 7.5: nothing can hit it where it stands
       for (const l in u.parts) u.parts[l].hp = Math.floor(u.parts[l].max * 0.4); u.hp = Object.values(u.parts).reduce((a, q) => a + q.hp, 0);
       const ex = e.x - u.x, ey = e.y - u.y, k = 8.6 / Math.hypot(ex, ey); u.x = u.px = e.x - ex * k; u.y = u.py = e.y - ey * k; s.updateVision();
@@ -178,6 +189,12 @@ const { chromium } = require('playwright');
         run(s, 3, () => { if (u.moving) { d += Math.hypot(u.x - px, u.y - py); n++; } px = u.x; py = u.y; }); return d / n * 20; };
       const f = sp(false, true), bk = sp(true, true), side = sp(true, false);
       rec('Walking backward at 80% speed', Math.abs(bk / f - 0.8) < 0.02 && side / f >= 0.8, `forward ${f.toFixed(2)} tiles/s, straight backward ${bk.toFixed(2)} (${Math.round(bk / f * 100)}%), backing off with legs free ${side.toFixed(2)} (${Math.round(side / f * 100)}%)`); }
+    // LEGS POINT WHERE IT WALKS: walking past an enemy it keeps its guns on (square to it, then away), the legs stay within
+    // 30 degrees of the line of travel, forward or backward, while the torso stays on the enemy
+    { const { s, u, e } = setup(B({ range: 'hold' }), 6); u.beh = null; s.engage(u, e); const L = { dx: Math.cos(u.face), dy: Math.sin(u.face) };
+      s.orderMove(u, u.x - L.dy * 5 - L.dx * 1.5, u.y + L.dx * 5 - L.dy * 1.5); let n = 0, bad = 0, worst = 0, onT = 0, px = u.x, py = u.y;
+      run(s, 12, () => { const mx = u.x - px, my = u.y - py; if (Math.hypot(mx, my) > 0.005) { n++; const dir = Math.atan2(my, mx); const o = Math.min(ang(u.face, dir), ang(u.face, dir + Math.PI)); worst = Math.max(worst, o); if (o > 0.52) bad++; if (off(u, e) < 0.2) onT++; } px = u.x; py = u.y; });
+      rec('Legs point along the walk (sidestepping past an enemy)', n > 40 && bad === 0 && onT / n > 0.8, `legs up to ${Math.round(worst * 57.3)} degrees off the line of travel (limit 30) over ${n} moving ticks, torso on the enemy ${Math.round(onT / n * 100)}% of them`); }
     // hit from the side by an enemy it isn't facing while its own target is out of reach: turns to the attacker
     { const { s, u, e } = setup(B({ range: 'hold' }), 13); u.beh = null; s.orderAttack(u, e); u.order = 'idle'; const L = { dx: Math.cos(u.face), dy: Math.sin(u.face) };
       const a = s.spawn({ type: 'turret', x: u.x - L.dy * 5, y: u.y + L.dx * 5, group: 'dummy' }); a.active = true; a.weapons.forEach(w => w.dmg = 0.01); a.hp = a.maxHp = 1e6; s.updateVision();

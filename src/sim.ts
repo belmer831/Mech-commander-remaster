@@ -71,6 +71,8 @@ export interface Unit {
   hitBy?: number; hitT?: number;
   target: Unit | null; aim: Unit | null; fire: { x: number; y: number; b: Building | null } | null; repath: number; moving: boolean; stride: number;
 }
+// how far off where its legs point a mech can walk (radians); further off, it turns its legs before stepping
+export const LEG_SLACK = 0.5;
 // how far from a frozen facing point (an enemy no longer in sight) a unit walks before its torso returns to its legs
 export const FACE_RELEASE = 10;
 // hits from behind a mech (more than REAR_ARC radians off where its torso points) do REAR times the damage
@@ -472,7 +474,8 @@ export class Sim {
     for (const f of seen) { const d = this.dist(u, f); if (d < nd) { nd = d; near = f; } }
     // fall back when armor drops below the threshold: break off, get out of reach of every enemy it knows about and stay out.
     // It still shoots whatever wanders into range, but picks no fights; a player order sends it back in.
-    if (b.fallback > 0 && !u.fellBack && u.hp / u.maxHp < b.fallback && (u.order !== 'move' || u.loop)) {
+    // Hold never moves on its own, so it never falls back either (only a player order moves it)
+    if (b.fallback > 0 && b.range !== 'hold' && !u.fellBack && u.hp / u.maxHp < b.fallback && (u.order !== 'move' || u.loop)) {
       u.fellBack = true; u.repath = 0;
       if (u.loop) { u.loop = null; u.order = 'idle'; u.path = []; u.dest = null; u.wps = []; }
       if (u.order === 'attack' && !u.queue?.length) { u.order = 'idle'; u.target = null; u.path = []; u.mv = ''; }
@@ -555,7 +558,10 @@ export class Sim {
   }
   // how close an enemy may get before it backs off; once it is backing off it keeps going until it is back at the full distance
   kiteAt(u: Unit, want: number, d: number) { if (d >= want) u.kt = undefined; return u.kt !== undefined ? want : want - 1; }
-  kites(u: Unit) { return !!u.beh && !!normBeh(u.beh).kite; }
+  // Hold overrides keep distance: a holding mech never steps back on its own
+  kites(u: Unit) { return !!u.beh && u.beh.range !== 'hold' && !!normBeh(u.beh).kite; }
+  // a player mech on Hold standing on its spot (no route of its own): squadmates can't shove it off it
+  anchored(u: Unit) { return u.team === 'player' && u.beh?.range === 'hold' && !u.path.length && !u.jump; }
   // every enemy the squad knows about: the ones in view, plus the others where they were last seen.
   // A walker that has been out of sight a while may have moved, so its reach is padded a little.
   knownThreats(): Threat[] {
@@ -820,8 +826,10 @@ export class Sim {
       if (d >= min) continue;
       const k = (min - d) * 0.25 / d;
       const free = (x: number, y: number) => !this.map.blocked[Math.floor(y) * this.map.w + Math.floor(x)];
-      if (free(a.x - dx * k, a.y - dy * k)) { a.x -= dx * k; a.y -= dy * k; }
-      if (free(b.x + dx * k, b.y + dy * k)) { b.x += dx * k; b.y += dy * k; }
+      // a mech holding its spot stays put and the other one gives way by the whole amount
+      const ha = this.anchored(a), hb = this.anchored(b), ka = ha && !hb ? 0 : hb && !ha ? 2 * k : k, kb = hb && !ha ? 0 : ha && !hb ? 2 * k : k;
+      if (ka && free(a.x - dx * ka, a.y - dy * ka)) { a.x -= dx * ka; a.y -= dy * ka; }
+      if (kb && free(b.x + dx * kb, b.y + dy * kb)) { b.x += dx * kb; b.y += dy * kb; }
     }
   }
   walk(u: Unit) {
@@ -832,15 +840,19 @@ export class Sim {
     const legs = u.parts ? (u.parts.ll.hp > 0 ? 0.5 : 0) + (u.parts.rl.hp > 0 ? 0.5 : 0) : 1;
     const spd = (u.pace ? Math.min(u.speed, u.pace) : u.speed) * (0.35 + 0.65 * legs);
     if (u.watch != null && u.arc < Math.PI) {
-      // An enemy to keep the guns on: the legs turn only as far toward the route as the torso twist allows, and the mech
-      // sidesteps or backs along the route instead of turning its back. Walking backward is slower (80% flat out).
-      // Walking (nearly) straight away from it, either shoulder will do: keep the side the legs are already turned to, so they don't flip-flop.
-      const lim = (u.wArc ?? u.arc) * 0.85; let off = angDiff(u.watch, want);
-      if (Math.abs(off) > Math.PI - 0.35) { const legs = angDiff(u.watch, u.face); off = Math.abs(legs) > 0.05 ? Math.sign(legs) * Math.PI : off; }
-      // turn the legs the way that passes in front (through the watched bearing), never round through the back
-      const turn = Math.max(-lim, Math.min(lim, off)) - angDiff(u.watch, u.face);
-      u.face += Math.max(-mx, Math.min(mx, turn));
-      const step = Math.min(d, spd * DT * (1 - 0.2 * Math.abs(angDiff(u.face, want)) / Math.PI));
+      // An enemy to keep the guns on: the torso twists to stay on it, but the legs always point along the line of travel,
+      // either forward or backward, whichever keeps them nearer the enemy. A mech walks only within LEG_SLACK of where its
+      // legs point (no crab-walking sideways); further off, it stops and turns its legs first. Backward is slower (80%).
+      const fwd = want, back = want + Math.PI;
+      const df = Math.abs(angDiff(u.watch, fwd)), db = Math.abs(angDiff(u.watch, back));
+      // route nearly square to the enemy: either way will do, so keep whichever the legs are already nearer, so they don't flip-flop
+      const backward = Math.abs(df - db) < 0.8 ? Math.abs(angDiff(u.face, back)) < Math.abs(angDiff(u.face, fwd)) : db < df;
+      const axis = backward ? back : fwd;
+      u.face += Math.max(-mx, Math.min(mx, angDiff(u.face, axis)));
+      const off = Math.abs(angDiff(u.face, axis));
+      if (off > LEG_SLACK) return;
+      // slower while the legs are still coming round, and 80% flat out going backward
+      const step = Math.min(d, spd * DT * (backward ? 0.8 : 1) * (1 - 0.3 * off / LEG_SLACK));
       u.x += dx / d * step; u.y += dy / d * step; u.stride += step; u.moving = true;
       return;
     }
