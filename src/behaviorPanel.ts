@@ -54,6 +54,7 @@ const CSS = `
 @keyframes behflash{0%,50%,100%{box-shadow:0 0 0 0 rgba(127,220,255,0)}20%,70%{box-shadow:0 0 0 3px rgba(127,220,255,.9)}}
 #beh .row.flash .seg button.on{animation:behflash 1.2s ease-out}
 #beh.narrow .row{grid-template-columns:1fr}#beh.narrow .desc,#beh.narrow .dia{grid-column:1}
+#beh .row.off{opacity:.4;pointer-events:none}#beh .note{font-size:11px;color:#8f99a3;margin-top:6px}
 `;
 
 let root: HTMLDivElement | null = null;
@@ -83,6 +84,7 @@ export function openBehavior(o: Opts) {
     const rng = RANGES.map(r => `<button class="${b.range === r.id ? 'on' : ''}" data-a="rng" data-v="${r.id}">${r.name}</button>`).join('');
     const cov = [['0', 'Off'], ['1', 'Seek cover']].map(([v, n]) => `<button class="${+b.cover === +v ? 'on' : ''}" data-a="cov" data-v="${v}">${n}</button>`).join('');
     const kite = [['0', 'Off'], ['1', 'Back off']].map(([v, n]) => `<button class="${+!!b.kite === +v ? 'on' : ''}" data-a="kite" data-v="${v}">${n}</button>`).join('');
+    const hold = b.range === 'hold' ? ' off' : '';
     const fb = FALLBACKS.map(f => `<button class="${b.fallback === f.v ? 'on' : ''}" data-a="fb" data-v="${f.v}">${f.name}</button>`).join('');
     el.innerHTML = `<div class="scrim" data-a="close"></div><div class="box">
       <div class="hd"><h2>Behavior</h2><span class="who">${who}</span><button class="done" data-a="close">Done</button></div>
@@ -91,8 +93,9 @@ export function openBehavior(o: Opts) {
       <div class="row${fl('range')}"><span class="lab">Engage at</span><div class="seg">${rng}</div>
         ${diagram(m)}</div>
       <div class="row${fl('cover')}"><span class="lab">Cover</span><div class="seg">${cov}</div></div>
-      <div class="row${fl('kite')}"><span class="lab">Keep distance</span><div class="seg">${kite}</div></div>
-      <div class="row${fl('fallback')}"><span class="lab">Fall back</span><div class="seg">${fb}</div></div>
+      <div class="row${fl('kite')}${hold}"><span class="lab">Keep distance</span><div class="seg">${kite}</div></div>
+      <div class="row${fl('fallback')}${hold}"><span class="lab">Fall back</span><div class="seg">${fb}</div></div>
+      ${b.range === 'hold' ? '<div class="note">Hold never moves on its own, so Keep distance and Fall back are off. Your orders still move it.</div>' : ''}
       </div>
     </div>`;
   };
