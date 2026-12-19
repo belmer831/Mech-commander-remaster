@@ -6,6 +6,8 @@ export function isBlocked(m: GameMap, x: number, y: number) {
 }
 
 export function nearestFree(m: GameMap, x: number, y: number) {
+  // a NaN point would pass every bounds check and send path searches round forever
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
   const tx = Math.floor(x), ty = Math.floor(y);
   if (!isBlocked(m, tx, ty)) return { x: tx, y: ty };
   for (let r = 1; r < 8; r++)
@@ -56,7 +58,7 @@ export function findPath(m: GameMap, sx: number, sy: number, gx: number, gy: num
   }
   if (came[t] === -1 && s !== t) return [];
   const raw: { x: number; y: number }[] = [];
-  for (let c = t; c !== s && c !== -1; c = came[c]) raw.push({ x: (c % W) + 0.5, y: ((c / W) | 0) + 0.5 });
+  for (let c = t, k = 0; c !== s && c !== -1 && k < n; c = came[c], k++) raw.push({ x: (c % W) + 0.5, y: ((c / W) | 0) + 0.5 });
   raw.reverse();
   // final point: exact goal if it was a free spot
   if (raw.length && Math.floor(gx) === goal.x && Math.floor(gy) === goal.y) raw[raw.length - 1] = { x: gx, y: gy };
