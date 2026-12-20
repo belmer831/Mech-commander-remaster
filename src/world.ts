@@ -8,6 +8,7 @@ import type { UI } from './ui';
 import { recordRun } from './sandboxReport';
 import { campaign, finishMission, maxArmor, type RosterMech } from './campaign';
 import { LOCS, type Loc } from './sim';
+import { forecast, posAt, type Forecast } from './forecast';
 
 const SAVE_KEY = 'mech-proto-mission-v1';
 // which mission the squad is on (set by the hangar when it deploys; a resumed mission reads it back)
@@ -60,7 +61,7 @@ export class World extends Phaser.Scene {
   smokeViews: { sm: Sim['smokes'][number]; imgs: Phaser.GameObjects.Image[]; gone: boolean }[] = [];
   ground!: Phaser.GameObjects.Graphics; fog!: Phaser.GameObjects.Graphics; fogRT!: Phaser.GameObjects.RenderTexture; fogV = -1; rocks: { img: Phaser.GameObjects.Image; x: number; y: number }[] = []; top!: Phaser.GameObjects.Graphics; fx!: Phaser.GameObjects.Graphics;
   ringFx = new WeakMap<object, { t: number; p: number }>();
-  paid = false; hoverTile: { x: number; y: number } | null = null; covTxt?: Phaser.GameObjects.Text; covG?: Phaser.GameObjects.Graphics; hover: Unit | null = null; hoverT = 0; resumed = false; saveT = 5; acc = 0; speed = 1; paused = false; alpha = 0; zoom = 1;
+  paid = false; hoverTile: { x: number; y: number } | null = null; covTxt?: Phaser.GameObjects.Text; fc: Forecast[] = []; fcKey = ''; fcT = 0; fcClock = 0; fcTxt: Phaser.GameObjects.Text[] = []; covG?: Phaser.GameObjects.Graphics; hover: Unit | null = null; hoverT = 0; resumed = false; saveT = 5; acc = 0; speed = 1; paused = false; alpha = 0; zoom = 1;
   selected: Unit[] = []; beams: { x1: number; y1: number; x2: number; y2: number; t: number; c: number }[] = [];
   markers: { x: number; y: number; t: number; c: number }[] = [];
   // gesture state
@@ -361,6 +362,63 @@ export class World extends Phaser.Scene {
     const q = toScreen(p.x, p.y);
     gg.fillStyle(0xc9cfd4, 0.22 * al); gg.fillEllipse(q.x, q.y, 2.3 * 2 * 45.25, 2.3 * 2 * 22.63);
     gg.lineStyle(2, 0xe9ecef, 0.9 * al); gg.strokeEllipse(q.x, q.y, 2.3 * 2 * 45.25, 2.3 * 2 * 22.63);
+  }
+  // Plan mode timing preview: a faint ghost pip walks each mech's planned route in real time (at normal speed), all on one
+  // shared clock, so you can see who gets where first. An orange tick marks where a known enemy first comes in range,
+  // with the seconds it takes; the route's end shows when the plan runs out. The loop restarts whenever the plan changes.
+  drawForecast(gg: Phaser.GameObjects.Graphics, dt: number) {
+    const on = this.paused && !this.sim.result;
+    let used = 0;
+    if (on) {
+      // the forecast only changes when orders do; re-check a few times a second
+      if ((this.fcT -= dt) <= 0) {
+        this.fcT = 0.25;
+        const key = this.sim.player.filter(u => u.alive).map(u => [u.id, u.order, u.path.length, u.dest?.x, u.dest?.y, u.target?.id, u.jump?.tx, (u.queue ?? []).map(q => q.k === 'attack' ? 'a' + q.t.id : `${q.k}${q.x.toFixed(1)},${q.y.toFixed(1)}`).join(';')].join('|')).join('/');
+        if (key !== this.fcKey) {
+          this.fcKey = key; this.fcClock = 0;
+          this.fc = this.sim.player.filter(u => u.alive).map(u => forecast(this.sim, u)).filter(f => f.end > 0.3);
+        }
+      }
+      const span = Math.max(0, ...this.fc.map(f => f.end));
+      if (span > 0) {
+        // play at the battle's normal pace, then rest a moment at the end before looping
+        this.fcClock = (this.fcClock + dt * BASE_SPEED) % (span + 1.2);
+        const tc = Math.min(this.fcClock, span), sel = this.live();
+        const label = (x: number, y: number, txt: string, col: string) => {
+          let tx = this.fcTxt[used];
+          if (!tx) { tx = this.add.text(0, 0, '', { fontFamily: '"Chakra Petch", system-ui, sans-serif', fontSize: '11px', fontStyle: '600', stroke: '#000', strokeThickness: 3 }).setOrigin(0.5, 1).setDepth(2.4e5).setResolution(DPR); this.fcTxt.push(tx); }
+          // labels landing on top of each other (mechs heading for the same spot) stack upward
+          for (let i = 0; i < used; i++) { const o = this.fcTxt[i]; if (Math.abs(o.x - x) < 60 && Math.abs(o.y - y) < 12) { y = o.y - 13; i = -1; } }
+          used++; tx.setVisible(true).setPosition(x, y).setText(txt).setColor(col).setAlpha(0.9);
+        };
+        for (const f of this.fc) {
+          const mine = sel.includes(f.u), al = mine ? 1 : 0.6;
+          for (const m of f.marks) {
+            const q = toScreen(m.x, m.y), secs = m.t < 10 ? m.t.toFixed(1) : Math.round(m.t).toString();
+            if (m.k === 'engage') {
+              const hit = tc >= m.t;
+              gg.lineStyle(2, 0xff7a4a, (hit ? 0.95 : 0.7) * al); gg.strokeEllipse(q.x, q.y, 16, 8);
+              gg.fillStyle(0xff7a4a, (hit ? 0.9 : 0.5) * al); gg.fillTriangle(q.x - 5, q.y - 12, q.x + 5, q.y - 12, q.x, q.y - 5);
+              if (mine) label(q.x, q.y - 13, `${f.u.name} in range ${secs}s`, '#ffb08a');
+            } else if (m.k === 'end') {
+              gg.lineStyle(1.5, 0xd8f6ff, 0.55 * al); gg.strokeEllipse(q.x, q.y, 12, 6);
+              if (mine) label(q.x, q.y - 8, `${f.u.name} ${secs}s`, '#d8f6ff');
+            }
+          }
+          // the ghost: a small hollow pip with a short fading trail behind it, lifted off the ground mid-jump
+          const p = posAt(f, tc), q = toScreen(p.x, p.y), lift = p.air * 40;
+          for (let k = 1; k <= 4; k++) {
+            const o = posAt(f, Math.max(0, tc - k * 0.25)), qo = toScreen(o.x, o.y);
+            gg.fillStyle(0xd8f6ff, 0.22 * al * (1 - k / 5)); gg.fillCircle(qo.x, qo.y - o.air * 40, 4 - k * 0.5);
+          }
+          if (lift) { gg.fillStyle(0x000000, 0.25 * al); gg.fillEllipse(q.x, q.y, 10, 5); }
+          gg.fillStyle(0xd8f6ff, 0.85 * al); gg.fillCircle(q.x, q.y - lift, 4);
+          gg.lineStyle(1.5, 0x0d1a22, 0.8 * al); gg.strokeCircle(q.x, q.y - lift, 4);
+          gg.lineStyle(1.5, 0xd8f6ff, 0.4 * al); gg.strokeEllipse(q.x, q.y, 18, 9);
+        }
+      }
+    } else if (this.fcKey) { this.fcKey = ''; this.fc = []; }
+    for (let i = used; i < this.fcTxt.length; i++) this.fcTxt[i].setVisible(false);
   }
   // where a mech ends up after its current order and everything queued behind it
   planEnd(u: Unit) {
@@ -793,6 +851,7 @@ export class World extends Phaser.Scene {
         }
       }
     }
+    this.drawForecast(gg, dt);
     for (const m of this.markers) {
       m.t -= dt; const q = toScreen(m.x, m.y), k = 1 - m.t / 0.9;
       gg.lineStyle(2, m.c, Math.max(0, m.t)); gg.strokeEllipse(q.x, q.y, 20 + k * 40, 10 + k * 20);
