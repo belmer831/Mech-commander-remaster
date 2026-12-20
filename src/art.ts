@@ -155,6 +155,13 @@ export function makeArt(scene: Phaser.Scene) {
   gen(scene, 'shadow', 64, 32, g => { g.fillStyle(0x000000, 0.35); g.fillEllipse(32, 16, 52, 22); });
   gen(scene, 'puff', 16, 16, g => { g.fillStyle(0xffffff); g.fillCircle(8, 8, 7); });
   gen(scene, 'spark', 4, 4, g => { g.fillStyle(0xffffff); g.fillRect(0, 0, 4, 4); });
+  // a tiny pilot in an ejection seat: white helmet, dark visor, orange flight suit, grey seat back
+  gen(scene, 'pilot', 4, 6, g => {
+    g.fillStyle(0x5a5e63); g.fillRect(0, 1, 1, 5); g.fillRect(0, 5, 4, 1);
+    g.fillStyle(0xf2efe6); g.fillRect(1, 0, 3, 2);
+    g.fillStyle(0x24323a); g.fillRect(3, 1, 1, 1);
+    g.fillStyle(0xff8a2a); g.fillRect(1, 2, 3, 3);
+  });
   gen(scene, 'tracer', 10, 3, g => { g.fillStyle(0xfff1a8); g.fillRect(0, 0, 10, 3); g.fillStyle(0xffffff); g.fillRect(6, 1, 4, 1); });
   gen(scene, 'missile', 6, 6, g => { g.fillStyle(0xe8e2d0); g.fillRect(0, 0, 6, 6); g.fillStyle(0xff7a3a); g.fillRect(2, 2, 2, 2); });
   gen(scene, 'rubble', 64, 40, g => {

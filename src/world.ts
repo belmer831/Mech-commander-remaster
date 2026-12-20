@@ -416,6 +416,7 @@ export class World extends Phaser.Scene {
         this.flash(s.x, s.y - 14, 0xffb050, 3); this.flash(s.x + 10, s.y - 6, 0xff7030, 2);
         this.puffs(s.x, s.y - 10, 8, 0x4a4540);
         this.cameras.main.shake(220, 0.006);
+        if (ev.u.kind === 'mech' && (ev.u.team === 'player' || this.tileState(ev.u.x, ev.u.y) === 2)) this.ejectPilot(s.x, s.y);
         if (this.selected.includes(ev.u)) { this.selected = this.selected.filter(q => q !== ev.u); if (!this.selected.length) this.selected = this.sim.player.filter(q => q.alive); }
       } else if (ev.e === 'limb') {
         const s = toScreen(ev.u.x, ev.u.y);
@@ -585,6 +586,31 @@ export class World extends Phaser.Scene {
   muzzle(u: Unit) {
     const s = toScreen(u.x + Math.cos(u.torso) * 0.35, u.y + Math.sin(u.torso) * 0.35);
     return { x: s.x, y: s.y - (u.kind === 'mech' ? 44 : u.kind === 'tank' ? 19 : 26) };
+  }
+  // the pilot punches out of a dying mech: canopy pop, a short kick clear of the wreck, then a rocket burn straight up out of sight
+  ejectPilot(x: number, y: number) {
+    const y0 = y - 50;
+    this.flash(x, y0, 0xfff1c0, 1); this.sparks(x, y0, 0xd8d4cc, 4);
+    const pl = this.add.image(x, y0, 'pilot').setName('pilot').setOrigin(0.5, 1).setDepth(2.4e5);
+    // a puff of exhaust every few pixels of climb, so the smoke reads as one unbroken column however fast it goes
+    let lastY = y0, lastF = 0;
+    const trail = () => {
+      if (this.time.now - lastF > 30) {
+        lastF = this.time.now;
+        const f = this.add.image(pl.x + (Math.random() - 0.5) * 1.5, pl.y + 2, 'puff').setTint(0xffb050).setScale(0.22).setDepth(2.39e5).setBlendMode(Phaser.BlendModes.ADD);
+        this.tweens.add({ targets: f, y: f.y + 8, scale: 0.08, alpha: 0, duration: 160, onComplete: () => f.destroy() });
+      }
+      for (let k = 0; lastY - pl.y >= 3 && k < 40; k++) {
+        lastY -= 3;
+        const sm = this.add.image(pl.x + (Math.random() - 0.5) * 2, lastY + 4, 'puff').setTint(0xcfcac2).setAlpha(0.45).setScale(0.18).setDepth(2.38e5);
+        this.tweens.add({ targets: sm, x: sm.x + (Math.random() - 0.5) * 6, scale: 0.5 + Math.random() * 0.3, alpha: 0, duration: 900 + Math.random() * 500, onComplete: () => sm.destroy() });
+      }
+    };
+    this.tweens.chain({ targets: pl, tweens: [
+      { y: y0 - 14, duration: 220, ease: 'Quad.easeOut' },
+      { y: y0 - 10, duration: 160, ease: 'Sine.easeInOut' },
+      { y: y0 - 1100, duration: 2300, ease: 'Cubic.easeIn', onStart: () => { lastY = pl.y; this.flash(pl.x, pl.y + 2, 0xffd070, 0.7); }, onUpdate: trail },
+    ], onComplete: () => pl.destroy() });
   }
   flash(x: number, y: number, c: number, sc: number) {
     const i = this.add.image(x, y, 'puff').setTint(c).setScale(sc * 0.5).setDepth(1.5e5).setBlendMode(Phaser.BlendModes.ADD);
