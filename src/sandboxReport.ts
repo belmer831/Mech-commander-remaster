@@ -8,7 +8,7 @@ const KEY = 'mech-sandbox-runs', KEEP = 12;
 export function loadRuns(): Run[] { try { const v = JSON.parse(localStorage.getItem(KEY) ?? '[]'); return Array.isArray(v) ? v : []; } catch { return []; } }
 export function recordRun(s: Sim) {
   const runs = loadRuns(), n = (runs[runs.length - 1]?.n ?? 0) + 1;
-  runs.push({ n, win: s.result === 'win', time: s.time, dealt: s.dealt, rear: s.rearDealt, taken: s.taken, ps: s.shots.player, ph: s.hits.player, es: s.shots.enemy, eh: s.hits.enemy });
+  runs.push({ n, win: s.result === 'win', time: s.endTime || s.time, dealt: s.dealt, rear: s.rearDealt, taken: s.taken, ps: s.shots.player, ph: s.hits.player, es: s.shots.enemy, eh: s.hits.enemy });
   try { localStorage.setItem(KEY, JSON.stringify(runs.slice(-KEEP))); } catch { /* storage blocked: this run only */ }
 }
 
