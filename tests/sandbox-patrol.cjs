@@ -110,8 +110,9 @@ const { chromium } = require('playwright');
   await p.waitForTimeout(300);
   await p.screenshot({ path: '/tmp/sandbox-target.png' });
   // SCORE SHEET: play two quick runs to the end (all three attack head-on); the sheet shows totals and a bar per run
+  // (stepping on through the short outro after the kill, which the score sheet waits for)
   const playOut = () => p.evaluate(() => { const W = window.game.scene.getScene('world'); W.setPaused(true); const s = W.sim, t = s.enemies[0];
-    for (const u of s.player) s.orderAttack(u, t); for (let i = 0; i < 20 * 300 && !s.result; i++) s.step(); s.events.length = 0; W.setPaused(false);
+    for (const u of s.player) s.orderAttack(u, t); for (let i = 0; i < 20 * 300 && !s.over; i++) s.step(); s.events.length = 0; W.setPaused(false);
     return { res: s.result, dealt: Math.round(s.dealt), taken: Math.round(s.taken), shots: s.shots, hits: s.hits }; });
   const r1 = await playOut(); await p.waitForTimeout(600);
   const sheet1 = await p.evaluate(() => { const el = document.getElementById('sbx'); return el ? { cols: el.querySelectorAll('.ch')[0].querySelectorAll('.col').length, text: el.innerText.replace(/\s+/g, ' ').slice(0, 260) } : null; });

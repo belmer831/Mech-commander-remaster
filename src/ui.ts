@@ -174,7 +174,7 @@ export class UI extends Phaser.Scene {
       { id: 'allbtn', x: l + 3 * cs, y: b - CH, w: aw, h: CH, on: () => { this.world.selected = this.world.sim.player.filter(u => u.alive); }, show: () => !end() },
       // objective list rows: tap one to look at that site
       ...[0, 1, 2, 3].map(i => ({ id: `obrow${i}`, x: l, y: m + SAFE.t + 4 + i * 18, w: 240, h: 18, on: () => this.lookAt(i), show: () => !end() && this.objLines[i] !== undefined })),
-      { id: 'again', x: W / 2 - 110, y: H / 2 + 44, w: 220, h: 52, on: () => this.toHangar(), show: () => end() && this.world.mission !== 'sandbox' },
+      { id: 'again', x: W / 2 - 110, y: H / 2 + 44, w: 220, h: 52, on: () => this.toHangar(), show: () => !!this.world.sim?.over && this.world.mission !== 'sandbox' },
       // command bar: tap an icon, then tap the map. Stop acts at once.
       ...CMDS.map((c, i) => ({ id: c, x: 0, y: 0, w: 52, h: 52, on: () => this.cmd(c), show: () => !end(), i })),
       // ability buttons follow the commands: only the selected mechs' abilities (laid out each frame)
@@ -284,7 +284,8 @@ export class UI extends Phaser.Scene {
     const panel = (x: number, y: number, ww: number, h: number, a = 0.84) => { g.fillStyle(0x0f1215, a); g.fillRoundedRect(x, y, ww, h, 6); g.lineStyle(1, 0x2f363d, 1); g.strokeRoundedRect(x, y, ww, h, 6); };
     // fps
     T.fps.setText(`${Math.round(this.game.loop.actualFps)} fps`).setVisible(this.fpsOn && !sim.result);
-    const end = sim.result;
+    // the HUD clears as soon as the mission is decided; the end screen waits for the outro
+    const end = sim.result, fin = sim.over ? sim.result : null;
     // objectives: one row each, extraction appears once it opens; salvage below
     const objs = sim.objectives, rows = objs.map((o, k) => k).filter(k => objs[k].active || objs[k].done);
     this.objLines = rows;
@@ -582,12 +583,12 @@ export class UI extends Phaser.Scene {
     if (T.hint.visible) panel(this.W / 2 - T.hint.width / 2 - 14, T.hint.y - T.hint.height / 2 - 8, T.hint.width + 28, T.hint.height + 16, 0.8 * Math.min(1, this.hintT));
     // end screen
     // the sandbox shows its own score sheet (an HTML panel) instead
-    const sbEnd = !!end && w.mission === 'sandbox';
+    const sbEnd = !!fin && w.mission === 'sandbox';
     // (once the world has recorded the run, which can be a frame after the result)
     if (sbEnd && !this.report && w.paid) this.report = showReport(() => this.restart(), () => this.toHangar());
-    T.end.setVisible(!!end && !sbEnd).setText(end === 'win' ? `Mission complete\n+${WIN_PAY} credits   +${sim.salvage} salvage` : `Squad destroyed\n+${LOSS_PAY} credits   +${sim.salvage} salvage`).setAlign('center');
-    T.again.setVisible(!!end && !sbEnd).setText('Return to hangar');
-    if (end && !sbEnd) {
+    T.end.setVisible(!!fin && !sbEnd).setText(fin === 'win' ? `Mission complete\n+${WIN_PAY} credits   +${sim.salvage} salvage` : `Squad destroyed\n+${LOSS_PAY} credits   +${sim.salvage} salvage`).setAlign('center');
+    T.again.setVisible(!!fin && !sbEnd).setText('Return to hangar');
+    if (fin && !sbEnd) {
       g.fillStyle(0x0b0d0f, 0.6); g.fillRect(0, 0, this.W, this.H);
       const a = this.btn('again'); g.fillStyle(0xff5a36); g.fillRoundedRect(a.x, a.y, a.w, a.h, 8);
     }
