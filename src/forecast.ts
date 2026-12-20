@@ -1,0 +1,119 @@
+// Plan-mode forecast: a rough, fast estimate of where each player mech will be over the next seconds if its orders run
+// as planned, so a ghost pip can walk the route in real time and show when each mech should come into range of a known
+// enemy. It replays the orders without running the battle: enemies stay where the squad last saw them, and the walk
+// uses the mech's own speed (squad pace, leg damage, turning on the spot at sharp corners).
+import { findPath } from './path';
+import { ABILITY, Sim, Unit, type Threat } from './sim';
+
+type P = { x: number; y: number };
+// one stretch of the timeline: from a to b between t0 and t1 (a jump is a stretch with arc set)
+export interface Seg { ax: number; ay: number; bx: number; by: number; t0: number; t1: number; arc?: boolean }
+// moments worth marking on the route: first enemy in range, an ability going off, the end of the plan
+export interface Mark { t: number; x: number; y: number; k: 'engage' | 'ability' | 'end' }
+export interface Forecast { u: Unit; segs: Seg[]; marks: Mark[]; end: number }
+
+// forecasts stop this far ahead: past that the battle will have moved on anyway
+export const HORIZON = 45;
+const SAMPLE = 0.2;
+
+export function forecast(sim: Sim, u: Unit): Forecast {
+  const segs: Seg[] = [], marks: Mark[] = [];
+  const legs = u.parts ? (u.parts.ll.hp > 0 ? 0.5 : 0) + (u.parts.rl.hp > 0 ? 0.5 : 0) : 1;
+  const spd = Math.max(0.05, (u.pace ? Math.min(u.speed, u.pace) : u.speed) * (0.35 + 0.65 * legs));
+  const threats = sim.knownThreats();
+  const rng = Math.max(0, ...u.weapons.filter(w => !w.off).map(w => w.range));
+  let t = 0, at: P = { x: u.x, y: u.y }, face = u.face, abT = Math.max(0, u.abT);
+  const still = (dt: number) => { if (dt > 0) { segs.push({ ax: at.x, ay: at.y, bx: at.x, by: at.y, t0: t, t1: t + dt }); t += dt; } };
+  // walk a polyline; stopAt (for attack orders) ends the walk early once it returns true at a sample point
+  const walk = (path: P[], stopAt?: (x: number, y: number) => boolean) => {
+    for (const wp of path) {
+      if (t >= HORIZON) return;
+      const dx = wp.x - at.x, dy = wp.y - at.y, d = Math.hypot(dx, dy);
+      if (d < 0.01) continue;
+      // sharp corners: the mech turns on the spot before striding off (the walk turns while slowing near 0.9 rad)
+      const want = Math.atan2(dy, dx); let turn = Math.abs(Math.atan2(Math.sin(want - face), Math.cos(want - face)));
+      // a mech keeping its guns on an enemy may walk backward instead of turning all the way round
+      if (u.watch != null && turn > Math.PI / 2) turn = Math.PI - turn;
+      if (turn > 0.3) still((turn - 0.3) / u.turn);
+      face = want;
+      let left = d, x = at.x, y = at.y;
+      while (left > 1e-6) {
+        // with a known enemy in range the mech walks with its guns on it: legs swing to keep the torso bearing, and
+        // walking away from it means backing up at 80%
+        const th = rng > 0 ? threats.find(h => inReach(h, x, y, rng)) : undefined;
+        let v = spd;
+        if (th) { v *= 0.85; if (Math.cos(Math.atan2(th.y - y, th.x - x) - want) < 0) v *= 0.8; }
+        const step = Math.min(left, v * SAMPLE), nx = x + dx / d * step, ny = y + dy / d * step;
+        segs.push({ ax: x, ay: y, bx: nx, by: ny, t0: t, t1: t + step / v }); t += step / v; x = nx; y = ny; left -= step;
+        at = { x, y };
+        if (stopAt?.(x, y)) return true;
+        if (t >= HORIZON) return;
+      }
+    }
+    return false;
+  };
+  const inReach = (th: Threat, x: number, y: number, r: number) =>
+    Math.hypot(th.x - x, th.y - y) <= r && (u.weapons.some(w => w.kind === 'missile' && !w.off) || sim.los(x, y, th.x, th.y, 2, sim.size(u), sim.size(th.u)));
+  // walk toward an enemy until it is within the mech's engage distance with a clear shot
+  const closeOn = (tu: Unit) => {
+    const th = threats.find(h => h.u === tu); const tx = th?.x ?? tu.x, ty = th?.y ?? tu.y;
+    const tgt: Threat = th ?? { u: tu, x: tx, y: ty, reach: tu.maxRange, now: false };
+    if (inReach(tgt, at.x, at.y, u.engage)) return;
+    walk(findPath(sim.map, at.x, at.y, tx, ty), (x, y) => inReach(tgt, x, y, u.engage));
+  };
+  const jump = (tx: number, ty: number, dur: number) => {
+    segs.push({ ax: at.x, ay: at.y, bx: tx, by: ty, t0: t, t1: t + dur, arc: true }); t += dur; at = { x: tx, y: ty };
+    face = Math.atan2(ty - segs[segs.length - 1].ay, tx - segs[segs.length - 1].ax);
+  };
+  const ability = (x: number, y: number) => {
+    if (!u.ability) return;
+    // a recharging ability waits for its cooldown
+    if (abT > t) still(abT - t);
+    const A = ABILITY[u.ability];
+    marks.push({ t, x: at.x, y: at.y, k: 'ability' });
+    if (u.ability === 'jump') { const tg = sim.abilityTarget({ ...u, x: at.x, y: at.y } as Unit, x, y); if (tg.ok) jump(tg.x, tg.y, 0.6 + Math.hypot(tg.x - at.x, tg.y - at.y) * 0.08); }
+    abT = t + A.cd;
+  };
+
+  // the order under way now
+  if (u.jump) { const j = u.jump, k = Math.min(1, j.t / j.dur); at = { x: j.sx + (j.tx - j.sx) * k, y: j.sy + (j.ty - j.sy) * k }; jump(j.tx, j.ty, Math.max(0, j.dur - j.t)); }
+  else if (u.path.length && (u.order === 'move' || u.order === 'attackmove')) walk(u.path);
+  else if (u.order === 'attack' && u.target?.alive) closeOn(u.target);
+  // then everything queued behind it
+  for (const st of u.queue ?? []) {
+    if (t >= HORIZON) break;
+    if (st.k === 'move') walk(findPath(sim.map, at.x, at.y, st.x, st.y));
+    else if (st.k === 'attack') { if (st.t.alive) closeOn(st.t); }
+    else ability(st.x, st.y);
+  }
+  const end = Math.min(t, HORIZON);
+  if (segs.length) marks.push({ t: end, x: at.x, y: at.y, k: 'end' });
+  // the first moment a known enemy is in range of any working weapon along the way (with a clear shot for direct fire)
+  if (threats.length && segs.length) {
+    let next = 0;
+    for (const s of segs) {
+      if (s.t1 < next) continue;
+      for (let tt = Math.max(s.t0, next); tt <= s.t1 + 1e-6; tt += SAMPLE) {
+        const p = posOnSeg(s, tt);
+        if (threats.some(h => inReach(h, p.x, p.y, rng))) { marks.push({ t: tt, x: p.x, y: p.y, k: 'engage' }); next = Infinity; break; }
+      }
+      if (next === Infinity) break;
+    }
+  }
+  marks.sort((a, b) => a.t - b.t);
+  return { u, segs, marks, end };
+}
+
+function posOnSeg(s: Seg, t: number): P {
+  const k = s.t1 > s.t0 ? Math.max(0, Math.min(1, (t - s.t0) / (s.t1 - s.t0))) : 1;
+  return { x: s.ax + (s.bx - s.ax) * k, y: s.ay + (s.by - s.ay) * k };
+}
+// where the mech is expected to be at time t (and whether it is in the air on a jump at that moment)
+export function posAt(f: Forecast, t: number): P & { air: number } {
+  if (!f.segs.length) return { x: f.u.x, y: f.u.y, air: 0 };
+  let lo = 0, hi = f.segs.length - 1;
+  while (lo < hi) { const m = (lo + hi) >> 1; if (f.segs[m].t1 < t) lo = m + 1; else hi = m; }
+  const s = f.segs[lo], p = posOnSeg(s, t);
+  const k = s.t1 > s.t0 ? Math.max(0, Math.min(1, (t - s.t0) / (s.t1 - s.t0))) : 1;
+  return { ...p, air: s.arc && t >= s.t0 && t <= s.t1 ? Math.sin(k * Math.PI) : 0 };
+}
