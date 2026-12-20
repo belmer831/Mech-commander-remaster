@@ -3,7 +3,7 @@ import Phaser from 'phaser';
 import { makeArt, buildingKey, siteKey, wallKey, mechKey, SPR_CX, SPR_CY, SPR } from './art';
 import { toScreen, toWorld, dirIndex, lerpAng, TW, TH, MAP_PX_W, MAP_PX_H } from './iso';
 import { MISSIONS, type MissionId, type Building, type Prop } from './map';
-import { Sim, DT, Unit, ABILITY, REAR_ARC } from './sim';
+import { Sim, DT, Unit, ABILITY, REAR_ARC, PING, PING_COL } from './sim';
 import type { UI } from './ui';
 import { recordRun } from './sandboxReport';
 import { campaign, finishMission, maxArmor, type RosterMech } from './campaign';
@@ -179,7 +179,7 @@ export class World extends Phaser.Scene {
       return;
     }
     // armed ability: the finger aims (preview follows), release uses it
-    if (this.ui.mode === 'ability' && this.ui.abUnit) { this.g = 'aim'; this.ui.aim = this.aimPoint(p); return; }
+    if ((this.ui.mode === 'ability' && this.ui.abUnit) || this.ui.mode === 'ping') { this.g = 'aim'; this.ui.aim = this.aimPoint(p); return; }
     if (p.wasTouch) this.hoverTile = null;
     if (p.wasTouch) { const e = this.unitAt(p.x, p.y); if (e && e.team === 'enemy' && e.alive) { this.hover = e; this.hoverT = 2; } }
     this.g = 'pending'; this.downAt = { x: p.x, y: p.y }; this.downT = this.time.now;
@@ -188,8 +188,8 @@ export class World extends Phaser.Scene {
   }
   onMove(p: Phaser.Input.Pointer) {
     // mouse hover aims too
-    if (!p.isDown && this.ui.mode !== 'ability') { const e = this.ui.isOver(p.x / DPR, p.y / DPR) ? null : this.unitAt(p.x, p.y); this.hover = e && e.team === 'enemy' && e.alive ? e : null; this.hoverT = 0; this.hoverTile = p.wasTouch || this.ui.isOver(p.x / DPR, p.y / DPR) ? null : this.pickWorld(p.x, p.y); }
-    if (!p.isDown && this.ui.mode === 'ability' && !this.ui.dragCast) { this.ui.aim = this.ui.isOver(p.x / DPR, p.y / DPR) ? null : this.pickWorld(p.x, p.y); return; }
+    if (!p.isDown && this.ui.mode !== 'ability' && this.ui.mode !== 'ping') { const e = this.ui.isOver(p.x / DPR, p.y / DPR) ? null : this.unitAt(p.x, p.y); this.hover = e && e.team === 'enemy' && e.alive ? e : null; this.hoverT = 0; this.hoverTile = p.wasTouch || this.ui.isOver(p.x / DPR, p.y / DPR) ? null : this.pickWorld(p.x, p.y); }
+    if (!p.isDown && (this.ui.mode === 'ability' || this.ui.mode === 'ping') && !this.ui.dragCast) { this.ui.aim = this.ui.isOver(p.x / DPR, p.y / DPR) ? null : this.pickWorld(p.x, p.y); return; }
     if (this.uiPointers.has(p.id) || !p.isDown) return;
     if (this.g === 'aim') { this.ui.aim = this.aimPoint(p); return; }
     const cam = this.cameras.main;
@@ -221,9 +221,9 @@ export class World extends Phaser.Scene {
       return;
     }
     if (this.g === 'aim') {
-      const u = this.ui.abUnit, a = this.aimPoint(p);
+      const u = this.ui.abUnit, a = this.aimPoint(p), ping = this.ui.mode === 'ping';
       this.ui.mode = 'move'; this.ui.abUnit = null; this.ui.aim = null; this.g = 'none';
-      if (u) this.castAt(u, a.x, a.y);
+      if (ping) this.castPing(a.x, a.y); else if (u) this.castAt(u, a.x, a.y);
       return;
     }
     if (this.g === 'pending') this.tap(p.x, p.y);
@@ -322,6 +322,11 @@ export class World extends Phaser.Scene {
     if (!this.sim.useAbility(u, x, y)) return false;
     u.queue = []; if (this.paused) this.planned.add(u);
     this.mark(t.x, t.y, 0x7fdcff); return true;
+  }
+  // satellite ping: goes off at once, in Plan too (the scan itself only runs while time runs)
+  castPing(x: number, y: number) {
+    if (!this.sim.usePing(x, y)) return false;
+    this.ui.pingFlash = 0.7; return true;
   }
   mark(x: number, y: number, c: number) { this.markers.push({ x, y, t: 0.9, c }); }
   live() { return this.selected.filter(u => u.alive); }
@@ -444,6 +449,10 @@ export class World extends Phaser.Scene {
         this.flash(q.x, q.y - 20, 0xffd070, 6); this.flash(q.x, q.y - 10, 0xff6a20, 5);
         this.puffs(q.x, q.y - 20, 16, 0x2e2a2c); this.cameras.main.shake(420, 0.016);
         this.knockProps(ev.x, ev.y, ev.rad);
+      } else if (ev.e === 'ping') {
+        const s = toScreen(ev.x, ev.y);
+        this.floatText(s.x, s.y - 40, 'SATELLITE PING', '#a8ffe6', 18, 1600);
+        this.shock(s.x, s.y, PING_COL);
       } else if (ev.e === 'ability') {
         const s = toScreen(ev.u.x, ev.u.y);
         this.floatText(s.x, s.y - 100, ABILITY[ev.a as keyof typeof ABILITY].name.toUpperCase() + '!', '#9fe8ff', 20, 1900);
@@ -879,6 +888,14 @@ export class World extends Phaser.Scene {
         }
       }
     }
+    // satellite ping aim: the scan circle wherever the finger is (any distance); red when no charge is ready
+    if (this.ui.mode === 'ping' && this.ui.aim) {
+      const t = this.sim.pingTarget(this.ui.aim.x, this.ui.aim.y), q = toScreen(t.x, t.y), col = t.ok ? PING_COL : 0xff5a36;
+      const rx = PING.r * 45.25, ry = PING.r * 22.63;
+      gg.fillStyle(col, 0.1); gg.fillEllipse(q.x, q.y, rx * 2, ry * 2);
+      gg.lineStyle(2, col, 0.9); gg.strokeEllipse(q.x, q.y, rx * 2, ry * 2);
+      gg.lineStyle(1.5, col, 0.6); gg.lineBetween(q.x - 14, q.y, q.x + 14, q.y); gg.lineBetween(q.x, q.y - 7, q.x, q.y + 7);
+    }
     // drawn path preview
     if (this.g === 'path' && this.drawn.length && this.live().length) {
       gg.lineStyle(3, 0x8fe388, 0.8); gg.beginPath();
@@ -920,6 +937,29 @@ export class World extends Phaser.Scene {
           tg.fillStyle(COVER_COL[cs.lvl]); tg.fillTriangle(px - 4, py - 4, px + 4, py - 4, px, py + 5); tg.fillRect(px - 4, py - 4, 8, 4);
           if (cs.lvl === 3) { tg.lineStyle(1, 0xffffff, 1); tg.strokeRect(px - 6, py - 6, 12, 13); }
         }
+      }
+    }
+    // satellite ping: scans running now sweep a ring outward, then each pip it caught: a solid red pulsing diamond while the scan runs,
+    // a hollow fading one ("last known") after. Pips of enemies in plain view are hidden (the mech itself shows).
+    const now = this.sim.time;
+    for (const pg of this.sim.pings) {
+      const q = toScreen(pg.x, pg.y), rx = PING.r * 45.25, ry = PING.r * 22.63, k = (pg.t % 1.3) / 1.3, fade = 1 - pg.t / PING.live;
+      tg.lineStyle(2, PING_COL, 0.7 * fade + 0.2); tg.strokeEllipse(q.x, q.y, rx * 2, ry * 2);
+      tg.lineStyle(3, PING_COL, (1 - k) * 0.8); tg.strokeEllipse(q.x, q.y, rx * 2 * k, ry * 2 * k);
+    }
+    for (const [id, pp] of this.sim.pips) {
+      const e = this.sim.units.find(u => u.id === id);
+      if (!e || this.seen(e)) continue;
+      const st = this.sim.pipState(pp), q = toScreen(pp.x, pp.y), y = q.y - 18;
+      if (st.live) {
+        const pulse = 0.5 + 0.5 * Math.sin(now * 8);
+        tg.lineStyle(2, 0xff5a36, 0.5 * (1 - pulse)); tg.strokeCircle(q.x, y, 10 + pulse * 10);
+        tg.fillStyle(0x000000, 0.6); tg.fillTriangle(q.x, y - 10, q.x + 10, y, q.x, y + 10); tg.fillTriangle(q.x, y - 10, q.x - 10, y, q.x, y + 10);
+        tg.fillStyle(0xff5a36, 1); tg.fillTriangle(q.x, y - 8, q.x + 8, y, q.x, y + 8); tg.fillTriangle(q.x, y - 8, q.x - 8, y, q.x, y + 8);
+      } else {
+        const al = 0.9 * (1 - st.fade) + 0.1;
+        tg.lineStyle(3.5, 0x000000, al * 0.6); tg.strokePoints([{ x: q.x, y: y - 8 }, { x: q.x + 8, y }, { x: q.x, y: y + 8 }, { x: q.x - 8, y }], true);
+        tg.lineStyle(2, 0xff5a36, al); tg.strokePoints([{ x: q.x, y: y - 8 }, { x: q.x + 8, y }, { x: q.x, y: y + 8 }, { x: q.x - 8, y }], true);
       }
     }
     for (const ff of new Set(this.live().map(m => m.fire).filter(Boolean) as NonNullable<Unit['fire']>[])) {
