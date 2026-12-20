@@ -61,7 +61,7 @@ export class World extends Phaser.Scene {
   smokeViews: { sm: Sim['smokes'][number]; imgs: Phaser.GameObjects.Image[]; gone: boolean }[] = [];
   ground!: Phaser.GameObjects.Graphics; fog!: Phaser.GameObjects.Graphics; fogRT!: Phaser.GameObjects.RenderTexture; fogV = -1; rocks: { img: Phaser.GameObjects.Image; x: number; y: number }[] = []; top!: Phaser.GameObjects.Graphics; fx!: Phaser.GameObjects.Graphics;
   ringFx = new WeakMap<object, { t: number; p: number }>();
-  paid = false; hoverTile: { x: number; y: number } | null = null; covTxt?: Phaser.GameObjects.Text; fc: Forecast[] = []; fcKey = ''; fcT = 0; fcClock = 0; fcTxt: Phaser.GameObjects.Text[] = []; covG?: Phaser.GameObjects.Graphics; hover: Unit | null = null; hoverT = 0; resumed = false; saveT = 5; acc = 0; speed = 1; paused = false; alpha = 0; zoom = 1;
+  paid = false; hoverTile: { x: number; y: number } | null = null; covTxt?: Phaser.GameObjects.Text; fc: Forecast[] = []; fcKey = ''; fcT = 0; fcClock = 0; fcHold = false; fcSpan = 0; fcTxt: Phaser.GameObjects.Text[] = []; covG?: Phaser.GameObjects.Graphics; hover: Unit | null = null; hoverT = 0; resumed = false; saveT = 5; acc = 0; speed = 1; paused = false; alpha = 0; zoom = 1;
   selected: Unit[] = []; beams: { x1: number; y1: number; x2: number; y2: number; t: number; c: number }[] = [];
   markers: { x: number; y: number; t: number; c: number }[] = [];
   // gesture state
@@ -375,14 +375,17 @@ export class World extends Phaser.Scene {
         this.fcT = 0.25;
         const key = this.sim.player.filter(u => u.alive).map(u => [u.id, u.order, u.path.length, u.dest?.x, u.dest?.y, u.target?.id, u.jump?.tx, (u.queue ?? []).map(q => q.k === 'attack' ? 'a' + q.t.id : `${q.k}${q.x.toFixed(1)},${q.y.toFixed(1)}`).join(';')].join('|')).join('/');
         if (key !== this.fcKey) {
-          this.fcKey = key; this.fcClock = 0;
+          // a scrubbed timeline stays at the moment being looked at while orders change; otherwise the loop restarts
+          this.fcKey = key; if (!this.fcHold) this.fcClock = 0;
           this.fc = this.sim.player.filter(u => u.alive).map(u => forecast(this.sim, u)).filter(f => f.end > 0.3);
         }
       }
-      const span = Math.max(0, ...this.fc.map(f => f.end));
+      const span = this.fcSpan = Math.max(0, ...this.fc.map(f => f.end));
       if (span > 0) {
-        // play at the battle's normal pace, then rest a moment at the end before looping
-        this.fcClock = (this.fcClock + dt * BASE_SPEED) % (span + 1.2);
+        // play at the battle's normal pace, then rest a moment at the end before looping; the Plan timeline at the top
+        // can hold the clock at any moment (scrubbing), and then the ghosts stay put there
+        if (this.fcHold) this.fcClock = Math.min(this.fcClock, span);
+        else this.fcClock = (this.fcClock + dt * BASE_SPEED) % (span + 1.2);
         const tc = Math.min(this.fcClock, span), sel = this.live();
         const label = (x: number, y: number, txt: string, col: string) => {
           let tx = this.fcTxt[used];
@@ -415,9 +418,11 @@ export class World extends Phaser.Scene {
           gg.fillStyle(0xd8f6ff, 0.85 * al); gg.fillCircle(q.x, q.y - lift, 4);
           gg.lineStyle(1.5, 0x0d1a22, 0.8 * al); gg.strokeCircle(q.x, q.y - lift, 4);
           gg.lineStyle(1.5, 0xd8f6ff, 0.4 * al); gg.strokeEllipse(q.x, q.y, 18, 9);
+          // held on a moment from the timeline: name every ghost so the squad's positions read at a glance
+          if (this.fcHold) label(q.x, q.y - lift - 7, f.u.name, '#d8f6ff');
         }
       }
-    } else if (this.fcKey) { this.fcKey = ''; this.fc = []; }
+    } else if (this.fcKey) { this.fcKey = ''; this.fc = []; this.fcHold = false; this.fcSpan = 0; }
     for (let i = used; i < this.fcTxt.length; i++) this.fcTxt[i].setVisible(false);
   }
   // where a mech ends up after its current order and everything queued behind it

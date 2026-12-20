@@ -15,7 +15,6 @@ interface Btn { id: string; x: number; y: number; w: number; h: number; on: () =
 export const SAFE = { l: 0, r: 0, t: 0, b: 0 };
 type Cmd = 'move' | 'attackmove' | 'fire' | 'stop' | 'pause';
 const CMDS: Cmd[] = ['move', 'attackmove', 'fire', 'stop', 'pause'];
-const CH = 60; // squad card height
 // weapon colours, shared with the range rings on the map
 const KC = { ballistic: 0xffd07a, energy: 0x7fdcff, missile: 0xff7ab8 } as const;
 // a destroyed weapon's bar: dark red, red hatching, and a flat line through the middle (a dead heartbeat)
@@ -73,7 +72,9 @@ export class UI extends Phaser.Scene {
   // ability aiming: the current aim point in tiles, and whether it is a drag out of the card
   aim: { x: number; y: number } | null = null; dragCast = false; downAt = { x: 0, y: 0 };
   sysOpen = false; sysFor: Unit | null = null; dbgOpen = false; cardHold: { i: number; t: number; swept: number[]; done: boolean; moved?: boolean } | null = null; abPrev = [0, 0, 0]; abFlash = [0, 0, 0]; pingFlash = 0;
-  toastT = 0; objLines: number[] = []; fpsOn = false; hintT = 9; W = 0; H = 0; cw = 112; narrow = false; stackTop = 0; hintY = 0; barX = 0; barY = 0;
+  toastT = 0; objLines: number[] = []; fpsOn = false; hintT = 9; W = 0; H = 0; stackTop = 0; rowH = 48;
+  // Plan timeline: where it sits, its track, and whether a finger is scrubbing it
+  tl = { x: 0, y: 0, w: 0, h: 0, t0: 0, t1: 0 }; scrub = false;
   constructor() { super('ui'); }
   get world() { return this.scene.get('world') as World; }
 
@@ -87,8 +88,11 @@ export class UI extends Phaser.Scene {
     };
     t('fps', 12, '#9ba5af'); t('sal', 12, '#ffd07a'); t('toast', 15).setOrigin(0.5);
     for (let i = 0; i < 4; i++) { t(`ob${i}`, 12); t(`pin${i}`, 13, '#0b0d0f').setOrigin(0.5); }
-    for (let i = 0; i < 3; i++) { t(`cn${i}`, 13); t(`cc${i}`, 11, '#9ba5af'); }
-    t('all', 14).setOrigin(0.5);
+    for (let i = 0; i < 3; i++) { t(`cn${i}`, 12); t(`cc${i}`, 10, '#9ba5af'); }
+    t('all', 12).setOrigin(0.5);
+    // Plan timeline: lane names, the 0 and end times, the playhead time and an empty-plan note
+    for (let i = 0; i < 3; i++) t(`tlN${i}`, 10, '#b6bfc8').setOrigin(0, 0.5);
+    t('tlA', 9, '#8f99a3').setOrigin(0, 0); t('tlB', 9, '#8f99a3').setOrigin(1, 0); t('tlC', 10, '#ffc24a').setOrigin(0.5, 0); t('tlE', 11, '#b6bfc8').setOrigin(0.5);
     t('plan', 13).setOrigin(0.5); t('exec', 13).setOrigin(0.5); t('slow', 15).setOrigin(0.5);
     t('banner', 16, '#e9ecef', 'center').setOrigin(0.5); t('end', 34).setOrigin(0.5); t('again', 17, '#140804').setOrigin(0.5);
     t('hint', 14, '#e9ecef', 'center').setOrigin(0.5);
@@ -105,16 +109,18 @@ export class UI extends Phaser.Scene {
     t('restart', 12).setOrigin(0.5); t('retreat', 12).setOrigin(0.5); t('fpsb', 12).setOrigin(0.5); t('errb', 12).setOrigin(0.5); t('dbg', 16).setOrigin(0.5);
     for (let i = 0; i < 3; i++) t(`abS${i}`, 10, '#b6bfc8').setOrigin(0.5);
     t('pingS', 10, '#b6bfc8').setOrigin(0.5); this.pingFlash = 0;
-    t('behT', 12, '#d6dde3').setOrigin(0, 0.5);
     this.dbgOpen = false; this.sysFor = null; this.sysOpen = false; this.abFlash = [0, 0, 0]; this.abPrev = (this.world.sim?.player ?? []).map(u => u.abT);
     this.layout();
     this.scale.on('resize', this.layout, this);
     this.events.once('shutdown', () => { this.scale.off('resize', this.layout, this); closeBehavior(); });
-    this.input.on('pointerdown', (p: Phaser.Input.Pointer) => { this.downBtn = this.btnAt(p.x / DPR, p.y / DPR)?.id ?? null; if (this.downBtn !== 'sys') this.sysOpen = false; this.downAt = { x: p.x, y: p.y }; this.dragCast = false;
+    this.input.on('pointerdown', (p: Phaser.Input.Pointer) => { this.downBtn = this.btnAt(p.x / DPR, p.y / DPR)?.id ?? null; if (this.downBtn !== 'sys' && this.downBtn !== 'sysp') this.sysOpen = false; this.downAt = { x: p.x, y: p.y }; this.dragCast = false;
       this.cardHold = this.downBtn?.startsWith('card') ? { i: +this.downBtn.slice(4), t: this.time.now, swept: [+this.downBtn.slice(4)], done: false } : null;
+      // a touch on the timeline's track grabs the playhead; the button at its left end is a plain tap
+      if (this.downBtn === 'tl' && p.x / DPR >= this.tl.t0 - 8 && this.world.fcSpan > 0) { this.scrub = true; this.scrubTo(p.x / DPR); }
     });
     // drag out of an ability chip onto the map: the preview follows the finger, release to use, back onto the cards to cancel
     this.input.on('pointermove', (p: Phaser.Input.Pointer) => {
+      if (this.scrub && p.isDown) { this.scrubTo(p.x / DPR); return; }
       // sliding a finger across the squad cards selects every mech it passes over
       if (p.isDown) this.sweep(p);
       if (p.isDown && this.downBtn === 'ping') {
@@ -130,6 +136,7 @@ export class UI extends Phaser.Scene {
       if (this.dragCast) this.aim = this.isOver(p.x / DPR, p.y / DPR) ? null : this.world.aimPoint(p);
     });
     this.input.on('pointerup', (p: Phaser.Input.Pointer) => {
+      if (this.scrub) { this.scrub = false; this.downBtn = null; return; }
       if (this.dragCast) {
         this.dragCast = false; this.downBtn = null;
         const u = this.abUnit, a = this.aim, ping = this.mode === 'ping'; this.mode = 'move'; this.abUnit = null; this.aim = null;
@@ -150,10 +157,9 @@ export class UI extends Phaser.Scene {
     this.cameras.main.setSize(this.scale.width, this.scale.height);
     const W = this.W, H = this.H, m = 14, l = m + SAFE.l, r = W - m - SAFE.r, b = H - m - SAFE.b;
     const end = () => !!this.world.sim?.result;
-    // portrait phones get slimmer cards
-    this.narrow = W < 620; const cw = this.cw = this.narrow ? 96 : 112, cs = cw + 6, aw = this.narrow ? 46 : 52;
     // top right: speed, a Plan | Execute switch and a small debug button; the debug menu opens below them
     const top = m + SAFE.t, dbx = r - 36, pbx = dbx - 8 - 148, sbx = pbx - 8 - 52;
+    // the bottom row (cards, All, commands, abilities) is placed every frame by row(), since what it holds changes
     this.btns = [
       // Plan pauses the battle: orders queue up and extra taps add waypoints. Execute runs it.
       { id: 'plan', x: pbx, y: top, w: 74, h: 40, on: () => { if (!this.world.paused) this.world.setPaused(true); }, show: () => !end() },
@@ -166,39 +172,112 @@ export class UI extends Phaser.Scene {
       { id: 'fps', x: r - 150, y: top + 128, w: 150, h: 36, on: () => { this.fpsOn = !this.fpsOn; }, show: () => !end() && this.dbgOpen },
       // last error the game recovered from (also copied to the clipboard, to paste into a bug report)
       { id: 'err', x: r - 150, y: top + 168, w: 150, h: 36, on: () => this.showLastError(), show: () => !end() && this.dbgOpen },
-      // mech systems panel: tap to switch between the one-line strip and the full readout (placed each frame)
-      // behavior profile chip beside the mech strip: opens the behavior sheet (placed each frame)
-      { id: 'beh', x: 0, y: 0, w: 0, h: 0, on: () => this.openBeh(), show: () => !end() && this.world.live().some(u => !!u.beh) },
+      // Plan timeline across the top (placed each frame): drag along it to scrub the ghost forecast, tap its left button
+      // to let it play on its own again
+      { id: 'tl', x: 0, y: 0, w: 0, h: 0, on: () => { this.world.fcHold = !this.world.fcHold; }, show: () => !end() && !!this.world.paused },
+      // mech systems readout (one mech selected) and behavior sheet: icon buttons at the end of the row
       { id: 'sys', x: 0, y: 0, w: 0, h: 0, on: () => { this.sysOpen = !this.sysOpen; }, show: () => !end() && this.sysUnit() !== null },
-      ...[0, 1, 2].map(i => ({ id: `card${i}`, x: l + i * cs, y: b - CH, w: cw, h: CH, on: () => this.onCard(i), show: () => !end() && !!this.world.sim?.player[i] })),
-      { id: 'allbtn', x: l + 3 * cs, y: b - CH, w: aw, h: CH, on: () => { this.world.selected = this.world.sim.player.filter(u => u.alive); }, show: () => !end() },
+      // the open readout itself: tap it to close
+      { id: 'sysp', x: 0, y: 0, w: 0, h: 0, on: () => { this.sysOpen = false; }, show: () => !end() && this.sysOpen && this.sysUnit() !== null },
+      { id: 'beh', x: 0, y: 0, w: 0, h: 0, on: () => this.openBeh(), show: () => !end() && this.world.live().some(u => !!u.beh) },
+      ...[0, 1, 2].map(i => ({ id: `card${i}`, x: 0, y: 0, w: 0, h: 0, on: () => this.onCard(i), show: () => !end() && !!this.world.sim?.player[i] })),
+      { id: 'allbtn', x: 0, y: 0, w: 0, h: 0, on: () => { this.world.selected = this.world.sim.player.filter(u => u.alive); }, show: () => !end() },
       // objective list rows: tap one to look at that site
       ...[0, 1, 2, 3].map(i => ({ id: `obrow${i}`, x: l, y: m + SAFE.t + 4 + i * 18, w: 240, h: 18, on: () => this.lookAt(i), show: () => !end() && this.objLines[i] !== undefined })),
       { id: 'again', x: W / 2 - 110, y: H / 2 + 44, w: 220, h: 52, on: () => this.toHangar(), show: () => end() && this.world.mission !== 'sandbox' },
       // command bar: tap an icon, then tap the map. Stop acts at once.
-      ...CMDS.map((c, i) => ({ id: c, x: 0, y: 0, w: 52, h: 52, on: () => this.cmd(c), show: () => !end(), i })),
+      ...CMDS.map(c => ({ id: c, x: 0, y: 0, w: 0, h: 0, on: () => this.cmd(c), show: () => !end() })),
       // ability buttons follow the commands: only the selected mechs' abilities (laid out each frame)
-      ...[0, 1, 2].map(i => ({ id: `ab${i}`, x: 0, y: 0, w: 52, h: 52, on: () => this.onAbility(i), show: () => { const u = this.world.sim?.player[i]; return !end() && !!u?.alive && !!u.ability && this.world.selected.includes(u); } })),
+      ...[0, 1, 2].map(i => ({ id: `ab${i}`, x: 0, y: 0, w: 0, h: 0, on: () => this.onAbility(i), show: () => { const u = this.world.sim?.player[i]; return !end() && !!u?.alive && !!u.ability && this.world.selected.includes(u); } })),
       // satellite ping: a squad ability, always at the end of the row (not on maps without fog)
-      { id: 'ping', x: 0, y: 0, w: 52, h: 52, on: () => this.onPing(), show: () => !end() && !!this.world.sim && !this.world.sim.map.reveal },
+      { id: 'ping', x: 0, y: 0, w: 0, h: 0, on: () => this.onPing(), show: () => !end() && !!this.world.sim && !this.world.sim.map.reveal },
     ];
-    // one flat row: cards, All, then the commands and abilities; on a narrow screen the commands sit above the cards
-    const bw = CMDS.length * 60 + 10 + 4 * 60 - 8, left = l + 3 * cs + aw + 14;
-    const fits = r - left >= bw;
-    const bx = fits ? left : l, by = fits ? b - 52 - (CH - 52) / 2 : b - CH - 12 - 52;
-    this.barX = bx + CMDS.length * 60 + 10; this.barY = by;
-    this.stackTop = Math.min(by, b - CH);
-    CMDS.forEach((c, i) => { const q = this.btn(c); q.x = bx + i * 60; q.y = by; });
     const T = this.texts;
     T.fps.setPosition(sbx - 60, top + 12);
     for (const k of ['plan', 'exec']) { const q = this.btn(k); T[k].setPosition(q.x + q.w / 2, q.y + q.h / 2); } { const sb = this.btn('slow'); T.slow.setPosition(sb.x + sb.w / 2, sb.y + sb.h / 2); }
-    for (let i = 0; i < 3; i++) { T[`cn${i}`].setPosition(l + i * cs + 8, b - CH + 4); T[`cc${i}`].setPosition(l + i * cs + 40, b - CH + 19); }
-    T.all.setPosition(l + 3 * cs + aw / 2, b - CH + 38);
     T.end.setPosition(W / 2, H / 2 - 16); T.again.setPosition(W / 2, H / 2 + 70);
-    T.hint.setWordWrapWidth(Math.min(620, W - 56)); this.hintY = this.stackTop - 18 - T.hint.height / 2; T.hint.setPosition(W / 2, this.hintY);
+    T.hint.setWordWrapWidth(Math.min(620, W - 56)).setX(W / 2);
     T.banner.setPosition(W / 2, 78 + SAFE.t);
   }
 
+  // The whole HUD sits in one row along the bottom: squad cards, All, the commands, the selected mechs' abilities, the
+  // satellite ping, then the systems readout and behavior buttons. Cards and buttons shrink together to fit the width;
+  // only a screen too narrow for that (a portrait phone) puts the buttons on a second row above the cards.
+  row() {
+    const W = this.W, m = 10, l = m + SAFE.l, r = W - m - SAFE.r, b = this.H - m - SAFE.b, gap = 4, aw = 40;
+    const ids = [...CMDS, 'ab0', 'ab1', 'ab2', 'ping', 'sys', 'beh'].filter(id => this.btn(id).show());
+    for (const id of ['ab0', 'ab1', 'ab2', 'ping', 'sys', 'beh']) if (!ids.includes(id)) this.btn(id).w = 0;
+    const n = ids.length, extra = 10; // a little more space between the squad and the commands
+    const cwFor = (s: number) => Math.min(108, (r - l - 3 * gap - aw - extra - n * (s + gap)) / 3);
+    let s = 48; while (s > 38 && cwFor(s) < 92) s -= 2;
+    let cw = cwFor(s), two = false;
+    if (cw < 74) { two = true; s = 44; cw = Math.min(108, (r - l - 3 * gap - aw) / 3); }
+    const h = this.rowH = Math.max(s, 48), y = b - h;
+    for (let i = 0; i < 3; i++) Object.assign(this.btn(`card${i}`), { x: l + i * (cw + gap), y, w: cw, h });
+    Object.assign(this.btn('allbtn'), { x: l + 3 * (cw + gap), y, w: aw, h });
+    let x = two ? l : l + 3 * (cw + gap) + aw + gap + extra; const by = two ? y - 8 - s : y + (h - s) / 2;
+    for (const id of ids) { Object.assign(this.btn(id), { x, y: by, w: s, h: s }); x += s + gap; }
+    this.stackTop = Math.min(y, by);
+  }
+  // Plan timeline, the main thing at the top while planning: one lane per mech with orders, showing how long its plan
+  // runs, when it first comes in range of a known enemy (orange) and when it uses an ability (cyan). The amber playhead is
+  // the ghost forecast's clock: it sweeps on its own, or drag it to look at any moment. Returns where the space below starts.
+  timeline(panel: (x: number, y: number, w: number, h: number, a?: number) => void, xw: number, yn: number): number | undefined {
+    const w = this.world, T = this.texts, g = this.g, q = this.btn('tl');
+    const keys = ['tlA', 'tlB', 'tlC', 'tlE', 'tlN0', 'tlN1', 'tlN2'];
+    for (const k of keys) T[k].setVisible(false);
+    if (!q.show()) { q.w = 0; this.scrub = false; return undefined; }
+    const narrow = this.W < 600, x = narrow ? 14 + SAFE.l : xw, y = narrow ? yn : 14 + SAFE.t;
+    const right = narrow ? this.W - 14 - SAFE.r : this.btn('slow').x - 10, ww = Math.max(180, right - x);
+    const fc = w.fc.slice(0, 3), span = w.fcSpan, lanes = Math.max(1, fc.length), h = Math.max(44, 8 + lanes * 13 + 14);
+    Object.assign(q, { x, y, w: ww, h });
+    const t0 = x + 88, t1 = x + ww - 14; this.tl = { x, y, w: ww, h, t0, t1 };
+    panel(x, y, ww, h, 0.9);
+    g.fillStyle(0xffc24a); g.fillRect(x, y + 6, 3, h - 12);
+    // play / hold: amber play triangle while held at a moment, pause bars while it sweeps on its own
+    const bx = x + 22, bc = y + h / 2;
+    if (span > 0) {
+      g.fillStyle(0x1c2126, 1); g.fillCircle(bx, bc, 13); g.lineStyle(1, w.fcHold ? 0xffc24a : 0x3a424b); g.strokeCircle(bx, bc, 13);
+      if (w.fcHold) { g.fillStyle(0xffc24a); g.fillTriangle(bx - 4, bc - 6, bx - 4, bc + 6, bx + 6, bc); }
+      else { g.fillStyle(0xc9cfd4); g.fillRect(bx - 5, bc - 5, 3.5, 10); g.fillRect(bx + 1.5, bc - 5, 3.5, 10); }
+    }
+    if (span <= 0) {
+      T.tlE.setVisible(true).setPosition(x + ww / 2, bc).setText('PLAN  ·  Tap the map to give orders. Their timing shows here.');
+      return y + h + 6;
+    }
+    const tc = Math.min(w.fcClock, span), px = t0 + (t1 - t0) * tc / span, sel = w.live();
+    const tx = (t: number) => t0 + (t1 - t0) * Math.min(1, t / span);
+    // second ticks: every 5s (10s on long plans)
+    const step = span > 40 ? 10 : 5, ay = y + 8 + lanes * 13;
+    g.fillStyle(0x4a525a, 1);
+    for (let t = step; t < span; t += step) g.fillRect(tx(t) - 0.5, ay - 2, 1, 4);
+    fc.forEach((f, i) => {
+      const ly = y + 8 + i * 13, mine = sel.includes(f.u), al = mine ? 1 : 0.6;
+      T[`tlN${i}`].setVisible(true).setPosition(x + 40, ly + 4).setText(f.u.name.slice(0, 7)).setColor(mine ? '#e9ecef' : '#8f99a3');
+      g.fillStyle(0x23292f, 1); g.fillRect(t0, ly + 1, t1 - t0, 6);
+      g.fillStyle(0xd8f6ff, 0.28 * al); g.fillRect(t0, ly, tx(f.end) - t0, 8);
+      g.fillStyle(0xd8f6ff, 0.7 * al); g.fillRect(t0, ly, Math.min(tx(f.end), px) - t0, 8);
+      g.fillStyle(0xd8f6ff, 0.9 * al); g.fillRect(tx(f.end) - 1, ly - 2, 2, 12);
+      for (const m of f.marks) {
+        if (m.k === 'engage') { g.fillStyle(0xff7a4a, al); g.fillRect(tx(m.t) - 1.5, ly - 2, 3, 12); }
+        else if (m.k === 'ability') { g.fillStyle(0x7fdcff, al); g.fillCircle(tx(m.t), ly + 4, 4); }
+      }
+    });
+    const near = (a: number) => Math.abs(px - a) < 30;
+    T.tlA.setVisible(!near(t0)).setPosition(t0, ay + 1).setText('0s');
+    T.tlB.setVisible(!near(t1)).setPosition(t1, ay + 1).setText(`${span < 10 ? span.toFixed(1) : Math.round(span)}s`);
+    // playhead
+    g.fillStyle(0xffc24a, 1); g.fillRect(px - 1, y + 4, 2, ay - y - 2);
+    g.fillTriangle(px - 5, y + 2, px + 5, y + 2, px, y + 8);
+    if (this.scrub) { g.lineStyle(2, 0xffc24a, 0.5); g.strokeCircle(px, ay - 4, 9); }
+    T.tlC.setVisible(true).setPosition(Phaser.Math.Clamp(px, t0 + 10, t1 - 10), ay).setText(`${tc.toFixed(1)}s`);
+    return y + h + 6;
+  }
+  // put the forecast clock where the finger is on the timeline track, and hold it there
+  scrubTo(x: number) {
+    const w = this.world, k = Phaser.Math.Clamp((x - this.tl.t0) / Math.max(1, this.tl.t1 - this.tl.t0), 0, 1);
+    w.fcHold = true; w.fcClock = k * w.fcSpan;
+  }
   showLastError() {
     const all = lastErrors();
     if (!all.length) { this.toast('No errors logged'); return; }
@@ -281,6 +360,7 @@ export class UI extends Phaser.Scene {
   frame(_t: number, dms: number) {
     const w = this.world, sim = w.sim; if (!sim) return;
     const g = this.g, T = this.texts; g.clear();
+    if (!sim.result) this.row();
     const panel = (x: number, y: number, ww: number, h: number, a = 0.84) => { g.fillStyle(0x0f1215, a); g.fillRoundedRect(x, y, ww, h, 6); g.lineStyle(1, 0x2f363d, 1); g.strokeRoundedRect(x, y, ww, h, 6); };
     // fps
     T.fps.setText(`${Math.round(this.game.loop.actualFps)} fps`).setVisible(this.fpsOn && !sim.result);
@@ -304,7 +384,8 @@ export class UI extends Phaser.Scene {
     const isSb = w.mission === 'sandbox', clock = (t: number) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
     T.sal.setVisible(!end).setPosition(ox + 28, oy + 4 + rows.length * 18 + 2).setText(isSb ? `Dmg ${Math.round(sim.dealt)}  rear ${sim.dealt ? Math.round(sim.rearDealt / sim.dealt * 100) : 0}%  ${clock(sim.time)}` : `Salvage ${sim.salvage}`);
     g.fillStyle(isSb ? 0xffb050 : 0xffd07a); g.fillRect(ox + 12, oy + 4 + rows.length * 18 + 6, 8, 8);
-    const topY = this.W < 600 ? oy + oh + 6 : 14 + SAFE.t;
+    let topY = this.W < 600 ? oy + oh + 6 : 14 + SAFE.t;
+    topY = this.timeline(panel, ox + objW + 10, oy + oh + 6) ?? topY;
     T.banner.setY(topY + 18);
     // toast under the banner
     this.toastT -= dms / 1000;
@@ -316,7 +397,7 @@ export class UI extends Phaser.Scene {
       const lab = T[`pin${i}`], show = !end && o.active && !o.done;
       lab.setVisible(show); if (!show) return;
       const s0 = toScreen(o.x, o.y), sx = (s0.x - wv.x) * cam.zoom / DPR, sy = (s0.y - (o.kind === 'kill' ? 118 : 60) - wv.y) * cam.zoom / DPR;
-      const minY = sx < ox + objW + 24 ? oy + oh + 20 : (T.banner.visible ? 100 : 30) + SAFE.t, maxY = this.stackTop - 24, minX = 22, maxX = this.W - 22;
+      const minY = Math.max(sx < ox + objW + 24 ? oy + oh + 20 : (T.banner.visible ? 100 : 30) + SAFE.t, topY + 20), maxY = this.stackTop - 24, minX = 22, maxX = this.W - 22;
       let px = Phaser.Math.Clamp(sx, minX, maxX), py = Phaser.Math.Clamp(sy, minY, maxY);
       const off = px !== sx || py !== sy;
       // pins stacked on the same stretch of edge slide apart
@@ -340,7 +421,7 @@ export class UI extends Phaser.Scene {
         const cam = w.cameras.main, wv = cam.worldView, s0 = toScreen(tgt.x, tgt.y);
         const ex = (s0.x - wv.x) * cam.zoom / DPR, ey = (s0.y - wv.y) * cam.zoom / DPR;
         const rows = sel.slice(0, 3), bw = 236, bh = 44 + rows.length * 22;
-        const bx = Phaser.Math.Clamp(ex + 40, 8, this.W - bw - 8), by = Phaser.Math.Clamp(ey - 60 - bh / 2, 8, this.H - 110 - bh);
+        const bx = Phaser.Math.Clamp(ex + 40, 8, this.W - bw - 8), by = Phaser.Math.Clamp(ey - 60 - bh / 2, 8, this.stackTop - 8 - bh);
         panel(bx, by, bw, bh, 0.92);
         const ok = rows.some(m => m.weapons.some(wp => sim.weaponStatus(m, wp, tgt) === 'ok'));
         T.tipT.setPosition(bx + 10, by + 6).setText(`${tgt.name}  ${Math.round(tgt.hp)} hp`);
@@ -365,9 +446,9 @@ export class UI extends Phaser.Scene {
     const AB = this.abUnit?.ability ? ABILITY[this.abUnit.ability] : null;
     const how = this.dragCast ? 'Release to use it. Drag back onto the buttons to cancel.' : 'Touch and hold the map to aim, release to use. Tap the icon again to cancel.';
     const prompt = this.mode === 'ping' ? `${PING.name} (${sim.ping.left} left): ${PING.desc}\n${how}` : this.mode === 'ability' && AB ? `${AB.name}: ${AB.desc}\n${how}` : this.mode === 'fire' ? 'Force fire: tap a building or the ground' : this.mode === 'attackmove' ? 'Attack-move: tap where to go' : '';
-    T.banner.setVisible(!end && (!!prompt || w.paused || w.speed < 1)).setText(prompt || (w.paused ? 'Plan: paused. Each tap adds the next order: ground, enemy or ability.' : 'Slow motion'));
+    T.banner.setVisible(!end && (!!prompt || (!w.paused && w.speed < 1))).setText(prompt || 'Slow motion');
     // banner sits in the free space right of the objective panel (below it on narrow screens)
-    const bL = this.W < 600 ? 14 : 14 + SAFE.l + 240 + 12, bR = this.W < 600 ? this.W - 14 : this.W - 14 - SAFE.r - 268;
+    const under = this.W < 600 || this.btn('tl').show(), bL = this.W < 600 ? 14 + SAFE.l : under ? this.tl.x : 14 + SAFE.l + 240 + 12, bR = this.W < 600 ? this.W - 14 : under ? this.tl.x + this.tl.w : this.W - 14 - SAFE.r - 268;
     T.banner.setWordWrapWidth(Math.min(560, bR - bL - 28)).setFontSize(this.mode === 'ability' || this.mode === 'ping' ? 14 : 16).setX((bL + bR) / 2).setY(T.banner.y + T.banner.height / 2 - 18);
     if (T.banner.visible) { panel(T.banner.x - T.banner.width / 2 - 14, T.banner.y - T.banner.height / 2 - 9, T.banner.width + 28, T.banner.height + 18, 0.9); }
     // debug button (small circle, top right) and its menu
@@ -391,34 +472,40 @@ export class UI extends Phaser.Scene {
       panel(sb.x, sb.y, sb.w, sb.h, 0.9);
       if (w.speed < 1) { g.lineStyle(2, 0x7fdcff); g.strokeRoundedRect(sb.x, sb.y, sb.w, sb.h, 6); }
     }
-    // squad cards: name, paper-doll armor, armor and heat bars, weapon readiness
+    // squad cards: paper-doll armor on the left, name and status, then armor and heat bars and one reload bar per weapon
+    // in its class colour (bright = ready, dim and filling = reloading, red hatching = destroyed)
     for (let i = 0; i < 3; i++) {
       const u: Unit | undefined = sim.player[i], cb = this.btn(`card${i}`);
       const vis = !end && !!u;
       T[`cn${i}`].setVisible(vis); T[`cc${i}`].setVisible(vis);
       if (!vis || !u) continue;
       panel(cb.x, cb.y, cb.w, cb.h, u.alive ? 0.86 : 0.5);
-      if (w.selected.includes(u) && u.alive) { g.lineStyle(2, 0x8fe388); g.strokeRoundedRect(cb.x, cb.y, cb.w, cb.h, 8); }
-      T[`cn${i}`].setText(u.name).setAlpha(u.alive ? 1 : 0.5);
-      T[`cc${i}`].setText(!u.alive ? 'Destroyed' : u.held ? 'Paused' : u.cls).setColor(!u.alive ? '#ff5a36' : u.held ? '#ffc24a' : '#9ba5af');
+      if (w.selected.includes(u) && u.alive) { g.lineStyle(2, 0x8fe388); g.strokeRoundedRect(cb.x, cb.y, cb.w, cb.h, 6); }
+      const k = Math.min(1, (cb.h - 10) / 35), tx = cb.x + 7 + 24 * k + 6, bw = cb.x + cb.w - 6 - tx;
+      T[`cn${i}`].setPosition(tx, cb.y + 3).setText(u.name).setAlpha(u.alive ? 1 : 0.5);
+      // a lost weapon replaces the class line: "AC OFF" (what used to sit in the weapon strip)
+      const offW = u.weapons.filter(wp => wp.off).map(wp => `${wp.short ?? SH[wp.name] ?? wp.name.slice(0, 3)} OFF`).join(' ');
+      T[`cc${i}`].setPosition(tx, cb.y + 17).setText(!u.alive ? 'Destroyed' : u.held ? 'Paused' : offW || u.cls).setColor(!u.alive ? '#ff5a36' : u.held ? '#ffc24a' : offW ? '#ff7a5a' : '#9ba5af');
       if (u.parts) {
-        const dx = cb.x + 8, dy = cb.y + 22;
+        const dx = cb.x + 6, dy = cb.y + (cb.h - 35 * k) / 2;
         const box: Record<string, number[]> = { la: [0, 3, 6, 14], t: [7, 0, 10, 18], ra: [18, 3, 6, 14], ll: [6, 19, 5, 16], rl: [13, 19, 5, 16] };
-        for (const [k, [x, y, ww, hh]] of Object.entries(box)) {
-          const p = u.parts[k as keyof typeof u.parts], f = p.hp / p.max;
-          g.fillStyle(f <= 0 ? 0x2a2e33 : f > 0.66 ? 0x8fe388 : f > 0.33 ? 0xffc24a : 0xff5a36); g.fillRect(dx + x, dy + y, ww, hh);
+        for (const [kk, [x, y, ww, hh]] of Object.entries(box)) {
+          const p = u.parts[kk as keyof typeof u.parts], f = p.hp / p.max;
+          g.fillStyle(f <= 0 ? 0x2a2e33 : f > 0.66 ? 0x8fe388 : f > 0.33 ? 0xffc24a : 0xff5a36); g.fillRect(dx + x * k, dy + y * k, ww * k, hh * k);
         }
       }
       if (!u.alive) continue;
-      const bx = cb.x + 40, bw = cb.w - 48;
-      g.fillStyle(0x000000, 0.6); g.fillRect(bx, cb.y + 36, bw, 5); g.fillRect(bx, cb.y + 44, bw, 5);
-      const f = u.hp / u.maxHp; g.fillStyle(f > 0.35 ? 0x8fe388 : 0xffc24a); g.fillRect(bx, cb.y + 36, bw * f, 5);
-      const h = Math.min(1, u.heat / 100); g.fillStyle(h > 0.8 ? 0xff5a36 : 0xff9a40); g.fillRect(bx, cb.y + 44, bw * h, 5);
-      u.weapons.forEach((wp, j) => {
-        const x = bx + j * 12, y = cb.y + 52;
-        if (wp.off) { offBar(g, x, y, 8, 6); return; }
-        const ready = wp.t <= 0;
-        g.fillStyle(ready ? KC[wp.kind] : 0x4a525a); g.fillRect(x, y, 8, 6);
+      const yb = cb.y + cb.h - 19;
+      g.fillStyle(0x000000, 0.6); g.fillRect(tx, yb, bw, 4); g.fillRect(tx, yb + 6, bw, 3);
+      const f = u.hp / u.maxHp; g.fillStyle(f > 0.35 ? 0x8fe388 : 0xffc24a); g.fillRect(tx, yb, bw * f, 4);
+      const ht = Math.min(1, u.heat / 100); g.fillStyle(ht > 0.8 ? 0xff5a36 : 0xff9a40); g.fillRect(tx, yb + 6, bw * ht, 3);
+      const nw = Math.max(1, Math.min(4, u.weapons.length)), ww = (bw - (nw - 1) * 3) / nw;
+      u.weapons.slice(0, 4).forEach((wp, j) => {
+        const x = tx + j * (ww + 3), y = yb + 12;
+        if (wp.off) { offBar(g, x, y, ww, 5); return; }
+        const rf = Math.max(0, Math.min(1, 1 - wp.t / wp.cd)), ready = rf >= 1;
+        g.fillStyle(0x000000, 0.6); g.fillRect(x, y, ww, 5);
+        g.fillStyle(KC[wp.kind], ready ? 1 : 0.45); g.fillRect(x, y, ww * rf, 5);
       });
     }
     // holding a card adds that mech to the selection, or drops it (never leaving nobody selected)
@@ -433,12 +520,12 @@ export class UI extends Phaser.Scene {
       }
     }
     const ab = this.btn('allbtn');
-    T.all.setVisible(!end).setText('All');
+    T.all.setVisible(!end).setText('All').setPosition(ab.x + ab.w / 2, ab.y + ab.h / 2 + 8);
     if (!end) {
       const allSel = sim.player.filter(u => u.alive).every(u => w.selected.includes(u));
       panel(ab.x, ab.y, ab.w, ab.h, 0.86);
-      if (allSel) { g.lineStyle(2, 0x8fe388); g.strokeRoundedRect(ab.x, ab.y, ab.w, ab.h, 8); }
-      g.fillStyle(0xc9cfd4); for (let k = 0; k < 3; k++) g.fillCircle(ab.x + ab.w / 2 - 10 + k * 10, ab.y + 20, 3);
+      if (allSel) { g.lineStyle(2, 0x8fe388); g.strokeRoundedRect(ab.x, ab.y, ab.w, ab.h, 6); }
+      g.fillStyle(0xc9cfd4); for (let k = 0; k < 3; k++) g.fillCircle(ab.x + ab.w / 2 - 9 + k * 9, ab.y + ab.h / 2 - 7, 2.5);
     }
     // command bar
     for (const c of CMDS) {
@@ -458,13 +545,11 @@ export class UI extends Phaser.Scene {
     }
     // ability buttons: same size as the commands. Using one flashes the button; while it runs it shows a draining
     // cyan bar and the seconds left, then it refills from the bottom with the recharge countdown
-    let ax = this.barX;
     for (let i = 0; i < 3; i++) {
       const q = this.btn(`ab${i}`), u = sim.player[i], S = T[`abS${i}`];
       if (u && u.abT > (this.abPrev[i] ?? 0) + 0.5) this.abFlash[i] = 0.7;
       this.abPrev[i] = u?.abT ?? 0; this.abFlash[i] = Math.max(0, this.abFlash[i] - dms / 1000);
       if (!q.show() || !u?.ability) { q.w = 0; S.setVisible(false); continue; }
-      q.w = 52; q.x = ax; q.y = this.barY; ax += 60;
       const A = ABILITY[u.ability], ready = sim.canUse(u), armed = this.mode === 'ability' && this.abUnit === u;
       const live = u.over > 0 || !!u.jump, fl = this.abFlash[i] / 0.7;
       g.fillStyle(armed ? 0x1d3a2a : 0x101c24, 0.9); g.fillRoundedRect(q.x, q.y, q.w, q.h, 10);
@@ -489,7 +574,6 @@ export class UI extends Phaser.Scene {
       this.pingFlash = Math.max(0, this.pingFlash - dms / 1000);
       if (!q.show()) { q.w = 0; S.setVisible(false); }
       else {
-        q.w = 52; q.x = ax; q.y = this.barY;
         const ready = sim.canPing(), armed = this.mode === 'ping', fl = this.pingFlash / 0.7;
         g.fillStyle(armed ? 0x1d3a2a : 0x0f1f1b, 0.9); g.fillRoundedRect(q.x, q.y, q.w, q.h, 10);
         if (!ready && pg.left > 0) { const f = Math.max(0, 1 - pg.cd / PING.cd); g.fillStyle(0x24413a, 1); g.fillRect(q.x + 3, q.y + q.h - 3 - (q.h - 6) * f, q.w - 6, (q.h - 6) * f); }
@@ -508,30 +592,19 @@ export class UI extends Phaser.Scene {
       const keys = ['sysT', 'sysC', 'sysQ0', 'sysQ1', 'sysQ2', 'sysQ3', 'sysH', 'sysF', ...[0, 1, 2, 3].flatMap(j => [`sysN${j}`, `sysR${j}`, `sysS${j}`])];
       for (const k of keys) T[k].setVisible(false);
       if (u !== this.sysFor) { this.sysFor = u; this.sysOpen = false; }
-      const sb = this.btn('sys'); sb.w = 0;
-      if (u && u.parts && !this.sysOpen) {
-        // collapsed: name, then one labelled reload bar per weapon in the colour of its range ring on the map
-        // (full and bright = ready, dim and filling = reloading, red hatching, flat line and OFFLINE = destroyed), and an expand chevron
-        const n = Math.min(4, u.weapons.length), ph = 34, px = 14 + SAFE.l, py = this.stackTop - 8 - ph; sysH = ph + 8;
-        T.sysT.setVisible(true).setPosition(px + 10, py + 9).setText(u.name.toUpperCase());
-        // labels first: an offline gun reads "AC OFF"; a slot only grows if its label needs it
-        u.weapons.slice(0, n).forEach((wp, j) => { const nm = wp.short ?? SH[wp.name] ?? wp.name.slice(0, 3); T[`sysQ${j}`].setText(wp.off ? `${nm} OFF` : nm); });
-        const sw = u.weapons.slice(0, n).map((_, j) => Math.max(54, Math.ceil(T[`sysQ${j}`].width) + 8)), sx = sw.map((_, j) => sw.slice(0, j).reduce((a, v) => a + v, 0));
-        const wx = px + 10 + T.sysT.width + 14, pw = Math.min(wx - px + sw.reduce((a, v) => a + v, 0) + 28, this.W - 28 - SAFE.l - SAFE.r);
-        Object.assign(sb, { x: px, y: py, w: pw, h: ph });
-        panel(px, py, pw, ph, 0.88);
-        u.weapons.slice(0, n).forEach((wp, j) => {
-          const x = wx + sx[j], bw = sw[j] - 10, col = KC[wp.kind], f = wp.off ? 0 : Math.max(0, Math.min(1, 1 - wp.t / wp.cd)), ready = !wp.off && f >= 1;
-          T[`sysQ${j}`].setVisible(true).setPosition(x, py + 4).setColor(wp.off ? '#ff7a5a' : ready ? '#eef1f4' : '#9ba5af');
-          g.fillStyle(0x000000, 0.6); g.fillRect(x, py + 21, bw, 6);
-          if (wp.off) { offBar(g, x, py + 21, bw, 6); return; }
-          g.fillStyle(col, ready ? 1 : 0.45); g.fillRect(x, py + 21, bw * f, 6);
-        });
-        T.sysC.setVisible(true).setPosition(px + pw - 16, py + ph / 2).setText('▴');
-      } else if (u && u.parts) {
+      // the row button: three readout lines, lit while the readout is open
+      const sb = this.btn('sys'), sp = this.btn('sysp'); sp.w = 0;
+      if (sb.show() && sb.w > 0) {
+        g.fillStyle(this.sysOpen ? 0x1d2a33 : 0x15181b, 0.88); g.fillRoundedRect(sb.x, sb.y, sb.w, sb.h, 10);
+        g.lineStyle(this.sysOpen ? 2 : 1, this.sysOpen ? 0x7fdcff : 0x3a424b); g.strokeRoundedRect(sb.x, sb.y, sb.w, sb.h, 10);
+        const cx = sb.x + sb.w / 2, cy = sb.y + sb.h / 2, col = this.sysOpen ? 0xe9f7ff : 0xc9cfd4;
+        for (let k = -1; k <= 1; k++) { g.fillStyle(col); g.fillCircle(cx - 8, cy + k * 7, 2); g.fillRect(cx - 4, cy + k * 7 - 1.25, 13, 2.5); }
+      }
+      // open: the full readout above the row (closed, the cards already show each weapon's reload)
+      if (u && u.parts && this.sysOpen) {
         const pw = Math.min(390, this.W - 28 - SAFE.l - SAFE.r), n = Math.min(4, u.weapons.length), ph = 32 + n * 20 + 22;
-        const px = 14 + SAFE.l, py = this.stackTop - 8 - ph; sysH = ph + 8;
-        Object.assign(sb, { x: px, y: py, w: pw, h: ph });
+        const px = 10 + SAFE.l, py = this.stackTop - 8 - ph; sysH = ph + 8;
+        Object.assign(sp, { x: px, y: py, w: pw, h: ph });
         panel(px, py, pw, ph, 0.88);
         T.sysT.setVisible(true).setPosition(px + 10, py + 7).setText(`${u.name.toUpperCase()}  ·  ${u.cls}`);
         T.sysC.setVisible(true).setPosition(px + pw - 16, py + 14).setText('▾');
@@ -559,26 +632,20 @@ export class UI extends Phaser.Scene {
         T.sysF.setVisible(true).setPosition(px + 10, py + ph - 18).setText(`Armor ${Math.round(cur)}/${mx}${tgt ? `   ·   Target: ${tgt.name}` : ''}${AB2 ? `   ·   ${AB2.name} ${this.world.sim.canUse(u) ? 'ready' : u.abT > 0 ? Math.ceil(u.abT) + 's' : ''}` : ''}`);
       }
     }
-    // behavior chip: gear and the selected mech's profile name, right of the strip (or alone when several are selected)
+    // behavior button: a gear (opens the behavior sheet for the selected mechs)
     {
-      const q = this.btn('beh'), sb = this.btn('sys'), sel = w.live().filter(u => u.beh), Tb = T.behT;
-      if (q.show() && sel.length) {
-        const names = new Set(sel.map(u => presetName(u.beh!))), h = 34;
-        Tb.setText(`Behavior: ${names.size > 1 ? 'Mixed' : [...names][0]}`);
-        const bw = 34 + Tb.width + 12;
-        if (sb.w > 0) { q.x = sb.x + sb.w + 6; q.y = sb.y + sb.h - h; } else { q.x = 14 + SAFE.l; q.y = this.stackTop - 8 - h; sysH = Math.max(sysH, h + 8); }
-        q.w = bw; q.h = h;
-        panel(q.x, q.y, q.w, q.h, 0.88);
-        const gx = q.x + 17, gy = q.y + h / 2;
-        g.fillStyle(0x9fd8ff); g.fillCircle(gx, gy, 6.5);
-        for (let k = 0; k < 8; k++) { const a = k * Math.PI / 4; g.fillRect(gx + Math.cos(a) * 7 - 2, gy + Math.sin(a) * 7 - 2, 4, 4); }
-        g.fillStyle(0x0f1215); g.fillCircle(gx, gy, 2.8);
-        Tb.setVisible(true).setPosition(q.x + 30, gy);
-      } else { q.w = 0; Tb.setVisible(false); }
+      const q = this.btn('beh');
+      if (q.show() && q.w > 0) {
+        g.fillStyle(0x15181b, 0.88); g.fillRoundedRect(q.x, q.y, q.w, q.h, 10); g.lineStyle(1, 0x3a424b); g.strokeRoundedRect(q.x, q.y, q.w, q.h, 10);
+        const gx = q.x + q.w / 2, gy = q.y + q.h / 2;
+        g.fillStyle(0x9fd8ff); g.fillCircle(gx, gy, 7);
+        for (let k = 0; k < 8; k++) { const a = k * Math.PI / 4; g.fillRect(gx + Math.cos(a) * 8 - 2.2, gy + Math.sin(a) * 8 - 2.2, 4.4, 4.4); }
+        g.fillStyle(0x15181b); g.fillCircle(gx, gy, 3);
+      }
     }
     // hint
     this.hintT -= dms / 1000;
-    T.hint.setVisible(this.hintT > 0 && !end).setAlpha(Math.min(1, this.hintT)).setY(this.hintY - sysH);
+    T.hint.setVisible(this.hintT > 0 && !end).setAlpha(Math.min(1, this.hintT)).setY(this.stackTop - 18 - T.hint.height / 2 - sysH);
     if (T.hint.visible) panel(this.W / 2 - T.hint.width / 2 - 14, T.hint.y - T.hint.height / 2 - 8, T.hint.width + 28, T.hint.height + 16, 0.8 * Math.min(1, this.hintT));
     // end screen
     // the sandbox shows its own score sheet (an HTML panel) instead
