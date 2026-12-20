@@ -82,6 +82,9 @@ export const LEG_SLACK = 0.5;
 // how far from a frozen facing point (an enemy no longer in sight) a unit walks before its torso returns to its legs
 export const FACE_RELEASE = 10;
 // hits from behind a mech (more than REAR_ARC radians off where its torso points) do REAR times the damage
+// once a mission is decided the battle runs on this long (sim seconds) before the end screen, so the last wreck can burn
+// and its pilot get clear; nobody takes damage or picks up salvage in that time
+export const OUTRO_S = 2.6;
 export const REAR = 1.75, REAR_ARC = Math.PI * 2 / 3;
 export interface Proj {
   id: number; kind: WKind; team: Team;
@@ -142,7 +145,9 @@ export const N8S = [[1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, -1],
 
 export class Sim {
   units: Unit[] = []; projs: Proj[] = []; events: Ev[] = [];
-  time = 0; nid = 1; objectives: Objective[] = []; salvage = 0; crates: Crate[] = []; reinforced = false; smokes: { x: number; y: number; r: number; t: number }[] = []; result: null | 'win' | 'lose' = null;
+  time = 0; nid = 1; objectives: Objective[] = []; salvage = 0; crates: Crate[] = []; reinforced = false; smokes: { x: number; y: number; r: number; t: number }[] = []; result: null | 'win' | 'lose' = null; outro = 0; endTime = 0;
+  // the end screen shows once the outro has played out
+  get over() { return !!this.result && this.outro <= 0; }
   // fog of war for the player's side, and which player units the enemy can currently see
   vis!: Uint8Array; explored!: Uint8Array; visVersion = 0; enemySees = new Set<Unit>(); playerSees = new Set<Unit>(); tick = 0;
   // where the squad last saw each enemy; kept after it slips back into the fog, dropped once that spot is seen empty
@@ -349,7 +354,8 @@ export class Sim {
 
   // ---- tick ----
   step() {
-    if (this.result) return;
+    if (this.result && this.outro <= 0) return;
+    if (this.result) this.outro -= DT;
     this.time += DT;
     for (const sm of this.smokes) sm.t -= DT;
     if (this.smokes.some(sm => sm.t <= 0)) { this.smokes = this.smokes.filter(sm => sm.t > 0); this.updateVision(); }
@@ -364,8 +370,11 @@ export class Sim {
     this.separate();
     for (const p of this.projs) this.moveProj(p);
     this.projs = this.projs.filter(p => !p.done);
-    this.updateMission();
-    if (!this.player.some(u => u.alive)) this.result = 'lose';
+    if (!this.result) {
+      this.updateMission();
+      if (!this.player.some(u => u.alive)) this.result = 'lose';
+      if (this.result) { this.outro = OUTRO_S; this.endTime = this.time; }
+    }
   }
 
   think(u: Unit) {
@@ -1043,7 +1052,7 @@ export class Sim {
   fromRear(u: Unit, sx: number, sy: number) { return u.kind === 'mech' && Math.abs(angDiff(u.torso, Math.atan2(sy - u.y, sx - u.x))) > REAR_ARC; }
   // a weapon hit: extra damage from behind, and a tally of what the squad deals
   hurt(u: Unit, n: number, sx: number, sy: number, from: Team, loc?: Loc) {
-    if (!u.alive) return;
+    if (!u.alive || this.result) return;
     const rear = this.fromRear(u, sx, sy);
     if (rear) { n *= REAR; this.events.push({ e: 'rear', u, n }); }
     if (from === 'player' && u.team === 'enemy') { this.dealt += n; if (rear) this.rearDealt += n; }
@@ -1051,7 +1060,7 @@ export class Sim {
     this.damage(u, n, loc);
   }
   damage(u: Unit, n: number, at?: Loc) {
-    if (!u.alive) return;
+    if (!u.alive || this.result) return;
     if (!u.active) { u.active = true; this.events.push({ e: 'wake', u }); if (u.team === 'enemy') this.alertLance(u.group); }
     if (u.parts) {
       // hits land on a random location (torso 25%, each arm 20%, each leg 17.5%, so arms and their weapons can go before the mech dies);

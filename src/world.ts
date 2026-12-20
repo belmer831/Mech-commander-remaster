@@ -50,18 +50,23 @@ const COVER_NAME = ['', 'LIGHT COVER', 'HEAVY COVER', 'HIDDEN'];
 
 interface Bld { img: Phaser.GameObjects.Image; b: Building; x: number; y: number; top: number; base: number; bx: number; l: number; r: number }
 interface PropV { p: Prop; img: Phaser.GameObjects.Image; down: boolean }
-interface View { u: Unit; shadow: Phaser.GameObjects.Image; low: Phaser.GameObjects.Image; high: Phaser.GameObjects.Image; smokeT: number }
+interface View { u: Unit; shadow: Phaser.GameObjects.Image; low: Phaser.GameObjects.Image; high: Phaser.GameObjects.Image; smokeT: number; dieAt?: number }
 type Gesture = 'none' | 'pending' | 'pan' | 'pinch' | 'path' | 'aim';
 
 // seconds a freshly destroyed limb smokes heavily before settling to a thin wisp
 const LIMB_SMOKE_S = 4;
+// a mech's death, on the effects clock (ms): death throes (jitter, flicker, internal pops), then the reactor blows at
+// BLAST_MS and the torso topples onto the wreck over TOPPLE_MS. The wreck burns for BURN_MS after the blast.
+const BLAST_MS = 620, TOPPLE_MS = 520, BURN_MS = 9000;
+// the kill that decides a mission plays in slow motion for this long (real ms), with the camera swung onto it
+const FINALE_SLOW = 0.35, FINALE_MS = 2300;
 export class World extends Phaser.Scene {
   sim!: Sim; mission: MissionId = 'dustline'; rearT = new Map<number, number>(); limbAt = new Map<number, Partial<Record<Loc, number>>>(); views: View[] = []; blds: Bld[] = []; props: PropV[] = []; projViews = new Map<number, Phaser.GameObjects.Image>();
   crateViews = new Map<number, Phaser.GameObjects.Image>();
   smokeViews: { sm: Sim['smokes'][number]; imgs: Phaser.GameObjects.Image[]; gone: boolean }[] = [];
   ground!: Phaser.GameObjects.Graphics; fog!: Phaser.GameObjects.Graphics; fogRT!: Phaser.GameObjects.RenderTexture; fogV = -1; rocks: { img: Phaser.GameObjects.Image; x: number; y: number }[] = []; top!: Phaser.GameObjects.Graphics; fx!: Phaser.GameObjects.Graphics;
   ringFx = new WeakMap<object, { t: number; p: number }>();
-  paid = false; hoverTile: { x: number; y: number } | null = null; covTxt?: Phaser.GameObjects.Text; fc: Forecast[] = []; fcKey = ''; fcT = 0; fcClock = 0; fcTxt: Phaser.GameObjects.Text[] = []; covG?: Phaser.GameObjects.Graphics; hover: Unit | null = null; hoverT = 0; resumed = false; saveT = 5; acc = 0; speed = 1; paused = false; alpha = 0; zoom = 1;
+  paid = false; hoverTile: { x: number; y: number } | null = null; covTxt?: Phaser.GameObjects.Text; fc: Forecast[] = []; fcKey = ''; fcT = 0; fcClock = 0; fcTxt: Phaser.GameObjects.Text[] = []; covG?: Phaser.GameObjects.Graphics; hover: Unit | null = null; hoverT = 0; resumed = false; saveT = 5; acc = 0; speed = 1; fxNow = 0; slow = 1; slowT = 0; finale = false; paused = false; alpha = 0; zoom = 1;
   selected: Unit[] = []; beams: { x1: number; y1: number; x2: number; y2: number; t: number; c: number }[] = [];
   markers: { x: number; y: number; t: number; c: number }[] = [];
   // gesture state
@@ -82,6 +87,7 @@ export class World extends Phaser.Scene {
     const sim = this.sim; map = sim.map; this.saveT = 5;
     this.views = []; this.projViews.clear(); this.smokeViews = []; this.crateViews.clear(); this.beams = []; this.markers = []; this.acc = 0;
     this.paused = resumed; this.speed = 1; this.resumed = resumed;
+    this.fxNow = 0; this.slow = 1; this.slowT = 0; this.finale = false; this.tweens.timeScale = 1; this.time.timeScale = 1;
     // bake the ground into one texture
     const rt = this.add.renderTexture(0, 0, MAP_PX_W, MAP_PX_H).setOrigin(0).setDepth(-100);
     // one batch for the whole ground: thousands of separate draws stall slower GPUs
@@ -436,8 +442,13 @@ export class World extends Phaser.Scene {
   update(t: number, dms: number) { guard('world', () => this.frame(t, dms), m => this.ui?.toast(m)); }
   frame(_t: number, dms: number) {
     const dt = Math.min(dms / 1000, 0.1);
+    // effects clock: runs with the tweens (so slow motion slows both), and through Plan like the tweens do
+    this.fxNow += dt * 1000 * this.slow;
+    if (this.slowT > 0 && (this.slowT -= dt * 1000) <= 0) this.setSlow(1);
+    // the outro has to play out, so a decided mission can't sit in Plan
+    if (this.sim.result && this.paused) this.setPaused(false);
     if (!this.paused) {
-      this.acc += dt * this.speed * BASE_SPEED;
+      this.acc += dt * this.speed * BASE_SPEED * this.slow;
       while (this.acc >= DT) { this.sim.step(); this.acc -= DT; this.handleEvents(); }
       // autosave every few seconds of play; a finished mission clears it
       if ((this.saveT -= dt * this.speed * BASE_SPEED) <= 0 || this.sim.result) { this.saveT = 5; this.saveNow(); }
@@ -455,6 +466,8 @@ export class World extends Phaser.Scene {
     for (const u of this.sim.player) if (u.roster >= 0 && u.parts) armor[u.roster] = Object.fromEntries(LOCS.map(l => [l, u.alive ? u.parts![l].hp : 0])) as Record<Loc, number>;
     finishMission(force ?? this.sim.result!, this.sim.salvage, armor);
   }
+  // slow motion for the whole scene: the battle clock, tweens and timers together
+  setSlow(k: number) { this.slow = k; this.tweens.timeScale = k; this.time.timeScale = k; }
   saveNow() { if (this.sim.result) saveStore.clear(); else saveStore.set(this.sim.save()); }
   handleEvents() {
     const LOC_NAME: Record<Loc, string> = { la: 'left arm', ra: 'right arm', t: 'torso', ll: 'left leg', rl: 'right leg' };
@@ -470,11 +483,19 @@ export class World extends Phaser.Scene {
         if (ev.kind === 'missile') { this.flash(s.x, s.y - 4, 0xff9a40, 1.3); this.puffs(s.x, s.y, 2, 0x777066); this.knockProps(ev.x, ev.y, 0.8); }
         else this.sparks(s.x, s.y - (ev.hit ? 16 : 0), ev.hit ? 0xffd07a : 0xaaa08a, ev.hit ? 5 : 3);
       } else if (ev.e === 'death') {
-        const s = toScreen(ev.u.x, ev.u.y);
-        this.flash(s.x, s.y - 14, 0xffb050, 3); this.flash(s.x + 10, s.y - 6, 0xff7030, 2);
-        this.puffs(s.x, s.y - 10, 8, 0x4a4540);
-        this.cameras.main.shake(220, 0.006);
-        if (ev.u.kind === 'mech' && (ev.u.team === 'player' || this.tileState(ev.u.x, ev.u.y) === 2)) this.ejectPilot(s.x, s.y);
+        const s = toScreen(ev.u.x, ev.u.y), v = this.views.find(q => q.u === ev.u);
+        if (v) v.dieAt = this.fxNow;
+        if (ev.u.kind === 'mech') this.mechDeath(ev.u, s.x, s.y);
+        else {
+          this.flash(s.x, s.y - 14, 0xffb050, 3); this.flash(s.x + 10, s.y - 6, 0xff7030, 2);
+          this.puffs(s.x, s.y - 10, 8, 0x4a4540); this.scorch(s.x, s.y, 0.8);
+          this.cameras.main.shake(220, 0.006);
+        }
+        // the kill that decides the mission: slow motion, and the camera swings onto it
+        if (this.sim.result && !this.finale) {
+          this.finale = true; this.setSlow(FINALE_SLOW); this.slowT = FINALE_MS;
+          this.cameras.main.pan(s.x, s.y - 30, 700, 'Sine.easeInOut');
+        }
         if (this.selected.includes(ev.u)) { this.selected = this.selected.filter(q => q !== ev.u); if (!this.selected.length) this.selected = this.sim.player.filter(q => q.alive); }
       } else if (ev.e === 'limb') {
         const s = toScreen(ev.u.x, ev.u.y);
@@ -645,6 +666,45 @@ export class World extends Phaser.Scene {
     const s = toScreen(u.x + Math.cos(u.torso) * 0.35, u.y + Math.sin(u.torso) * 0.35);
     return { x: s.x, y: s.y - (u.kind === 'mech' ? 44 : u.kind === 'tank' ? 19 : 26) };
   }
+  // a mech going down: it shudders and sparks as internal fires reach the ammo, the pilot punches out, then the reactor
+  // goes in a fireball that throws debris and scorches the ground, and the torso topples onto the wreck (see render)
+  mechDeath(u: Unit, x: number, y: number) {
+    const k = this.scaleOf(u), seen = u.team === 'player' || this.tileState(u.x, u.y) === 2;
+    this.flash(x, y - 34 * k, 0xffd07a, 1.6); this.sparks(x, y - 34 * k, 0xffd07a, 8);
+    this.cameras.main.shake(160, 0.004);
+    if (seen) this.ejectPilot(x, y);
+    for (const [t, dx, dy] of [[180, -9, -40], [380, 8, -28], [520, -2, -46]]) this.time.delayedCall(t, () => {
+      this.flash(x + dx * k, y + dy * k, 0xff9a40, 1.1); this.sparks(x + dx * k, y + dy * k, 0xffc070, 6); this.puffs(x + dx * k, y + dy * k, 1, 0x3e3a36);
+    });
+    this.time.delayedCall(BLAST_MS, () => {
+      const cy = y - 26 * k;
+      this.flash(x, cy, 0xfff4d0, 5 * k); this.flash(x, cy + 6, 0xff7a20, 4.2 * k); this.flash(x + 12, cy + 12, 0xff5a10, 3 * k);
+      // fireball: hot puffs that swell and drift up as they cool
+      for (let i = 0; i < 9; i++) {
+        const f = this.add.image(x + (Math.random() - 0.5) * 26 * k, cy + (Math.random() - 0.5) * 18 * k, 'puff').setTint(i < 4 ? 0xffd070 : 0xff7a2a).setScale(0.8).setDepth(1.5e5).setBlendMode(Phaser.BlendModes.ADD);
+        this.tweens.add({ targets: f, y: f.y - 20 - Math.random() * 24, scale: 2.4 + Math.random() * 1.6, alpha: 0, duration: 550 + Math.random() * 450, ease: 'Cubic.easeOut', onComplete: () => f.destroy() });
+      }
+      this.shock(x, y, 0xff9a40);
+      // debris: dark plates and glowing bits thrown out in arcs
+      for (let i = 0; i < 14; i++) {
+        const hot = i % 3 === 0, d = this.add.image(x, cy, 'spark').setTint(hot ? 0xffa040 : 0x2c2826).setScale(hot ? 0.7 : 0.9 + Math.random() * 0.9).setDepth(1.5e5);
+        if (hot) d.setBlendMode(Phaser.BlendModes.ADD);
+        const vx = (Math.random() - 0.5) * 150 * k, up = (40 + Math.random() * 60) * k, fall = 30 + Math.random() * 25, o = { t: 0 }, spin = (Math.random() - 0.5) * 720;
+        this.tweens.add({ targets: o, t: 1, duration: 650 + Math.random() * 350, onUpdate: () => { d.setPosition(x + vx * o.t, cy - up * 4 * o.t * (1 - o.t) + fall * o.t); d.setAngle(spin * o.t); }, onComplete: () => {
+          if (hot) d.destroy(); else this.tweens.add({ targets: d, alpha: 0, duration: 1600, delay: 600, onComplete: () => d.destroy() });
+        } });
+      }
+      this.puffs(x, y - 14, 10, 0x2e2a28); this.scorch(x, y, 1.15 * k);
+      this.cameras.main.shake(380, 0.012);
+    });
+  }
+  // a dark blast mark on the ground under a wreck
+  scorch(x: number, y: number, k: number) {
+    const g = this.add.graphics().setDepth(-49).setAlpha(0);
+    g.fillStyle(0x0e0c0b, 0.35); g.fillEllipse(x, y + 2, 92 * k, 46 * k);
+    g.fillStyle(0x0e0c0b, 0.45); g.fillEllipse(x + 4, y + 3, 60 * k, 30 * k);
+    this.tweens.add({ targets: g, alpha: 1, duration: 300 });
+  }
   // the pilot punches out of a dying mech: canopy pop, a short kick clear of the wreck, then a rocket burn straight up out of sight
   ejectPilot(x: number, y: number) {
     const y0 = y - 50;
@@ -734,8 +794,25 @@ export class World extends Phaser.Scene {
       v.high.setPosition(s.x, s.y - bob - lift).setDepth(s.y + 0.5 + (lift ? 60 : 0));
       if (u.alive && u.parts) { if (u.over > 0) v.high.setTint(Math.sin(this.time.now / 90) > 0 ? 0xbfefff : 0xffffff); else v.high.clearTint(); }
       if (!u.alive) {
-        v.low.setTint(0x3a3633); v.high.setTint(0x2e2a28);
-        if (u.kind === 'mech') v.high.setPosition(s.x + 6, s.y + 18).setAngle(12);
+        const age = v.dieAt === undefined ? 1e9 : this.fxNow - v.dieAt;
+        if (u.kind === 'mech' && age < BLAST_MS) {
+          // death throes: the mech shudders and flickers hot until the reactor goes
+          const j = (Math.random() - 0.5) * 3.5, hot = Math.sin(age / 35) > 0;
+          v.low.setPosition(s.x + j, s.y).clearTint(); v.high.setPosition(s.x + j * 1.5, s.y - (Math.random() - 0.5) * 2).setAngle(j * 1.2).setTint(hot ? 0xffb490 : 0xffffff);
+        } else {
+          v.low.setTint(0x3a3633); v.high.setTint(0x2e2a28);
+          if (u.kind === 'mech') {
+            // the torso topples onto the wreck, with a small bounce as it lands
+            const e = Phaser.Math.Easing.Bounce.Out(Math.min(1, (age - BLAST_MS) / TOPPLE_MS));
+            v.high.setPosition(s.x + 6 * e, s.y + 18 * e).setAngle(12 * e);
+          }
+          // fresh wrecks burn for a while: flickering flames over the hull
+          const burn = age - BLAST_MS;
+          if (burn < BURN_MS && sec > 0 && Math.random() < (burn < 2500 ? 0.55 : 0.25)) {
+            const f = this.add.image(s.x + (Math.random() - 0.5) * 18, s.y - 6 - Math.random() * 10, 'puff').setTint(Math.random() < 0.5 ? 0xff9a40 : 0xffd070).setScale(0.35).setDepth(s.y + 1).setBlendMode(Phaser.BlendModes.ADD);
+            this.tweens.add({ targets: f, y: f.y - 14 - Math.random() * 10, scale: 0.1, alpha: 0, duration: 380 + Math.random() * 240, onComplete: () => f.destroy() });
+          }
+        }
         v.smokeT -= sec;
         if (v.smokeT <= 0 && sec > 0) { v.smokeT = 0.35 + Math.random() * 0.3; this.puffs(s.x, s.y - 8, 1, 0x3e3a36); }
       }
