@@ -21,6 +21,11 @@ export const ABILITY = {
   smoke: { name: 'Smoke', cd: 24, range: 8, target: true, desc: 'A smoke cloud for 12s. Nothing can see or shoot into or through it.' },
   overcharge: { name: 'Overcharge', cd: 26, range: 0, target: false, desc: 'Weapons cycle twice as fast at half heat for 6s.' },
 } as const;
+// satellite ping: a squad-wide scan aimed anywhere on the map. For a few seconds every enemy inside the circle shows
+// as a plain pip (no type, no facing); after that each pip stays as a "last known" marker that fades out.
+export const PING = { name: 'Sat ping', charges: 2, cd: 30, r: 6, live: 4, fade: 20, desc: 'Scan a wide area anywhere on the map. Enemies inside show as plain pips for 4s, then fade to last-known markers.' } as const;
+export const PING_COL = 0x6fffd2; // satellite ping: button, scan ring and aim preview
+export type Pip = { x: number; y: number; t: number };
 export type Loc = 'la' | 'ra' | 't' | 'll' | 'rl';
 export const LOCS: Loc[] = ['la', 'ra', 't', 'll', 'rl'];
 // chance a hit lands on torso, left arm, right arm, left leg, right leg
@@ -103,7 +108,8 @@ export type Ev =
   | { e: 'salvage'; u: Unit; v: number }
   | { e: 'reinforce'; x: number; y: number }
   | { e: 'fallback'; u: Unit }
-  | { e: 'rear'; u: Unit; n: number };
+  | { e: 'rear'; u: Unit; n: number }
+  | { e: 'ping'; x: number; y: number };
 export interface Objective extends Site { done: boolean; prog: number; active: boolean }
 // an enemy the squad knows about: in view now, or remembered where it was last seen
 export interface Threat { u: Unit; x: number; y: number; reach: number; now: boolean }
@@ -142,6 +148,9 @@ export class Sim {
   // where the squad last saw each enemy; kept after it slips back into the fog, dropped once that spot is seen empty
   known = new Map<number, { u: Unit; x: number; y: number; t: number }>();
   roster?: RosterMech[];
+  // satellite ping: charges left this mission, recharge time before the next, scans running now (t = seconds since it went off),
+  // and an anonymous pip per enemy a scan caught, keyed by unit id (t = when it was last pinged)
+  ping = { left: PING.charges as number, cd: 0 }; pings: { x: number; y: number; t: number }[] = []; pips = new Map<number, Pip>();
   // damage the squad has dealt, and how much of it landed from behind (the sandbox shows these)
   dealt = 0; rearDealt = 0;
   // damage the squad has taken, and each side's shots fired and shots that hit a unit (a missile in a volley counts as one shot)
@@ -310,6 +319,29 @@ export class Sim {
     this.events.push({ e: 'ability', u, a, x, y });
     return true;
   }
+  canPing() { return !this.result && !this.map.reveal && this.ping.left > 0 && this.ping.cd <= 0; }
+  // the scan circle for an aim point: kept inside the map
+  pingTarget(x: number, y: number) { return { x: Math.max(0, Math.min(this.map.w, x)), y: Math.max(0, Math.min(this.map.h, y)), ok: this.canPing() }; }
+  usePing(x: number, y: number) {
+    if (!this.canPing()) return false;
+    const t = this.pingTarget(x, y);
+    this.pings.push({ x: t.x, y: t.y, t: 0 }); this.ping.left--; this.ping.cd = PING.cd;
+    this.scanPings(); this.events.push({ e: 'ping', x: t.x, y: t.y });
+    return true;
+  }
+  // every live scan marks the enemies inside it; pips run out once faded, die with their unit, or go when that spot is seen empty
+  scanPings() {
+    const { w } = this.map;
+    for (const pg of this.pings) for (const e of this.enemies)
+      if (e.alive && e.x >= 0 && e.y >= 0 && Math.hypot(e.x - pg.x, e.y - pg.y) <= PING.r) this.pips.set(e.id, { x: e.x, y: e.y, t: this.time });
+    for (const [id, pp] of this.pips) {
+      const e = this.units.find(u => u.id === id);
+      if (!e || !e.alive || this.time - pp.t > PING.live + PING.fade) this.pips.delete(id);
+      else if (this.time - pp.t > 0.2 && !this.playerSees.has(e) && this.vis[Math.floor(pp.y) * w + Math.floor(pp.x)]) this.pips.delete(id);
+    }
+  }
+  // is this pip from a scan still running (bright, follows its enemy) or a last-known marker (0..1 how far it has faded)?
+  pipState(pp: Pip) { const age = this.time - pp.t; return age <= 0.2 ? { live: true, fade: 0 } : { live: false, fade: Math.min(1, age / (PING.live + PING.fade)) }; }
   // a player's Stop also keeps the mech from picking a fight on its own for a few seconds
   // pause one mech where it stands (keeps its orders) or let it carry on
   setHeld(u: Unit, on: boolean) { u.held = on; if (on) u.moving = false; }
@@ -322,6 +354,10 @@ export class Sim {
     for (const sm of this.smokes) sm.t -= DT;
     if (this.smokes.some(sm => sm.t <= 0)) { this.smokes = this.smokes.filter(sm => sm.t > 0); this.updateVision(); }
     if (this.tick++ % 4 === 0) this.updateVision();
+    this.ping.cd = Math.max(0, this.ping.cd - DT);
+    for (const pg of this.pings) pg.t += DT;
+    this.pings = this.pings.filter(pg => pg.t < PING.live);
+    if (this.pings.length || this.pips.size) this.scanPings();
     for (const u of this.units) { u.px = u.x; u.py = u.y; u.pface = u.face; u.ptorso = u.torso; }
     for (const p of this.projs) { p.px = p.x; p.py = p.y; p.pz = p.z; }
     for (const u of this.units) if (u.alive) this.think(u);
@@ -1106,6 +1142,7 @@ export class Sim {
       units: this.units.map(u => ({ ...u, target: ref(u.target), aim: ref(u.aim), queue: (u.queue ?? []).map(s => s.k === 'attack' ? { k: 'attack', t: s.t.id } : s), fire: u.fire ? { x: u.fire.x, y: u.fire.y, b: u.fire.b ? this.map.buildings.indexOf(u.fire.b) : -1 } : null })),
       blds: this.map.buildings.map(b => [b.hp, b.alive ? 1 : 0]),
       explored: Array.from(this.explored.reduce<number[]>((a, v, i) => (v && a.push(i), a), [])),
+      ping: this.ping, pings: this.pings, pips: [...this.pips],
       smokes: this.smokes, crates: this.crates, objectives: this.objectives.map(o => [o.prog, o.done ? 1 : 0, o.active ? 1 : 0]),
     });
   }
@@ -1113,6 +1150,7 @@ export class Sim {
     const d = JSON.parse(json);
     if (d.v !== 1 || d.units.length < 3 || d.blds.length !== this.map.buildings.length || d.objectives.length !== this.objectives.length) return false;
     Object.assign(this, { time: d.time, nid: d.nid, tick: d.tick, salvage: d.salvage, reinforced: d.reinforced, smokes: d.smokes, crates: d.crates, dealt: d.dealt ?? 0, rearDealt: d.rearDealt ?? 0, taken: d.taken ?? 0, shots: d.shots ?? { player: 0, enemy: 0 }, hits: d.hits ?? { player: 0, enemy: 0 } });
+    this.ping = d.ping ?? { left: PING.charges, cd: 0 }; this.pings = d.pings ?? []; this.pips = new Map(d.pips ?? []);
     d.blds.forEach(([hp, alive]: number[], i: number) => {
       const b = this.map.buildings[i]; b.hp = hp; b.alive = !!alive;
       if (!alive) for (let yy = b.y; yy < b.y + b.d; yy++) for (let xx = b.x; xx < b.x + b.w; xx++) { this.map.blocked[yy * this.map.w + xx] = 0; this.map.height[yy * this.map.w + xx] = 0; }

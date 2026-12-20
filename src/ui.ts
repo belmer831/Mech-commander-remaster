@@ -5,7 +5,7 @@ import { WIN_PAY, LOSS_PAY } from './campaign';
 import { showReport, hideReport } from './sandboxReport';
 import { REAR } from './sim';
 import { toScreen } from './iso';
-import { ABILITY, type Unit } from './sim';
+import { ABILITY, PING, PING_COL, type Unit } from './sim';
 import { presetName } from './behavior';
 import { openBehavior, closeBehavior } from './behaviorPanel';
 import { campaign, saveCampaign } from './campaign';
@@ -32,6 +32,14 @@ function abIcon(g: Phaser.GameObjects.Graphics, a: string, x: number, y: number,
   if (a === 'jump') { g.fillTriangle(x, y - 8, x - 6, y - 1, x + 6, y - 1); g.fillRect(x - 2, y - 1, 4, 5); g.lineBetween(x - 5, y + 5, x - 5, y + 8); g.lineBetween(x + 5, y + 5, x + 5, y + 8); g.lineBetween(x, y + 6, x, y + 9); }
   else if (a === 'smoke') { g.fillCircle(x - 4, y + 2, 4.5); g.fillCircle(x + 3, y - 2, 5.5); g.fillCircle(x + 5, y + 4, 3.5); }
   else { g.beginPath(); g.moveTo(x + 2, y - 9); g.lineTo(x - 5, y + 1); g.lineTo(x, y + 1); g.lineTo(x - 2, y + 9); g.lineTo(x + 5, y - 1); g.lineTo(x, y - 1); g.closePath(); g.fillPath(); }
+}
+// satellite ping: a dish with signal arcs
+function pingIcon(g: Phaser.GameObjects.Graphics, x: number, y: number, col: number) {
+  g.lineStyle(2, col, 1); g.fillStyle(col, 1);
+  g.beginPath(); g.arc(x - 3, y + 2, 7, Math.PI * 0.25, Math.PI * 1.25, false); g.closePath(); g.strokePath();
+  g.lineBetween(x - 3, y + 2, x + 1, y - 2); g.fillCircle(x + 1, y - 2, 1.8);
+  g.beginPath(); g.arc(x + 1, y - 2, 6, -Math.PI * 0.5, 0, false); g.strokePath();
+  g.beginPath(); g.arc(x + 1, y - 2, 10, -Math.PI * 0.5, 0, false); g.strokePath();
 }
 // clean line icons drawn in code
 function icon(g: Phaser.GameObjects.Graphics, c: Cmd, x: number, y: number, col: number) {
@@ -61,10 +69,10 @@ export class UI extends Phaser.Scene {
   g!: Phaser.GameObjects.Graphics;
   btns: Btn[] = []; downBtn: string | null = null;
   texts: Record<string, Phaser.GameObjects.Text> = {};
-  mode: 'move' | 'attackmove' | 'fire' | 'ability' = 'move'; abUnit: Unit | null = null;
+  mode: 'move' | 'attackmove' | 'fire' | 'ability' | 'ping' = 'move'; abUnit: Unit | null = null;
   // ability aiming: the current aim point in tiles, and whether it is a drag out of the card
   aim: { x: number; y: number } | null = null; dragCast = false; downAt = { x: 0, y: 0 };
-  sysOpen = false; sysFor: Unit | null = null; dbgOpen = false; cardHold: { i: number; t: number; swept: number[]; done: boolean; moved?: boolean } | null = null; abPrev = [0, 0, 0]; abFlash = [0, 0, 0];
+  sysOpen = false; sysFor: Unit | null = null; dbgOpen = false; cardHold: { i: number; t: number; swept: number[]; done: boolean; moved?: boolean } | null = null; abPrev = [0, 0, 0]; abFlash = [0, 0, 0]; pingFlash = 0;
   toastT = 0; objLines: number[] = []; fpsOn = false; hintT = 9; W = 0; H = 0; cw = 112; narrow = false; stackTop = 0; hintY = 0; barX = 0; barY = 0;
   constructor() { super('ui'); }
   get world() { return this.scene.get('world') as World; }
@@ -96,6 +104,7 @@ export class UI extends Phaser.Scene {
     if (this.world.resumed) { this.hintT = 0; this.toast('Mission resumed where you left off'); }
     t('restart', 12).setOrigin(0.5); t('retreat', 12).setOrigin(0.5); t('fpsb', 12).setOrigin(0.5); t('errb', 12).setOrigin(0.5); t('dbg', 16).setOrigin(0.5);
     for (let i = 0; i < 3; i++) t(`abS${i}`, 10, '#b6bfc8').setOrigin(0.5);
+    t('pingS', 10, '#b6bfc8').setOrigin(0.5); this.pingFlash = 0;
     t('behT', 12, '#d6dde3').setOrigin(0, 0.5);
     this.dbgOpen = false; this.sysFor = null; this.sysOpen = false; this.abFlash = [0, 0, 0]; this.abPrev = (this.world.sim?.player ?? []).map(u => u.abT);
     this.layout();
@@ -108,6 +117,11 @@ export class UI extends Phaser.Scene {
     this.input.on('pointermove', (p: Phaser.Input.Pointer) => {
       // sliding a finger across the squad cards selects every mech it passes over
       if (p.isDown) this.sweep(p);
+      if (p.isDown && this.downBtn === 'ping') {
+        if (!this.dragCast && Math.hypot(p.x - this.downAt.x, p.y - this.downAt.y) / DPR > 12 && this.world.sim.canPing()) { this.dragCast = true; this.mode = 'ping'; }
+        if (this.dragCast) this.aim = this.isOver(p.x / DPR, p.y / DPR) ? null : this.world.aimPoint(p);
+        return;
+      }
       if (!p.isDown || !this.downBtn?.startsWith('ab')) return;
       if (!this.dragCast && Math.hypot(p.x - this.downAt.x, p.y - this.downAt.y) / DPR > 12) {
         const u = this.world.sim.player[+this.downBtn.slice(2)];
@@ -118,8 +132,8 @@ export class UI extends Phaser.Scene {
     this.input.on('pointerup', (p: Phaser.Input.Pointer) => {
       if (this.dragCast) {
         this.dragCast = false; this.downBtn = null;
-        const u = this.abUnit, a = this.aim; this.mode = 'move'; this.abUnit = null; this.aim = null;
-        if (u && a && !this.isOver(p.x / DPR, p.y / DPR)) this.world.castAt(u, a.x, a.y);
+        const u = this.abUnit, a = this.aim, ping = this.mode === 'ping'; this.mode = 'move'; this.abUnit = null; this.aim = null;
+        if (a && !this.isOver(p.x / DPR, p.y / DPR)) { if (ping) this.world.castPing(a.x, a.y); else if (u) this.world.castAt(u, a.x, a.y); }
         return;
       }
       const ch = this.cardHold; this.cardHold = null;
@@ -165,9 +179,11 @@ export class UI extends Phaser.Scene {
       ...CMDS.map((c, i) => ({ id: c, x: 0, y: 0, w: 52, h: 52, on: () => this.cmd(c), show: () => !end(), i })),
       // ability buttons follow the commands: only the selected mechs' abilities (laid out each frame)
       ...[0, 1, 2].map(i => ({ id: `ab${i}`, x: 0, y: 0, w: 52, h: 52, on: () => this.onAbility(i), show: () => { const u = this.world.sim?.player[i]; return !end() && !!u?.alive && !!u.ability && this.world.selected.includes(u); } })),
+      // satellite ping: a squad ability, always at the end of the row (not on maps without fog)
+      { id: 'ping', x: 0, y: 0, w: 52, h: 52, on: () => this.onPing(), show: () => !end() && !!this.world.sim && !this.world.sim.map.reveal },
     ];
     // one flat row: cards, All, then the commands and abilities; on a narrow screen the commands sit above the cards
-    const bw = CMDS.length * 60 + 10 + 3 * 60 - 8, left = l + 3 * cs + aw + 14;
+    const bw = CMDS.length * 60 + 10 + 4 * 60 - 8, left = l + 3 * cs + aw + 14;
     const fits = r - left >= bw;
     const bx = fits ? left : l, by = fits ? b - 52 - (CH - 52) / 2 : b - CH - 12 - 52;
     this.barX = bx + CMDS.length * 60 + 10; this.barY = by;
@@ -222,6 +238,12 @@ export class UI extends Phaser.Scene {
     if (!ABILITY[u.ability].target) { if (w.castAt(u, u.x, u.y)) this.toast(`${ABILITY[u.ability].name}: ${ABILITY[u.ability].desc}`); return; }
     this.mode = 'ability'; this.abUnit = u; this.aim = null;
     if (!w.selected.includes(u)) w.selected = [u];
+  }
+  onPing() {
+    if (this.mode === 'ping') { this.mode = 'move'; this.aim = null; return; }
+    const sim = this.world.sim;
+    if (!sim.canPing()) { this.toast(sim.ping.left <= 0 ? 'No satellite pings left this mission' : `Satellite ping recharging: ${Math.ceil(sim.ping.cd)}s`); return; }
+    this.mode = 'ping'; this.abUnit = null; this.aim = null;
   }
   allHeld() { const sel = this.world.live(); return sel.length > 0 && sel.every(u => u.held); }
   cmd(c: Cmd) {
@@ -339,12 +361,14 @@ export class UI extends Phaser.Scene {
     }
     // paused banner
     if (this.mode === 'ability' && (!this.abUnit?.alive || !sim.canUse(this.abUnit))) { this.mode = 'move'; this.abUnit = null; this.aim = null; this.dragCast = false; }
+    if (this.mode === 'ping' && !sim.canPing()) { this.mode = 'move'; this.aim = null; this.dragCast = false; }
     const AB = this.abUnit?.ability ? ABILITY[this.abUnit.ability] : null;
-    const prompt = this.mode === 'ability' && AB ? `${AB.name}: ${AB.desc}\n${this.dragCast ? 'Release to use it. Drag back onto the buttons to cancel.' : 'Touch and hold the map to aim, release to use. Tap the icon again to cancel.'}` : this.mode === 'fire' ? 'Force fire: tap a building or the ground' : this.mode === 'attackmove' ? 'Attack-move: tap where to go' : '';
+    const how = this.dragCast ? 'Release to use it. Drag back onto the buttons to cancel.' : 'Touch and hold the map to aim, release to use. Tap the icon again to cancel.';
+    const prompt = this.mode === 'ping' ? `${PING.name} (${sim.ping.left} left): ${PING.desc}\n${how}` : this.mode === 'ability' && AB ? `${AB.name}: ${AB.desc}\n${how}` : this.mode === 'fire' ? 'Force fire: tap a building or the ground' : this.mode === 'attackmove' ? 'Attack-move: tap where to go' : '';
     T.banner.setVisible(!end && (!!prompt || w.paused || w.speed < 1)).setText(prompt || (w.paused ? 'Plan: paused. Each tap adds the next order: ground, enemy or ability.' : 'Slow motion'));
     // banner sits in the free space right of the objective panel (below it on narrow screens)
     const bL = this.W < 600 ? 14 : 14 + SAFE.l + 240 + 12, bR = this.W < 600 ? this.W - 14 : this.W - 14 - SAFE.r - 268;
-    T.banner.setWordWrapWidth(Math.min(560, bR - bL - 28)).setFontSize(this.mode === 'ability' ? 14 : 16).setX((bL + bR) / 2).setY(T.banner.y + T.banner.height / 2 - 18);
+    T.banner.setWordWrapWidth(Math.min(560, bR - bL - 28)).setFontSize(this.mode === 'ability' || this.mode === 'ping' ? 14 : 16).setX((bL + bR) / 2).setY(T.banner.y + T.banner.height / 2 - 18);
     if (T.banner.visible) { panel(T.banner.x - T.banner.width / 2 - 14, T.banner.y - T.banner.height / 2 - 9, T.banner.width + 28, T.banner.height + 18, 0.9); }
     // debug button (small circle, top right) and its menu
     const db = this.btn('debug');
@@ -458,6 +482,24 @@ export class UI extends Phaser.Scene {
       const sub = live && u.over > 0 ? `${Math.ceil(u.over)}s` : !ready && !live && u.abT > 0 ? `${Math.ceil(u.abT)}s` : '';
       abIcon(g, u.ability, q.x + q.w / 2, q.y + q.h / 2 - (sub ? 5 : 0), ready || live ? 0xe9f7ff : 0x6a737c);
       S.setVisible(!!sub).setText(sub).setColor(live ? '#e9f7ff' : '#8f99a3').setPosition(q.x + q.w / 2, q.y + q.h - 10);
+    }
+    // satellite ping button: last in the row. Charges left as pips along the bottom; recharge fills from the bottom
+    {
+      const q = this.btn('ping'), S = T.pingS, pg = sim.ping;
+      this.pingFlash = Math.max(0, this.pingFlash - dms / 1000);
+      if (!q.show()) { q.w = 0; S.setVisible(false); }
+      else {
+        q.w = 52; q.x = ax; q.y = this.barY;
+        const ready = sim.canPing(), armed = this.mode === 'ping', fl = this.pingFlash / 0.7;
+        g.fillStyle(armed ? 0x1d3a2a : 0x0f1f1b, 0.9); g.fillRoundedRect(q.x, q.y, q.w, q.h, 10);
+        if (!ready && pg.left > 0) { const f = Math.max(0, 1 - pg.cd / PING.cd); g.fillStyle(0x24413a, 1); g.fillRect(q.x + 3, q.y + q.h - 3 - (q.h - 6) * f, q.w - 6, (q.h - 6) * f); }
+        if (fl > 0) { g.fillStyle(0xe9fff8, fl * 0.85); g.fillRoundedRect(q.x, q.y, q.w, q.h, 10); g.lineStyle(3, PING_COL, fl); g.strokeRoundedRect(q.x - (1 - fl) * 12, q.y - (1 - fl) * 12, q.w + (1 - fl) * 24, q.h + (1 - fl) * 24, 14); }
+        g.lineStyle(armed || ready ? 2 : 1, armed ? 0x8fe388 : ready ? PING_COL : 0x3a424b); g.strokeRoundedRect(q.x, q.y, q.w, q.h, 10);
+        const sub = !ready && pg.left > 0 ? `${Math.ceil(pg.cd)}s` : pg.left <= 0 ? 'EMPTY' : '';
+        pingIcon(g, q.x + q.w / 2, q.y + q.h / 2 - 6, ready ? 0xe9fff8 : 0x6a737c);
+        for (let k = 0; k < PING.charges; k++) { const cx = q.x + q.w / 2 + (k - (PING.charges - 1) / 2) * 9, cy = q.y + q.h - 9; if (sub) break; g.fillStyle(k < pg.left ? PING_COL : 0x3a424b, 1); g.fillRect(cx - 3, cy - 2, 6, 4); }
+        S.setVisible(!!sub).setText(sub).setColor('#8f99a3').setPosition(q.x + q.w / 2, q.y + q.h - 10);
+      }
     }
     // systems panel for a single selected mech: every weapon's reach, damage, reload and whether it can hit what it is aiming at
     let sysH = 0;
