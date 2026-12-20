@@ -42,8 +42,9 @@ const { chromium } = require('playwright');
   rec('Fresh stump smokes, then settles to a thin wisp', fresh >= 3 && late === 0 && wisp >= 1, `${fresh} thick puffs in the first second; after 10s ${late} thick, ${wisp} thin`);
   await p.evaluate(() => { const W = window.game.scene.getScene('world'); W.selected = [W.sim.player[0]]; });
   await p.waitForTimeout(400); await p.screenshot({ path: '/tmp/limb-arm.png' });
-  const strip = await p.evaluate(() => { const U = window.game.scene.getScene('ui'); return [0, 1, 2].map(j => U.texts[`sysQ${j}`]).filter(t => t.visible).map(t => t.text); });
-  rec('Weapon strip labels the gun AC OFF', strip.some(t => t === 'AC OFF'), JSON.stringify(strip));
+  // the mech's squad card (the weapon strip folded into the cards when the HUD became one row)
+  const strip = await p.evaluate(() => { const U = window.game.scene.getScene('ui'); return [0, 1, 2].map(j => U.texts[`cc${j}`]).filter(t => t.visible).map(t => t.text); });
+  rec('Squad card labels the gun AC OFF', strip.some(t => t === 'AC OFF'), JSON.stringify(strip));
   await p.evaluate(() => { window.game.scene.getScene('ui').sysOpen = true; }); await p.waitForTimeout(300);
   await p.screenshot({ path: '/tmp/limb-panel.png' });
   const st = await p.evaluate(() => window.game.scene.getScene('ui').texts.sysS0.text);
