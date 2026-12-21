@@ -8,8 +8,8 @@ import { ABILITY, Sim, Unit, type Threat } from './sim';
 type P = { x: number; y: number };
 // one stretch of the timeline: from a to b between t0 and t1 (a jump is a stretch with arc set)
 export interface Seg { ax: number; ay: number; bx: number; by: number; t0: number; t1: number; arc?: boolean }
-// moments worth marking on the route: first enemy in range, an ability going off, the end of the plan
-export interface Mark { t: number; x: number; y: number; k: 'engage' | 'ability' | 'end' }
+// moments worth marking on the route: first enemy in range, an ability going off, reaching a waypoint, the end of the plan
+export interface Mark { t: number; x: number; y: number; k: 'engage' | 'ability' | 'way' | 'end' }
 export interface Forecast { u: Unit; segs: Seg[]; marks: Mark[]; end: number }
 
 // forecasts stop this far ahead: past that the battle will have moved on anyway
@@ -25,11 +25,13 @@ export function forecast(sim: Sim, u: Unit): Forecast {
   let t = 0, at: P = { x: u.x, y: u.y }, face = u.face, abT = Math.max(0, u.abT);
   const still = (dt: number) => { if (dt > 0) { segs.push({ ax: at.x, ay: at.y, bx: at.x, by: at.y, t0: t, t1: t + dt }); t += dt; } };
   // walk a polyline; stopAt (for attack orders) ends the walk early once it returns true at a sample point
-  const walk = (path: P[], stopAt?: (x: number, y: number) => boolean) => {
+  // ways: the player's waypoints along this path, marked as the walk reaches each one
+  const walk = (path: P[], stopAt?: (x: number, y: number) => boolean, ways: P[] = []) => {
     for (const wp of path) {
       if (t >= HORIZON) return;
       const dx = wp.x - at.x, dy = wp.y - at.y, d = Math.hypot(dx, dy);
       if (d < 0.01) continue;
+      const isWay = ways.some(w => Math.hypot(w.x - wp.x, w.y - wp.y) < 0.05);
       // sharp corners: the mech turns on the spot before striding off (the walk turns while slowing near 0.9 rad)
       const want = Math.atan2(dy, dx); let turn = Math.abs(Math.atan2(Math.sin(want - face), Math.cos(want - face)));
       // a mech keeping its guns on an enemy may walk backward instead of turning all the way round
@@ -49,6 +51,7 @@ export function forecast(sim: Sim, u: Unit): Forecast {
         if (stopAt?.(x, y)) return true;
         if (t >= HORIZON) return;
       }
+      if (isWay) marks.push({ t, x: at.x, y: at.y, k: 'way' });
     }
     return false;
   };
@@ -77,16 +80,18 @@ export function forecast(sim: Sim, u: Unit): Forecast {
 
   // the order under way now
   if (u.jump) { const j = u.jump, k = Math.min(1, j.t / j.dur); at = { x: j.sx + (j.tx - j.sx) * k, y: j.sy + (j.ty - j.sy) * k }; jump(j.tx, j.ty, Math.max(0, j.dur - j.t)); }
-  else if (u.path.length && (u.order === 'move' || u.order === 'attackmove')) walk(u.path);
+  else if (u.path.length && (u.order === 'move' || u.order === 'attackmove')) walk(u.path, undefined, [...(u.wps ?? []), ...(u.dest ? [u.dest] : [])]);
   else if (u.order === 'attack' && u.target?.alive) closeOn(u.target);
   // then everything queued behind it
   for (const st of u.queue ?? []) {
     if (t >= HORIZON) break;
-    if (st.k === 'move') walk(findPath(sim.map, at.x, at.y, st.x, st.y));
+    if (st.k === 'move') { const pth = findPath(sim.map, at.x, at.y, st.x, st.y); walk(pth, undefined, pth.slice(-1)); }
     else if (st.k === 'attack') { if (st.t.alive) closeOn(st.t); }
     else ability(st.x, st.y);
   }
   const end = Math.min(t, HORIZON);
+  // the last waypoint is the end of the plan, which has its own mark
+  for (let i = marks.length - 1; i >= 0; i--) if (marks[i].k === 'way' && end - marks[i].t < 0.05) marks.splice(i, 1);
   if (segs.length) marks.push({ t: end, x: at.x, y: at.y, k: 'end' });
   // the first moment a known enemy is in range of any working weapon along the way (with a clear shot for direct fire)
   if (threats.length && segs.length) {
