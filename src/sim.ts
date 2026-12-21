@@ -160,6 +160,10 @@ export class Sim {
   dealt = 0; rearDealt = 0;
   // damage the squad has taken, and each side's shots fired and shots that hit a unit (a missile in a volley counts as one shot)
   taken = 0; shots = { player: 0, enemy: 0 }; hits = { player: 0, enemy: 0 };
+  // enemy direct-fire shells aimed at the squad, and how many of them struck cover instead (tutorial: cover)
+  cov = { shots: 0, blocked: 0 };
+  // called for every weapon hit after rear damage is applied (tutorials use it to attribute damage)
+  onHurt?: (u: Unit, n: number, sx: number, sy: number, from: Team) => void;
   constructor(public map: GameMap, squad?: RosterMech[]) {
     this.roster = squad;
     this.vis = new Uint8Array(map.w * map.h); this.explored = new Uint8Array(map.w * map.h);
@@ -182,6 +186,15 @@ export class Sim {
     });
     for (const sp of map.spawns) this.spawn(sp);
     this.objectives = map.sites.map(o => ({ ...o, done: false, prog: 0, active: o.kind !== 'extract' }));
+    for (const c of map.crates ?? []) this.crates.push({ id: this.nid++, x: c.x, y: c.y, v: c.v });
+  }
+  // end the battle now (tutorials decide some results themselves)
+  finish(r: 'win' | 'lose') { if (this.result) return; this.result = r; this.outro = OUTRO_S; this.endTime = this.time; }
+  // salvage a wreck leaves; on limbSalvage maps each limb still attached adds to it
+  wreckValue(u: Unit, best = false) {
+    const v = u.kind === 'turret' ? 10 : u.kind === 'tank' ? 30 : u.cls === 'Heavy' ? 60 : 40;
+    if (!this.map.limbSalvage || !u.parts) return v;
+    return v + 10 * (best ? 4 : LOCS.filter(l => l !== 't' && u.parts![l].hp > 0).length);
   }
   spawn(sp: Spawn) {
     let u: Unit;
@@ -1002,7 +1015,9 @@ export class Sim {
       let loc: Loc | undefined;
       if (unit && w.kind !== 'missile') {
         const cov = this.coverInfo(unit, u.x, u.y); loc = this.rollLoc();
-        if (cov && cov.parts.includes(loc)) { tx = cov.x + 0.5; ty = cov.y + 0.5; loc = undefined; }
+        const blocked = !!cov && cov.parts.includes(loc);
+        if (u.team === 'enemy' && unit.team === 'player') { this.cov.shots++; if (blocked) this.cov.blocked++; }
+        if (blocked) { tx = cov!.x + 0.5; ty = cov!.y + 0.5; loc = undefined; }
       }
       const speed = w.kind === 'missile' ? 7 : 15;
       this.projs.push({
@@ -1057,6 +1072,7 @@ export class Sim {
     if (rear) { n *= REAR; this.events.push({ e: 'rear', u, n }); }
     if (from === 'player' && u.team === 'enemy') { this.dealt += n; if (rear) this.rearDealt += n; }
     if (from === 'enemy' && u.team === 'player') this.taken += Math.min(n, u.hp);
+    this.onHurt?.(u, n, sx, sy, from);
     this.damage(u, n, loc);
   }
   damage(u: Unit, n: number, at?: Loc) {
@@ -1086,7 +1102,7 @@ export class Sim {
   kill(u: Unit) {
     u.hp = 0; u.alive = false; u.path = []; u.moving = false; u.jump = null; this.events.push({ e: 'death', u });
     // enemy wrecks leave salvage to pick up
-    if (u.team === 'enemy') this.crates.push({ id: this.nid++, x: u.x, y: u.y, v: u.kind === 'turret' ? 10 : u.kind === 'tank' ? 30 : u.cls === 'Heavy' ? 60 : 40 });
+    if (u.team === 'enemy') this.crates.push({ id: this.nid++, x: u.x, y: u.y, v: this.wreckValue(u) });
   }
 
   // ---- mission: objectives, salvage, extraction ----
@@ -1109,7 +1125,7 @@ export class Sim {
       else if (o.kind === 'hold') { if (inside.length) o.prog += DT; }
       else {
         // extraction: everyone still standing has to be on the pad; enemy reinforcements drop in when you first arrive
-        if (inside.length && !this.reinforced) this.reinforce(o);
+        if (inside.length && !this.reinforced && !this.map.noDrop) this.reinforce(o);
         if (live.length && inside.length === live.length) o.prog += DT;
       }
       if (o.prog >= o.need) {
@@ -1121,7 +1137,8 @@ export class Sim {
     const ex = this.objectives.find(o => o.kind === 'extract');
     // a mission with no extraction is won once every primary is done
     if (!ex && this.objectives.length && this.objectives.every(o => o.optional || o.done)) this.result = 'win';
-    if (ex && !ex.active && this.objectives.every(o => o.optional || o.kind === 'extract' || o.done)) { ex.active = true; this.events.push({ e: 'obj', o: ex }); }
+    const nd = this.map.needDone, ready = nd ? this.objectives.filter(o => o.kind !== 'extract' && o.done).length >= nd : this.objectives.every(o => o.optional || o.kind === 'extract' || o.done);
+    if (ex && !ex.active && ready) { ex.active = true; this.events.push({ e: 'obj', o: ex }); }
   }
   reinforce(o: Objective) {
     this.reinforced = true;

@@ -47,9 +47,10 @@ const CSS = `
 #sbx button.go{background:#ff5a36;border-color:#ff7a5a;color:#170904;font-weight:700}
 `;
 
+export function ensureReportCss() { if (!document.getElementById('sbx-css')) { const st = document.createElement('style'); st.id = 'sbx-css'; st.textContent = CSS; document.head.appendChild(st); } }
 export function showReport(onAgain: () => void, onLeave: () => void) {
   hideReport();
-  if (!document.getElementById('sbx-css')) { const st = document.createElement('style'); st.id = 'sbx-css'; st.textContent = CSS; document.head.appendChild(st); }
+  ensureReportCss();
   const runs = loadRuns(), r = runs[runs.length - 1]; if (!r) return false;
   const tile = (v: string, l: string) => `<div class="tile"><b>${v}</b><span>${l}</span></div>`;
   const chart = (m: typeof MEASURES[number]) => {

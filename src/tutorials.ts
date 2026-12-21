@@ -1,0 +1,553 @@
+// Training: nine short staged fights, each teaching one system the game runs on. Every vignette is graded the way a
+// mission is: damage ratio (damage dealt to enemy forces per damage the squad sustained) first, then salvage recovered,
+// then the vignette's own lesson metric. Three stars: complete it, hit the lesson metric, beat the ratio target.
+// Nothing that happens in training comes home: the squad is the vignette's own and no pay or salvage is banked.
+import { MW, MH } from './iso';
+import { rng, T, type GameMap, type Building, type Spawn, type Site } from './map';
+import { makeSandbox } from './map';
+import { CHASSIS, DT, LOCS, REAR, type Sim, type Loc, type Unit } from './sim';
+import { HARDPOINTS } from './items';
+import { defaultBehavior } from './behavior';
+import type { RosterMech } from './campaign';
+import { ensureReportCss } from './sandboxReport';
+
+export type TutId = 'tut1' | 'tut2' | 'tut3' | 'tut4' | 'tut5' | 'tut6' | 'tut7' | 'tut8' | 'tut9';
+type Chassis = 'Warden' | 'Kestrel' | 'Bastion';
+interface SquadDef { c: Chassis; at: [number, number]; load?: string[]; armor?: Partial<Record<Loc, number>>; hold?: boolean }
+// per-run scratch a vignette's tracker keeps (first shots, wakes, ability pay-offs...)
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export type TutState = Record<string, any>;
+export interface TutDef {
+  id: TutId; n: number; title: string; teaches: string; steps: string[]; hint: string;
+  squad: SquadDef[]; map: () => GameMap; ratio: number;
+  lesson: { name: string; target: string; tip: string };
+  setup?: (s: Sim, st: TutState) => void;
+  // runs after every battle tick, while that tick's events are still on s.events
+  track?: (s: Sim, st: TutState) => void;
+  lessonVal: (s: Sim, st: TutState) => { v: string; ok: boolean };
+  rearArcs?: boolean;
+}
+
+// every vignette is a small walled arena in the middle of the usual 56x56 grid; layouts below use arena coordinates
+const X0 = 10, Y0 = 14;
+const L = (x: number, y: number) => ({ x: x + X0, y: y + Y0 });
+function arena(W: number, H: number, seed: number) {
+  const w = MW, h = MH, n = w * h, at = (x: number, y: number) => (y + Y0) * w + (x + X0);
+  const ground = new Uint8Array(n), blocked = new Uint8Array(n), height = new Uint8Array(n);
+  const walls: { x: number; y: number; h: 1 | 2 }[] = [], rocks: { x: number; y: number }[] = [], buildings: Building[] = [];
+  const r = rng(seed);
+  for (let i = 0; i < 10; i++) {
+    const cx = r() * W, cy = r() * H, rad = 1 + r() * 2;
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if ((x - cx) ** 2 + (y - cy) ** 2 < rad * rad) ground[at(x, y)] = T.Dirt;
+  }
+  // a ring of rocks keeps the fight inside the arena
+  for (let y = -1; y <= H; y++) for (let x = -1; x <= W; x++) if (x === -1 || y === -1 || x === W || y === H) {
+    blocked[at(x, y)] = 1; height[at(x, y)] = 2; rocks.push({ x: x + X0, y: y + Y0 });
+  }
+  const B = {
+    W, H,
+    wall(x: number, y: number, hh: 1 | 2) { const i = at(x, y); if (blocked[i]) return; blocked[i] = 1; height[i] = hh; walls.push({ x: x + X0, y: y + Y0, h: hh }); },
+    line(x0: number, y0: number, x1: number, y1: number, hh: 1 | 2) {
+      for (let x = Math.min(x0, x1); x <= Math.max(x0, x1); x++) for (let y = Math.min(y0, y1); y <= Math.max(y0, y1); y++) B.wall(x, y, hh);
+    },
+    bld(x: number, y: number, bw: number, bd: number, bh = 30, kind: Building['kind'] = 'block', hp = 30 + bh * 2) {
+      for (let yy = y; yy < y + bd; yy++) for (let xx = x; xx < x + bw; xx++) { blocked[at(xx, yy)] = 1; height[at(xx, yy)] = 3; }
+      buildings.push({ x: x + X0, y: y + Y0, w: bw, d: bd, h: bh, kind, hp, maxHp: hp, alive: true, seed: buildings.length, banner: false });
+      return buildings.length - 1;
+    },
+    pad(cx: number, cy: number, rad: number) {
+      for (let y = Math.floor(cy - rad); y <= cy + rad; y++) for (let x = Math.floor(cx - rad); x <= cx + rad; x++)
+        if (x >= 0 && y >= 0 && x < W && y < H && Math.hypot(x + 0.5 - cx, y + 0.5 - cy) <= rad) ground[at(x, y)] = T.Pad;
+    },
+    road(x0: number, y0: number, x1: number, y1: number) {
+      for (let x = Math.min(x0, x1); x <= Math.max(x0, x1); x++) for (let y = Math.min(y0, y1); y <= Math.max(y0, y1); y++) ground[at(x, y)] = T.Road;
+    },
+    done(o: { start: [number, number]; spawns: Spawn[]; sites: Omit<Site, 'blds' | 'need'>[] & { blds?: number[]; need?: number }[] | (Partial<Site> & { id: string })[]; crates?: [number, number, number][]; extra?: Partial<GameMap> }): GameMap {
+      const sp = o.spawns.map(s => ({ ...s, ...L(s.x, s.y), patrol: s.patrol?.map(p => L(p.x, p.y)) }));
+      const sites = (o.sites as Partial<Site>[]).map(s => ({ name: '', kind: 'kill', r: 1, optional: false, blds: [], need: 1, ...s, ...L(s.x ?? 0, s.y ?? 0) }) as Site);
+      return {
+        w, h, ground, blocked, height, walls, buildings, props: [], rocks, playerStart: L(o.start[0], o.start[1]), spawns: sp, sites,
+        crates: (o.crates ?? []).map(([x, y, v]) => ({ ...L(x, y), v })), ...o.extra,
+      };
+    },
+  };
+  return B;
+}
+const dist = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.hypot(a.x - b.x, a.y - b.y);
+const pct = (a: number, b: number) => (b > 0 ? Math.round((a / b) * 100) : 0);
+// the enemies of one group
+const grp = (s: Sim, g: string) => s.enemies.filter(e => e.group === g);
+
+// ---------------------------------------------------------------------------------------------------------------
+export const TUTS: Record<TutId, TutDef> = {
+  // 1. Move and command: two mechs take different lanes round a building and arrive together to free a pinned Kestrel.
+  tut1: {
+    id: 'tut1', n: 1, title: 'Pinned at the crossing', teaches: 'Selecting, Plan mode routes, and Hold so mechs arrive together',
+    steps: [
+      'Tap a card to select a mech, slide across cards to pick both, tap ground to move.',
+      'Switch to Plan and tap several points to chain a route. Send the Warden by the north lane and the Bastion by the south.',
+      'The Warden is faster. When it reaches the corner of the building, tap Pause on it until the Bastion is in place.',
+      'Resume both together and destroy the two turrets pinning the Kestrel.',
+    ],
+    hint: 'The Kestrel is pinned in the east. Send the Warden north and the Bastion south of the building.\nPause the first one to arrive, then resume both so they open fire together.',
+    squad: [{ c: 'Warden', at: [3, 7] }, { c: 'Bastion', at: [3, 11] }, { c: 'Kestrel', at: [23, 10], hold: true, armor: { la: 0.6, ra: 0.6 } }],
+    map: () => {
+      const B = arena(30, 18, 21);
+      B.pad(3, 9, 2.5); B.road(0, 9, 29, 9);
+      B.bld(11, 6, 4, 6, 40);
+      B.line(24, 9, 24, 11, 1);
+      return B.done({
+        start: [3, 9],
+        spawns: [{ type: 'turret', x: 27.5, y: 5.5, group: 'tur' }, { type: 'turret', x: 27.5, y: 14.5, group: 'tur' }],
+        sites: [{ id: 'T', name: 'Destroy the turrets pinning the Kestrel', kind: 'kill', x: 27, y: 10, grp: 'tur' }],
+        crates: [[25.5, 13.5, 25]], extra: { noDrop: true },
+      });
+    },
+    ratio: 1.5,
+    lesson: { name: 'Arrive together', target: 'Warden and Bastion open fire within 3 s of each other', tip: 'Pause the mech that arrives first and resume both at once, so the turrets have to split their fire.' },
+    track(s, st) {
+      st.first ??= {};
+      for (const ev of s.events) if (ev.e === 'fire' && ev.u.team === 'player' && ev.u.name !== 'Kestrel' && st.first[ev.u.name] == null) st.first[ev.u.name] = s.time;
+      const k = s.player.find(u => u.name === 'Kestrel');
+      if (k && !k.alive) s.finish('lose');
+    },
+    lessonVal(_s, st) {
+      const a = st.first?.Warden, b = st.first?.Bastion;
+      if (a == null || b == null) return { v: 'one mech never fired', ok: false };
+      const d = Math.abs(a - b); return { v: `${d.toFixed(1)} s apart`, ok: d <= 3 };
+    },
+  },
+
+  // 2. Firing arcs: a Bastion refitted with a narrow-arc LRM has to swing to bring it to bear on turrets all around it.
+  tut2: {
+    id: 'tut2', n: 2, title: 'Swing the guns', teaches: 'Each weapon fires only inside its own arc; narrow arcs on the big guns',
+    steps: [
+      'Read the range rings: the yellow autocannon arcs are wide, the pink LRM arc is a thin wedge.',
+      'Attack a turret outside the pink wedge and watch the Bastion turn until the LRM bears.',
+      'Watch the pink cooldown bar. Two turrets sit beyond their own reach, so only the LRM can hit them safely.',
+      'Keep the LRM firing: pick its next target as soon as the last one falls.',
+    ],
+    hint: 'Your Bastion carries an LRM with a narrow pink arc. Tap a turret to attack it and the Bastion turns to bring it to bear.\nThe two far turrets can\'t reach you, but the LRM can reach them.',
+    squad: [{ c: 'Bastion', at: [14, 9], load: ['lac', 'lac', 'lrm'] }],
+    map: () => {
+      const B = arena(28, 18, 22);
+      B.pad(14, 9, 2);
+      B.wall(9, 5, 1); B.wall(19, 13, 1); B.wall(6, 12, 2); B.wall(22, 4, 2);
+      return B.done({
+        start: [14, 9],
+        spawns: [
+          { type: 'turret', x: 14.5, y: 3.5, group: 'a' }, { type: 'turret', x: 20.5, y: 12.5, group: 'b' },
+          { type: 'turret', x: 3.5, y: 3.5, group: 'c' }, { type: 'turret', x: 25.5, y: 4.5, group: 'd' },
+        ],
+        sites: [{ id: 'T', name: 'Destroy all four turrets', kind: 'kill', x: 14, y: 9, grp: 'all' }],
+        crates: [[18.5, 6.5, 25]], extra: { reveal: true, noDrop: true },
+      });
+    },
+    setup(s) { for (const e of s.enemies) e.group = 'all'; },
+    ratio: 3,
+    lesson: { name: 'Keep the LRM busy', target: 'LRM fires at least 70% of the times it could', tip: 'The LRM only fires at your current target. Pick the next target the moment one falls, and keep the far turrets for the LRM.' },
+    track(s, st) {
+      const b = s.player[0]; if (!b?.alive) return;
+      const lrm = b.weapons.find(w => w.short === 'LRM');
+      if (lrm && !lrm.off && s.enemies.some(e => e.alive && dist(e, b) <= lrm.range)) st.rt = (st.rt ?? 0) + DT * (b.over > 0 ? 2 : 1);
+      for (const ev of s.events) if (ev.e === 'fire' && ev.u === b && ev.w.short === 'LRM') st.lrm = (st.lrm ?? 0) + 1;
+    },
+    lessonVal(_s, st) {
+      const could = Math.max(1, Math.floor((st.rt ?? 0) / 6)), p = Math.min(100, pct(st.lrm ?? 0, could));
+      return { v: `${p}% (${st.lrm ?? 0} of ${could})`, ok: p >= 70 };
+    },
+  },
+
+  // 3. Cover: hold a line of barricades and a wall against a push, then a flanker from the west.
+  tut3: {
+    id: 'tut3', n: 3, title: 'Hold the line', teaches: 'Cover only works from one side, and how much it hides depends on chassis size',
+    steps: [
+      'Drag a mech toward the line and read the cover ring at the destination: green is heavy cover, yellow light.',
+      'Put the Kestrel (Light) behind a barricade, and the Warden and Bastion against the wall, where they fire over it.',
+      'A barricade hides nothing on a Heavy chassis, so the Bastion belongs on the wall.',
+      'A Jackal circles round the west flank. When a shield turns red, that mech is flanked: move it to the other side of its cover.',
+    ],
+    hint: 'Raiders are pushing south. Drag each mech to the line and read the ring: green sides are heavy cover.\nLight mechs hide behind barricades. Medium and Heavy mechs need the wall.',
+    squad: [{ c: 'Kestrel', at: [13, 16] }, { c: 'Warden', at: [15, 16] }, { c: 'Bastion', at: [17, 16] }],
+    map: () => {
+      const B = arena(30, 19, 23);
+      B.pad(15, 16, 2.2);
+      B.line(3, 13, 5, 13, 1); B.line(11, 13, 16, 13, 2); B.line(21, 13, 24, 13, 1);
+      B.wall(8, 6, 2); B.wall(19, 5, 1); B.bld(26, 2, 2, 2, 30);
+      return B.done({
+        start: [15, 16],
+        spawns: [
+          { type: 'Raider', x: 5.5, y: 1.5, group: 'push', patrol: [{ x: 5, y: 8 }] }, { type: 'Jackal', x: 13.5, y: 1.5, group: 'push', patrol: [{ x: 13, y: 8 }] },
+          { type: 'Raider', x: 22.5, y: 1.5, group: 'push', patrol: [{ x: 22, y: 8 }] }, { type: 'Jackal', x: 1.5, y: 2.5, group: 'flank' },
+        ],
+        sites: [
+          { id: 'P', name: 'Break the push', kind: 'kill', x: 13, y: 2, grp: 'push' },
+          { id: 'F', name: 'Stop the flanker', kind: 'kill', x: 1, y: 2, grp: 'flank' },
+        ],
+        extra: { noDrop: true },
+      });
+    },
+    ratio: 1.25,
+    lesson: { name: 'Use cover', target: 'Cover absorbs at least 20% of enemy direct fire', tip: 'Stand right against your cover on the side away from the enemy. A barricade only hides a Light mech; Medium and Heavy mechs need a wall.' },
+    track(s, st) {
+      const f = grp(s, 'flank')[0];
+      if (f && !f.active && (s.time > 40 || grp(s, 'push').every(e => !e.alive))) {
+        f.active = true; s.events.push({ e: 'reinforce', x: f.x, y: f.y }); st.flankT = s.time;
+      }
+      // holding for two minutes counts as a win
+      if (s.time >= 120 && s.player.some(u => u.alive)) s.finish('win');
+    },
+    lessonVal(s) { const p = pct(s.cov.blocked, s.cov.shots); return { v: `${p}% of ${s.cov.shots} shots`, ok: s.cov.shots > 0 && p >= 20 }; },
+  },
+
+  // 4. Walls and heights: a wall with one gap. Hug the wall and fire over it; missiles arc over anything.
+  tut4: {
+    id: 'tut4', n: 4, title: 'Over the wall', teaches: 'Walls block movement and shots, unless you hug them; missiles arc over',
+    steps: [
+      'Two dug-in tanks cover the only gap in the wall. Going through it is a killing ground.',
+      'Move the Warden right up against the wall. A Medium mech hugging a wall fires over it with its arms.',
+      'Tanks further from the wall can\'t shoot back through it, and your missiles arc over anyway.',
+      'A Kestrel (Light) hugging the same wall is fully hidden: it can\'t fire over, but it spots.',
+      'Destroy both tanks, then the comms mast.',
+    ],
+    hint: 'Don\'t rush the gap. Put the Warden right up against the wall: it fires over it, and the tanks can\'t fire back through it.\nMissiles arc over walls onto anything your squad can see.',
+    squad: [{ c: 'Warden', at: [5, 6] }, { c: 'Kestrel', at: [5, 11] }],
+    map: () => {
+      const B = arena(28, 18, 24);
+      B.pad(5, 9, 2.2);
+      B.line(14, 0, 14, 7, 2); B.line(14, 10, 14, 17, 2);
+      B.line(21, 7, 21, 10, 1);
+      const mast = B.bld(23, 8, 2, 2, 110, 'obelisk', 160);
+      return B.done({
+        start: [5, 9],
+        spawns: [{ type: 'tank', x: 18.5, y: 4.5, group: 'tk' }, { type: 'tank', x: 18.5, y: 13.5, group: 'tk' }],
+        sites: [{ id: 'A', name: 'Destroy the comms mast', kind: 'destroy', x: 24, y: 9, r: 4, blds: [mast], need: 1 }],
+        crates: [[25.5, 3.5, 25]], extra: { noDrop: true },
+      });
+    },
+    // the tanks are dug in: they turn their guns but never drive
+    setup(s, st) {
+      for (const e of s.enemies) e.speed = 0;
+      st.all = 0; st.wall = 0;
+      s.onHurt = (_u, n, sx, _sy, from) => { if (from !== 'player') return; st.all += n; if (sx < X0 + 14) st.wall += n; };
+    },
+    ratio: 3,
+    lesson: { name: 'Fight from the wall', target: 'At least 60% of damage dealt from behind the wall, not through the gap', tip: 'Stand against the wall itself: one tile away and it blocks your own shots too.' },
+    lessonVal(_s, st) { const p = pct(st.wall ?? 0, st.all ?? 0); return { v: `${p}%`, ok: (st.all ?? 0) > 0 && p >= 60 }; },
+  },
+
+  // 5. Flanking: the flank drill as a lesson. One mech holds the target's attention, the other hits its back.
+  tut5: {
+    id: 'tut5', n: 5, title: 'Hammer and anvil', teaches: `Hits from behind a mech do ${REAR}x damage; enemies turn toward whoever they fight`,
+    steps: [
+      'The Warlord faces west. Its rear arc is the orange outline behind it.',
+      'The Warden is the anvil: attack from the front, from cover, so the Warlord turns to face it.',
+      'The Kestrel is the hammer: send it round a side lane in Plan, and pause it behind a building until the Warlord is locked on the Warden.',
+      `Resume and hit its back for ${REAR}x damage. If the Warlord turns on the Kestrel, the Warden gets its back instead.`,
+    ],
+    hint: `One mech draws the Warlord's fire from the front while the other gets behind it.\nHits from inside the orange arc behind it do ${REAR}x damage.`,
+    squad: [{ c: 'Warden', at: [5.5, 14.5] }, { c: 'Kestrel', at: [5.5, 12.5] }],
+    map: () => {
+      const m = makeSandbox();
+      m.spawns[0].tough = 1.5; m.noDrop = true;
+      m.crates = [{ x: 31.5, y: 18.5, v: 30 }];
+      return m;
+    },
+    // the sandbox map has its own coordinates: put the squad on its landing pad
+    setup(s) { const p = s.map.playerStart; s.player.forEach((u, i) => { u.x = u.px = p.x; u.y = u.py = p.y + (i ? -1.3 : 0.8); }); },
+    ratio: 2, rearArcs: true,
+    lesson: { name: 'Hit it from behind', target: 'At least 30% of damage dealt to the rear arc', tip: 'Wait until the Warlord is firing at your anvil before the hammer moves in, then keep the hammer behind it.' },
+    lessonVal(s) { const p = pct(s.rearDealt, s.dealt); return { v: `${p}%`, ok: p >= 30 }; },
+  },
+
+  // 6. Hit locations: focus fire strips limbs and their weapons; a lost arm on your own mech takes its gun offline.
+  tut6: {
+    id: 'tut6', n: 6, title: 'Disarm', teaches: 'Limbs and their weapons can be shot off; losing a leg slows you down',
+    steps: [
+      'Hits land on a random part: torso 25%, each arm 20%, each leg 17.5%. Focus fire breaks limbs faster.',
+      'Put both mechs on one Raider. When its right arm goes, its autocannon goes offline with it.',
+      'Your Warden\'s left arm is nearly gone. When it breaks, the laser goes dark: LAS OFF. Turn so your other guns bear.',
+      'Wrecks are worth more salvage for every limb still attached, so kill fast rather than strip everything.',
+    ],
+    hint: 'Focus both mechs on one Raider: shooting off its right arm takes its autocannon offline.\nWrecks with more limbs attached are worth more salvage.',
+    squad: [{ c: 'Warden', at: [4, 10], armor: { la: 0.15 } }, { c: 'Bastion', at: [4, 7] }],
+    map: () => {
+      const B = arena(28, 18, 25);
+      B.pad(4, 9, 2.2);
+      B.line(7, 11, 8, 11, 1); B.line(7, 5, 8, 5, 1); B.wall(15, 8, 2); B.wall(15, 9, 2); B.bld(21, 14, 2, 2, 30);
+      return B.done({
+        start: [4, 9],
+        spawns: [{ type: 'Raider', x: 19.5, y: 5.5, group: 'r' }, { type: 'Raider', x: 22.5, y: 10.5, group: 'r' }],
+        sites: [{ id: 'R', name: 'Destroy both Raiders', kind: 'kill', x: 20, y: 8, grp: 'r' }],
+        extra: { noDrop: true, limbSalvage: true },
+      });
+    },
+    ratio: 2,
+    lesson: { name: 'Disarm them', target: 'Knock out at least one enemy weapon before its mech dies', tip: 'Put every gun on one Raider. Split fire spreads hits across two mechs and breaks nothing.' },
+    track(s, st) {
+      for (const ev of s.events) if (ev.e === 'limb' && ev.u.team === 'enemy' && ev.u.alive && ev.u.weapons.some(w => w.loc === ev.loc)) st.off = (st.off ?? 0) + 1;
+    },
+    lessonVal(_s, st) { return { v: `${st.off ?? 0} weapon${st.off === 1 ? '' : 's'} knocked out`, ok: (st.off ?? 0) >= 1 }; },
+  },
+
+  // 7. Reading the enemy: a lance walks a loop between you and a data core. Time the gap and slip past it.
+  tut7: {
+    id: 'tut7', n: 7, title: 'Slip the patrol', teaches: 'Wake rings, patrol loops, and that waking one enemy wakes its whole lance',
+    steps: [
+      'Use the satellite ping (end of the bottom row) on the middle of the map to see the patrol as plain pips.',
+      'The dashed red rings show how close you can get before an enemy wakes. Waking one Raider wakes its whole lance.',
+      'Wait until the lance is on the far side of its loop, then slip the Kestrel along the south lane behind the row of buildings.',
+      'Hold the data core for 8 s, then bring everyone back to the landing pad.',
+    ],
+    hint: 'A Raider lance walks a loop in the middle. Ping it, watch the loop, and slip past when it is on the far side.\nHold the data core, then return to the landing pad without waking the lance.',
+    squad: [{ c: 'Kestrel', at: [4, 14] }, { c: 'Warden', at: [3, 12] }],
+    map: () => {
+      const B = arena(32, 18, 26);
+      B.pad(3, 13, 2.6);
+      // the lance's loop runs round a block north of the middle; a row of buildings, open only at x 15, screens the south lane
+      B.bld(15, 3, 3, 2, 40);
+      B.bld(8, 10, 4, 1, 26); B.bld(12, 10, 3, 1, 30); B.bld(16, 10, 3, 1, 26); B.bld(19, 10, 3, 1, 30);
+      B.bld(6, 3, 2, 3, 36); B.bld(25, 14, 2, 2, 30);
+      B.pad(30, 12, 1.5);
+      const loop = [{ x: 20, y: 1.5 }, { x: 20, y: 7 }, { x: 12, y: 7 }, { x: 12, y: 1.5 }];
+      return B.done({
+        start: [3, 13],
+        spawns: [
+          { type: 'Raider', x: 12.5, y: 1.5, group: 'lance', patrol: loop }, { type: 'Raider', x: 13.5, y: 1.5, group: 'lance', patrol: loop },
+          { type: 'turret', x: 30.5, y: 7.5, group: 'tur' }, { type: 'turret', x: 27.5, y: 6.5, group: 'tur' },
+        ],
+        sites: [
+          { id: 'C', name: 'Hold the data core', kind: 'hold', x: 30, y: 12, r: 1.8, need: 8 },
+          { id: 'E', name: 'Return to the landing pad', kind: 'extract', x: 3, y: 13, r: 3, need: 5 },
+        ],
+        crates: [[16.5, 8.5, 30], [23.5, 3.5, 30]], extra: { noDrop: true },
+      });
+    },
+    ratio: 1.25,
+    lesson: { name: 'Stay unseen', target: 'The patrolling lance never wakes', tip: 'Watch a full lap first. Cross only while the lance walks the north side of its loop, and keep buildings between you.' },
+    track(s, st) { st.woke ??= new Set<string>(); for (const ev of s.events) if (ev.e === 'wake' && ev.u.team === 'enemy') st.woke.add(ev.u.group); },
+    lessonVal(_s, st) { const w: Set<string> = st.woke ?? new Set(); return { v: w.has('lance') ? 'the lance woke' : 'the lance never woke', ok: !w.has('lance') }; },
+  },
+
+  // 8. Abilities: smoke the gap, jump the wall, overcharge into the Warlord's back.
+  tut8: {
+    id: 'tut8', n: 8, title: 'Smoke, jump, overcharge', teaches: 'The three chassis abilities, aimed with a live preview, combined into one push',
+    steps: [
+      'Two turrets cover the only gap in the wall. Drag the Warden\'s Smoke onto the gap: nothing sees or shoots through it for 12 s.',
+      'Walk the Bastion through the gap inside the smoke.',
+      'Jump the Kestrel over the wall and land it near the Warlord. The preview shows where it lands.',
+      'When the Warlord turns on the Kestrel, Overcharge the Bastion: its weapons cycle twice as fast for 6 s.',
+    ],
+    hint: 'Smoke the gap before anyone crosses it, jump the Kestrel over the wall,\nand overcharge the Bastion once the Warlord has its back to it.',
+    squad: [{ c: 'Warden', at: [4, 6] }, { c: 'Kestrel', at: [4, 9] }, { c: 'Bastion', at: [4, 12] }],
+    map: () => {
+      const B = arena(28, 18, 27);
+      B.pad(4, 9, 2.6);
+      B.line(13, 0, 13, 7, 2); B.line(13, 10, 13, 17, 2);
+      B.wall(8, 4, 1); B.wall(8, 13, 1); B.bld(24, 2, 2, 2, 32); B.bld(24, 14, 2, 2, 28);
+      return B.done({
+        start: [4, 9],
+        spawns: [
+          { type: 'Warlord', x: 21.5, y: 9, group: 'boss', tough: 1.5 },
+          { type: 'turret', x: 17.5, y: 4.5, group: 'tur' }, { type: 'turret', x: 17.5, y: 13.5, group: 'tur' },
+        ],
+        sites: [
+          { id: 'W', name: 'Destroy the Warlord', kind: 'kill', x: 21, y: 9, grp: 'boss' },
+          { id: 'T', name: 'Destroy the gap turrets', kind: 'kill', x: 17, y: 9, grp: 'tur' },
+        ],
+        crates: [[13.5, 8.5, 30]], extra: { noDrop: true },
+      });
+    },
+    ratio: 3, rearArcs: true,
+    lesson: { name: 'Abilities that paid off', target: 'Cross the gap in smoke, land a jump within 3 tiles of an enemy, and fire 4 shots while overcharged', tip: 'Lay the smoke first, then move. Overcharge only when the Bastion has targets in reach.' },
+    track(s, st) {
+      const gap = L(13.5, 9);
+      if (s.smokes.some(sm => dist(sm, gap) < sm.r + 0.8) && s.player.some(u => u.alive && dist(u, gap) < 1.6)) st.smoke = true;
+      for (const ev of s.events) {
+        if (ev.e === 'land' && ev.u.team === 'player' && s.enemies.some(e => e.alive && dist(e, ev.u) <= 3)) st.jump = true;
+        if (ev.e === 'fire' && ev.u.team === 'player' && ev.u.over > 0) st.oc = (st.oc ?? 0) + 1;
+      }
+    },
+    lessonVal(_s, st) {
+      const got = [st.smoke ? 'smoke' : '', st.jump ? 'jump' : '', (st.oc ?? 0) >= 4 ? 'overcharge' : ''].filter(Boolean);
+      return { v: got.length ? `${got.length} of 3 (${got.join(', ')})` : '0 of 3', ok: got.length === 3 };
+    },
+  },
+
+  // 9. Capstone: three objectives in three corners, any two to open extraction, every system in play.
+  tut9: {
+    id: 'tut9', n: 9, title: 'Three corners', teaches: 'Everything at once: you pick the order',
+    steps: [
+      'Three objectives, one in each corner. Any two open extraction back at the landing pad; all three is the lesson star.',
+      'Northwest: a comms mast behind barricades and a turret. Use the walls and your missiles.',
+      'Northeast: a dug-in tank and a Raider behind walls. Pin them from the front and send a mech round the back.',
+      'Southeast: a data core beside a patrol loop. Ping it, time it, or bait the patrol into a fight you choose.',
+    ],
+    hint: 'Three objectives in three corners: pick your order. Any two open extraction.\nDamage ratio and salvage are what missions judge you on.',
+    squad: [{ c: 'Warden', at: [17, 13] }, { c: 'Kestrel', at: [19, 12] }, { c: 'Bastion', at: [18, 14.5] }],
+    map: () => {
+      const B = arena(36, 26, 28);
+      B.pad(18, 13, 2.6);
+      // the landing zone's low walls, open on all four sides
+      B.line(15, 10, 16, 10, 1); B.line(20, 10, 21, 10, 1); B.line(15, 16, 16, 16, 1); B.line(20, 16, 21, 16, 1);
+      // northwest: the mast behind barricades
+      const mast = B.bld(3, 3, 2, 2, 110, 'obelisk', 160);
+      B.line(7, 1, 7, 5, 1); B.line(1, 7, 5, 7, 1);
+      // northeast: walls round a dug-in position, open to the south and the far east
+      B.line(27, 2, 32, 2, 2); B.line(27, 3, 27, 7, 2); B.wall(30, 7, 1); B.wall(31, 7, 1);
+      // the patrol's south lane, buildings for cover along its north side
+      B.bld(9, 17, 2, 2, 30); B.bld(16, 18, 3, 1, 26); B.bld(24, 17, 2, 2, 34);
+      B.pad(31, 22, 1.5);
+      const loop = [{ x: 28, y: 20 }, { x: 28, y: 24 }, { x: 8, y: 24 }, { x: 8, y: 20 }];
+      return B.done({
+        start: [18, 13],
+        spawns: [
+          { type: 'turret', x: 9.5, y: 3.5, group: 'x1' },
+          { type: 'tank', x: 30.5, y: 4.5, group: 'x2' }, { type: 'Raider', x: 29.5, y: 5.5, group: 'x2' },
+          { type: 'Raider', x: 8.5, y: 20.5, group: 'pat', patrol: loop }, { type: 'Jackal', x: 9.5, y: 20.5, group: 'pat', patrol: loop },
+        ],
+        sites: [
+          { id: 'A', name: 'Destroy the comms mast', kind: 'destroy', x: 4, y: 4, r: 4, blds: [mast], need: 1 },
+          { id: 'B', name: 'Clear the dug-in position', kind: 'kill', x: 30, y: 5, grp: 'x2' },
+          { id: 'C', name: 'Hold the data core', kind: 'hold', x: 31, y: 22, r: 1.8, need: 8 },
+          { id: 'E', name: 'Extract', kind: 'extract', x: 18, y: 13, r: 3, need: 6 },
+        ],
+        crates: [[2.5, 9.5, 30], [34.5, 9.5, 30], [33.5, 24.5, 30]], extra: { noDrop: true, needDone: 2 },
+      });
+    },
+    setup(s) { for (const e of grp(s, 'x2')) if (e.kind === 'tank') e.speed = 0; },
+    ratio: 2, rearArcs: true,
+    lesson: { name: 'Full sweep', target: 'All three objectives, and at least half the salvage on the map', tip: 'Every wreck drops a crate and three more sit in the corners. Walk over them before you extract; salvage is what research runs on.' },
+    lessonVal(s, st) {
+      const done = s.objectives.filter(o => o.kind !== 'extract' && o.done).length, p = pct(s.salvage, st.salvageMax ?? 1);
+      return { v: `${done} of 3 objectives, ${p}% of salvage`, ok: done === 3 && p >= 50 };
+    },
+  },
+};
+export const TUT_LIST = Object.values(TUTS).sort((a, b) => a.n - b.n);
+export const isTut = (id: string): id is TutId => id in TUTS;
+
+// the vignette's own squad, as roster entries (the hangar's mechs are not used)
+export function tutSquad(t: TutDef): RosterMech[] {
+  return t.squad.map(d => {
+    const parts = CHASSIS[d.c].parts, armor = {} as Record<Loc, number>;
+    for (const l of LOCS) armor[l] = Math.round(parts[l] * (d.armor?.[l] ?? 1));
+    const beh = { ...defaultBehavior(d.c) }; if (d.hold) beh.range = 'hold';
+    return { chassis: d.c, loadout: (d.load ?? HARDPOINTS[d.c].stock).slice(), armor, beh };
+  });
+}
+// place the squad where the vignette wants it and note how much salvage there is to win
+export function setupTut(s: Sim, t: TutDef, st: TutState) {
+  t.squad.forEach((d, i) => { const u = s.player[i]; if (!u) return; const p = L(d.at[0], d.at[1]); u.x = u.px = p.x; u.y = u.py = p.y; });
+  t.setup?.(s, st);
+  st.salvageMax = s.enemies.reduce((a, e) => a + s.wreckValue(e, true), 0) + s.crates.reduce((a, c) => a + c.v, 0)
+    + s.objectives.filter(o => o.kind === 'hold').length * 120;
+  s.updateVision();
+}
+
+// ---- grading ----
+export interface TutResult { id: TutId; win: boolean; ratio: number; perfect: boolean; dealt: number; taken: number; salvage: number; salvageMax: number; lesson: { v: string; ok: boolean }; stars: boolean[]; time: number }
+const STARS_KEY = 'mech-tutorial-stars';
+export function loadStars(): Partial<Record<TutId, number>> { try { const v = JSON.parse(localStorage.getItem(STARS_KEY) ?? '{}'); return v && typeof v === 'object' ? v : {}; } catch { return {}; } }
+export function grade(s: Sim, t: TutDef, st: TutState): TutResult {
+  const win = s.result === 'win', perfect = s.taken <= 0 && s.dealt > 0;
+  const ratio = s.taken > 0 ? s.dealt / s.taken : s.dealt > 0 ? Infinity : 0;
+  const lesson = t.lessonVal(s, st);
+  const stars = [win, win && lesson.ok, win && (perfect || ratio >= t.ratio)];
+  return { id: t.id, win, ratio, perfect, dealt: s.dealt, taken: s.taken, salvage: s.salvage, salvageMax: Math.max(st.salvageMax ?? 0, s.salvage), lesson, stars, time: s.endTime || s.time };
+}
+export function recordTut(r: TutResult) {
+  const all = loadStars(), n = r.stars.filter(Boolean).length;
+  if (n > (all[r.id] ?? 0)) { all[r.id] = n; try { localStorage.setItem(STARS_KEY, JSON.stringify(all)); } catch { /* storage blocked */ } }
+}
+export const fmtRatio = (r: TutResult) => (r.perfect ? 'No damage taken' : r.ratio === 0 ? '0.0x' : `${r.ratio.toFixed(1)}x`);
+const clock = (t: number) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
+const star = (on: boolean) => `<span class="st${on ? ' on' : ''}">★</span>`;
+const esc = (s: string) => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));
+
+const CSS = `
+#sbx .st{color:#3a424b;font-size:20px;margin-right:2px}#sbx .st.on{color:#ffc24a}
+#sbx .hero{display:flex;gap:10px;align-items:stretch;flex-wrap:wrap}
+#sbx .hero .big{flex:1.4;min-width:170px;background:#1b1712;border:1px solid #6b5326;border-radius:8px;padding:8px 12px}
+#sbx .hero .big b{display:block;font-size:34px;line-height:1.1;color:#ffc24a}
+#sbx .hero .sal{flex:1;min-width:150px;background:#161a1e;border:1px solid #3a424b;border-radius:8px;padding:8px 12px}
+#sbx .hero .sal b{display:block;font-size:26px;line-height:1.15;color:#ffd07a}
+#sbx .hero span{color:#9ba5af;font-size:11px;font-weight:500}
+#sbx .meter{height:6px;background:#2a3036;border-radius:3px;margin-top:6px;overflow:hidden}#sbx .meter i{display:block;height:100%;background:#ffd07a}
+#sbx .rows{display:flex;flex-direction:column;gap:4px}
+#sbx .row{display:flex;gap:8px;align-items:center;background:#161a1e;border-radius:6px;padding:5px 8px;font-size:12px}
+#sbx .row .nm{flex:1}#sbx .row .v{color:#c9cfd4;font-weight:500}#sbx .row .ok{color:#8fe388}#sbx .row .no{color:#ff8a70}
+#sbx .tip{color:#ffd9a0;font-size:12px;font-weight:500;background:#211a10;border-radius:6px;padding:6px 8px}
+#sbx ol{margin:0;padding-left:18px;color:#c9cfd4;font-weight:500;font-size:12.5px;display:flex;flex-direction:column;gap:3px}
+#sbx .tl{display:flex;flex-direction:column;gap:6px}
+#sbx .tl button{display:flex;align-items:center;gap:10px;text-align:left;width:100%;min-height:44px;padding:4px 10px}
+#sbx .tl .n{color:#ffc24a;width:18px}#sbx .tl .nm{flex:1;display:flex;flex-direction:column}#sbx .tl .nm small{color:#9ba5af;font-weight:500;font-size:11px}
+`;
+function host() {
+  ensureReportCss();
+  if (!document.getElementById('tut-css')) { const st = document.createElement('style'); st.id = 'tut-css'; st.textContent = CSS; document.head.appendChild(st); }
+  document.getElementById('sbx')?.remove();
+  const el = document.createElement('div'); el.id = 'sbx'; document.body.appendChild(el); return el;
+}
+const on = (el: HTMLElement, acts: Record<string, () => void>) => el.addEventListener('click', e => {
+  const a = (e.target as HTMLElement).closest('button')?.dataset.a; if (!a || !acts[a]) return; el.remove(); acts[a]();
+});
+
+// before the fight: what it teaches, the steps, and what earns each star
+export function showBrief(t: TutDef, onGo: () => void, onLeave: () => void) {
+  const el = host();
+  el.innerHTML = `<div class="card">
+    <div><div class="sub">Training ${t.n} of ${TUT_LIST.length}</div><h2>${esc(t.title)}</h2><div class="sub">${esc(t.teaches)}</div></div>
+    <ol>${t.steps.map(s => `<li>${esc(s)}</li>`).join('')}</ol>
+    <div class="rows">
+      <div class="row">${star(true)}<span class="nm">Complete</span><span class="v">finish the objective</span></div>
+      <div class="row">${star(true)}<span class="nm">${esc(t.lesson.name)}</span><span class="v">${esc(t.lesson.target)}</span></div>
+      <div class="row">${star(true)}<span class="nm">Damage ratio</span><span class="v">deal at least ${t.ratio.toFixed(1)}x the damage you take</span></div>
+    </div>
+    <div class="sub">Pick up salvage crates on the way: wrecks drop them, and a few more lie in risky spots.</div>
+    <div class="acts"><button data-a="leave">Back</button><button class="go" data-a="go">Start</button></div>
+  </div>`;
+  on(el, { go: onGo, leave: onLeave });
+}
+export function hideBrief() { document.getElementById('sbx')?.remove(); }
+
+// after the fight: damage ratio first, salvage second, then the lesson and the rest
+export function showTutReport(r: TutResult, t: TutDef, acts: { again: () => void; next: (() => void) | null; leave: () => void }) {
+  const el = host(), n = r.stars.filter(Boolean).length;
+  const tips: string[] = [];
+  if (!r.win) tips.push('Finish the objective to earn any stars.');
+  else {
+    if (!r.lesson.ok) tips.push(t.lesson.tip);
+    if (!r.stars[2]) tips.push(`Your ratio was ${fmtRatio(r)}; the target is ${t.ratio.toFixed(1)}x. Cover, arcs and flanking all raise it.`);
+  }
+  const ok = (b: boolean) => `<span class="${b ? 'ok' : 'no'}">${b ? '✓' : '✗'}</span>`;
+  el.innerHTML = `<div class="card">
+    <div><div class="sub">Training ${t.n}: ${esc(t.title)}</div><h2>${r.win ? 'Complete' : 'Failed'} in ${clock(r.time)} &nbsp;${r.stars.map(star).join('')}</h2></div>
+    <div class="hero">
+      <div class="big"><span>Damage ratio</span><b>${fmtRatio(r)}</b><span>${Math.round(r.dealt)} dealt / ${Math.round(r.taken)} taken · target ${t.ratio.toFixed(1)}x</span></div>
+      <div class="sal"><span>Salvage recovered</span><b>${r.salvage} / ${r.salvageMax}</b><div class="meter"><i style="width:${pct(r.salvage, r.salvageMax)}%"></i></div></div>
+    </div>
+    <div class="rows">
+      <div class="row">${ok(r.stars[0])}<span class="nm">Complete</span><span class="v">${r.win ? 'objective done' : 'squad lost'}</span></div>
+      <div class="row">${ok(r.stars[1])}<span class="nm">${esc(t.lesson.name)}: ${esc(t.lesson.target)}</span><span class="v">${esc(r.lesson.v)}</span></div>
+      <div class="row">${ok(r.stars[2])}<span class="nm">Damage ratio of ${t.ratio.toFixed(1)}x or better</span><span class="v">${fmtRatio(r)}</span></div>
+    </div>
+    ${tips.length ? `<div class="tip">${tips.map(esc).join('<br>')}</div>` : `<div class="sub">${n === 3 ? 'All three stars.' : ''}</div>`}
+    <div class="acts"><button data-a="leave">Back to hangar</button><button data-a="again">Run it again</button>${acts.next ? '<button class="go" data-a="next">Next vignette</button>' : ''}</div>
+  </div>`;
+  on(el, { again: acts.again, leave: acts.leave, ...(acts.next ? { next: acts.next } : {}) });
+  return true;
+}
+
+// the hangar's training list
+export function showTrainingList(onPick: (id: TutId) => void, onClose: () => void) {
+  const el = host(), stars = loadStars();
+  el.innerHTML = `<div class="card">
+    <div><h2>Training</h2><div class="sub">Short staged fights, one system each. Graded like a mission: damage ratio first, then salvage. Nothing here comes home.</div></div>
+    <div class="tl">${TUT_LIST.map(t => `<button data-a="${t.id}"><span class="n">${t.n}</span><span class="nm">${esc(t.title)}<small>${esc(t.teaches)}</small></span><span>${[0, 1, 2].map(i => star(i < (stars[t.id] ?? 0))).join('')}</span></button>`).join('')}</div>
+    <div class="acts"><button data-a="close">Close</button></div>
+  </div>`;
+  on(el, { close: onClose, ...Object.fromEntries(TUT_LIST.map(t => [t.id, () => onPick(t.id)])) });
+}
+export const nextTut = (id: TutId): TutId | null => { const i = TUT_LIST.findIndex(t => t.id === id); return TUT_LIST[i + 1]?.id ?? null; };
+export type { Unit };

@@ -10,6 +10,7 @@ import {
 } from './campaign';
 import { defaultBehavior, presetName, PRESETS } from './behavior';
 import { openBehavior, closeBehavior } from './behaviorPanel';
+import { showTrainingList } from './tutorials';
 
 interface Crew { x: number; y: number; a: number; b: number; v: number; c: number; weld: number }
 const MH = 92; // a mech sprite's drawn height at scale 1 (Bastion's, the tallest)
@@ -276,6 +277,10 @@ export class Hangar extends Phaser.Scene {
     else if (a === 'learn') { if (research(v)) this.flash(`${ITEMS[v].name} researched. Fit it in any ${TYPE_NAME[ITEMS[v].type].toLowerCase()} hardpoint that is big enough.`); }
     else if (a === 'patch') { for (const m of c.roster) if (wrecked(m)) for (const l of LOCS) m.armor[l] = Math.max(m.armor[l], Math.round(maxArmor(m)[l] * 0.3)); saveCampaign(); this.scene.restart(); return; }
     else if (a === 'reset') { if (this.confirmReset) { this.confirmReset = false; resetCampaign(); this.open = null; this.scene.restart(); return; } this.confirmReset = true; }
+    else if (a === 'training') {
+      showTrainingList(id => { missionStore.set(id); this.scene.start('world'); this.scene.launch('ui'); }, () => this.renderHud());
+      return;
+    }
     else if (a === 'deploy' || a === 'sandbox') { missionStore.set(a === 'sandbox' ? 'sandbox' : 'dustline'); this.scene.start('world'); this.scene.launch('ui'); return; }
     if (a === 'repair') this.scene.restart(); // re-tint repaired mechs
     else this.renderHud();
@@ -308,9 +313,9 @@ export class Hangar extends Phaser.Scene {
     let body: string;
     if (this.tall) {
       const tabs = c.roster.map((m, i) => `<button class="${i === this.page ? 'on' : ''}" data-a="page" data-v="${i}"><span class="dot ${this.state(m).cls}"></span>${m.chassis}</button>`).join('');
-      body = `<div class="bar">${res}<button class="icon" data-a="settings" aria-label="Settings">⚙</button></div>` + (this.open ? '' : `<div class="dock"><div class="tabs">${tabs}</div>${this.plate(this.page, '')}<div class="acts"><button data-a="research">Research</button><button data-a="sandbox">Sandbox</button>${go}</div></div>`);
+      body = `<div class="bar">${res}<button class="icon" data-a="settings" aria-label="Settings">⚙</button></div>` + (this.open ? '' : `<div class="dock"><div class="tabs">${tabs}</div>${this.plate(this.page, '')}<div class="acts"><button data-a="research">Research</button><button data-a="training">Training</button><button data-a="sandbox">Sandbox</button>${go}</div></div>`);
     } else {
-      body = `<div class="bar">${res}<span class="grow"></span><button class="icon" data-a="settings" aria-label="Settings">⚙</button><button data-a="research">Research</button><button data-a="sandbox">Sandbox</button>${go}</div>` + (this.open ? '' : c.roster.map((_, i) => this.plate(i, `style="left:${(this.bayX[i] / this.W) * 100}%"`)).join(''));
+      body = `<div class="bar">${res}<span class="grow"></span><button class="icon" data-a="settings" aria-label="Settings">⚙</button><button data-a="research">Research</button><button data-a="training">Training</button><button data-a="sandbox">Sandbox</button>${go}</div>` + (this.open ? '' : c.roster.map((_, i) => this.plate(i, `style="left:${(this.bayX[i] / this.W) * 100}%"`)).join(''));
     }
     const msg = this.msgT > 0 ? `<div class="msg">${this.msg}</div>` : '';
     this.hud.innerHTML = body + msg + (this.open ? `<div class="scrim" data-a="close"></div>${this.sheet()}` : '');

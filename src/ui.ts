@@ -1,8 +1,9 @@
 import { guard, lastErrors } from './guard';
 import Phaser from 'phaser';
-import { DPR, World, saveStore } from './world';
+import { DPR, World, saveStore, missionStore } from './world';
 import { WIN_PAY, LOSS_PAY } from './campaign';
 import { showReport, hideReport } from './sandboxReport';
+import { showTutReport, nextTut } from './tutorials';
 import { REAR } from './sim';
 import { toScreen } from './iso';
 import { ABILITY, PING, PING_COL, type Unit } from './sim';
@@ -79,7 +80,7 @@ export class UI extends Phaser.Scene {
   get world() { return this.scene.get('world') as World; }
 
   create() {
-    this.report = false; hideReport();
+    this.report = false; if (!this.world?.briefing) hideReport();
     this.cameras.main.setOrigin(0, 0).setZoom(DPR);
     this.g = this.add.graphics();
     const t = (k: string, size: number, color = '#e9ecef', align: 'left' | 'center' | 'right' = 'left') => {
@@ -105,6 +106,8 @@ export class UI extends Phaser.Scene {
     this.texts.hint.setText('Tap a card or mech to select, or All for the squad. Tap ground to move, an enemy to attack.\nDrag to draw a path. Hold a card to add or drop that mech, or slide across cards to pick several. Tap an objective to look at it.');
     if (this.world.mission === 'sandbox') this.texts.hint.setText(`Flank drill: draw the target's fire with one mech while another gets behind it.\nHits from inside the orange arc behind it do ${REAR}x damage. Tap a waypoint of a route to make it a patrol loop.`);
     this.hintT = 9; this.mode = 'move';
+    // training: the vignette's own hint, shown once its brief is dismissed
+    if (this.world.tut) { this.texts.hint.setText(this.world.tut.hint); this.hintT = this.world.briefing ? 0 : 14; }
     if (this.world.resumed) { this.hintT = 0; this.toast('Mission resumed where you left off'); }
     t('restart', 12).setOrigin(0.5); t('retreat', 12).setOrigin(0.5); t('fpsb', 12).setOrigin(0.5); t('errb', 12).setOrigin(0.5); t('dbg', 16).setOrigin(0.5);
     for (let i = 0; i < 3; i++) t(`abS${i}`, 10, '#b6bfc8').setOrigin(0.5);
@@ -184,7 +187,7 @@ export class UI extends Phaser.Scene {
       { id: 'allbtn', x: 0, y: 0, w: 0, h: 0, on: () => { this.world.selected = this.world.sim.player.filter(u => u.alive); }, show: () => !end() },
       // objective list rows: tap one to look at that site
       ...[0, 1, 2, 3].map(i => ({ id: `obrow${i}`, x: l, y: m + SAFE.t + 4 + i * 18, w: 240, h: 18, on: () => this.lookAt(i), show: () => !end() && this.objLines[i] !== undefined })),
-      { id: 'again', x: W / 2 - 110, y: H / 2 + 44, w: 220, h: 52, on: () => this.toHangar(), show: () => !!this.world.sim?.over && this.world.mission !== 'sandbox' },
+      { id: 'again', x: W / 2 - 110, y: H / 2 + 44, w: 220, h: 52, on: () => this.toHangar(), show: () => !!this.world.sim?.over && this.world.mission !== 'sandbox' && !this.world.tut },
       // command bar: tap an icon, then tap the map. Stop acts at once.
       ...CMDS.map(c => ({ id: c, x: 0, y: 0, w: 0, h: 0, on: () => this.cmd(c), show: () => !end() })),
       // ability buttons follow the commands: only the selected mechs' abilities (laid out each frame)
@@ -361,6 +364,7 @@ export class UI extends Phaser.Scene {
   }
   report = false;
   toHangar() { hideReport(); saveStore.clear(); this.world.scene.stop(); this.scene.stop(); this.scene.start('hangar'); }
+  showHint() { if (this.texts?.hint) this.hintT = 14; }
   restart() { hideReport(); saveStore.clear(); this.world.scene.restart(); this.scene.restart(); }
 
   update(t: number, dms: number) { guard('ui', () => this.frame(t, dms), m => this.toast(m)); }
@@ -390,7 +394,7 @@ export class UI extends Phaser.Scene {
       if (o.done) { g.lineStyle(2, 0x8fe388); g.lineBetween(ox + 12, y + 9, ox + 16, y + 12); g.lineBetween(ox + 16, y + 12, ox + 23, y + 2); }
     }
     const isSb = w.mission === 'sandbox', clock = (t: number) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
-    T.sal.setVisible(!end).setPosition(ox + 28, oy + 4 + rows.length * 18 + 2).setText(isSb ? `Dmg ${Math.round(sim.dealt)}  rear ${sim.dealt ? Math.round(sim.rearDealt / sim.dealt * 100) : 0}%  ${clock(sim.time)}` : `Salvage ${sim.salvage}`);
+    T.sal.setVisible(!end).setPosition(ox + 28, oy + 4 + rows.length * 18 + 2).setText(isSb ? `Dmg ${Math.round(sim.dealt)}  rear ${sim.dealt ? Math.round(sim.rearDealt / sim.dealt * 100) : 0}%  ${clock(sim.time)}` : w.tut ? `Salvage ${sim.salvage} / ${w.tst.salvageMax ?? 0}   Ratio ${sim.taken > 0 ? (sim.dealt / sim.taken).toFixed(1) + 'x' : sim.dealt > 0 ? 'clean' : '-'}` : `Salvage ${sim.salvage}`);
     g.fillStyle(isSb ? 0xffb050 : 0xffd07a); g.fillRect(ox + 12, oy + 4 + rows.length * 18 + 6, 8, 8);
     let topY = this.W < 600 ? oy + oh + 6 : 14 + SAFE.t;
     topY = this.timeline(panel, ox + objW + 10, oy + oh + 6) ?? topY;
@@ -657,9 +661,14 @@ export class UI extends Phaser.Scene {
     if (T.hint.visible) panel(this.W / 2 - T.hint.width / 2 - 14, T.hint.y - T.hint.height / 2 - 8, T.hint.width + 28, T.hint.height + 16, 0.8 * Math.min(1, this.hintT));
     // end screen
     // the sandbox shows its own score sheet (an HTML panel) instead
-    const sbEnd = !!fin && w.mission === 'sandbox';
+    const sbEnd = !!fin && (w.mission === 'sandbox' || !!w.tut);
     // (once the world has recorded the run, which can be a frame after the result)
-    if (sbEnd && !this.report && w.paid) this.report = showReport(() => this.restart(), () => this.toHangar());
+    if (sbEnd && !this.report && w.paid) {
+      if (w.tut && w.tres) {
+        const nx = nextTut(w.tut.id);
+        this.report = showTutReport(w.tres, w.tut, { again: () => this.restart(), leave: () => this.toHangar(), next: nx ? () => { missionStore.set(nx); this.restart(); } : null });
+      } else if (!w.tut) this.report = showReport(() => this.restart(), () => this.toHangar());
+    }
     T.end.setVisible(!!fin && !sbEnd).setText(fin === 'win' ? `Mission complete\n+${WIN_PAY} credits   +${sim.salvage} salvage` : `Squad destroyed\n+${LOSS_PAY} credits   +${sim.salvage} salvage`).setAlign('center');
     T.again.setVisible(!!fin && !sbEnd).setText('Return to hangar');
     if (fin && !sbEnd) {
