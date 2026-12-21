@@ -32,6 +32,21 @@ const { chromium } = require('playwright');
       `${row.b.length} items, y ${Math.round(Math.min(...row.b.map(q => q.y)))}-${Math.round(Math.max(...row.b.map(q => q.y)))}, right edge ${Math.round(Math.max(...row.b.map(q => q.x + q.w)))} of ${Math.round(row.W)}`);
     const tl = await p.evaluate(() => { const U = window.game.scene.getScene('ui'), W = window.game.scene.getScene('world'); return { show: U.btn('tl').show(), tl: U.tl, span: W.fcSpan, lanes: [0, 1, 2].filter(i => U.texts[`tlN${i}`].visible).length }; });
     rec(`${tag}: Timeline at the top in Plan with a lane per mech`, tl.show && tl.tl.y < 30 && tl.lanes === 3 && tl.span > 0, JSON.stringify({ y: tl.tl.y, w: Math.round(tl.tl.w), lanes: tl.lanes, span: +tl.span.toFixed(1) }));
+    // waypoints: give the first mech a route with two waypoints, then a queued walk after a jump-free stop
+    if (vw === 844) {
+      const wq = await p.evaluate(async () => {
+        const W = window.game.scene.getScene('world'), s = W.sim, u = s.player[0];
+        const saved = { path: u.path, dest: u.dest, wps: u.wps, order: u.order, queue: u.queue };
+        s.orderMove(u, u.x + 4, u.y); s.plan(u, { k: 'move', x: u.x + 4, y: u.y + 4 }); s.plan(u, { k: 'move', x: u.x, y: u.y + 4 });
+        await new Promise(r => setTimeout(r, 600));
+        const f = W.fc.find(f => f.u === u), ways = f ? f.marks.filter(m => m.k === 'way').map(m => +m.t.toFixed(1)) : [];
+        const shown = !!f;
+        Object.assign(u, saved);
+        return { shown, ways, wps: (u.wps ?? []).length, end: f ? +f.end.toFixed(1) : 0 };
+      });
+      rec(`${tag}: Waypoints show on the lane in order, before the end`, wq.ways.length === 2 && wq.ways[0] < wq.ways[1] && wq.ways[1] < wq.end, JSON.stringify(wq));
+      await p.waitForTimeout(500);
+    }
     // drag the playhead to 60% along the track
     const k = await p.evaluate(() => document.querySelector('canvas').getBoundingClientRect().width / window.game.scene.getScene('ui').W);
     const t = tl.tl, y = (t.y + t.h / 2) * k, x0 = (t.t0 + 4) * k, x1 = (t.t0 + (t.t1 - t.t0) * 0.6) * k;

@@ -220,7 +220,8 @@ export class UI extends Phaser.Scene {
     this.stackTop = Math.min(y, by);
   }
   // Plan timeline, the main thing at the top while planning: one lane per mech with orders, showing how long its plan
-  // runs, when it first comes in range of a known enemy (orange) and when it uses an ability (cyan). The amber playhead is
+  // runs, each waypoint it reaches (green), when it first comes in range of a known enemy (orange) and when it uses an
+  // ability (cyan). The amber playhead is
   // the ghost forecast's clock: it sweeps on its own, or drag it to look at any moment. Returns where the space below starts.
   timeline(panel: (x: number, y: number, w: number, h: number, a?: number) => void, xw: number, yn: number): number | undefined {
     const w = this.world, T = this.texts, g = this.g, q = this.btn('tl');
@@ -261,6 +262,12 @@ export class UI extends Phaser.Scene {
       for (const m of f.marks) {
         if (m.k === 'engage') { g.fillStyle(0xff7a4a, al); g.fillRect(tx(m.t) - 1.5, ly - 2, 3, 12); }
         else if (m.k === 'ability') { g.fillStyle(0x7fdcff, al); g.fillCircle(tx(m.t), ly + 4, 4); }
+        else if (m.k === 'way') {
+          // waypoint: a green diamond, the same green as the route's waypoint rings on the map
+          const wx = tx(m.t), wy = ly + 4;
+          g.fillStyle(0x0f1215, 1); g.fillTriangle(wx - 6, wy, wx, wy - 6, wx + 6, wy); g.fillTriangle(wx - 6, wy, wx, wy + 6, wx + 6, wy);
+          g.fillStyle(0x8fe388, al); g.fillTriangle(wx - 4.5, wy, wx, wy - 4.5, wx + 4.5, wy); g.fillTriangle(wx - 4.5, wy, wx, wy + 4.5, wx + 4.5, wy);
+        }
       }
     });
     const near = (a: number) => Math.abs(px - a) < 30;
