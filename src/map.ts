@@ -18,6 +18,12 @@ export interface GameMap {
   spawns: Spawn[];
   sites: Site[];
   reveal?: boolean;
+  // tutorials: salvage crates lying on the map from the start, no dropship at extraction, extraction opening after this many
+  // objectives (any of them, optional or not), and wrecks worth more for each limb still attached
+  crates?: { x: number; y: number; v: number }[];
+  noDrop?: boolean;
+  needDone?: number;
+  limbSalvage?: boolean;
 }
 // enemy placements: type, position, group (a group wakes together), optional patrol route
 export interface Spawn { type: 'turret' | 'tank' | 'Raider' | 'Warlord' | 'Jackal'; x: number; y: number; group: string; patrol?: { x: number; y: number }[]; tough?: number }

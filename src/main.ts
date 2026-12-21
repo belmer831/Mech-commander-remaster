@@ -4,6 +4,8 @@ import { World, RES, UIS, updateScale } from './world';
 import { UI, SAFE } from './ui';
 import { Hangar } from './hangar';
 import { makeMap, makeSandbox } from './map';
+import * as tut from './tutorials';
+import { Sim } from './sim';
 
 function readSafe() {
   const d = document.createElement('div');
@@ -39,6 +41,8 @@ async function start() {
   (window as unknown as { game: Phaser.Game }).game = game;
   (window as unknown as { __mk: typeof makeMap }).__mk = makeMap;
   (window as unknown as { __mkSandbox: typeof makeSandbox }).__mkSandbox = makeSandbox;
+  (window as unknown as { __tut: typeof tut; __Sim: typeof Sim }).__tut = tut;
+  (window as unknown as { __Sim: typeof Sim }).__Sim = Sim;
   (window as unknown as { __camp: typeof campaign; __saveCamp: typeof saveCampaign }).__camp = campaign;
   (window as unknown as { __saveCamp: typeof saveCampaign }).__saveCamp = saveCampaign;
   let last = '';

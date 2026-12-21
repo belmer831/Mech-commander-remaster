@@ -6,6 +6,7 @@ import { MISSIONS, type MissionId, type Building, type Prop } from './map';
 import { Sim, DT, Unit, ABILITY, REAR_ARC, PING, PING_COL } from './sim';
 import type { UI } from './ui';
 import { recordRun } from './sandboxReport';
+import { TUTS, isTut, tutSquad, setupTut, grade, recordTut, showBrief, hideBrief, type TutDef, type TutId, type TutState, type TutResult } from './tutorials';
 import { campaign, finishMission, maxArmor, type RosterMech } from './campaign';
 import { LOCS, type Loc } from './sim';
 import { forecast, posAt, type Forecast } from './forecast';
@@ -14,11 +15,14 @@ const SAVE_KEY = 'mech-proto-mission-v1';
 // which mission the squad is on (set by the hangar when it deploys; a resumed mission reads it back)
 const MISSION_KEY = 'mech-proto-mission-id';
 export const missionStore = {
-  get(): MissionId { try { const v = localStorage.getItem(MISSION_KEY); return v && v in MISSIONS ? v as MissionId : 'dustline'; } catch { return 'dustline'; } },
-  set(v: MissionId) { try { localStorage.setItem(MISSION_KEY, v); } catch { /* storage blocked */ } },
+  get(): Mid { try { const v = localStorage.getItem(MISSION_KEY); return v && (v in MISSIONS || isTut(v)) ? v as Mid : 'dustline'; } catch { return 'dustline'; } },
+  set(v: Mid) { try { localStorage.setItem(MISSION_KEY, v); } catch { /* storage blocked */ } },
 };
 // the sandbox fields the hangar's mechs and loadouts at full armor, and nothing that happens there comes home
-function squadFor(id: MissionId): RosterMech[] {
+// a mission, the sandbox, or a training vignette
+export type Mid = MissionId | TutId;
+function squadFor(id: Mid): RosterMech[] {
+  if (isTut(id)) return tutSquad(TUTS[id]);
   const r = campaign().roster;
   return id === 'sandbox' ? r.map(m => ({ ...m, armor: { ...maxArmor(m) } })) : r;
 }
@@ -61,7 +65,9 @@ const BLAST_MS = 620, TOPPLE_MS = 520, BURN_MS = 9000;
 // the kill that decides a mission plays in slow motion for this long (real ms), with the camera swung onto it
 const FINALE_SLOW = 0.35, FINALE_MS = 2300;
 export class World extends Phaser.Scene {
-  sim!: Sim; mission: MissionId = 'dustline'; rearT = new Map<number, number>(); limbAt = new Map<number, Partial<Record<Loc, number>>>(); views: View[] = []; blds: Bld[] = []; props: PropV[] = []; projViews = new Map<number, Phaser.GameObjects.Image>();
+  sim!: Sim; mission: Mid = 'dustline';
+  // training: the vignette, its tracker's scratch state, its grade once over, and whether its brief is still up (the battle waits)
+  tut: TutDef | null = null; tst: TutState = {}; tres: TutResult | null = null; briefing = false; rearT = new Map<number, number>(); limbAt = new Map<number, Partial<Record<Loc, number>>>(); views: View[] = []; blds: Bld[] = []; props: PropV[] = []; projViews = new Map<number, Phaser.GameObjects.Image>();
   crateViews = new Map<number, Phaser.GameObjects.Image>();
   smokeViews: { sm: Sim['smokes'][number]; imgs: Phaser.GameObjects.Image[]; gone: boolean }[] = [];
   ground!: Phaser.GameObjects.Graphics; fog!: Phaser.GameObjects.Graphics; fogRT!: Phaser.GameObjects.RenderTexture; fogV = -1; rocks: { img: Phaser.GameObjects.Image; x: number; y: number }[] = []; top!: Phaser.GameObjects.Graphics; fx!: Phaser.GameObjects.Graphics;
@@ -78,13 +84,20 @@ export class World extends Phaser.Scene {
   create() {
     makeArt(this);
     this.mission = missionStore.get();
-    const make = MISSIONS[this.mission];
+    this.tut = isTut(this.mission) ? TUTS[this.mission] : null; this.tst = {}; this.tres = null;
+    const make = this.tut ? this.tut.map : MISSIONS[this.mission as MissionId];
     let map = make();
     this.sim = new Sim(map, squadFor(this.mission)); this.paid = false;
-    // pick up an interrupted mission where it left off, paused
-    const saved = saveStore.get(); let resumed = false;
+    // pick up an interrupted mission where it left off, paused (training always starts fresh)
+    const saved = this.tut ? null : saveStore.get(); let resumed = false;
     if (saved) { try { resumed = this.sim.load(saved); } catch { resumed = false; } if (!resumed) { saveStore.clear(); this.sim = new Sim(make(), squadFor(this.mission)); } }
     const sim = this.sim; map = sim.map; this.saveT = 5;
+    if (this.tut) {
+      saveStore.clear(); setupTut(sim, this.tut, this.tst);
+      this.briefing = true;
+      showBrief(this.tut, () => { this.briefing = false; this.ui?.showHint(); }, () => this.ui?.toHangar());
+      this.events.once('shutdown', hideBrief);
+    } else this.briefing = false;
     this.views = []; this.projViews.clear(); this.smokeViews = []; this.crateViews.clear(); this.beams = []; this.markers = []; this.acc = 0;
     this.paused = resumed; this.speed = 1; this.resumed = resumed;
     this.fxNow = 0; this.slow = 1; this.slowT = 0; this.finale = false; this.tweens.timeScale = 1; this.time.timeScale = 1;
@@ -452,9 +465,9 @@ export class World extends Phaser.Scene {
     if (this.slowT > 0 && (this.slowT -= dt * 1000) <= 0) this.setSlow(1);
     // the outro has to play out, so a decided mission can't sit in Plan
     if (this.sim.result && this.paused) this.setPaused(false);
-    if (!this.paused) {
+    if (!this.paused && !this.briefing) {
       this.acc += dt * this.speed * BASE_SPEED * this.slow;
-      while (this.acc >= DT) { this.sim.step(); this.acc -= DT; this.handleEvents(); }
+      while (this.acc >= DT) { this.sim.step(); if (this.tut?.track && !this.sim.result) this.tut.track(this.sim, this.tst); this.acc -= DT; this.handleEvents(); }
       // autosave every few seconds of play; a finished mission clears it
       if ((this.saveT -= dt * this.speed * BASE_SPEED) <= 0 || this.sim.result) { this.saveT = 5; this.saveNow(); }
       this.settle();
@@ -467,13 +480,14 @@ export class World extends Phaser.Scene {
   settle(force?: 'retreat') {
     if (this.paid || (!this.sim.result && !force)) return; this.paid = true;
     if (this.mission === 'sandbox') { if (!force) recordRun(this.sim); return; }
+    if (this.tut) { if (!force) { this.tres = grade(this.sim, this.tut, this.tst); recordTut(this.tres); } return; }
     const armor: Record<Loc, number>[] = [];
     for (const u of this.sim.player) if (u.roster >= 0 && u.parts) armor[u.roster] = Object.fromEntries(LOCS.map(l => [l, u.alive ? u.parts![l].hp : 0])) as Record<Loc, number>;
     finishMission(force ?? this.sim.result!, this.sim.salvage, armor);
   }
   // slow motion for the whole scene: the battle clock, tweens and timers together
   setSlow(k: number) { this.slow = k; this.tweens.timeScale = k; this.time.timeScale = k; }
-  saveNow() { if (this.sim.result) saveStore.clear(); else saveStore.set(this.sim.save()); }
+  saveNow() { if (this.tut) return; if (this.sim.result) saveStore.clear(); else saveStore.set(this.sim.save()); }
   handleEvents() {
     const LOC_NAME: Record<Loc, string> = { la: 'left arm', ra: 'right arm', t: 'torso', ll: 'left leg', rl: 'right leg' };
     for (const ev of this.sim.events) {
@@ -910,7 +924,7 @@ export class World extends Phaser.Scene {
       for (let k = 0; k < 64; k += 2) { const a0 = k / 64 * Math.PI * 2, a1 = (k + 1) / 64 * Math.PI * 2; gg.lineBetween(c.x + Math.cos(a0) * R * 45.25, c.y + Math.sin(a0) * R * 22.63, c.x + Math.cos(a1) * R * 45.25, c.y + Math.sin(a1) * R * 22.63); }
     }
     // enemy mechs' rear arcs (hits from there do extra damage): an outline behind each one in view, shown in Plan and in the sandbox
-    if (this.paused || this.mission === 'sandbox') for (const e of this.sim.enemies) {
+    if (this.paused || this.mission === 'sandbox' || this.tut?.rearArcs) for (const e of this.sim.enemies) {
       if (!e.alive || e.kind !== 'mech' || !this.seen(e)) continue;
       const ex = e.px + (e.x - e.px) * a, ey = e.py + (e.y - e.py) * a, back = e.torso + Math.PI, half = Math.PI - REAR_ARC, R = 1.6;
       const pt = (ang: number, r: number) => toScreen(ex + Math.cos(ang) * r, ey + Math.sin(ang) * r);
