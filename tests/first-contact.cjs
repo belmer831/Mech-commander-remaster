@@ -69,7 +69,7 @@ const assert = require('node:assert/strict');
       const T = window.__tut, t = T.TUTS.tut0, out = {};
       const play = mess => {
         const s = new window.__Sim(t.map(), T.tutSquad(t)), st = {}; T.setupTut(s, t, st);
-        const [k, b] = s.player, v = { paused: true, selected: [k] }; let part = 0, c, calls = 0; const cx = { s, k, b, v, L: (x, y) => ({ x: x + 10, y: y + 14 }) };
+        const [k, b] = s.player, v = { paused: true, selected: [k] }; let part = 0, c, calls = 0; let own = 0, early = 0; const cx = { s, k, b, v, L: (x, y) => ({ x: x + 10, y: y + 14 }) };
         const go = (u, p) => s.orderMove(u, p.x, p.y);
         for (let i = 0; i < 20 * 240 && !s.over; i++) {
           c = t.coach(s, v, part); if (c.part !== part) { part = c.part; if (c.pause) v.paused = true; }
@@ -79,9 +79,9 @@ const assert = require('node:assert/strict');
             else if (c.btn === 'mode') v.paused = !v.paused;
             else if (c.btn) v.selected = [s.player[+c.btn.slice(4)]];
             else if (c.at) { const u = v.selected[0]; if ('hp' in c.at) s.orderAttack(u, c.at); else go(u, c.at); } }
-          if (!v.paused) { s.step(); t.track(s, st); s.events.length = 0; }
+          if (!v.paused) { s.step(); t.track(s, st); const e = s.enemies[0]; if (e.alive && Math.hypot(b.x - e.x, b.y - e.y) <= s.sight(b)) own++; if (part < 3) early += s.events.filter(q => q.e === 'fire' && q.u === b).length; s.events.length = 0; }
         }
-        const r = T.grade(s, t, st); return { win: r.win, stars: r.stars, t: Math.round(r.time), part, coach: c.text, tank: s.enemies[0].hp, k: [k.x, k.y], b: [b.x, b.y], sel: v.selected.length };
+        const r = T.grade(s, t, st); return { win: r.win, stars: r.stars, t: Math.round(r.time), own, early, part, coach: c.text, tank: s.enemies[0].hp, k: [k.x, k.y], b: [b.x, b.y], sel: v.selected.length };
       };
       out.script = play(() => false);
       out.wrongSpot = play((x, p, i, go) => { if (i === 1 || i === 41) { go(x.k, x.L(3, 18)); x.v.paused = false; return true; } });
@@ -92,6 +92,10 @@ const assert = require('node:assert/strict');
     });
     console.log(JSON.stringify(res));
     for (const [n, r] of Object.entries(res)) assert(r.win, `${n} still finishes`);
+    assert.deepEqual([res.script.own, res.script.early], [0, 0], 'the Bastion never sees the tank itself, and never fires before the Kestrel spots it');
+    // and without the Kestrel, the Bastion on its marker has nothing to shoot at
+    const alone = await page.evaluate(() => { const T = window.__tut, t = T.TUTS.tut0, s = new window.__Sim(t.map(), T.tutSquad(t)); T.setupTut(s, t, {}); const b = s.player[1]; s.orderMove(b, 23, 29); for (let i = 0; i < 600; i++) s.step(); return { sees: s.teamSees('player', s.enemies[0]), dealt: s.dealt }; });
+    assert.deepEqual(alone, { sees: false, dealt: 0 });
     assert.deepEqual(errors, []); console.log('PASS  off-script play still finishes');
   } finally { await browser.close(); }
 })().catch(e => { console.error('FAIL', e.message); process.exit(1); });
