@@ -1,6 +1,6 @@
 #combat {
   --bg:#10191e; --edge:#35484e; --muted:#abbdc1; --blue:#90d8f4; --gold:#f6c471; --mint:#a5dca3;
-  position:fixed; inset:0; z-index:2; pointer-events:none;
+  position:absolute; inset:0; z-index:2; pointer-events:none;
   font:600 calc(13px * var(--hud-size,1))/1.25 system-ui,sans-serif; color:#ecf3f3; font-variant-numeric:tabular-nums;
 }
 #combat * { box-sizing:border-box; -webkit-tap-highlight-color:transparent }
@@ -9,8 +9,8 @@
 #combat button:disabled { opacity:.55 }
 #combat button:active { filter:brightness(1.3) }
 #combat header,#combat footer,#combat .shade { position:absolute; left:0; right:0; pointer-events:auto; background:var(--bg) }
-#combat header { top:0; display:flex; gap:5px; align-items:center; padding:calc(5px + env(safe-area-inset-top)) 8px 5px; border-bottom:1px solid var(--edge); z-index:3 }
-#combat header button { width:39px; min-height:42px }
+#combat header { position:fixed; top:0; display:flex; gap:5px; align-items:center; padding:calc(3px + var(--safe-top)) 8px 3px; border-bottom:1px solid var(--edge); z-index:3 }
+#combat header button { width:42px; min-height:44px }
 #combat [data-cmd=goals] { display:flex; align-items:center; text-align:left; gap:8px; flex:1; min-width:0; border:none; background:none }
 #combat header b { white-space:nowrap; border:1px solid #665337; color:var(--gold); padding:7px 5px; background:#302b21; border-radius:4px; font-size:12px }
 #combat header span { flex:1; min-width:0 }
@@ -26,10 +26,10 @@
 #combat .skills small { line-height:9px; font-size:9px }
 #combat .skills .cool span { color:#b4c1c5; background:#202930 }
 #combat .skills .active span { background:#205047; color:#caffd2; box-shadow:0 0 0 2px white }
-#combat footer { bottom:0; padding:0 8px calc(7px + env(safe-area-inset-bottom)); border-top:1px solid var(--edge) }
-#combat .squadbar,#combat .preview { display:flex; align-items:center; gap:9px; font-size:11px; color:var(--muted) }
+#combat footer { bottom:0; padding:0 8px max(7px,var(--control-bottom)); border-top:1px solid var(--edge) }
+#combat .squadbar,#combat .preview { display:flex; align-items:center; gap:4px; font-size:11px; color:var(--muted) }
 #combat .squadbar b { font-size:10px; letter-spacing:.12em; margin-right:auto }
-#combat .squadbar button,#combat .preview button { border:0; background:none; color:var(--blue); min-height:32px; padding:0 6px; text-transform:uppercase; letter-spacing:.045em; font-size:10px }
+#combat .squadbar button,#combat .preview button { border:0; background:none; color:var(--blue); min-height:36px; padding:0 5px; text-transform:uppercase; letter-spacing:.045em; font-size:10px }
 #combat .squadbar .active { color:var(--mint) }
 #combat .squad,#combat .cmds { display:flex; gap:4px }
 #combat article { flex:1; min-width:0; background:#19262c; padding:5px; border-radius:5px; border:1px solid var(--edge); container-type:inline-size }
@@ -56,7 +56,10 @@
 #combat .dead .guns span { display:none }
 #combat .dead .guns:before { content:'OFFLINE'; letter-spacing:.12em; background:#242f35; border-color:#506168 }
 #combat .preview,#combat .track { display:none }
-#combat.plan .preview { display:flex; justify-content:space-between; color:var(--gold); padding-right:6px }
+#combat.plan .squadbar b { display:none }
+#combat.plan .preview { display:flex; flex:1; min-width:0; color:var(--gold); white-space:nowrap }
+#combat .preview span { overflow:hidden; text-overflow:ellipsis }
+#combat .preview button { flex:none }
 #combat.plan .preview button { color:inherit }
 #combat.plan .squad { flex-direction:column }
 #combat.plan article { display:grid; grid-template-columns:clamp(96px,28vw,146px) 1fr; gap:8px; padding:4px 6px }
@@ -67,11 +70,10 @@
 #combat .track .ability { background:var(--blue); border-radius:50% }
 #combat .track .engage { background:#ff845d; height:10px; width:3px; transform:none }
 #combat .track>i { height:auto; width:2px; top:-2px; bottom:-2px; background:var(--gold); left:var(--clock); transform:none }
-#combat .cmds { margin-top:6px }
-#combat.plan .cmds { margin-top:0 }
-#combat .cmds button { flex:1; height:clamp(35px,calc(39px * var(--hud-size,1)),46px); font-size:calc(12px * var(--hud-size,1)) }
+#combat .cmds { margin-top:6px; display:grid; grid-template-columns:1.55fr 1fr 1.12fr 2.3fr; gap:5px }
+#combat .cmds button { min-width:0; height:clamp(44px,calc(44px * var(--hud-size,1)),52px); font-size:clamp(11px,calc(3.15vw * var(--hud-size,1)),14px); white-space:nowrap }
 #combat [data-cmd=beh] { color:var(--blue) }
-#combat [data-cmd=mode] { width:100%; height:clamp(40px,calc(44px * var(--hud-size,1)),52px); margin-top:6px; background:var(--mint); font-weight:800; color:#112017; letter-spacing:.04em; white-space:pre }
+#combat [data-cmd=mode] { background:var(--mint); font-weight:800; color:#112017; letter-spacing:.02em }
 #combat.plan [data-cmd=mode] { background:var(--gold) }
 #combat .notice { position:absolute; left:10px; right:10px; top:calc(var(--header) + 52px); background:#0e161ceb; border:1px solid var(--edge); border-radius:5px; padding:8px; font-size:12px; text-align:center; white-space:pre-line }
 #combat .notice:empty { display:none }
@@ -84,8 +86,11 @@
 #combat section small { display:block; color:var(--blue) }
 #combat .heading { color:var(--gold); border:none }
 #combat .heading button { width:32px; border:0; padding:0; justify-content:center; font-size:22px }
-#combat .bottom section { padding-bottom:calc(12px + env(safe-area-inset-bottom)) }
+#combat .bottom section { padding-bottom:calc(12px + var(--control-bottom)) }
 @media(max-width:360px){
+  #combat .squadbar button { padding-inline:3px; font-size:9px }
+  #combat .cmds { gap:3px }
+  #combat .cmds button { font-size:10.5px }
   #combat .identity svg { width:17px }
   #combat .identity { gap:1px; font-size:9.5px }
   #combat article { padding:3px }
@@ -94,7 +99,7 @@
 }
 @media(max-height:680px){
   #combat.plan article { padding-block:2px }
-  #combat .cmds button,#combat [data-cmd=mode] { height:35px }
+  #combat .squadbar button { min-height:32px }
   #combat .notice { font-size:10px; padding:4px }
 }
 
@@ -104,3 +109,7 @@
   border-left-color:currentColor; margin-left:.65em; vertical-align:-.06em;
 }
 #combat .held[data-cmd=play]::before { margin:0 .4em 0 0 }
+
+/* Previously installed iOS shells can retain a translucent status bar.
+   Keep the objective text below its fading edge. */
+.overlay-status #combat header { padding-top:calc(var(--safe-top) + 24px) }

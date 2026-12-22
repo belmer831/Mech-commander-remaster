@@ -9,7 +9,7 @@ import { Sim } from './sim';
 
 function readSafe() {
   const d = document.createElement('div');
-  d.style.cssText = 'position:fixed;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);visibility:hidden';
+  d.style.cssText = 'position:fixed;padding:var(--safe-top) env(safe-area-inset-right) var(--safe-bottom) env(safe-area-inset-left);visibility:hidden';
   document.body.appendChild(d);
   const cs = getComputedStyle(d);
   // insets in layout px (the UI is drawn at UIS CSS px per layout px)
@@ -24,7 +24,24 @@ async function start() {
   // Measure the full-screen #game box rather than window.innerWidth/innerHeight: iOS (especially a
   // home-screen web app) reports stale inner sizes at launch and right after rotation.
   const host = document.getElementById('game')!;
+  const installed = matchMedia('(display-mode: standalone), (display-mode: fullscreen)');
   const size = () => {
+    // Older iOS installs with an overlay status bar sometimes subtract its height
+    // twice. Only recover that exact gap, never browser chrome or a split view.
+    const home = installed.matches || (navigator as Navigator & { standalone?: boolean }).standalone;
+    const top = SAFE.t * UIS;
+    const screenH = Math.max(screen.width, screen.height);
+    const missing = screenH - window.innerHeight;
+    const overlay = home && top > 0 && innerHeight > innerWidth &&
+      Math.abs(innerWidth - Math.min(screen.width, screen.height)) < 2;
+    const height = overlay && Math.abs(missing - top) < 2 ? screenH + 'px' : '';
+    if (document.body.style.height !== height) document.body.style.height = height;
+    document.body.classList.toggle('overlay-status', !!overlay);
+    // Never put a control below the tappable viewport, even if the backing
+    // surface can extend under the system UI. Don't add the home inset twice.
+    const visible = Math.max(window.innerHeight, window.visualViewport?.height ?? 0);
+    const gap = overlay ? Math.max(0, Math.min(top, document.body.clientHeight - visible)) : 0;
+    document.documentElement.style.setProperty('--edge-gap', gap ? (gap + 6) + 'px' : '0px');
     const r = host.getBoundingClientRect();
     const w = r.width || window.innerWidth, h = r.height || window.innerHeight;
     return { w: Math.round(w * RES), h: Math.round(h * RES) };
@@ -48,13 +65,10 @@ async function start() {
   (window as unknown as { __saveCamp: typeof saveCampaign }).__saveCamp = saveCampaign;
   let last = '';
   const fit = () => {
+    updateScale(); applySize(); readSafe();
     const n = size(); const key = n.w + 'x' + n.h;
-    if (key === last) {
-      // Interface settings can change while the viewport stays the same size.
-      updateScale(); applySize(); readSafe(); return;
-    }
+    if (key === last) return;
     last = key;
-    updateScale(); readSafe();
     game.scale.resize(n.w, n.h); game.scale.setZoom(1 / RES);
   };
   last = s.w + 'x' + s.h;
@@ -64,6 +78,7 @@ async function start() {
   window.addEventListener('orientationchange', refit);
   window.visualViewport?.addEventListener('resize', refit);
   window.addEventListener('pageshow', refit);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) refit(); });
   new ResizeObserver(refit).observe(host);
   refit();
 }

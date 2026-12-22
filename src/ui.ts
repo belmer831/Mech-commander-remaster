@@ -116,7 +116,7 @@ export class UI extends Phaser.Scene {
     for (let j = 0; j < 4; j++) { t(`sysQ${j}`, 10); t(`sysN${j}`, 12); t(`sysR${j}`, 11, '#b6bfc8'); t(`sysS${j}`, 11, '#b6bfc8', 'right').setOrigin(1, 0); }
     this.texts.hint.setText('Tap a card or mech to select, or All for the squad. Tap ground to move, an enemy to attack.\nDrag to draw a path. Hold a card to add or drop that mech, or slide across cards to pick several. Tap an objective to look at it.');
     if (this.world.mission === 'sandbox') this.texts.hint.setText(`Flank drill: draw the target's fire with one mech while another gets behind it.\nHits from inside the orange arc behind it do ${REAR}x damage. Tap a waypoint of a route to make it a patrol loop.`);
-    this.hintT = 9; this.mode = 'move';
+    this.hintT = this.scale.height > this.scale.width && this.world.mission === 'dustline' ? 0 : 9; this.mode = 'move';
     // training: the vignette's own hint, shown once its brief is dismissed
     if (this.world.tut) { this.texts.hint.setText(this.world.tut.hint); this.hintT = this.world.briefing ? 0 : 14; }
     if (this.world.resumed) { this.hintT = 0; this.toast('Mission resumed where you left off'); }
@@ -400,7 +400,7 @@ export class UI extends Phaser.Scene {
     const prompt = this.mode === 'ping' ? `${PING.name} (${sim.ping.left} left): ${PING.desc}\n${how}` : this.mode === 'ability' && AB ? `${AB.name}: ${AB.desc}\n${how}` : this.mode === 'fire' ? 'Force fire: tap a building or the ground' : this.mode === 'attackmove' ? 'Attack-move: tap where to go' : '';
     if (this.portrait) {
       this.portrait.frame(_t, dms / 1000, prompt);
-      this.battlefield(SAFE.t + 132, 0, 0, 0, 0, panel);
+      this.battlefield(this.portrait.mapTop, 0, 0, 0, 0, panel);
       this.finish();
       return;
     }

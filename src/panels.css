@@ -2,12 +2,12 @@
 body #hud.portrait {
   font:600 calc(13px * var(--hud-size,1))/1.32 system-ui,sans-serif;
 }
-body #hud.portrait .bar { inset:0 0 auto; padding:calc(7px + env(safe-area-inset-top)) 10px 7px; background:#111a1f; border-bottom:1px solid #35484e }
+body #hud.portrait .bar { position:fixed; inset:0 0 auto; padding:calc(7px + var(--safe-top)) 10px 7px; background:#111a1f; border-bottom:1px solid #35484e }
 body #hud.portrait .res { border:none; background:none; padding:0; gap:5px; height:40px }
 body #hud.portrait .res .ttl { color:#e6eef0; font-size:11px }
 body #hud.portrait .res small { font-size:10px }
 body #hud.portrait .res b { font-size:15px }
-body #hud.portrait .dock { padding:10px 10px calc(9px + env(safe-area-inset-bottom)); background:#111a1f; border-top:1px solid #3b505a; gap:7px }
+body #hud.portrait .dock { padding:10px 10px max(9px,var(--control-bottom)); background:#111a1f; border-top:1px solid #3b505a; gap:7px }
 #hud .baytitle { display:flex; justify-content:space-between; font-size:10px; letter-spacing:.12em; color:#afc1c6 }
 #hud .baytitle span { color:#a5dca3; text-transform:uppercase; letter-spacing:.06em }
 body #hud.portrait button { border-radius:5px; background:#1c2a30; border-color:#364a52; min-height:40px; padding-inline:6px }
@@ -19,7 +19,7 @@ body #hud.portrait .bay .row .fix { flex:0 0 auto; min-height:28px }
 body #hud.portrait .dock button.go,body #beh button.done,body #sbx button.go { background:#a5dca3; border-color:#a5dca3; color:#122118; font-weight:800 }
 body #hud.portrait .dock button.go { flex:none; height:44px; text-transform:uppercase; font-size:14px }
 body #hud.portrait .sheet,body #beh .box,body #sbx .card { touch-action:pan-y; overscroll-behavior:contain; background:#111b20 }
-body #hud.portrait .sheet { padding-bottom:calc(20px + env(safe-area-inset-bottom)) }
+body #hud.portrait .sheet { padding-bottom:calc(20px + var(--control-bottom)) }
 body #hud.portrait .hd { gap:6px; flex-wrap:wrap }
 body #hud.portrait .hd h2 { font-size:18px }
 body #hud.portrait .row { flex-wrap:wrap }
@@ -85,3 +85,4 @@ body #sbx .tot { grid-template-columns:1fr 1fr }
 
 
 body #beh .pnl.cus { background:none }
+body.overlay-status #hud.portrait .bar { padding-top:calc(var(--safe-top) + 24px) }

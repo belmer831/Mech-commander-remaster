@@ -483,7 +483,7 @@ export class World extends Phaser.Scene {
   private trayOffset = 0;
   frameTray() {
     // Only shift the initial frame on short screens. Plan/Execute should keep the map still.
-    if (this.trayOffset || window.innerHeight >= 700) return;
+    if (this.trayOffset || this.ui.H * UIS >= 700) return;
     this.trayOffset = this.focusY(0);
     this.cameras.main.scrollY += this.trayOffset;
   }
@@ -491,7 +491,7 @@ export class World extends Phaser.Scene {
   focusY(y: number) {
     const cam = this.cameras.main;
     if (cam.width >= cam.height) return y;
-    return y + Math.max(0, cam.height / DPR - this.ui.stackTop - 105 / UIS) / (2 * this.zoom);
+    return y + Math.max(0, cam.height / DPR - this.ui.stackTop - (this.ui.portrait?.mapTop ?? 0)) / (2 * this.zoom);
   }
   centerOnSel() { const u = this.live()[0]; if (!u) return; const s = toScreen(u.x, u.y); this.cameras.main.pan(s.x, this.focusY(s.y), 250, 'Sine.easeOut'); }
 

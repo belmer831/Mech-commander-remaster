@@ -13,7 +13,7 @@ const CSS = `
 #beh{position:fixed;left:0;top:0;transform-origin:0 0;font:600 14px/1.35 "Chakra Petch",system-ui,sans-serif;color:#eef1f4;z-index:4;touch-action:manipulation}
 #beh *{box-sizing:border-box}
 #beh .scrim{position:absolute;inset:0;background:rgba(5,7,9,.55)}
-#beh .box{position:absolute;left:50%;top:calc(8px + env(safe-area-inset-top));max-height:calc(100% - 16px - env(safe-area-inset-top) - env(safe-area-inset-bottom));transform:translateX(-50%);width:min(700px,calc(100% - 24px - env(safe-area-inset-left) - env(safe-area-inset-right)));background:#11151a;border:1px solid #3a424b;border-radius:14px;overflow-y:auto;padding:10px 16px 14px}
+#beh .box{position:absolute;left:50%;top:calc(8px + env(safe-area-inset-top));max-height:calc(100% - 16px - env(safe-area-inset-top) - var(--control-bottom));transform:translateX(-50%);width:min(700px,calc(100% - 24px - env(safe-area-inset-left) - env(safe-area-inset-right)));background:#11151a;border:1px solid #3a424b;border-radius:14px;overflow-y:auto;padding:10px 16px 14px}
 #beh button{font:inherit;color:#eef1f4;background:#1c2127;border:1px solid #3e4852;border-radius:9px;min-height:36px;padding:0 10px;cursor:pointer}
 #beh button.on{border-color:#7fdcff;color:#7fdcff;background:#13232c}
 #beh .hd{display:flex;align-items:center;gap:8px;margin-bottom:4px}
@@ -66,13 +66,15 @@ export function openBehavior(o: Opts) {
   const el = root = document.createElement('div'); el.id = 'beh';
   // Avoid shrinking the touch controls in portrait.
   const layout = () => {
-    const scale = window.innerHeight > window.innerWidth ? 1 : UIS;
-    Object.assign(el.style, { width: `${window.innerWidth / scale}px`, height: `${window.innerHeight / scale}px`, transform: `scale(${scale})` });
-    el.classList.toggle('narrow', window.innerWidth / scale < 560);
+    const { clientWidth: width, clientHeight: height } = document.body;
+    const scale = height > width ? 1 : UIS;
+    Object.assign(el.style, { width: `${width / scale}px`, height: `${height / scale}px`, transform: `scale(${scale})` });
+    el.classList.toggle('narrow', width / scale < 560);
   };
   layout();
-  window.addEventListener('resize', layout);
-  cleanup = () => window.removeEventListener('resize', layout);
+  const observer = new ResizeObserver(layout);
+  observer.observe(document.body);
+  cleanup = () => observer.disconnect();
   const lead = o.mechs[0];
   lead.beh = normBeh(lead.beh);
   const close = () => { closeBehavior(); o.onClose(); };

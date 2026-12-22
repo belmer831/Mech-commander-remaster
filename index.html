@@ -8,9 +8,8 @@
 <link rel="stylesheet" href="/src/portrait.css">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Mech Cmdr">
-<meta name="theme-color" content="#1a1d1a">
+<meta name="theme-color" content="#10191e">
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="apple-touch-icon" href="./apple-touch-icon.png">
 <link rel="icon" type="image/png" href="./icon-192.png">
@@ -18,8 +17,17 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@600;700&display=swap" rel="stylesheet">
 <style>
-html,body{margin:0;height:100%;overscroll-behavior:none;background:#1a1d1a;overflow:hidden;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
-#game{position:fixed;top:0;left:0;width:100vw;height:100vh;height:100dvh;overflow:hidden}
+html,body{margin:0;height:100%;overscroll-behavior:none;background:#10191e;overflow:hidden;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+/* One containing block for Phaser and the DOM panels. Fixed bottom edges can
+   stop one status-bar height early in a Home Screen web app. */
+:root{--safe-top:env(safe-area-inset-top,0px);--safe-bottom:env(safe-area-inset-bottom,0px);--control-bottom:max(var(--safe-bottom),var(--edge-gap,0px))}
+body{position:fixed;inset:0 0 auto;height:100vh;height:100dvh}
+@media(display-mode:standalone),(display-mode:fullscreen){body{height:100lvh}}
+#game,body #combat,body #sbx{position:absolute;inset:0;overflow:hidden}
+#game{background:#1a1d1a}
+body #hud,body #beh{position:absolute}
+body #sbx{padding-bottom:max(8px,var(--control-bottom))}
+
 canvas{display:block}
 </style>
 </head>

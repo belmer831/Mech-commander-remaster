@@ -49,11 +49,12 @@ export class Portrait {
       ${button('slow','Game speed','1×')}${button('menu','More commands','•••')}
     </header><div class="skills"></div><div class="readout"></div>
     <footer>
-      <div class="squadbar"><b>SQUAD</b>${button('sys','Systems')}${button('allbtn','Select all')}</div>
+      <div class="squadbar"><b>SQUAD</b>
+        <div class="preview">${button('play','Play or hold forecast')}<span></span></div>
+        ${button('sys','Systems')}${button('allbtn','Select all')}</div>
       <div class="squad"></div>
-      <div class="preview">${button('play','Play or hold forecast')}<span></span></div>
-      <div class="cmds">${button('beh','AI behavior','AI Behavior')}${button('stop','Stop')}${button('pause','Wait')}</div>
-      ${button('mode','Toggle Plan and Execute')}
+      <div class="cmds">${button('beh','AI behavior','AI Behavior')}${button('stop','Stop')}${button('pause','Wait')}
+        ${button('mode','Toggle Plan and Execute')}</div>
     </footer><div class="notice"></div><div class="shade" hidden><section><div class="heading"><strong></strong>${button('close','Close','×')}</div><main></main></section></div>`;
     document.body.appendChild(root);
     this.observer = new ResizeObserver(() => this.measure());
@@ -77,9 +78,12 @@ export class Portrait {
   covers(x: number, y: number) {
     return !!document.elementFromPoint(x * UIS, y * UIS)?.closest('#combat');
   }
+  mapTop = 0;
   private measure() {
     this.ui.stackTop = this.find('footer').getBoundingClientRect().top / UIS;
-    this.root.style.setProperty('--header', this.find('header').getBoundingClientRect().bottom + 'px');
+    const header = this.find('header').getBoundingClientRect().bottom;
+    this.mapTop = (header + 47) / UIS;
+    this.root.style.setProperty('--header', header + 'px');
   }
   private open(panel: string) {
     this.panel = panel;
@@ -314,7 +318,7 @@ export class Portrait {
     if (w.paused) {
       const span = w.fcSpan, time = Math.min(w.fcClock,span);
       this.find('.squad').style.setProperty('--clock',pct(time/(span||1)));
-      this.control('play').toggleAttribute('disabled',!span);
+      this.control('play').hidden = !span;
       this.control('play').classList.toggle('held',w.fcHold);
       setText(this.control('play'),w.fcHold?'Preview':'Ⅱ Preview');
       setText(this.find('.preview span'),span ? `${time.toFixed(1)} / ${span.toFixed(1)} s` : 'Tap the map to plan a route');

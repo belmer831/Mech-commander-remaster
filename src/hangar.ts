@@ -71,7 +71,7 @@ export class Hangar extends Phaser.Scene {
   build() {
     const W = this.W, H = this.H, tall = this.tall;
     // screen space the HTML takes: top bar, and the plates (plus tabs and Deploy in portrait) at the bottom
-    const barH = tall ? 64 : 44, dockH = tall ? Math.min(H * .59, (window.innerHeight <= 675 ? 280 : 345) / UIS) : 112;
+    const barH = tall ? 64 : 44, dockH = tall ? Math.min(H * .59, (H * UIS <= 675 ? 280 : 345) / UIS) : 112;
     this.bayW = tall ? W : W / 3;
     const worldW = this.bayW * 3;
     this.bayX = [0, 1, 2].map(i => this.bayW * (i + 0.5));
@@ -197,7 +197,7 @@ export class Hangar extends Phaser.Scene {
 #hud .grow{flex:1}
 #hud .seg{display:flex;gap:6px}#hud .seg button{flex:1;max-width:160px}#hud .seg button.on{border-color:#7fdcff;color:#7fdcff}
 #hud button.icon{width:40px;padding:0;font-size:18px}
-#hud .bay{position:absolute;bottom:calc(8px + env(safe-area-inset-bottom));width:calc(33.3% - 14px);max-width:270px;transform:translateX(-50%);background:rgba(13,16,19,.92);border:1px solid #333b44;border-radius:12px;padding:9px 12px 10px;display:flex;flex-direction:column;gap:7px;cursor:pointer}
+#hud .bay{position:absolute;bottom:calc(8px + var(--control-bottom));width:calc(33.3% - 14px);max-width:270px;transform:translateX(-50%);background:rgba(13,16,19,.92);border:1px solid #333b44;border-radius:12px;padding:9px 12px 10px;display:flex;flex-direction:column;gap:7px;cursor:pointer}
 #hud .bay:hover{border-color:#5a6570}
 #hud .bay .t{display:flex;align-items:baseline;gap:8px}
 #hud .bay .t b{font-size:17px}
@@ -209,7 +209,7 @@ export class Hangar extends Phaser.Scene {
 #hud .tag{display:inline-block;padding:1px 6px;border-radius:4px;font-size:12px;color:#0b0d0f;font-weight:700}
 #hud .tB{background:#ffd07a}#hud .tE{background:#7fdcff}#hud .tM{background:#ff7ab8}
 #hud .open{margin-left:auto;color:#b6bfc8;font-size:13px;white-space:nowrap}
-#hud .dock{position:absolute;left:0;right:0;bottom:0;padding:0 calc(12px + env(safe-area-inset-right)) calc(10px + env(safe-area-inset-bottom)) calc(12px + env(safe-area-inset-left));display:flex;flex-direction:column;gap:8px}
+#hud .dock{position:absolute;left:0;right:0;bottom:0;padding:0 calc(12px + env(safe-area-inset-right)) calc(10px + var(--control-bottom)) calc(12px + env(safe-area-inset-left));display:flex;flex-direction:column;gap:8px}
 #hud .dock .bay{position:static;transform:none;width:auto;max-width:none}
 #hud .tabs{display:flex;gap:6px}
 #hud .tabs button{flex:1;min-height:36px;font-size:13px;background:rgba(13,16,19,.85);border-color:#333b44;display:flex;align-items:center;justify-content:center;gap:6px}
@@ -217,7 +217,7 @@ export class Hangar extends Phaser.Scene {
 #hud .dot{width:7px;height:7px;border-radius:50%;background:#8fe388}#hud .dot.warn{background:#ffc24a}#hud .dot.bad{background:#ff5a36}
 #hud .dock .acts{display:flex;gap:8px}#hud .dock .acts .go{flex:1;min-height:48px}
 #hud .scrim{position:absolute;inset:0;background:rgba(4,6,8,.62)}
-#hud .sheet{position:absolute;left:50%;top:calc(8px + env(safe-area-inset-top));bottom:calc(8px + env(safe-area-inset-bottom));transform:translateX(-50%);width:min(820px,calc(100% - 24px));background:#11151a;border:1px solid #3a424b;border-radius:14px;overflow-y:auto;padding:0 18px 18px}
+#hud .sheet{position:absolute;left:50%;top:calc(8px + env(safe-area-inset-top));bottom:calc(8px + var(--control-bottom));transform:translateX(-50%);width:min(820px,calc(100% - 24px));background:#11151a;border:1px solid #3a424b;border-radius:14px;overflow-y:auto;padding:0 18px 18px}
 #hud .hd{position:sticky;top:0;z-index:1;background:#11151a;display:flex;align-items:center;gap:12px;padding:12px 0 10px;border-bottom:1px solid #262d34;margin-bottom:6px}
 #hud .hd h2{margin:0;font-size:22px;line-height:1.1}
 #hud .cols{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:22px}
@@ -245,7 +245,7 @@ export class Hangar extends Phaser.Scene {
     this.hud = document.createElement('div'); this.hud.id = 'hud';
     // Portrait sheets use CSS pixels for touch targets.
     const scale = this.tall ? 1 : UIS;
-    Object.assign(this.hud.style, { width: `${window.innerWidth / scale}px`, height: `${window.innerHeight / scale}px`, transform: `scale(${scale})` });
+    Object.assign(this.hud.style, { width: `${this.W * UIS / scale}px`, height: `${this.H * UIS / scale}px`, transform: scale === 1 ? "none" : `scale(${scale})` });
     this.hud.classList.toggle('portrait', this.tall); this.hud.classList.toggle('narrow', this.tall || this.W < 640); this.hud.classList.toggle('short', this.H < 420);
     document.body.appendChild(this.hud);
     this.hud.addEventListener('click', e => this.onClick(e));
