@@ -95,6 +95,7 @@ export function openBehavior(o: Opts) {
     const fl = (k: string) => flash.has(k) ? ' flash' : '';
     const rng = RANGES.map(r => `<button class="${b.range === r.id ? 'on' : ''}" data-a="rng" data-v="${r.id}">${r.name}</button>`).join('');
     const cov = [['0', 'Off'], ['1', 'Seek cover']].map(([v, n]) => `<button class="${+b.cover === +v ? 'on' : ''}" data-a="cov" data-v="${v}">${n}</button>`).join('');
+    const stick = [['0', 'No'], ['1', 'Yes']].map(([v, n]) => `<button class="${+!!b.stick === +v ? 'on' : ''}" data-a="stick" data-v="${v}">${n}</button>`).join('');
     const kite = [['0', 'Off'], ['1', 'Back off']].map(([v, n]) => `<button class="${+!!b.kite === +v ? 'on' : ''}" data-a="kite" data-v="${v}">${n}</button>`).join('');
     const hold = b.range === 'hold' ? ' off' : '';
     const fb = FALLBACKS.map(f => `<button class="${b.fallback === f.v ? 'on' : ''}" data-a="fb" data-v="${f.v}">${f.name}</button>`).join('');
@@ -105,9 +106,11 @@ export function openBehavior(o: Opts) {
       <div class="row${fl('range')}"><span class="lab">Engage at</span><div class="seg">${rng}</div>
         ${diagram(m)}</div>
       <div class="row${fl('cover')}"><span class="lab">Cover</span><div class="seg">${cov}</div></div>
+      <div class="row${fl('stick')}${hold}"><span class="lab">Stick to cover</span><div class="seg">${stick}</div>
+        <span class="desc">${b.stick ? 'Stays in cover you send it to and shoots what it can reach. Hit from an open side, it fights that attacker as if in the open, then returns.' : 'Leaves cover to pursue enemies.'}</span></div>
       <div class="row${fl('kite')}${hold}"><span class="lab">Keep distance</span><div class="seg">${kite}</div></div>
       <div class="row${fl('fallback')}${hold}"><span class="lab">Fall back</span><div class="seg">${fb}</div></div>
-      ${b.range === 'hold' ? '<div class="note">Hold never moves on its own, so Keep distance and Fall back are off. Your orders still move it.</div>' : ''}
+      ${b.range === 'hold' ? '<div class="note">Hold never moves on its own, so Stick to cover, Keep distance and Fall back don\'t apply. Your orders still move it.</div>' : ''}
       </div>
     </div>`;
   };
@@ -131,11 +134,12 @@ export function openBehavior(o: Opts) {
     if (a === 'pre') {
       // light up the settings the preset just changed, so it is clear it set them
       const nb = { ...PRESETS.find(p => p.name === v)!.b };
-      flash = new Set((['range', 'cover', 'kite', 'fallback'] as const).filter(k => !!b[k] !== !!nb[k] || b[k] !== nb[k]));
+      flash = new Set((['range', 'cover', 'stick', 'kite', 'fallback'] as const).filter(k => !!b[k] !== !!nb[k] || b[k] !== nb[k]));
       base = v; lead.beh = nb; o.onChange({ ...nb }); render(); flash = new Set(); return;
     }
     if (a === 'rng') b.range = v as Behavior['range'];
     else if (a === 'cov') b.cover = v === '1';
+    else if (a === 'stick') b.stick = v === '1';
     else if (a === 'kite') b.kite = v === '1';
     else if (a === 'fb') b.fallback = +v;
     set(b);
