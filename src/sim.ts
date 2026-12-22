@@ -72,7 +72,8 @@ export interface Unit {
   // watch: the bearing it keeps its guns on while walking // kt: when it last planned a back-off
   // facing point: where the torso keeps turning. Set when the unit engages an enemy (fires at it or is ordered to attack it), follows
   // that enemy while it is in sight, freezes where it was last seen, and is let go once the unit is FACE_RELEASE tiles from it.
-  fp?: { x: number; y: number } | null; fpId?: number;
+  // It is also let go once the unit's side knows that enemy is dead (gone: the other side saw it go down, or its wreck).
+  fp?: { x: number; y: number } | null; fpId?: number; gone?: boolean;
   // the enemy that last hit it, and when (the cover shield shows cover against that attacker first)
   hitBy?: number; hitT?: number;
   target: Unit | null; aim: Unit | null; fire: { x: number; y: number; b: Building | null } | null; repath: number; moving: boolean; stride: number;
@@ -250,6 +251,16 @@ export class Sim {
     const pts = this.routePts(u); if (!pts.length || i < 0 || i >= pts.length) return null;
     const loop = i < pts.length - 1 ? pts.slice(i) : [u.rs ?? { x: u.x, y: u.y }, ...pts];
     u.loop = loop.map(p => ({ x: p.x, y: p.y })); u.queue = []; u.held = false;
+    return u.loop;
+  }
+  // patrol through where the mech stands now: its whole route, then back here. A mech already on patrol gets this spot added
+  // to its loop, at the point of the lap it has reached. Returns the loop, or null if there is no route.
+  loopHere(u: Unit) {
+    const pts = this.routePts(u); if (!pts.length) return null;
+    const old = u.loop ?? [], near = (a: { x: number; y: number }, b: { x: number; y: number }) => this.dist(a, b) < 0.5;
+    if (old.some(p => near(p, u))) return old;
+    const done = old.filter(p => !pts.some(q => near(p, q)));
+    u.loop = [...done, { x: u.x, y: u.y }, ...pts].map(p => ({ x: p.x, y: p.y })); u.queue = []; u.held = false;
     return u.loop;
   }
   // one lap: from where it stands through every loop point (each one but the last becomes a waypoint)
@@ -503,11 +514,15 @@ export class Sim {
   // the unit engages an enemy: its facing point jumps to it and follows it while it is in sight
   engage(u: Unit, e: Unit) { u.fpId = e.id; u.fp = { x: e.x, y: e.y }; }
   // keep the facing point on the engaged enemy while it is in sight; otherwise it stays where that enemy was last seen,
-  // until the unit is FACE_RELEASE tiles away from it. Returns the engaged enemy if it is alive.
+  // until the unit is FACE_RELEASE tiles away from it or its side knows the enemy is destroyed. Returns the engaged enemy if it is alive.
   updateFacing(u: Unit) {
     if (!u.fpId && !u.fp) return null;
     const e = u.fpId ? this.units.find(o => o.id === u.fpId) : undefined;
-    if (e && !e.alive) u.fpId = 0;
+    if (e && !e.alive) {
+      // killed out of sight: the side finds out when it next has eyes on the wreck
+      if (!e.gone && this.units.some(o => o.alive && o.team === u.team && this.dist(o, e) <= this.sight(o) && this.los(o.x, o.y, e.x, e.y, this.eye(o)))) e.gone = true;
+      if (e.gone) { u.fp = null; u.fpId = 0; return null; }
+    }
     const live = e && e.alive ? e : null;
     if (live && u.fp && this.teamSees(u.team, live)) { u.fp.x = live.x; u.fp.y = live.y; return live; }
     if (u.fp && this.dist(u, u.fp) > FACE_RELEASE) { u.fp = null; u.fpId = 0; return null; }
@@ -1097,6 +1112,7 @@ export class Sim {
     if (u.hp <= 0) this.kill(u);
   }
   kill(u: Unit) {
+    u.gone = this.teamSees(u.team === 'player' ? 'enemy' : 'player', u);
     u.hp = 0; u.alive = false; u.path = []; u.moving = false; u.jump = null; this.events.push({ e: 'death', u });
     // enemy wrecks leave salvage to pick up
     if (u.team === 'enemy') this.crates.push({ id: this.nid++, x: u.x, y: u.y, v: this.wreckValue(u) });
