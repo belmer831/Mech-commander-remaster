@@ -346,7 +346,15 @@ export class Sim {
     const brg = Math.atan2(t.y - u.y, t.x - u.x);
     if (Math.abs(angDiff(u.face, brg)) > w.arc + 0.02) return 'arc';
     if (Math.abs(angDiff(u.torso, brg)) > 0.18) return 'aim';
-    return 'ok';
+    return this.heatTurn(u, w, t, brg) ? 'ok' : 'heat';
+  }
+  // At the heat limit guns take turns: a small gun holds while a bigger one that could otherwise fire is further behind its
+  // normal rate of fire and waiting for room. Without this the cheap guns use up all the cooling and the big ones never fire.
+  heatTurn(u: Unit, w: Weapon, t: Unit | NonNullable<Unit['fire']>, brg: number) {
+    if (!u.parts) return true;
+    const late = (g: Weapon) => -g.t / g.cd, off = Math.abs(angDiff(u.face, brg));
+    return !u.weapons.some(o => o !== w && o.t <= 0 && late(o) > late(w) && u.heat + w.heat + o.heat > 100
+      && off <= o.arc + 0.02 && this.weaponStatus(u, o, t) === 'ok');
   }
   canUse(u: Unit) { return !!u.ability && u.alive && u.abT <= 0 && !u.jump && u.shutdown <= 0; }
   // where a targeted ability would actually land for an aim point (shared by the preview and the real thing)
