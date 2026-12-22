@@ -297,6 +297,7 @@ export class World extends Phaser.Scene {
     return best;
   }
   tap(sx: number, sy: number) {
+    if (this.patrolSelf(sx, sy)) return;
     const u = this.unitAt(sx, sy);
     if (u && u.team === 'player' && u.alive) { this.selected = [u]; return; }
     const sel = this.live(); if (!sel.length) return;
@@ -326,10 +327,18 @@ export class World extends Phaser.Scene {
     let n = 0;
     for (const m of sel) if (this.sim.routePts(m).length === hn && this.sim.loopFrom(m, hit)) { n++; if (this.paused) this.planned.add(m); }
     if (!n) return false;
-    const L = sel.find(m => m.loop)!.loop!;
+    this.patrolSet(sel.find(m => m.loop)!.loop!);
+    return true;
+  }
+  // in Plan, tapping the one selected mech again makes where it stands a patrol point of its route
+  patrolSelf(sx: number, sy: number) {
+    const sel = this.live(), m = sel[0];
+    if (!this.paused || this.ui.mode !== 'move' || sel.length !== 1 || this.unitAt(sx, sy) !== m || !this.sim.loopHere(m)) return false;
+    this.planned.add(m); this.patrolSet(m.loop!); return true;
+  }
+  patrolSet(L: { x: number; y: number }[]) {
     for (const p of L) this.mark(p.x, p.y, 0x8fe388);
     this.ui.toast(`Patrol: ${L.length === 2 ? 'back and forth between 2 points' : `looping ${L.length} points`}`);
-    return true;
   }
   command(kind: 'attackmove' | 'stop' | 'move' | 'fire', w: { x: number; y: number }) {
     const sel = this.live(); if (!sel.length) return;

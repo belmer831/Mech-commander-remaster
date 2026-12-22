@@ -163,25 +163,31 @@ const { chromium } = require('playwright');
       const end = ang(u.face, Math.atan2(e.y - u.y, e.x - u.x));
       rec('Falling back keeps facing the threat', mvT > 20 && inArc / mvT > 0.95 && end <= u.arc && s.dist(u, e) > e.maxRange + 1, `turret inside its firing arc ${Math.round(inArc / mvT * 100)}% of the retreat, ended facing ${Math.round(end * 57.3)} degrees off it (arc is ${Math.round(u.arc * 57.3)} either side)`); }
     // FACING POINT: the torso keeps to one point set by engaging an enemy, follows it in sight, freezes where it was last seen,
-    // moves only on a new engagement, and lets go 10 tiles out
+    // moves only on a new engagement, and lets go 10 tiles out or once the squad knows that enemy is dead
     const off = (u, pt) => ang(u.torso, Math.atan2(pt.y - u.y, pt.x - u.x));
     // never engaged: a remembered enemy out of reach does not turn the torso; it walks facing forward
     { const { s, u, e } = setup(B({ range: 'hold' }), 11.5); u.beh = null; s.updateVision(); const L = { dx: Math.cos(u.face), dy: Math.sin(u.face) };
       s.orderMove(u, u.x - L.dx * 6, u.y - L.dy * 6); let worst = 0; run(s, 8, t => { if (t > 40 && u.moving) worst = Math.max(worst, ang(u.torso, u.face)); });
       rec('Never engaged: faces forward', !u.fp && worst < 0.1, `facing point ${u.fp ? 'set' : 'none'}, torso up to ${Math.round(worst * 57.3)} degrees off its legs while walking away from an unengaged enemy`); }
-    // follows a moving enemy it fired at while it is in sight, then freezes where it died
+    // follows a moving enemy it fired at while it is in sight, then lets go when the squad sees it die
     { const { s, u, e } = setup(B({ range: 'hold' }), 6, 'Warlord'); const L = { dx: Math.cos(u.face), dy: Math.sin(u.face) };
       s.orderMove(e, e.x - L.dy * 3, e.y + L.dx * 3); let fol = 0, n = 0; run(s, 8, t => { if (u.fpId === e.id && u.fp) { n++; if (Math.hypot(u.fp.x - e.x, u.fp.y - e.y) < 0.01) fol++; } });
-      const ex = e.x, ey = e.y; s.kill(e); run(s, 4); const frozen = u.fp && Math.hypot(u.fp.x - ex, u.fp.y - ey) < 0.01;
-      rec('Facing point follows the enemy it fired at, then stays where it died', n > 100 && fol === n && frozen && off(u, u.fp) < 0.1, `followed it ${fol}/${n} ticks; after the kill the point ${frozen ? 'stayed at the wreck' : 'moved'}, torso ${Math.round(off(u, u.fp ?? u) * 57.3)} degrees off it`);
+      const ex = e.x, ey = e.y; s.kill(e); run(s, 0.1); const freed = !u.fp && !u.fpId; run(s, 4);
+      rec('Facing point follows the enemy it fired at, then lets go when it is seen destroyed', n > 100 && fol === n && freed && ang(u.torso, u.face) < 0.05, `followed it ${fol}/${n} ticks; let go after the kill: ${freed}, torso ${Math.round(ang(u.torso, u.face) * 57.3)} degrees off its legs`);
       // a second enemy walks into reach: it engages it and the point moves
       const e2 = dummy(s, 'turret', u.x - L.dy * 5, u.y + L.dx * 5); s.updateVision(); const r = run(s, 6);
       rec('Facing point moves only on a new engagement', u.fpId === e2.id && r.fires > 0 && Math.hypot(u.fp.x - e2.x, u.fp.y - e2.y) < 0.01, `fired ${r.fires} times at the new enemy, point now on ${u.fpId === e2.id ? 'it' : 'something else'}`); }
     // release: walks away from a frozen point; at 10 tiles the torso goes back to the legs
     { const { s, u, e } = setup(B({ range: 'hold' }), 6); run(s, 4); const had = u.fpId === e.id; const L = { dx: Math.cos(u.face), dy: Math.sin(u.face) }; u.beh = null;
-      s.kill(e); s.orderMove(u, u.x - L.dx * 9, u.y - L.dy * 9); let relD = -1, keptBefore = true;
-      run(s, 14, () => { const d = s.dist(u, { x: e.x, y: e.y }); if (u.fp && d < 9.5 && off(u, u.fp) > 0.25 && u.moving) keptBefore = false; if (!u.fp && relD < 0) relD = d; });
-      rec('Frozen facing point released at 10 tiles', had && keptBefore && relD > 9.9 && relD < 10.5 && ang(u.torso, u.face) < 0.05, `kept its guns on the wreck while backing off, let go at ${relD.toFixed(1)} tiles, torso now ${Math.round(ang(u.torso, u.face) * 57.3)} degrees off its legs`); }
+      const last = { x: e.x, y: e.y }; e.x = e.y = e.px = e.py = -99; s.updateVision(); // it slips out of sight, still alive
+      s.orderMove(u, u.x - L.dx * 9, u.y - L.dy * 9); let relD = -1, keptBefore = true;
+      run(s, 14, () => { const d = s.dist(u, last); if (u.fp && d < 9.5 && off(u, u.fp) > 0.25 && u.moving) keptBefore = false; if (!u.fp && relD < 0) relD = d; });
+      rec('Frozen facing point released at 10 tiles', had && keptBefore && relD > 9.9 && relD < 10.5 && ang(u.torso, u.face) < 0.05, `kept its guns on the last known spot while backing off, let go at ${relD.toFixed(1)} tiles, torso now ${Math.round(ang(u.torso, u.face) * 57.3)} degrees off its legs`); }
+    // killed out of the squad's sight: nobody knows, so the point stays; seeing the wreck later lets it go
+    { const { s, u, e } = setup(B({ range: 'hold' }), 6); run(s, 4); const had = u.fpId === e.id, at = { x: e.x, y: e.y }; u.beh = null;
+      e.x = e.y = e.px = e.py = -99; s.updateVision(); s.kill(e); run(s, 3); const kept = u.fp && Math.hypot(u.fp.x - at.x, u.fp.y - at.y) < 0.01;
+      e.x = e.px = at.x; e.y = e.py = at.y; run(s, 0.2);
+      rec('Killed out of sight: keeps watching until the wreck is seen', had && kept && !u.fp, `watching the last known spot after the unseen kill: ${!!kept}; let go on seeing the wreck: ${!u.fp}`); }
     // walking straight away from its facing point (legs held still so they point at it) goes at 80% of forward speed;
     // with the legs free they twist sideways, so a real retreat is between the two
     { const sp = (back, hold) => { const { s, u, e } = setup(B({ range: 'hold' }), 6); u.beh = null; e.alive = false; e.x = e.y = -99; const L = { dx: Math.cos(u.face), dy: Math.sin(u.face) };
@@ -224,8 +230,8 @@ const { chromium } = require('playwright');
     // enemy mechs play by the same rule
     { const { s, u, e } = setup(B({ range: 'hold' }), 6, 'Warlord'); e.weapons.forEach(w => w.dmg = 0); u.weapons.forEach(w => w.dmg = 0); e.speed = 0; e.face = e.pface = e.torso = Math.atan2(u.y - e.y, u.x - e.x); let fired = 0;
       for (let t = 0; t < 120; t++) { s.step(); for (const ev of s.events) if (ev.e === 'fire' && ev.u === e) fired++; s.events.length = 0; }
-      const ux = u.x, uy = u.y; s.kill(u); run(s, 2); const frozen = e.fp && Math.hypot(e.fp.x - ux, e.fp.y - uy) < 0.01;
-      rec('Enemy mechs keep the same facing point', fired > 0 && frozen && off(e, e.fp) < 0.1, `enemy fired ${fired} times; after its target went down its point ${frozen ? 'stayed there' : 'moved'}, torso ${Math.round(off(e, e.fp ?? e) * 57.3)} degrees off it`); }
+      s.kill(u); run(s, 2);
+      rec('Enemy mechs keep the same facing point', fired > 0 && !e.fp, `enemy fired ${fired} times; let go after it saw its target go down: ${!e.fp}`); }
     // PER-WEAPON FIRING ARCS: legs locked, a target 25 degrees off them. The autocannon (35 either side) and laser (30) fire,
     // a missile rack narrowed to 10 doesn't; once the legs are free the mech turns until every weapon in reach bears, and it fires too
     { const { s, u, e } = setup(B({ range: 'hold' }), 5); const fx = u.face + 25 / 57.3; e.x = e.px = u.x + Math.cos(fx) * 5; e.y = e.py = u.y + Math.sin(fx) * 5;
