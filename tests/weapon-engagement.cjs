@@ -66,10 +66,10 @@ const assert = require('node:assert/strict');
     });
     await label('0-2','Reload 2.3s');
     await label('0-0','Blocked');
-    await p.evaluate(()=>{const s=game.scene.getScene('world').sim;s.map.height.fill(0);s.player[0].heat=97});
-    await label('0-1','Cooling');
+    await p.evaluate(()=>{const s=game.scene.getScene('world').sim;s.map.height.fill(0);s.player[0].shutdown=99});
+    await label('0-1','Shut down');
     await p.evaluate(()=>{
-      const u=game.scene.getScene('world').sim.player[0];u.heat=0;u.face=Math.PI;
+      const u=game.scene.getScene('world').sim.player[0];u.shutdown=0;u.heat=0;u.face=Math.PI;
     });
     await label('0-1','Out of arc');
     await p.evaluate(()=>{

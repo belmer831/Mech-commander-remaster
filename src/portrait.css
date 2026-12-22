@@ -71,6 +71,18 @@
 #combat .guns .off { border-color:#ff857a; color:#ffd7d3; background:repeating-linear-gradient(135deg,#391f24 0 4px,#99413f 4px 7px) }
 #combat .dead .guns button { display:none }
 #combat .dead .guns:before { content:'OFFLINE'; letter-spacing:.12em; background:#242f35; border-color:#506168 }
+#combat .alerts { position:absolute; left:8px; right:8px; bottom:calc(100% + 6px); display:grid; gap:4px; pointer-events:none }
+#combat .alerts div { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:7px 11px; border-radius:6px; background:#f9a13c; color:#231302; font-size:clamp(11px,3.3vw,14px); box-shadow:0 2px 10px #0009; animation:alert-beat .7s ease-in-out infinite alternate }
+#combat .alerts strong { font-weight:800; text-transform:uppercase; letter-spacing:.02em }
+#combat .alerts span { font-size:.88em; white-space:nowrap }
+#combat .alerts .down { background:#d5321c; color:#fff; animation:none }
+@keyframes alert-beat { to { background:#ffd08a } }
+#combat article.hot { border-color:#f9a13c }
+#combat article.shut { border-color:#ff5a40; background:#3a1c1a }
+#combat .cooling { display:none }
+#combat .shut .cooling { display:flex; position:absolute; inset:0; z-index:2; align-items:center; justify-content:center; background:#2a1110; border:1px solid #ff5a40; border-radius:3px; overflow:hidden; font-size:clamp(9px,2.6vw,12px) }
+#combat .shut .cooling i { inset:0 auto 0 0; width:var(--cool); background:#b8402c; opacity:1 }
+#combat.plan .shut .track span { background:#7a2a20 }
 #combat .preview,#combat .track { display:none }
 #combat.plan .squadbar b { display:none }
 #combat.plan .preview { display:flex; flex:1; min-width:0; color:var(--gold); white-space:nowrap }

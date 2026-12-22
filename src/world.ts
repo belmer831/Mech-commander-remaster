@@ -663,6 +663,12 @@ export class World extends Phaser.Scene {
         // a hit from behind: a short call-out over the target (at most a couple a second per unit)
         const now = this.time.now;
         if ((this.rearT.get(ev.u.id) ?? 0) < now) { this.rearT.set(ev.u.id, now + 600); const s = toScreen(ev.u.x, ev.u.y); this.floatText(s.x, s.y - 96, 'REAR HIT', '#ffb050', 14, 900); }
+      } else if (ev.e === 'overheat' || ev.e === 'shutdown') {
+        // over the mech for everyone in view; the portrait HUD also has its own alert above the squad cards, other layouts a toast
+        const down = ev.e === 'shutdown', mine = ev.u.team === 'player', s = toScreen(ev.u.x, ev.u.y);
+        if (down && (mine || this.sim.playerSees.has(ev.u))) { this.floatText(s.x, s.y - 110, 'SHUTDOWN', '#ff6a4a', 20, 1900); this.puffs(s.x, s.y - 40, 6, 0xd8dcdc); this.sparks(s.x, s.y - 36, 0xffb070, 8); }
+        else if (mine && !down) this.floatText(s.x, s.y - 110, 'OVERHEATING', '#ffb050', 16, 1400);
+        if (mine && !this.ui.portrait) this.ui.toast(down ? `${ev.u.name} overheated and shut down` : `${ev.u.name} is overheating. Make it wait to cool.`);
       } else if (ev.e === 'fallback') {
         this.ui.toast(`${ev.u.name} is falling back`);
       } else if (ev.e === 'land') {

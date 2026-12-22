@@ -130,8 +130,9 @@ const { chromium } = require('playwright');
       rec('Fall back with a second known fight behind it', !seesTur && r.fb === 1 && mn > 7.5 && df > foe.maxRange + 1, `never came closer than ${mn.toFixed(1)} tiles to the remembered turret (reach 7.5), ended ${df.toFixed(1)} from the mech it ran from (reach ${foe.maxRange})`); }
     // (chaser near-time limit raised from 25% to 35% when weapon arcs were narrowed to 30-90 degrees: the chaser's own narrow arcs
     // change how it closes; the point of the check, never entering the remembered turret's reach, is unchanged)
+    // (heat pinned at 0: this checks the route it backs off along, and a heat shutdown would stop it dead)
     { const { s, u, tur, foe, seesTur } = twoFights(B({ range: 'long', kite: true })); foe.engage = 2.5; s.orderAttack(foe, u);
-      let inside = 0, n = 0, near = 0; run(s, 30, () => { n++; if (s.dist(u, tur) < 7.5) inside++; if (s.dist(u, foe) < 4 && s.los(foe.x, foe.y, u.x, u.y)) near++; });
+      let inside = 0, n = 0, near = 0; run(s, 30, () => { u.heat = 0; n++; if (s.dist(u, tur) < 7.5) inside++; if (s.dist(u, foe) < 4 && s.los(foe.x, foe.y, u.x, u.y)) near++; });
       rec('Keep distance with a second known fight behind it (chased 30s)', !seesTur && inside / n < 0.05 && near / n < 0.35, `inside the remembered turret's reach ${Math.round(inside / n * 100)}% of the time, chaser inside 4 tiles with a line of fire ${Math.round(near / n * 100)}% of the time`); }
     // TARGET CHOICE: guns only (missiles off). One enemy is nearer but behind a wall, another a bit further with a clear shot:
     // it should fight the one it can already hit and stay put.

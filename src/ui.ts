@@ -354,8 +354,8 @@ export class UI extends Phaser.Scene {
   cmd(c: Cmd) {
     const w = this.world;
     if (c === 'stop') { for (const u of w.live()) w.sim.orderStop(u); this.mode = 'move'; return; }
-    // pause / resume the selected mechs: held ones keep their route and orders and wait where they stand
-    if (c === 'pause') { const sel = w.live(); const on = !this.allHeld(); for (const u of sel) w.sim.setHeld(u, on); this.mode = 'move'; if (sel.length) this.toast(on ? `${sel.length > 1 ? 'Squad' : sel[0].name} paused. Tap again to resume.` : `${sel.length > 1 ? 'Squad' : sel[0].name} resumed`); return; }
+    // pause / resume the selected mechs: held ones keep their route and orders and wait where they stand, not shooting
+    if (c === 'pause') { const sel = w.live(); const on = !this.allHeld(); for (const u of sel) w.sim.setHeld(u, on); this.mode = 'move'; if (sel.length) this.toast(on ? `${sel.length > 1 ? 'Squad' : sel[0].name} waiting, guns quiet and cooling. Tap Resume to carry on.` : `${sel.length > 1 ? 'Squad' : sel[0].name} resumed`); return; }
     this.mode = this.mode === c ? 'move' : c;
   }
   // behavior sheet for the squad, opened on the selected mech; the game pauses while it is up
@@ -475,7 +475,7 @@ export class UI extends Phaser.Scene {
       T[`cn${i}`].setPosition(tx, cb.y + 3).setText(u.name).setAlpha(u.alive ? 1 : 0.5);
       // a lost weapon replaces the class line: "AC OFF" (what used to sit in the weapon strip)
       const offW = u.weapons.filter(wp => wp.off).map(wp => `${wp.short ?? SH[wp.name] ?? wp.name.slice(0, 3)} OFF`).join(' ');
-      T[`cc${i}`].setPosition(tx, cb.y + 17).setText(!u.alive ? 'Destroyed' : u.held ? 'Paused' : offW || (w.sim.sticking(u) && w.sim.atPost(u) ? 'In cover' : u.cls)).setColor(!u.alive ? '#ff5a36' : u.held ? '#ffc24a' : offW ? '#ff7a5a' : '#9ba5af');
+      T[`cc${i}`].setPosition(tx, cb.y + 17).setText(!u.alive ? 'Destroyed' : u.shutdown > 0 ? `Shutdown ${Math.ceil(u.shutdown)}s` : u.hot ? 'Overheating' : u.held ? 'Paused' : offW || (w.sim.sticking(u) && w.sim.atPost(u) ? 'In cover' : u.cls)).setColor(!u.alive ? '#ff5a36' : u.held ? '#ffc24a' : offW ? '#ff7a5a' : '#9ba5af');
       if (u.parts) {
         const dx = cb.x + 6, dy = cb.y + (cb.h - 35 * k) / 2;
         const box: Record<string, number[]> = { la: [0, 3, 6, 14], t: [7, 0, 10, 18], ra: [18, 3, 6, 14], ll: [6, 19, 5, 16], rl: [13, 19, 5, 16] };

@@ -1,5 +1,5 @@
 import type { UI } from './ui';
-import { ABILITY, PING, type Unit, type Weapon, type Objective, type Loc } from './sim';
+import { ABILITY, PING, OVERHEAT, type Unit, type Weapon, type Objective, type Loc } from './sim';
 import { RES, UIS } from './world';
 import { toScreen } from './iso';
 
@@ -9,7 +9,7 @@ const shape: Record<Loc, string> = {
   t: 'M9 1h12v15H9z', la: 'M2 5h5v16H2z', ra: 'M23 5h5v16h-5z',
   ll: 'M9 19h5v14H9z', rl: 'M16 19h5v14h-5z',
 };
-const limits = { blocked: 'Blocked', far: 'Out of range', heat: 'Cooling', arc: 'Out of arc', aim: 'Aiming', jump: 'Jumping' };
+const limits = { blocked: 'Blocked', far: 'Out of range', heat: 'Shut down', arc: 'Out of arc', aim: 'Aiming', jump: 'Jumping', wait: 'Waiting' };
 const symbols = {
   blocked: '<circle cx="12" cy="12" r="9.25" stroke-width="3"/><path d="M5.5 5.5l13 13" stroke-width="3"/>',
   fire: '<circle cx="12" cy="12" r="7.5"/><path d="M12 1v6m0 10v6M1 12h6m10 0h6"/><circle cx="12" cy="12" r="1" fill="currentColor"/>',
@@ -55,6 +55,7 @@ export class Portrait {
     </header><div class="skills abilities"></div><div class="readout"></div>
     <div class="skills targeting">${button('fire','Force fire at a building or the ground',`<span>${icon('fire')}</span>`)}</div>
     <footer>
+      <div class="alerts" role="status"></div>
       <div class="squadbar"><b>SQUAD</b>
         <div class="preview">${button('play','Play or hold forecast')}<span></span></div>
         ${button('sys','Systems')}${button('allbtn','Select all')}</div>
@@ -263,7 +264,7 @@ export class Portrait {
         `<button data-cmd="gun-${i}-${j}" class="${wp.kind}"><i></i>${icon('blocked')}<b>${wp.short ?? wp.name.slice(0,3)}</b><em></em></button>`).join('');
       return `<article>${button('card'+i, u.name, `<div class="identity">${svg}<span>${u.name}<small></small></span><b></b></div>
         <div class="armor"><i></i></div><div class="heat"><i></i></div>`)}
-        ${plan?'':`<div class="guns">${guns}</div>`}
+        ${plan?'':`<div class="guns">${guns}<div class="cooling"><i></i><b></b></div></div>`}
         ${plan?'<div class="track"><div></div><i></i></div>':''}</article>`;
     }).join('');
     this.find('.abilities').innerHTML = sim.player.map((u,i)=>u.ability ? button('ab'+i, u.name+' '+ABILITY[u.ability].name,
@@ -279,7 +280,7 @@ export class Portrait {
     row.classList.toggle('dead',!u.alive);
     const frac = u.alive ? u.hp / u.maxHp : 0;
     const off = u.weapons.some(wp=>wp.off);
-    const warning = !u.alive ? 'Destroyed' : u.shutdown>0 ? 'Overheat' : u.held ? 'Waiting' : off && w.paused ? 'Wpn down' : '';
+    const warning = !u.alive ? 'Destroyed' : u.shutdown>0 ? `Down ${Math.ceil(u.shutdown)}s` : u.hot ? 'Overheat' : u.held ? 'Waiting' : off && w.paused ? 'Wpn down' : '';
     const sub = card.querySelector('small')!;
     setText(sub, warning || (w.sim.sticking(u) && w.sim.atPost(u) ? 'In cover' : u.cls));
     sub.classList.toggle('alert', !!warning && u.alive);
@@ -287,7 +288,10 @@ export class Portrait {
     card.style.setProperty('--hp',health(frac));
     card.querySelector<HTMLElement>('.armor i')!.style.width = pct(frac);
     card.querySelector<HTMLElement>('.heat i')!.style.width = pct(u.alive?u.heat/100:0);
-    card.querySelector('.heat')!.classList.toggle('hot',u.alive && u.heat > 80);
+    card.querySelector('.heat')!.classList.toggle('hot',u.alive && (!!u.hot || u.shutdown > 0));
+    row.classList.toggle('hot',u.alive && !!u.hot);
+    row.classList.toggle('shut',u.alive && u.shutdown > 0);
+    row.style.setProperty('--cool',pct(1 - u.shutdown / OVERHEAT.secs));
     card.querySelectorAll<SVGPathElement>('[data-loc]').forEach(p=>{
       const part = u.parts?.[p.dataset.loc as Loc];
       const fill = health(!u.alive ? 0 : part ? part.hp / part.max : frac);
@@ -295,6 +299,7 @@ export class Portrait {
     });
     if (!w.paused) {
       if (!u.alive) return;
+      setText(row.querySelector('.cooling b')!, u.shutdown > 0 ? `Cooling ${u.shutdown.toFixed(1)}s` : '');
       const target = this.currentTarget(u);
       row.querySelectorAll<HTMLButtonElement>('.guns button').forEach((el,j)=>{
         const wp = u.weapons[j], state = this.weaponState(u,wp,target);
@@ -311,7 +316,7 @@ export class Portrait {
     }
     // Idle and destroyed mechs still own a lane. Forecast omits stationary units, so join by identity.
     const f = w.fc.find(f=>f.u===u), span = w.fcSpan || 1;
-    const label = !u.alive ? 'Offline' : u.held ? 'Wait' : u.fire ? 'Force fire' : !f ? 'Idle' :
+    const label = !u.alive ? 'Offline' : u.shutdown > 0 ? `Shut down · ${u.shutdown.toFixed(1)}s` : u.held ? 'Wait' : u.fire ? 'Force fire' : !f ? 'Idle' :
       (f.segs.some(s=>s.arc) ? 'Jump' : u.order==='attack'?'Attack':'Move') + ' · ' + f.end.toFixed(1)+'s';
     const marks = f?.marks.filter(m=>m.k!=='end').map(m=>`<i class="${m.k}" style="left:${pct(m.t/span)}"></i>`).join('') ?? '';
     setHTML(row.querySelector<HTMLElement>('.track div')!,
@@ -352,6 +357,11 @@ export class Portrait {
       el.classList.toggle('cool',!live&&!sim.canUse(u));
       setText(el.querySelector('small')!,u.over>0?Math.ceil(u.over)+'s':u.abT>0?Math.ceil(u.abT)+'s':'');
     });
+    // the loudest thing on screen when it matters: who is about to shut down, and who has
+    const rank = (u: Unit) => u.shutdown > 0 ? 1 : 0;
+    setHTML(this.find('.alerts'), sim.player.filter(u=>u.alive && !u.held && (u.hot || u.shutdown>0)).sort((a,b)=>rank(a)-rank(b)).map(u=>
+      u.shutdown>0 ? `<div class="down"><strong>${u.name} shut down</strong><span>Back in ${Math.ceil(u.shutdown)}s</span></div>`
+        : `<div><strong>${u.name} overheating</strong><span>${w.tut?.coach ? 'Shuts down at 100%' : 'Select it, tap Wait to cool'}</span></div>`).join(''));
     const fire = this.control('fire'), armed = ui.mode === 'fire';
     fire.setAttribute('aria-pressed', String(armed));
     fire.toggleAttribute('disabled', !w.selected.some(u=>u.alive));

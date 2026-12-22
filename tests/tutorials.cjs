@@ -42,6 +42,8 @@ const ONLY = process.argv[2];
       for (let i = 0; i < secs * 20; i++) {
         s.step(); if (t.track && !s.result) t.track(s, st); s.events.length = 0;
         if (!s.result) bot(ctx, i);
+        // the scripted player answers the overheating alert: the mech waits until it has cooled
+        if (!s.result) for (const u of s.player) if (u.alive) { if (u.hot && !u.held && !u.shutdown && !u.path.length) { s.setHeld(u, true); u.vent = true; } else if (u.vent && u.heat < 25) { s.setHeld(u, false); u.vent = false; } }
         if (s.over) break;
       }
       const r = T.grade(s, t, st);
