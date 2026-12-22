@@ -24,15 +24,25 @@ async function start() {
   const host = document.getElementById('game')!;
   const installed = matchMedia('(display-mode: standalone), (display-mode: fullscreen)');
   const size = () => {
-    // Screen dimensions can include pixels reserved by iOS. Constrain the
-    // shared game surface to the smallest valid viewport reading while the
-    // browser settles after launch or rotation. The HUD handles safe insets.
-    const heights = [window.visualViewport?.height ?? 0, window.innerHeight, document.documentElement.clientHeight]
-      .filter(h => Number.isFinite(h) && h > 0);
-    const cap = heights.length ? Math.floor(Math.min(...heights)) + 'px' : '100%';
-    document.documentElement.style.setProperty('--visible-height', cap);
+    const root = document.documentElement;
     const home = installed.matches || (navigator as Navigator & { standalone?: boolean }).standalone;
-    document.body.classList.toggle('overlay-status', !!home && SAFE.t > 0 && innerHeight > innerWidth);
+    const top = SAFE.t * UIS;
+    // Only a full-width installed window with an inset at both the top of
+    // the display and inside the app draws underneath the status bar.
+    const overlay = home && top > 0 && innerHeight > innerWidth &&
+      Math.abs(screen.width - innerWidth) < 2 && screen.height > screen.width;
+    const visual = window.visualViewport?.height ?? 0;
+    // WebKit can leave clientHeight at its launch value after both live
+    // viewport readings have grown. Never enlarge the game from screen alone.
+    const heights = [visual, innerHeight];
+    if (!overlay || !visual || Math.abs(visual - innerHeight) > 1) heights.push(root.clientHeight);
+    const visible = Math.floor(Math.min(...heights.filter(h => Number.isFinite(h) && h > 0)));
+    root.style.setProperty('--visible-height', Number.isFinite(visible) ? visible + 'px' : '100%');
+    // If the overlay viewport ends short, that strip already separates the
+    // controls from the home indicator. Keep the ordinary button margin.
+    const gap = screen.height - visible;
+    const credit = overlay && gap > 0 && gap <= top + 1 ? gap : 0;
+    root.style.setProperty('--bottom-gap', credit + 'px');
     const r = host.getBoundingClientRect();
     const w = r.width || window.innerWidth, h = r.height || window.innerHeight;
     return { w: Math.round(w * RES), h: Math.round(h * RES) };

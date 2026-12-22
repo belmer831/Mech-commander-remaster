@@ -7,10 +7,15 @@ const engine = process.argv[2] === 'webkit' ? webkit : chromium;
 (async () => {
   const browser = await engine.launch();
   try {
-    for (const [name,width,height,screenHeight,top,bottom,installed] of [
+    for (const [name,width,height,screenHeight,top,bottom,installed,reserved=bottom] of [
       ['oversize',393,793,852,0,34,true],
       ['home',393,793,852,0,34,true],
-      ['legacy',393,793,852,59,34,true],
+      // Only the overlay shell starts at physical y=0. The area below
+      // its visible viewport can already contain the home indicator.
+      ['legacy',393,793,852,59,34,true,0],
+      ['partial',393,821,852,59,34,true,3],
+      ['resumed',393,852,852,59,34,true],
+      ['covered',393,550,852,59,34,true],
       ['overlay',402,874,874,62,34,true],
       ['tab',393,705,852,0,0,false],
       ['small',320,568,568,0,0,false],
@@ -25,6 +30,11 @@ const engine = process.argv[2] === 'webkit' ? webkit : chromium;
       await page.addInitScript(({top,bottom,installed,name,screenHeight})=>{
         Object.defineProperty(navigator,'standalone',{value:installed,configurable:true});
         document.addEventListener('DOMContentLoaded',()=>{
+          if (name==='resumed') {
+            // Reproduce a stale root measurement at launch and after resize.
+            Object.defineProperty(document.documentElement,'clientHeight',{value:screenHeight-top,configurable:true});
+            Object.defineProperty(window.visualViewport,'height',{value:screenHeight-top,configurable:true});
+          }
           if (name==='oversize') {
             const css=document.createElement('style');
             css.textContent='body{height:'+screenHeight+'px!important}';
@@ -38,16 +48,28 @@ const engine = process.argv[2] === 'webkit' ? webkit : chromium;
       },{top,bottom,installed,name,screenHeight});
       page.setDefaultTimeout(10000);
       await page.goto('http://localhost:4173/');
-      const expected = height;
+      let expected = name==='resumed' ? screenHeight-top : height;
       await page.waitForSelector('#hud .dock');
       assert.equal(await page.evaluate(()=>document.body.clientHeight),expected);
       const bounds=sel=>page.locator(sel).boundingBox();
       const edge=async sel=>{const b=await bounds(sel);assert(Math.abs(b.y+b.height-expected)<1,name+' '+sel+' ends at '+(b.y+b.height))};
       await edge('#hud .dock');
       const deploy=await bounds('[data-a=deploy]');
-      assert(deploy.y+deploy.height<=height-bottom+1);
+      const hangarTop=await page.locator('#hud .bar').evaluate(el=>parseFloat(getComputedStyle(el).paddingTop));
+      assert.equal(hangarTop,top+7,name+' hangar top');
+      assert(deploy.y+deploy.height<=expected+1);
+      assert(deploy.y+deploy.height<=screenHeight-bottom+1);
       await page.tap('[data-a=deploy]');
       await page.waitForSelector('#combat.plan .track');
+      if(name==='resumed') {
+        await edge('#combat footer');
+        await page.evaluate(()=>{
+          delete window.visualViewport.height;
+          window.visualViewport.dispatchEvent(new Event('resize'));
+        });
+        expected=height;
+        await page.waitForFunction(h=>document.body.clientHeight===h,height);
+      }
       for (const mode of ['plan','execute']) {
         assert.equal(await page.evaluate(()=>window.scrollY),0);
         await edge('canvas'); await edge('#combat footer');
@@ -55,13 +77,15 @@ const engine = process.argv[2] === 'webkit' ? webkit : chromium;
         const header=await bounds('#combat header'), tray=await bounds('#combat footer');
         for(const b of await page.locator('#combat .cmds button').all()) {
           const box=await b.boundingBox();
-          assert(box.y+box.height<=height-bottom+1,name+' clipped '+await b.textContent());
+          assert(box.y+box.height<=height+1,name+' clipped '+await b.textContent());
+          assert(box.y+box.height<=screenHeight-bottom+1,name+' home indicator');
+          assert(Math.abs(height-box.y-box.height-Math.max(7,reserved))<1,name+' excess footer space');
           assert(await b.evaluate(el=>{
             const r=el.getBoundingClientRect();
             return el.contains(document.elementFromPoint(r.x+r.width/2,r.bottom-2));
           }),name+' lower edge unreachable');
         }
-        assert((await bounds('[data-cmd=goals]')).y>=top);
+        assert.equal((await bounds('[data-cmd=goals]')).y,top+3,name+' objective top');
         assert(button.height>=44);
         const spill=await page.evaluate(()=>[...document.querySelectorAll('#combat .cmds button,#combat .identity,#combat .squadbar')].filter(el=>el.scrollWidth>el.clientWidth+1).map(el=>el.innerText));
         assert.deepEqual(spill,[]);

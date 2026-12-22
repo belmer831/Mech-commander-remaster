@@ -85,4 +85,3 @@ body #sbx .tot { grid-template-columns:1fr 1fr }
 
 
 body #beh .pnl.cus { background:none }
-body.overlay-status #hud.portrait .bar { padding-top:calc(var(--safe-top) + 24px) }

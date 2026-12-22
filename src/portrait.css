@@ -109,7 +109,3 @@
   border-left-color:currentColor; margin-left:.65em; vertical-align:-.06em;
 }
 #combat .held[data-cmd=play]::before { margin:0 .4em 0 0 }
-
-/* Previously installed iOS shells can retain a translucent status bar.
-   Keep the objective text below its fading edge. */
-.overlay-status #combat header { padding-top:calc(var(--safe-top) + 24px) }
