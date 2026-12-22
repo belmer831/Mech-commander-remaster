@@ -21,6 +21,11 @@ export const ABILITY = {
   smoke: { name: 'Smoke', cd: 24, range: 8, target: true, desc: 'A smoke cloud for 12s. Nothing can see or shoot into or through it.' },
   overcharge: { name: 'Overcharge', cd: 26, range: 0, target: false, desc: 'Weapons cycle twice as fast at half heat for 6s.' },
 } as const;
+// Overheating (Brent, 2026-12-22): guns fire freely until heat reaches 100; then the mech shuts down for `secs` (it can't move,
+// turn, shoot or use its ability) while its heat drains to `to`. The squad is warned from `warn` up, until heat drops below `calm`.
+// Mechs never manage heat themselves; Wait (setHeld) is how the player quiets the guns, and a waiting mech cools `vent` times as
+// fast, so waiting in time always beats taking the shutdown.
+export const OVERHEAT = { warn: 70, calm: 50, secs: 5, to: 50, vent: 2 } as const;
 // satellite ping: a squad-wide scan aimed anywhere on the map. For a few seconds every enemy inside the circle shows
 // as a plain pip (no type, no facing); after that each pip stays as a "last known" marker that fades out.
 export const PING = { name: 'Sat ping', charges: 2, cd: 30, r: 6, live: 4, fade: 20, desc: 'Scan a wide area anywhere on the map. Enemies inside show as plain pips for 4s, then fade to last-known markers.' } as const;
@@ -75,7 +80,8 @@ export interface Unit {
   roster: number; group: string; ability: Ability | null; abT: number; over: number; jump: { sx: number; sy: number; tx: number; ty: number; t: number; dur: number } | null;
   // player mechs: their behavior profile and what it has them doing (auto = the current attack was picked by the mech itself)
   beh: Behavior | null; auto: boolean; holdT: number; fellBack: boolean; mv: '' | 'close' | 'spot'; kt?: number; watch?: number | null; tdir?: number; // tdir: which way round it is turning to a target behind it (+1/-1, 0 = none)
-  held?: boolean; // held: paused by the player, keeps its orders but does not walk until resumed
+  held?: boolean; // held: told to wait by the player: keeps its orders but neither walks nor shoots until resumed
+  hot?: boolean; // heat warning on (see OVERHEAT)
   // watch: the bearing it keeps its guns on while walking // kt: when it last planned a back-off
   // facing point: where the torso keeps turning. Set when the unit engages an enemy (fires at it or is ordered to attack it), follows
   // that enemy while it is in sight, freezes where it was last seen, and is let go once the unit is FACE_RELEASE tiles from it.
@@ -118,7 +124,9 @@ export type Ev =
   | { e: 'spill'; tiles: Fire[] }
   | { e: 'bhit'; b: Building }
   | { e: 'limb'; u: Unit; loc: Loc }
+  | { e: 'overheat'; u: Unit } // heat warning
   | { e: 'shutdown'; u: Unit }
+  | { e: 'restart'; u: Unit } // running again after a shutdown
   | { e: 'ability'; u: Unit; a: Ability; x: number; y: number }
   | { e: 'land'; u: Unit }
   | { e: 'obj'; o: Objective }
@@ -342,19 +350,12 @@ export class Sim {
     const status = this.weaponStatus(u, w, t);
     if (status !== 'ok') return status;
     if (u.jump) return 'jump';
-    if (u.shutdown > 0 || (u.parts && u.heat + w.heat > 100)) return 'heat';
+    if (u.shutdown > 0) return 'heat';
+    if (u.held) return 'wait';
     const brg = Math.atan2(t.y - u.y, t.x - u.x);
     if (Math.abs(angDiff(u.face, brg)) > w.arc + 0.02) return 'arc';
     if (Math.abs(angDiff(u.torso, brg)) > 0.18) return 'aim';
-    return this.heatTurn(u, w, t, brg) ? 'ok' : 'heat';
-  }
-  // At the heat limit guns take turns: a small gun holds while a bigger one that could otherwise fire is further behind its
-  // normal rate of fire and waiting for room. Without this the cheap guns use up all the cooling and the big ones never fire.
-  heatTurn(u: Unit, w: Weapon, t: Unit | NonNullable<Unit['fire']>, brg: number) {
-    if (!u.parts) return true;
-    const late = (g: Weapon) => -g.t / g.cd, off = Math.abs(angDiff(u.face, brg));
-    return !u.weapons.some(o => o !== w && o.t <= 0 && late(o) > late(w) && u.heat + w.heat + o.heat > 100
-      && off <= o.arc + 0.02 && this.weaponStatus(u, o, t) === 'ok');
+    return 'ok';
   }
   canUse(u: Unit) { return !!u.ability && u.alive && u.abT <= 0 && !u.jump && u.shutdown <= 0; }
   // where a targeted ability would actually land for an aim point (shared by the preview and the real thing)
@@ -456,12 +457,18 @@ export class Sim {
       return;
     }
     if (u.parts) {
-      u.heat = Math.max(0, u.heat - u.sink * DT * (u.shutdown > 0 ? 2.5 : 1));
-      if (u.shutdown > 0) { u.shutdown -= DT; u.moving = false; for (const w of u.weapons) w.t -= DT; return; }
+      if (u.shutdown > 0) {
+        u.shutdown = Math.max(0, u.shutdown - DT); u.moving = false; for (const w of u.weapons) w.t -= DT;
+        u.heat = OVERHEAT.to + (100 - OVERHEAT.to) * u.shutdown / OVERHEAT.secs;
+        if (!u.shutdown) { u.hot = false; this.events.push({ e: 'restart', u }); }
+        return;
+      }
+      if (this.checkHeat(u)) return; // a jump can push it over; it shuts down once it lands
+      u.heat = Math.max(0, u.heat - u.sink * DT * (u.held ? OVERHEAT.vent : 1));
     }
     if (u.target && !u.target.alive) { u.target = null; u.mv = ''; if (u.order === 'attack' && !u.fire) u.order = 'idle'; }
     if (u.fire?.b && !u.fire.b.alive) { u.fire = null; if (u.order === 'attack') u.order = 'idle'; }
-    // a held mech keeps its route and queued steps but stands still, still shooting what comes into reach, until resumed
+    // a held mech keeps its route and queued steps but stands still with its guns quiet, cooling, until resumed
     if (u.queue?.length && !this.busy(u) && !u.held) this.nextStep(u);
     const flee = this.dodgeFire(u);
     if (u.beh && u.team === 'player' && !u.held && !flee) this.playerAI(u, foes);
@@ -535,8 +542,18 @@ export class Sim {
       if (!tgt || w.t > 0 || this.shotStatus(u, w, tgt) !== 'ok') continue;
       if (aim && aim.id !== u.fpId) this.engage(u, aim);
       this.fire(u, w, tgt.x, tgt.y, aim); w.t = w.cd;
-      if (u.parts) u.heat += w.heat * (u.over > 0 ? 0.5 : 1);
+      if (u.parts) { u.heat += w.heat * (u.over > 0 ? 0.5 : 1); if (this.checkHeat(u)) break; }
     }
+  }
+  // heat warning and shutdown; true if the mech has just shut down
+  checkHeat(u: Unit) {
+    if (u.heat >= 100) {
+      u.heat = 100; u.shutdown = OVERHEAT.secs; u.over = 0; u.hot = true; u.moving = false;
+      this.events.push({ e: 'shutdown', u }); return true;
+    }
+    if (!u.hot && u.heat >= OVERHEAT.warn) { u.hot = true; this.events.push({ e: 'overheat', u }); }
+    else if (u.hot && u.heat < OVERHEAT.calm) u.hot = false;
+    return false;
   }
 
   // the narrowest firing arc among working weapons that can reach t (the unit's widest arc when none can)

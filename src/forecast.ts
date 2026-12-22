@@ -80,6 +80,8 @@ export function forecast(sim: Sim, u: Unit): Forecast {
     abT = t + A.cd;
   };
 
+  // a shut-down mech starts moving once it is running again
+  if (u.shutdown > 0 && (u.path.length || u.order === 'attack' || u.queue?.length)) still(u.shutdown);
   // the order under way now
   if (u.jump) { const j = u.jump, k = Math.min(1, j.t / j.dur); at = { x: j.sx + (j.tx - j.sx) * k, y: j.sy + (j.ty - j.sy) * k }; jump(j.tx, j.ty, Math.max(0, j.dur - j.t)); }
   else if (u.path.length && (u.order === 'move' || u.order === 'attackmove')) walk(u.path, undefined, [...(u.wps ?? []), ...(u.dest ? [u.dest] : [])]);

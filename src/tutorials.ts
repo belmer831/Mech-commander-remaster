@@ -341,7 +341,7 @@ export const TUTS: Record<TutId, TutDef> = {
     },
     // the sandbox map has its own coordinates: put the squad on its landing pad
     setup(s) { const p = s.map.playerStart; s.player.forEach((u, i) => { u.x = u.px = p.x; u.y = u.py = p.y + (i ? -1.3 : 0.8); }); },
-    ratio: 2, rearArcs: true,
+    ratio: 1.75, rearArcs: true,
     lesson: { name: 'Hit it from behind', target: 'At least 30% of damage dealt to the rear arc', tip: 'Wait until the Warlord is firing at your anvil before the hammer moves in, then keep the hammer behind it.' },
     lessonVal(s) { const p = pct(s.rearDealt, s.dealt); return { v: `${p}%`, ok: p >= 30 }; },
   },
