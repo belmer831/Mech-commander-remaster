@@ -382,5 +382,5 @@ export class Hangar extends Phaser.Scene {
       </div></div>
     </div>`;
   }
-  statLine(i: Item) { return `${i.shots > 1 ? i.shots + 'x' : ''}${i.dmg} dmg · range ${i.range} · arc ±${i.arc}° · every ${i.cd}s · heat ${i.heat}`; }
+  statLine(i: Item) { return `${i.shots > 1 ? i.shots + 'x' : ''}${i.dmg} dmg · range ${i.range} · arc ${i.arc * 2}° · every ${i.cd}s · heat ${i.heat}`; }
 }
