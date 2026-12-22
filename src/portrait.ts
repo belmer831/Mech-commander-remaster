@@ -287,6 +287,7 @@ export class Portrait {
     card.style.setProperty('--hp',health(frac));
     card.querySelector<HTMLElement>('.armor i')!.style.width = pct(frac);
     card.querySelector<HTMLElement>('.heat i')!.style.width = pct(u.alive?u.heat/100:0);
+    card.querySelector('.heat')!.classList.toggle('hot',u.alive && u.heat > 80);
     card.querySelectorAll<SVGPathElement>('[data-loc]').forEach(p=>{
       const part = u.parts?.[p.dataset.loc as Loc];
       const fill = health(!u.alive ? 0 : part ? part.hp / part.max : frac);

@@ -1,7 +1,7 @@
 // Fixed-tick simulation. No Phaser here, so it stays deterministic and easy to snapshot later.
 import { angDiff } from './iso';
 import type { GameMap, Building, Site, Spawn } from './map';
-import { findPath, nearestFree, clearLine, isBlocked } from './path';
+import { findPath, nearestFree, clearLine, isBlocked, isHot, crossesFire, FIRE_COST } from './path';
 import { ITEMS, HARDPOINTS } from './items';
 import type { RosterMech } from './campaign';
 import { defaultBehavior, normBeh, type Behavior, type Range } from './behavior';
@@ -24,6 +24,13 @@ export const ABILITY = {
 // satellite ping: a squad-wide scan aimed anywhere on the map. For a few seconds every enemy inside the circle shows
 // as a plain pip (no type, no facing); after that each pip stays as a "last known" marker that fades out.
 export const PING = { name: 'Sat ping', charges: 2, cd: 30, r: 6, live: 4, fade: 20, desc: 'Scan a wide area anywhere on the map. Enemies inside show as plain pips for 4s, then fade to last-known markers.' } as const;
+// burning fuel: a destroyed fuel depot spills onto the tiles around it. The tiles next to it always catch, the ones beyond
+// catch with a chance (far), and nothing spreads past reach or through walls and buildings. Fire creeps outward (spread =
+// seconds per tile), burns for life seconds and does dps to anything standing in it, friend or foe; mechs take it on the legs.
+export const FIRE = { reach: 2.3, far: 0.55, spread: 0.6, life: 10, dps: 10 } as const;
+// one burning tile: t = seconds of fire left, wait = seconds until it catches, life = how long it burns in all,
+// from = the side that blew the depot (its fire damage counts for them in the damage ratio)
+export interface Fire { x: number; y: number; t: number; wait: number; life: number; from: Team }
 export const PING_COL = 0x6fffd2; // satellite ping: button, scan ring and aim preview
 export type Pip = { x: number; y: number; t: number };
 export type Loc = 'la' | 'ra' | 't' | 'll' | 'rl';
@@ -79,6 +86,8 @@ export interface Unit {
   post?: { x: number; y: number } | null; flankBy?: number; flankT?: number; lostT?: number;
   // the enemy that last hit it, and when (the cover shield shows cover against that attacker first)
   hitBy?: number; hitT?: number;
+  // the short walk out of burning ground it is on (it is that walk only while path is still this one)
+  flee?: { x: number; y: number }[] | null;
   target: Unit | null; aim: Unit | null; fire: { x: number; y: number; b: Building | null } | null; repath: number; moving: boolean; stride: number;
 }
 // how far off where its legs point a mech can walk (radians); further off, it turns its legs before stepping
@@ -106,6 +115,7 @@ export type Ev =
   | { e: 'wake'; u: Unit }
   | { e: 'collapse'; b: Building }
   | { e: 'blast'; x: number; y: number; rad: number }
+  | { e: 'spill'; tiles: Fire[] }
   | { e: 'bhit'; b: Building }
   | { e: 'limb'; u: Unit; loc: Loc }
   | { e: 'shutdown'; u: Unit }
@@ -147,6 +157,7 @@ export const N8S = [[1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, -1],
 
 export class Sim {
   units: Unit[] = []; projs: Proj[] = []; events: Ev[] = [];
+  fires: Fire[] = [];
   time = 0; nid = 1; objectives: Objective[] = []; salvage = 0; crates: Crate[] = []; reinforced = false; smokes: { x: number; y: number; r: number; t: number }[] = []; result: null | 'win' | 'lose' = null; outro = 0; endTime = 0;
   // the end screen shows once the outro has played out
   get over() { return !!this.result && this.outro <= 0; }
@@ -167,7 +178,7 @@ export class Sim {
   // called for every weapon hit after rear damage is applied (tutorials use it to attribute damage)
   onHurt?: (u: Unit, n: number, sx: number, sy: number, from: Team) => void;
   constructor(public map: GameMap, squad?: RosterMech[]) {
-    this.roster = squad;
+    this.roster = squad; map.hot = new Uint8Array(map.w * map.h);
     this.vis = new Uint8Array(map.w * map.h); this.explored = new Uint8Array(map.w * map.h);
     const p = map.playerStart;
     const spots = [[0, 0], [1.4, -1.3], [-0.6, 1.5]];
@@ -269,7 +280,7 @@ export class Sim {
   // one lap: from where it stands through every loop point (each one but the last becomes a waypoint)
   lap(u: Unit) {
     const L = u.loop!; let cx = u.x, cy = u.y, path: { x: number; y: number }[] = []; const wps: { x: number; y: number }[] = [];
-    for (const p of L) { const seg = findPath(this.map, cx, cy, p.x, p.y); if (!seg.length) continue; path = path.concat(seg); const e = seg[seg.length - 1]; wps.push(e); cx = e.x; cy = e.y; }
+    for (const p0 of L) { const p = this.cool(p0), seg = findPath(this.map, cx, cy, p.x, p.y); if (!seg.length) continue; path = path.concat(seg); const e = seg[seg.length - 1]; wps.push(e); cx = e.x; cy = e.y; }
     if (!path.length) { u.loop = null; return false; }
     u.path = path; u.dest = wps.pop()!; u.wps = wps; return true;
   }
@@ -335,7 +346,15 @@ export class Sim {
     const brg = Math.atan2(t.y - u.y, t.x - u.x);
     if (Math.abs(angDiff(u.face, brg)) > w.arc + 0.02) return 'arc';
     if (Math.abs(angDiff(u.torso, brg)) > 0.18) return 'aim';
-    return 'ok';
+    return this.heatTurn(u, w, t, brg) ? 'ok' : 'heat';
+  }
+  // At the heat limit guns take turns: a small gun holds while a bigger one that could otherwise fire is further behind its
+  // normal rate of fire and waiting for room. Without this the cheap guns use up all the cooling and the big ones never fire.
+  heatTurn(u: Unit, w: Weapon, t: Unit | NonNullable<Unit['fire']>, brg: number) {
+    if (!u.parts) return true;
+    const late = (g: Weapon) => -g.t / g.cd, off = Math.abs(angDiff(u.face, brg));
+    return !u.weapons.some(o => o !== w && o.t <= 0 && late(o) > late(w) && u.heat + w.heat + o.heat > 100
+      && off <= o.arc + 0.02 && this.weaponStatus(u, o, t) === 'ok');
   }
   canUse(u: Unit) { return !!u.ability && u.alive && u.abT <= 0 && !u.jump && u.shutdown <= 0; }
   // where a targeted ability would actually land for an aim point (shared by the preview and the real thing)
@@ -412,6 +431,7 @@ export class Sim {
     this.separate();
     for (const p of this.projs) this.moveProj(p);
     this.projs = this.projs.filter(p => !p.done);
+    this.burnFires();
     if (!this.result) {
       this.updateMission();
       if (!this.player.some(u => u.alive)) this.result = 'lose';
@@ -443,7 +463,8 @@ export class Sim {
     if (u.fire?.b && !u.fire.b.alive) { u.fire = null; if (u.order === 'attack') u.order = 'idle'; }
     // a held mech keeps its route and queued steps but stands still, still shooting what comes into reach, until resumed
     if (u.queue?.length && !this.busy(u) && !u.held) this.nextStep(u);
-    if (u.beh && u.team === 'player' && !u.held) this.playerAI(u, foes);
+    const flee = this.dodgeFire(u);
+    if (u.beh && u.team === 'player' && !u.held && !flee) this.playerAI(u, foes);
     const spot = u.fire;
     const eng = this.updateFacing(u);
     // pick what to shoot: ordered target first, then the enemy it is already engaging while that one is in reach, else nearest in reach
@@ -467,7 +488,8 @@ export class Sim {
     let hold = false;
     if (u.speed > 0) {
       const goal = u.target ?? spot;
-      if (u.beh && u.order === 'attack' && u.target) this.engageMove(u, u.target);
+      if (flee) { /* getting out of the fire comes first; it keeps shooting on the way */ }
+      else if (u.beh && u.order === 'attack' && u.target) this.engageMove(u, u.target);
       else if (u.order === 'attack' && goal) {
         const d = this.dist(u, goal);
         // keep closing in while walls block a clear shot
@@ -475,7 +497,7 @@ export class Sim {
         if (d > u.engage || blind) { if ((u.repath -= DT) <= 0) { u.path = findPath(this.map, u.x, u.y, goal.x, goal.y); u.repath = 1; } }
         else u.path = [];
       }
-      hold = !!(u.order === 'attackmove' && aim) && this.dist(u, aim) <= (u.beh ? this.standoff(u) : u.engage);
+      hold = !!(u.order === 'attackmove' && aim) && !this.inFire(u) && this.dist(u, aim) <= (u.beh ? this.standoff(u) : u.engage);
       u.moving = false;
       if (!hold && !u.held && u.path.length) this.walk(u);
       else if (!u.path.length && (u.order === 'move' || u.order === 'attackmove') && !(u.loop?.length && this.lap(u))) { u.order = 'idle'; u.dest = null; }
@@ -592,6 +614,8 @@ export class Sim {
     if (this.atPost(u)) { u.path = []; u.mv = ''; return; }
     const p = u.post!, end = u.path[u.path.length - 1];
     if (end && this.dist(end, p) < 0.3) return;
+    // the spot is on fire: wait it out nearby
+    if (isHot(this.map, p.x, p.y)) { u.path = []; u.mv = ''; return; }
     // a squadmate has taken the spot since, or there is no way back
     const taken = this.player.some(o => o !== u && o.alive && !(o.path.length && !o.post) && this.dist(o.post ?? o, p) < 0.9);
     u.path = taken ? [] : findPath(this.map, u.x, u.y, p.x, p.y); u.mv = u.path.length ? 'spot' : '';
@@ -755,7 +779,7 @@ export class Sim {
         const mx = ox + nx, my = oy + ny;
         if (isBlocked(m, mx, my) || (dx && dy && (isBlocked(m, mx, oy + ly) || isBlocked(m, ox + lx, my)))) continue;
         if (bar && bar(mx + 0.5, my + 0.5)) continue;
-        const ni = ny * S + nx, ng = cost[c] + (dx && dy ? 1.414 : 1) * (1 + 2.5 * ex(ni) + (this.explored[my * m.w + mx] ? 0 : 0.3));
+        const ni = ny * S + nx, ng = cost[c] + (dx && dy ? 1.414 : 1) * (1 + 2.5 * ex(ni) + (this.explored[my * m.w + mx] ? 0 : 0.3)) + (isHot(m, mx, my) ? FIRE_COST : 0);
         if (ng < cost[ni]) { cost[ni] = ng; came[ni] = c; open.push(ni); }
       }
     }
@@ -764,7 +788,7 @@ export class Sim {
       const raw: number[] = []; for (let c = i; c !== s && c !== -1; c = came[c]) raw.push(c); raw.reverse();
       const pt = (c: number) => ({ x: ox + (c % S) + 0.5, y: oy + ((c / S) | 0) + 0.5 });
       const lineOk = (ax: number, ay: number, b: { x: number; y: number }, cap: number) => {
-        if (!clearLine(m, ax, ay, b.x, b.y)) return false;
+        if (!clearLine(m, ax, ay, b.x, b.y) || crossesFire(m, ax, ay, b.x, b.y)) return false;
         const d = Math.hypot(b.x - ax, b.y - ay), k = Math.ceil(d / 0.5);
         for (let q = 1; q < k; q++) {
           const x = ax + (b.x - ax) * q / k, y = ay + (b.y - ay) * q / k, lx = Math.floor(x) - ox, ly = Math.floor(y) - oy;
@@ -798,6 +822,7 @@ export class Sim {
         if (safe && this.covers(e, cx, cy, 1.5)) safe = false;
         if (!seen && Math.hypot(cx - e.x, cy - e.y) < this.sight(e.u) + 1 && this.los(e.x, e.y, cx, cy, this.eye(e.u))) seen = true;
       }
+      if (isHot(this.map, x, y)) continue;
       if (margin > am) { am = margin; alt = i; }
       if (!safe) continue;
       if (this.units.some(o => { if (o === u || !o.alive || o.team !== u.team) return false; const e = o.path.length ? o.path[o.path.length - 1] : o; return Math.hypot(e.x - cx, e.y - cy) < 0.9; })) continue;
@@ -826,7 +851,7 @@ export class Sim {
     for (let i = 0; i < f.cost.length; i++) {
       if (f.cost[i] === Infinity || i === f.s) continue;
       const x = f.ox + (i % f.S), y = f.oy + ((i / f.S) | 0), cx = x + 0.5, cy = y + 0.5, dt = far(cx, cy);
-      if (dt < dNow + 0.5) continue;
+      if (dt < dNow + 0.5 || isHot(m, x, y)) continue;
       if (this.units.some(o => { if (o === u || !o.alive || o.team !== u.team) return false; const e = o.path.length ? o.path[o.path.length - 1] : o; return Math.hypot(e.x - cx, e.y - cy) < 0.9; })) continue;
       // short of the wanted distance (boxed in): still better than standing still, the further the better
       let sc = f.cost[i] + (dt < lo ? 6 + 3 * (lo - dt) : 0.3 * (dt - lo)) + (edge(x, y) ? 4 : 0);
@@ -848,7 +873,7 @@ export class Sim {
     const ux = Math.floor(u.x), uy = Math.floor(u.y);
     for (let dy = -R; dy <= R; dy++) for (let dx = -R; dx <= R; dx++) {
       const x = ux + dx, y = uy + dy;
-      if (x < 0 || y < 0 || x >= this.map.w || y >= this.map.h || this.map.blocked[y * this.map.w + x]) continue;
+      if (x < 0 || y < 0 || x >= this.map.w || y >= this.map.h || this.map.blocked[y * this.map.w + x] || isHot(this.map, x, y)) continue;
       const cx = x + 0.5, cy = y + 0.5, dt = Math.hypot(cx - t.x, cy - t.y), walk = Math.hypot(cx - u.x, cy - u.y);
       if (walk > R + 0.5 || dt > want + 0.3 || dt < lo) continue;
       const lvl = Math.min(2, this.coverInfo({ x: cx, y: cy }, t.x, t.y, this.size(u))?.lvl ?? 0);
@@ -1042,6 +1067,7 @@ export class Sim {
       return;
     }
     if (u.kind === 'tank') {
+      if (u.flee && u.path === u.flee && u.path.length) return; // driving out of a fire
       if (d > 5) { if ((u.repath -= DT) <= 0) { u.path = findPath(this.map, u.x, u.y, near.x, near.y); u.repath = 1.5; u.order = 'move'; } }
       else { u.path = []; u.order = 'idle'; }
     }
@@ -1147,7 +1173,7 @@ export class Sim {
       b.hp = 0; b.alive = false;
       for (let yy = b.y; yy < b.y + b.d; yy++) for (let xx = b.x; xx < b.x + b.w; xx++) { this.map.blocked[yy * this.map.w + xx] = 0; this.map.height[yy * this.map.w + xx] = 0; }
       this.events.push({ e: 'collapse', b });
-      if (b.kind === 'fuel') this.explode(b.x + 0.5, b.y + 0.5, 2.3, 45, from);
+      if (b.kind === 'fuel') { this.explode(b.x + 0.5, b.y + 0.5, 2.3, 45, from); this.spill(b.x + 0.5, b.y + 0.5, from); }
     } else this.events.push({ e: 'bhit', b });
     return true;
   }
@@ -1256,6 +1282,82 @@ export class Sim {
       if (Math.hypot(cx - x, cy - y) < rad + 0.5) this.hitBuilding(cx, cy, dmg, from);
     }
   }
+
+  // ---- burning fuel ----
+  inFire(u: { x: number; y: number }) { return isHot(this.map, u.x, u.y); }
+  // the fuel from a wrecked depot runs outward over open ground from (x, y) and burns
+  spill(x: number, y: number, from: Team) {
+    const m = this.map, x0 = Math.floor(x), y0 = Math.floor(y), seen = new Set<number>([y0 * m.w + x0]), open = [[x0, y0]], tiles: Fire[] = [];
+    while (open.length) {
+      const [cx, cy] = open.shift()!, d = Math.hypot(cx - x0, cy - y0), life = FIRE.life * (d < 1.5 ? 1 : 0.6 + Math.random() * 0.3);
+      const old = this.fires.find(f => f.x === cx && f.y === cy), f: Fire = { x: cx, y: cy, t: life, wait: d * FIRE.spread, life, from };
+      // fresh fuel on a tile that already burns keeps it going
+      if (old) { old.t = Math.max(old.t, life); old.life = Math.max(old.life, old.t); } else { this.fires.push(f); tiles.push(f); }
+      for (const [dx, dy] of N8) {
+        const nx = cx + dx, ny = cy + dy, i = ny * m.w + nx, nd = Math.hypot(nx - x0, ny - y0);
+        if (nd > FIRE.reach || seen.has(i) || isBlocked(m, nx, ny)) continue;
+        // no squeezing diagonally between two walls
+        if (dx && dy && isBlocked(m, cx + dx, cy) && isBlocked(m, cx, cy + dy)) continue;
+        seen.add(i);
+        if (nd < 1.5 || Math.random() < FIRE.far) open.push([nx, ny]);
+      }
+    }
+    this.heatMap(); this.events.push({ e: 'spill', tiles });
+    // anyone whose route now runs through the flames goes round instead
+    for (const u of this.units) if (u.alive && !u.jump && u.path.length) this.goRound(u);
+  }
+  // redraw the map's burning tiles from the list of fires
+  heatMap() { const m = this.map; (m.hot ??= new Uint8Array(m.w * m.h)).fill(0); for (const f of this.fires) m.hot[f.y * m.w + f.x] = 1; }
+  // the fires burn down, and burn whatever stands in them
+  burnFires() {
+    if (!this.fires.length) return;
+    const lit = new Map<number, Team>(); let out = false;
+    for (const f of this.fires) {
+      if (f.wait > 0) { f.wait -= DT; continue; }
+      f.t -= DT; if (f.t <= 0) out = true; else lit.set(f.y * this.map.w + f.x, f.from);
+    }
+    if (out) { this.fires = this.fires.filter(f => f.t > 0); this.heatMap(); }
+    for (const u of this.units) {
+      const from = u.alive && !u.jump && !this.result ? lit.get(Math.floor(u.y) * this.map.w + Math.floor(u.x)) : undefined;
+      if (from) { this.tally(u, FIRE.dps * DT, from); this.damage(u, FIRE.dps * DT, Math.random() < 0.5 ? 'll' : 'rl'); }
+    }
+  }
+  // the nearest open tile to p that isn't burning (p itself when it is fine)
+  cool(p: { x: number; y: number }, u?: Unit) {
+    const m = this.map; if (!isHot(m, p.x, p.y)) return p;
+    const px = Math.floor(p.x), py = Math.floor(p.y); let best: { x: number; y: number } | null = null, bs = 1e9;
+    for (let y = py - 6; y <= py + 6; y++) for (let x = px - 6; x <= px + 6; x++) {
+      if (isBlocked(m, x, y) || isHot(m, x, y)) continue;
+      const c = { x: x + 0.5, y: y + 0.5 };
+      // straight out beats round a corner; leave squadmates' spots to them
+      const s = this.dist(c, p) + (clearLine(m, p.x, p.y, c.x, c.y) ? 0 : 5) + (this.units.some(o => o !== u && o.alive && this.dist(o.path.length ? o.path[o.path.length - 1] : o, c) < 0.9) ? 3 : 0);
+      if (s < bs) { bs = s; best = c; }
+    }
+    return best ?? p;
+  }
+  // a unit left standing on burning ground walks off it. Returns whether it is doing so. A mech on Hold or paused by the
+  // player stays put: those never move on their own.
+  dodgeFire(u: Unit) {
+    if (u.flee) { if (u.path === u.flee && u.path.length && !u.held) return true; if (u.path === u.flee) u.mv = ''; u.flee = null; }
+    if (u.path.length || u.speed <= 0 || u.held || u.order === 'move' || u.order === 'attackmove' || u.beh?.range === 'hold' || !this.inFire(u)) return false;
+    const c = this.cool(u, u), p = c === u ? [] : findPath(this.map, u.x, u.y, c.x, c.y);
+    if (!p.length) return false;
+    u.path = u.flee = p; u.mv = 'spot'; return true;
+  }
+  // plan the unit's route again if it crosses burning tiles, keeping its waypoints; one that ends in the fire stops short of it
+  goRound(u: Unit) {
+    let ax = u.x, ay = u.y, hit = false;
+    for (const p of u.path) { if (crossesFire(this.map, ax, ay, p.x, p.y)) { hit = true; break; } ax = p.x; ay = p.y; }
+    if (!hit) return;
+    const route = (u.order === 'move' || u.order === 'attackmove') && !!u.dest, pts = [...(route ? u.wps ?? [] : []), u.path[u.path.length - 1]];
+    const path: { x: number; y: number }[] = [], ends: { x: number; y: number }[] = []; let cx = u.x, cy = u.y;
+    for (const p0 of pts) {
+      const p = this.cool(p0, u), seg = findPath(this.map, cx, cy, p.x, p.y); if (!seg.length) continue;
+      path.push(...seg); const e = seg[seg.length - 1]; ends.push(e); cx = e.x; cy = e.y;
+    }
+    u.path = path;
+    if (route) { u.dest = ends.pop() ?? null; u.wps = ends; }
+  }
   // ---- suspend / resume: everything needed to carry on a mission, as plain JSON ----
   save() {
     const ref = (u: Unit | null) => u ? u.id : null;
@@ -1265,13 +1367,14 @@ export class Sim {
       blds: this.map.buildings.map(b => [b.hp, b.alive ? 1 : 0]),
       explored: Array.from(this.explored.reduce<number[]>((a, v, i) => (v && a.push(i), a), [])),
       ping: this.ping, pings: this.pings, pips: [...this.pips],
-      smokes: this.smokes, crates: this.crates, objectives: this.objectives.map(o => [o.prog, o.done ? 1 : 0, o.active ? 1 : 0]),
+      smokes: this.smokes, fires: this.fires, crates: this.crates, objectives: this.objectives.map(o => [o.prog, o.done ? 1 : 0, o.active ? 1 : 0]),
     });
   }
   load(json: string) {
     const d = JSON.parse(json);
     if (d.v !== 1 || d.units.length < 3 || d.blds.length !== this.map.buildings.length || d.objectives.length !== this.objectives.length) return false;
     Object.assign(this, { time: d.time, nid: d.nid, tick: d.tick, salvage: d.salvage, reinforced: d.reinforced, smokes: d.smokes, crates: d.crates, dealt: d.dealt ?? 0, rearDealt: d.rearDealt ?? 0, taken: d.taken ?? 0, shots: d.shots ?? { player: 0, enemy: 0 }, hits: d.hits ?? { player: 0, enemy: 0 } });
+    this.fires = d.fires ?? []; this.heatMap();
     this.ping = d.ping ?? { left: PING.charges, cd: 0 }; this.pings = d.pings ?? []; this.pips = new Map(d.pips ?? []);
     d.blds.forEach(([hp, alive]: number[], i: number) => {
       const b = this.map.buildings[i]; b.hp = hp; b.alive = !!alive;

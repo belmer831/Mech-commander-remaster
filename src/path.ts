@@ -5,6 +5,25 @@ export function isBlocked(m: GameMap, x: number, y: number) {
   return m.blocked[y * m.w + x] === 1;
 }
 
+// burning tiles can be walked through, but each one costs as much as this many extra tiles of walking
+export const FIRE_COST = 6;
+export function isHot(m: GameMap, x: number, y: number) {
+  return !!m.hot && x >= 0 && y >= 0 && x < m.w && y < m.h && m.hot[Math.floor(y) * m.w + Math.floor(x)] === 1;
+}
+// does a straight walk cross a burning tile, other than the one it starts on? (margin for the unit's body, as in clearLine)
+export function crossesFire(m: GameMap, ax: number, ay: number, bx: number, by: number, rad = 0.3) {
+  if (!m.hot) return false;
+  const sx = Math.floor(ax), sy = Math.floor(ay), d = Math.hypot(bx - ax, by - ay), steps = Math.ceil(d / 0.2);
+  for (let i = 0; i <= steps; i++) {
+    const t = steps ? i / steps : 0, x = ax + (bx - ax) * t, y = ay + (by - ay) * t;
+    for (const [ox, oy] of [[0, 0], [rad, 0], [-rad, 0], [0, rad], [0, -rad]]) {
+      const tx = Math.floor(x + ox), ty = Math.floor(y + oy);
+      if ((tx !== sx || ty !== sy) && isHot(m, tx, ty)) return true;
+    }
+  }
+  return false;
+}
+
 export function nearestFree(m: GameMap, x: number, y: number) {
   // a NaN point would pass every bounds check and send path searches round forever
   if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
@@ -52,7 +71,7 @@ export function findPath(m: GameMap, sx: number, sy: number, gx: number, gy: num
       const nx = cx + dx, ny = cy + dy;
       if (isBlocked(m, nx, ny)) continue;
       if (dx && dy && (isBlocked(m, cx + dx, cy) || isBlocked(m, cx, cy + dy))) continue;
-      const ni = ny * W + nx, ng = g[c] + (dx && dy ? 1.414 : 1);
+      const ni = ny * W + nx, ng = g[c] + (dx && dy ? 1.414 : 1) + (isHot(m, nx, ny) ? FIRE_COST : 0);
       if (ng < g[ni]) { g[ni] = ng; came[ni] = c; f[ni] = ng + hcost(ni); open.push(ni); }
     }
   }
@@ -67,7 +86,8 @@ export function findPath(m: GameMap, sx: number, sy: number, gx: number, gy: num
   let ax = sx, ay = sy, i = 0;
   while (i < raw.length) {
     let j = raw.length - 1;
-    while (j > i && !clearLine(m, ax, ay, raw[j].x, raw[j].y)) j--;
+    // a short cut may not cross fire the tile route went round
+    while (j > i && (!clearLine(m, ax, ay, raw[j].x, raw[j].y) || crossesFire(m, ax, ay, raw[j].x, raw[j].y))) j--;
     out.push(raw[j]); ax = raw[j].x; ay = raw[j].y; i = j + 1;
   }
   return out;
