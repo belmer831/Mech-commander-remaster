@@ -315,11 +315,26 @@ export class Sim {
   orderAttackMove(u: Unit, x: number, y: number) { this.orderMove(u, x, y); if (u.path.length) u.order = 'attackmove'; }
   // keep a group together: everyone moves at the slowest member's pace until their next solo order
   setPace(us: Unit[]) { const p = us.length > 1 ? Math.min(...us.map(u => u.speed)) : 0; for (const u of us) u.pace = p; }
-  // can this weapon hit that target right now? off = destroyed, far = out of range, blocked = no clear shot (or unseen, for missiles)
-  weaponStatus(u: Unit, w: Weapon, t: Unit): 'off' | 'far' | 'blocked' | 'ok' {
+  // Range and visibility drive AI movement. A mech turning, cooling or reloading
+  // can still have a good position, so those checks belong in shotStatus only.
+  weaponStatus(u: Unit, w: Weapon, t: Unit | NonNullable<Unit['fire']>): 'off' | 'far' | 'blocked' | 'ok' {
     if (w.off) return 'off';
     if (this.dist(u, t) > w.range) return 'far';
-    if (w.kind === 'missile' ? !this.teamSees(u.team, t) : !this.lof(u, u.x, u.y, t)) return 'blocked';
+    if ('b' in t) {
+      // Force fire at coordinates needs no spotter. Direct shots still need a clear path.
+      if (w.kind !== 'missile' && !this.los(u.x, u.y, t.x, t.y, 2, this.size(u))) return 'blocked';
+    } else if (w.kind === 'missile' ? !this.teamSees(u.team, t) : !this.lof(u, u.x, u.y, t)) return 'blocked';
+    return 'ok';
+  }
+  // Shared by the firing loop and the HUD. Reload is shown separately by the fill.
+  shotStatus(u: Unit, w: Weapon, t: Unit | NonNullable<Unit['fire']>) {
+    const status = this.weaponStatus(u, w, t);
+    if (status !== 'ok') return status;
+    if (u.jump) return 'jump';
+    if (u.shutdown > 0 || (u.parts && u.heat + w.heat > 100)) return 'heat';
+    const brg = Math.atan2(t.y - u.y, t.x - u.x);
+    if (Math.abs(angDiff(u.face, brg)) > w.arc + 0.02) return 'arc';
+    if (Math.abs(angDiff(u.torso, brg)) > 0.18) return 'aim';
     return 'ok';
   }
   canUse(u: Unit) { return !!u.ability && u.alive && u.abT <= 0 && !u.jump && u.shutdown <= 0; }
@@ -495,18 +510,7 @@ export class Sim {
     // fire
     for (const w of u.weapons) {
       w.t -= DT * (u.over > 0 ? 2 : 1);
-      if (!tgt || w.t > 0 || w.off) continue;
-      // hold fire rather than overheat (the cap is the shutdown point)
-      if (u.parts && u.heat + w.heat > 100) continue;
-      const dist = this.dist(u, tgt);
-      if (dist > w.range) continue;
-      const brg = Math.atan2(tgt.y - u.y, tgt.x - u.x);
-      if (Math.abs(angDiff(u.torso, brg)) > 0.18) continue;
-      // each weapon only swings so far off the legs: big and long-range guns have narrow arcs
-      if (Math.abs(angDiff(u.face, brg)) > w.arc + 0.02) continue;
-      // direct fire needs its own line of sight; missiles arc over cover onto anything the team can see
-      if (aim && (w.kind === 'missile' ? !this.teamSees(u.team, aim) : !this.lof(u, u.x, u.y, aim))) continue;
-      if (!aim && w.kind !== 'missile' && !this.los(u.x, u.y, tgt.x, tgt.y, 2, this.size(u))) continue;
+      if (!tgt || w.t > 0 || this.shotStatus(u, w, tgt) !== 'ok') continue;
       if (aim && aim.id !== u.fpId) this.engage(u, aim);
       this.fire(u, w, tgt.x, tgt.y, aim); w.t = w.cd;
       if (u.parts) u.heat += w.heat * (u.over > 0 ? 0.5 : 1);

@@ -266,6 +266,7 @@ export class World extends Phaser.Scene {
     else if (this.g === 'path' && this.live().length && this.drawn.length) {
       const pts = this.drawn.filter((_, i) => i % 2 === 1 || i === this.drawn.length - 1);
       const end = pts.pop()!;
+      if (this.ui.mode === 'fire') this.ui.clearAim();
       this.groupMove(end.x, end.y, pts);
       this.mark(end.x, end.y, 0x8fe388);
     }
@@ -299,7 +300,10 @@ export class World extends Phaser.Scene {
   tap(sx: number, sy: number) {
     if (this.patrolSelf(sx, sy)) return;
     const u = this.unitAt(sx, sy);
-    if (u && u.team === 'player' && u.alive) { this.selected = [u]; return; }
+    if (u && u.team === 'player' && u.alive) {
+      if (this.ui.mode === 'fire') this.ui.clearAim();
+      this.selected = [u]; return;
+    }
     const sel = this.live(); if (!sel.length) return;
     const mode = this.ui.mode; this.ui.mode = 'move';
     // in Plan, the attack joins each mech's queue after what it already has planned (a reticle marks the enemy)
@@ -563,6 +567,7 @@ export class World extends Phaser.Scene {
           this.finale = true; this.setSlow(FINALE_SLOW); this.slowT = FINALE_MS;
           this.cameras.main.pan(s.x, s.y - 30, 700, 'Sine.easeInOut');
         }
+        if (this.selected.includes(ev.u) && this.ui.mode === 'fire') this.ui.clearAim();
         if (this.selected.includes(ev.u)) { this.selected = this.selected.filter(q => q !== ev.u); if (!this.selected.length) this.selected = this.sim.player.filter(q => q.alive); }
       } else if (ev.e === 'limb') {
         const s = toScreen(ev.u.x, ev.u.y);
