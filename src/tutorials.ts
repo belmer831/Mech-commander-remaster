@@ -11,9 +11,9 @@ import { defaultBehavior } from './behavior';
 import type { RosterMech } from './campaign';
 import { ensureReportCss } from './sandboxReport';
 
-export type TutId = 'tut1' | 'tut2' | 'tut3' | 'tut4' | 'tut5' | 'tut6' | 'tut7' | 'tut8' | 'tut9';
+export type TutId = 'tut0' | 'tut1' | 'tut2' | 'tut3' | 'tut4' | 'tut5' | 'tut6' | 'tut7' | 'tut8' | 'tut9';
 type Chassis = 'Warden' | 'Kestrel' | 'Bastion';
-interface SquadDef { c: Chassis; at: [number, number]; load?: string[]; armor?: Partial<Record<Loc, number>>; hold?: boolean }
+interface SquadDef { c: Chassis; at: [number, number]; load?: (string | null)[]; armor?: Partial<Record<Loc, number>>; hold?: boolean }
 // per-run scratch a vignette's tracker keeps (first shots, wakes, ability pay-offs...)
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export type TutState = Record<string, any>;
@@ -26,7 +26,14 @@ export interface TutDef {
   track?: (s: Sim, st: TutState) => void;
   lessonVal: (s: Sim, st: TutState) => { v: string; ok: boolean };
   rearArcs?: boolean;
+  // a guided vignette: what to show the player right now, worked out from the state of the battle (see Coach).
+  // It opens with only the first mech selected, and the controls it doesn't teach are hidden.
+  coach?: (s: Sim, v: CoachView, part: number) => Coach;
 }
+// one instruction on screen: which part of the lesson it belongs to, what to tap (a spot or unit on the map, or a button),
+// and, when a new part begins, whether to stop time and where to turn the camera
+export interface Coach { part: number; parts: number; title: string; text: string; at?: { x: number; y: number }; btn?: string; pause?: boolean; look?: { x: number; y: number } }
+export interface CoachView { paused: boolean; selected: Unit[] }
 
 // every vignette is a small walled arena in the middle of the usual 56x56 grid; layouts below use arena coordinates
 const X0 = 10, Y0 = 14;
@@ -78,11 +85,90 @@ const pct = (a: number, b: number) => (b > 0 ? Math.round((a / b) * 100) : 0);
 // the enemies of one group
 const grp = (s: Sim, g: string) => s.enemies.filter(e => e.group === g);
 
+// First contact: the Kestrel's first marker, its spot at the wall, the Bastion's spot, and the tank (arena coordinates).
+// The Bastion's missiles reach the tank from its spot, and the tank's gun reaches neither spot.
+const FIRST: Record<'a' | 'wall' | 'guns' | 'tank', [number, number]> = { a: [9.5, 16], wall: [9.5, 10.5], guns: [12, 12.5], tank: [10, 5] };
 // ---------------------------------------------------------------------------------------------------------------
 export const TUTS: Record<TutId, TutDef> = {
+  // First: one guided encounter with all the basics. Plan and Execute with one mech, then two mechs with their own routes,
+  // then the Kestrel looks over a wall at a tank that can't see it while the Bastion's missiles fly over the wall.
+  tut0: {
+    id: 'tut0', n: 1, title: 'First contact', teaches: 'Plan, Execute, moving mechs, and spotting for missiles',
+    steps: [
+      'Plan a walk for your Kestrel, then execute it.',
+      'Move two mechs with one plan.',
+      'Spot a tank from behind a wall and hit it with missiles.',
+      'Collect the salvage on your own.',
+    ],
+    hint: 'Follow the gold marker.',
+    squad: [{ c: 'Kestrel', at: [9.5, 20.5], hold: true }, { c: 'Bastion', at: [13, 19], load: [null, null, 'srm6'], hold: true }],
+    map: () => {
+      const B = arena(20, 23, 20);
+      B.pad(11, 20, 2.6); B.line(3, 9, 16, 9, 2);
+      B.wall(4, 14, 1); B.wall(5, 14, 1); B.wall(16, 15, 1); B.bld(1, 1, 2, 2, 34);
+      return B.done({
+        start: [11, 20],
+        spawns: [{ type: 'tank', x: FIRST.tank[0], y: FIRST.tank[1], group: 'tk' }],
+        sites: [
+          { id: 'T', name: 'Destroy the tank', kind: 'kill', x: FIRST.tank[0], y: FIRST.tank[1], grp: 'tk' },
+          { id: 'S', name: 'Recover its salvage', kind: 'destroy', x: FIRST.tank[0], y: FIRST.tank[1] },
+        ],
+        extra: { noDrop: true },
+      });
+    },
+    // dug in, and worn enough that a few salvos finish it
+    setup(s) { for (const e of s.enemies) { e.speed = 0; e.hp = e.maxHp = 130; } s.objectives[1].active = false; },
+    ratio: 3,
+    lesson: { name: 'Out of sight', target: 'The tank never gets a shot', tip: 'Keep the wall between your mechs and the tank until it is destroyed.' },
+    track(s, st) {
+      for (const ev of s.events) if (ev.e === 'fire' && ev.u.team === 'enemy') st.shots = (st.shots ?? 0) + 1;
+      // the salvage objective: done once the wreck's crate has been picked up
+      const o = s.objectives[1]; if (!s.enemies[0].alive) o.active = true;
+      if (!o.done && s.salvage > 0) { o.done = true; o.prog = o.need; s.events.push({ e: 'obj', o }); }
+    },
+    lessonVal(_s, st) { const n = st.shots ?? 0; return { v: n ? `it fired ${n} time${n === 1 ? '' : 's'}` : 'it never fired', ok: !n }; },
+    coach(s, v, part) {
+      const [k, b] = s.player, tank = s.enemies[0], A = L(...FIRST.a), W = L(...FIRST.wall), G = L(...FIRST.guns);
+      const there = (u: Unit, p: { x: number; y: number }) => dist(u, p) < 1.2 && !u.path.length;
+      const bound = (u: Unit, p: { x: number; y: number }) => there(u, p) || (!!u.dest && u.path.length > 0 && dist(u.dest, p) < 1.2);
+      const only = (u: Unit) => v.selected.length === 1 && v.selected[0] === u;
+      const card = (u: Unit) => 'card' + s.player.indexOf(u);
+      const RUN = 'Tap the gold PLAN MODE button to run it.', STOP = 'Tap EXECUTE MODE to stop time.';
+      // the steps to give one mech one order: stop time, select it, tap the target
+      const order = (u: Unit, p: { x: number; y: number }, lead: string, text: string) => !v.paused ? { text: `${lead}${STOP}`, btn: 'mode' }
+        : !only(u) ? { text: `${lead}Tap the ${u.name}, or its card below, to select it.`, at: u, btn: card(u) } : { text, at: p };
+      if (!tank.alive) part = 4;
+      else if (part < 2 && there(k, A)) part = 2;
+      else if (part < 3 && there(k, W) && bound(b, G) && s.teamSees('player', tank)) part = 3;
+      part = Math.max(1, part);
+      const C = (title: string, c: Partial<Coach> & { text: string }): Coach => ({ part, parts: 4, title, ...c });
+      if (part === 1) {
+        const t = 'Plan, then execute';
+        if (!bound(k, A)) return C(t, order(k, A, '', 'Time is stopped, so you can plan. Tap the gold marker to give your Kestrel a route.'));
+        return C(t, v.paused ? { text: `That is its route, and the bar below shows how long it takes. ${RUN}`, btn: 'mode' } : { text: 'Time is running and the Kestrel follows your plan.' });
+      }
+      if (part === 2) {
+        const t = 'Two mechs, one plan';
+        if (!bound(b, G)) return C(t, order(b, G, v.paused ? 'Now the Bastion. ' : 'The Kestrel is in place. ', 'Tap the marker to send the Bastion there.'));
+        if (!bound(k, W)) return C(t, order(k, W, v.paused ? 'Now the Kestrel. ' : '', 'Tap the marker to send the Kestrel up to the wall.'));
+        return C(t, v.paused ? { text: `Each mech has its own route and time. ${RUN}`, btn: 'mode' } : { text: 'The Kestrel is twice as fast, so it scouts ahead.' });
+      }
+      if (part === 3) {
+        const t = 'Spot and strike', now = { pause: true, look: { x: (tank.x + G.x) / 2, y: (tank.y + G.y) / 2 } };
+        // the spotter has wandered off: nobody sees the tank, so the missiles have no target
+        if (!s.teamSees('player', tank)) return C(t, bound(k, W) ? { text: v.paused ? RUN : 'The Kestrel is on its way back to the wall.', btn: v.paused ? 'mode' : undefined } : order(k, W, 'Nobody can see the tank. ', 'Tap the marker to send the Kestrel back to the wall.'));
+        const set = b.target === tank || !!b.queue?.some(q => q.k === 'attack' && q.t === tank);
+        if (!set) return C(t, { ...order(b, tank, 'The Kestrel sees a tank over the wall, but the tank can\'t see it. ', 'Tap the tank to attack it with the Bastion\'s missiles.'), ...now });
+        return C(t, v.paused ? { text: `Missiles fly over walls, at anything a squadmate can see. ${RUN}`, btn: 'mode' } : { text: 'The Kestrel keeps the tank in sight while the Bastion fires over the wall.' });
+      }
+      const c = s.crates[0];
+      return C('On your own', { text: 'Tank destroyed. Its wreck holds salvage, which pays for new weapons. Send a mech round the wall to pick it up.', at: c, look: c });
+    },
+  },
+
   // 1. Move and command: two mechs take different lanes round a building and arrive together to free a pinned Kestrel.
   tut1: {
-    id: 'tut1', n: 1, title: 'Pinned at the crossing', teaches: 'Selecting, Plan mode routes, and Wait so mechs arrive together',
+    id: 'tut1', n: 2, title: 'Pinned at the crossing', teaches: 'Selecting, Plan mode routes, and Wait so mechs arrive together',
     steps: [
       'Tap a card to select a mech, slide across cards to pick both, tap ground to move.',
       'Start in Plan. Tap several points to chain a route. Tap the mode bar to execute or pause. Send the Warden by the north lane and the Bastion by the south.',
@@ -120,7 +206,7 @@ export const TUTS: Record<TutId, TutDef> = {
 
   // 2. Firing arcs: a Bastion refitted with a narrow-arc LRM has to swing to bring it to bear on turrets all around it.
   tut2: {
-    id: 'tut2', n: 2, title: 'Swing the guns', teaches: 'Each weapon fires only inside its own arc; narrow arcs on the big guns',
+    id: 'tut2', n: 3, title: 'Swing the guns', teaches: 'Each weapon fires only inside its own arc; narrow arcs on the big guns',
     steps: [
       'Read the range rings: the yellow autocannon arcs are wide, the pink LRM arc is a thin wedge.',
       'Attack a turret outside the pink wedge and watch the Bastion turn until the LRM bears.',
@@ -160,7 +246,7 @@ export const TUTS: Record<TutId, TutDef> = {
 
   // 3. Cover: hold a line of barricades and a wall against a push, then a flanker from the west.
   tut3: {
-    id: 'tut3', n: 3, title: 'Hold the line', teaches: 'Cover only works from one side, and how much it hides depends on chassis size',
+    id: 'tut3', n: 4, title: 'Hold the line', teaches: 'Cover only works from one side, and how much it hides depends on chassis size',
     steps: [
       'Drag a mech toward the line and read the cover ring at the destination: green is heavy cover, yellow light.',
       'Put the Kestrel (Light) behind a barricade, and the Warden and Bastion against the wall, where they fire over it.',
@@ -202,7 +288,7 @@ export const TUTS: Record<TutId, TutDef> = {
 
   // 4. Walls and heights: a wall with one gap. Hug the wall and fire over it; missiles arc over anything.
   tut4: {
-    id: 'tut4', n: 4, title: 'Over the wall', teaches: 'Walls block movement and shots, unless you hug them; missiles arc over',
+    id: 'tut4', n: 5, title: 'Over the wall', teaches: 'Walls block movement and shots, unless you hug them; missiles arc over',
     steps: [
       'Two dug-in tanks cover the only gap in the wall. Going through it is a killing ground.',
       'Move the Warden right up against the wall. A Medium mech hugging a wall fires over it with its arms.',
@@ -238,7 +324,7 @@ export const TUTS: Record<TutId, TutDef> = {
 
   // 5. Flanking: the flank drill as a lesson. One mech holds the target's attention, the other hits its back.
   tut5: {
-    id: 'tut5', n: 5, title: 'Hammer and anvil', teaches: `Hits from behind a mech do ${REAR}x damage; enemies turn toward whoever they fight`,
+    id: 'tut5', n: 6, title: 'Hammer and anvil', teaches: `Hits from behind a mech do ${REAR}x damage; enemies turn toward whoever they fight`,
     steps: [
       'The Warlord faces west. Its rear arc is the orange outline behind it.',
       'The Warden is the anvil: attack from the front, from cover, so the Warlord turns to face it.',
@@ -262,7 +348,7 @@ export const TUTS: Record<TutId, TutDef> = {
 
   // 6. Hit locations: focus fire strips limbs and their weapons; a lost arm on your own mech takes its gun offline.
   tut6: {
-    id: 'tut6', n: 6, title: 'Disarm', teaches: 'Limbs and their weapons can be shot off; losing a leg slows you down',
+    id: 'tut6', n: 7, title: 'Disarm', teaches: 'Limbs and their weapons can be shot off; losing a leg slows you down',
     steps: [
       'Hits land on a random part: torso 25%, each arm 20%, each leg 17.5%. Focus fire breaks limbs faster.',
       'Put both mechs on one Raider. When its right arm goes, its autocannon goes offline with it.',
@@ -292,7 +378,7 @@ export const TUTS: Record<TutId, TutDef> = {
 
   // 7. Reading the enemy: a lance walks a loop between you and a data core. Time the gap and slip past it.
   tut7: {
-    id: 'tut7', n: 7, title: 'Slip the patrol', teaches: 'Wake rings, patrol loops, and that waking one enemy wakes its whole lance',
+    id: 'tut7', n: 8, title: 'Slip the patrol', teaches: 'Wake rings, patrol loops, and that waking one enemy wakes its whole lance',
     steps: [
       'Use the satellite ping (end of the bottom row) on the middle of the map to see the patrol as plain pips.',
       'The dashed red rings show how close you can get before an enemy wakes. Waking one Raider wakes its whole lance.',
@@ -331,7 +417,7 @@ export const TUTS: Record<TutId, TutDef> = {
 
   // 8. Abilities: smoke the gap, jump the wall, overcharge into the Warlord's back.
   tut8: {
-    id: 'tut8', n: 8, title: 'Smoke, jump, overcharge', teaches: 'The three chassis abilities, aimed with a live preview, combined into one push',
+    id: 'tut8', n: 9, title: 'Smoke, jump, overcharge', teaches: 'The three chassis abilities, aimed with a live preview, combined into one push',
     steps: [
       'Two turrets cover the only gap in the wall. Drag the Warden\'s Smoke onto the gap: nothing sees or shoots through it for 12 s.',
       'Walk the Bastion through the gap inside the smoke.',
@@ -376,7 +462,7 @@ export const TUTS: Record<TutId, TutDef> = {
 
   // 9. Capstone: three objectives in three corners, any two to open extraction, every system in play.
   tut9: {
-    id: 'tut9', n: 9, title: 'Three corners', teaches: 'Everything at once: you pick the order',
+    id: 'tut9', n: 10, title: 'Three corners', teaches: 'Everything at once: you pick the order',
     steps: [
       'Three objectives, one in each corner. Any two open extraction back at the landing pad; all three is the lesson star.',
       'Northwest: a comms mast behind barricades and a turret. Use the walls and your missiles.',

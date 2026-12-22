@@ -61,7 +61,7 @@ export class Portrait {
       <div class="squad"></div>
       <div class="cmds">${button('beh','AI behavior','AI Behavior')}${button('stop','Stop')}${button('pause','Wait')}
         ${button('mode','Toggle Plan and Execute')}</div>
-    </footer>${button('cancelFire','Cancel force fire','Tap a building or the ground <b>×</b>')}<div class="notice"></div><div class="shade" hidden><section><div class="heading"><strong></strong>${button('close','Close','×')}</div><main></main></section></div>`;
+    </footer>${button('cancelFire','Cancel force fire','Tap a building or the ground <b>×</b>')}<div class="coach" hidden></div><div class="notice"></div><div class="shade" hidden><section><div class="heading"><strong></strong>${button('close','Close','×')}</div><main></main></section></div>`;
     document.body.appendChild(root);
     this.observer = new ResizeObserver(() => this.measure());
     this.observer.observe(this.find('footer'));
@@ -85,6 +85,7 @@ export class Portrait {
     return !!document.elementFromPoint(x * UIS, y * UIS)?.closest('#combat');
   }
   mapTop = 0;
+  coachBottom() { return this.find('.coach').getBoundingClientRect().bottom || this.find('header').getBoundingClientRect().bottom + 90; }
   private measure() {
     this.ui.stackTop = this.find('footer').getBoundingClientRect().top / UIS;
     const header = this.find('header').getBoundingClientRect().bottom;
@@ -368,7 +369,13 @@ export class Portrait {
       setText(this.find('.preview span'),span ? `${time.toFixed(1)} / ${span.toFixed(1)} s` : armed ? 'Force fire' : 'Tap the map to plan a route');
     }
     setText(this.find('.readout'),ui.fpsOn?Math.round(ui.game.loop.actualFps)+' fps':'');
-    setText(this.find('.notice'),ui.dragCast || armed ? '' : prompt || (ui.toastT>0 ? ui.texts.toast.text : ui.hintT>0 ? ui.texts.hint.text : ''));
+    const c = w.coach, coach = this.find('.coach');
+    coach.hidden = !c;
+    this.root.classList.toggle('basics',!!w.tut?.coach);
+    if (c) setHTML(coach,`<small>PART ${c.part} OF ${c.parts} · ${c.title}</small><p>${c.text}</p>`);
+    for (const el of this.root.querySelectorAll<HTMLElement>('.coach-tap')) if (el.dataset.cmd !== c?.btn) el.classList.remove('coach-tap');
+    if (c?.btn) this.control(c.btn).classList.add('coach-tap');
+    setText(this.find('.notice'),ui.dragCast || armed || c ? '' : prompt || (ui.toastT>0 ? ui.texts.toast.text : ui.hintT>0 ? ui.texts.hint.text : ''));
     if (this.panel) this.sheet();
   }
 }
