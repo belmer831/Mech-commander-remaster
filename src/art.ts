@@ -154,6 +154,13 @@ export function makeArt(scene: Phaser.Scene) {
   // shadow, puffs, bits
   gen(scene, 'shadow', 64, 32, g => { g.fillStyle(0x000000, 0.35); g.fillEllipse(32, 16, 52, 22); });
   gen(scene, 'puff', 16, 16, g => { g.fillStyle(0xffffff); g.fillCircle(8, 8, 7); });
+  // one tongue of flame, drawn in chunky pixel rows: dark orange edge, orange body, yellow core (origin at its foot)
+  gen(scene, 'flame', 20, 30, g => {
+    const layer = (c: number, al: number, half: number[], y0: number, lean: number) => { g.fillStyle(c, al); half.forEach((w, i) => g.fillRect(10 - w + Math.round(lean * (half.length - i) / half.length), y0 + i * 2, w * 2, 2)); };
+    layer(0xd8421a, 0.85, [1, 1, 2, 2, 3, 4, 5, 6, 7, 7, 8, 8, 7, 6, 4], 0, 2);
+    layer(0xff8a2a, 0.95, [1, 1, 2, 3, 4, 5, 5, 6, 6, 5, 3], 7, 1);
+    layer(0xffd763, 1, [1, 1, 2, 3, 3, 4, 3, 2], 14, 0);
+  });
   gen(scene, 'spark', 4, 4, g => { g.fillStyle(0xffffff); g.fillRect(0, 0, 4, 4); });
   // a tiny pilot in an ejection seat: white helmet, dark visor, orange flight suit, grey seat back
   gen(scene, 'pilot', 4, 6, g => {

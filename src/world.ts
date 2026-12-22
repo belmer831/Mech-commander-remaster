@@ -69,6 +69,7 @@ export class World extends Phaser.Scene {
   // training: the vignette, its tracker's scratch state, its grade once over, and whether its brief is still up (the battle waits)
   tut: TutDef | null = null; tst: TutState = {}; tres: TutResult | null = null; briefing = false; rearT = new Map<number, number>(); limbAt = new Map<number, Partial<Record<Loc, number>>>(); views: View[] = []; blds: Bld[] = []; props: PropV[] = []; projViews = new Map<number, Phaser.GameObjects.Image>();
   crateViews = new Map<number, Phaser.GameObjects.Image>();
+  fireViews = new Map<object, { x: number; y: number; imgs: { img: Phaser.GameObjects.Image; s: number; ph: number }[] }>();
   smokeViews: { sm: Sim['smokes'][number]; imgs: Phaser.GameObjects.Image[]; gone: boolean }[] = [];
   ground!: Phaser.GameObjects.Graphics; fog!: Phaser.GameObjects.Graphics; fogRT!: Phaser.GameObjects.RenderTexture; fogV = -1; rocks: { img: Phaser.GameObjects.Image; x: number; y: number }[] = []; top!: Phaser.GameObjects.Graphics; fx!: Phaser.GameObjects.Graphics;
   ringFx = new WeakMap<object, { t: number; p: number }>();
@@ -98,7 +99,7 @@ export class World extends Phaser.Scene {
       showBrief(this.tut, () => { this.briefing = false; this.ui?.showHint(); }, () => this.ui?.toHangar());
       this.events.once('shutdown', hideBrief);
     } else this.briefing = false;
-    this.views = []; this.projViews.clear(); this.smokeViews = []; this.crateViews.clear(); this.beams = []; this.markers = []; this.acc = 0;
+    this.views = []; this.projViews.clear(); this.smokeViews = []; this.fireViews.clear(); this.crateViews.clear(); this.beams = []; this.markers = []; this.acc = 0;
     // every level opens in Plan: nothing moves until the player taps Execute. The clock hasn't run yet, so light up what the squad sees now
     sim.updateVision();
     this.paused = true; this.planned.clear(); this.speed = 1; this.resumed = resumed;
@@ -601,6 +602,8 @@ export class World extends Phaser.Scene {
         this.flash(q.x, q.y - 20, 0xffd070, 6); this.flash(q.x, q.y - 10, 0xff6a20, 5);
         this.puffs(q.x, q.y - 20, 16, 0x2e2a2c); this.cameras.main.shake(420, 0.016);
         this.knockProps(ev.x, ev.y, ev.rad);
+      } else if (ev.e === 'spill') {
+        for (const f of ev.tiles) { const q = toScreen(f.x + 0.5, f.y + 0.5); this.time.delayedCall(f.wait * 1000, () => this.scorch(q.x, q.y, 0.75)); this.knockProps(f.x + 0.5, f.y + 0.5, 0.6); }
       } else if (ev.e === 'ping') {
         const s = toScreen(ev.x, ev.y);
         this.floatText(s.x, s.y - 40, 'SATELLITE PING', '#a8ffe6', 18, 1600);
@@ -662,6 +665,35 @@ export class World extends Phaser.Scene {
     const b = bl.b, st = Math.max(...[[0, 0], [b.w - 1, 0], [0, b.d - 1], [b.w - 1, b.d - 1]].map(([dx, dy]) => this.tileState(b.x + dx, b.y + dy)));
     const f = (0.6 + 0.4 * b.hp / b.maxHp) * (st === 2 ? 1 : st === 1 ? 0.62 : 0.3), c = Math.round(255 * f);
     bl.img.setTint(Phaser.Display.Color.GetColor(c, c, Math.min(255, c + 10)));
+  }
+  // burning tiles: a glowing diamond marks exactly which ground burns, with flames licking over it. They flicker in Plan too,
+  // so the fire still reads as a hazard while the player routes round it.
+  drawFires(gg: Phaser.GameObjects.Graphics, dt: number) {
+    const now = this.time.now, live = new Set<object>(this.sim.fires);
+    for (const f of this.sim.fires) {
+      const seen = this.tileState(f.x, f.y) > 0;
+      // full height once it has caught, dying down over the last two seconds
+      const k = f.wait > 0 ? 0 : Math.min(1, (f.life - f.t) / 0.5 + 0.15, f.t / 2);
+      let v = this.fireViews.get(f);
+      if (!v) {
+        v = { x: f.x, y: f.y, imgs: [] };
+        for (const [ox, oy] of [[0.25, 0.3], [0.72, 0.22], [0.5, 0.55], [0.26, 0.78], [0.78, 0.74]]) {
+          const q = toScreen(f.x + ox + (Math.random() - 0.5) * 0.16, f.y + oy + (Math.random() - 0.5) * 0.16);
+          v.imgs.push({ img: this.add.image(q.x, q.y + 3, 'flame').setOrigin(0.5, 1).setDepth(q.y), s: 0.75 + Math.random() * 0.45, ph: Math.random() * 6.28 });
+        }
+        this.fireViews.set(f, v);
+      }
+      if (seen && k > 0) {
+        const pt = [toScreen(f.x, f.y), toScreen(f.x + 1, f.y), toScreen(f.x + 1, f.y + 1), toScreen(f.x, f.y + 1)];
+        gg.fillStyle(0xff5a1a, (0.34 + 0.08 * Math.sin(now / 130 + f.x * 2 + f.y)) * k); gg.fillPoints(pt, true);
+        if (dt > 0 && !this.paused && Math.random() < dt * 0.9) { const q = toScreen(f.x + 0.5, f.y + 0.5); this.puffs(q.x, q.y - 22, 1, 0x2e2a2c); }
+      }
+      for (const { img, s, ph } of v.imgs) {
+        const w = Math.sin(now / 90 + ph) * 0.5 + Math.sin(now / 47 + ph * 2.3) * 0.5;
+        img.setVisible(seen && k > 0).setScale(s * (0.9 - 0.12 * w) * (0.5 + 0.5 * k), s * (1 + 0.24 * w) * k).setAngle(4 * Math.sin(now / 160 + ph));
+      }
+    }
+    for (const [f, v] of this.fireViews) if (!live.has(f)) { for (const q of v.imgs) q.img.destroy(); this.fireViews.delete(f); }
   }
   drawFog() {
     const { w, h } = this.sim.map, fg = this.fog; fg.clear();
@@ -1037,6 +1069,7 @@ export class World extends Phaser.Scene {
       for (const img of sv.imgs) this.tweens.add({ targets: img, alpha: 0, scale: img.scale * 1.3, duration: 900, onComplete: () => img.destroy() });
     }
     this.smokeViews = this.smokeViews.filter(sv => !sv.gone);
+    this.drawFires(gg, dt);
     // hold and extraction zones: a ring that fills as the timer runs
     for (const o of this.sim.objectives) {
       if (o.done || !o.active || o.kind === 'destroy' || o.kind === 'kill') continue;

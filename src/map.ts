@@ -12,6 +12,8 @@ export interface Prop { x: number; y: number; kind: PKind; rot: number; alive: b
 export interface GameMap {
   w: number; h: number;
   ground: Uint8Array; blocked: Uint8Array; height: Uint8Array;
+  // tiles on fire right now (1 = burning or about to catch); routes go round them when they can
+  hot?: Uint8Array;
   walls: { x: number; y: number; h: 1 | 2 }[];
   buildings: Building[]; props: Prop[]; rocks: { x: number; y: number }[];
   playerStart: { x: number; y: number };
