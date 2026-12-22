@@ -431,7 +431,7 @@ export class Sim {
       for (const w of u.weapons) w.t -= DT;
       if (k >= 1) {
         u.jump = null; this.settle(u); this.events.push({ e: 'land', u });
-        for (const f of this.units) if (f.alive && f.team !== u.team && Math.hypot(f.x - u.x, f.y - u.y) < 1.4) this.damage(f, 12);
+        for (const f of this.units) if (f.alive && f.team !== u.team && Math.hypot(f.x - u.x, f.y - u.y) < 1.4) { this.tally(f, 12, u.team); this.damage(f, 12); }
       }
       return;
     }
@@ -1084,7 +1084,7 @@ export class Sim {
       this.events.push({ e: 'beam', x1: u.x, y1: u.y, x2: ex, y2: ey, hit, team: u.team });
       this.shots[u.team]++; if (hit && unit) this.hits[u.team]++;
       if (hit && unit) { this.hurt(unit, w.dmg, u.x, u.y, u.team, loc); this.struck(unit, u); }
-      else this.hitBuilding(ex, ey, w.dmg);
+      else this.hitBuilding(ex, ey, w.dmg, u.team);
       return;
     }
     for (let i = 0; i < w.shots; i++) {
@@ -1124,12 +1124,12 @@ export class Sim {
         this.hurt(u, dmg, p.sx, p.sy, p.team, u.id === p.tgt ? p.loc : undefined); const s = p.src != null ? this.units.find(o => o.id === p.src) : null; if (s) this.struck(u, s); hit = true; struckUnit = true; if (p.kind !== 'missile') break; }
     }
     this.shots[p.team]++; if (struckUnit) this.hits[p.team]++;
-    if (this.hitBuilding(p.x, p.y, p.dmg)) hit = true;
+    if (this.hitBuilding(p.x, p.y, p.dmg, p.team)) hit = true;
     this.events.push({ e: 'impact', x: p.x, y: p.y, hit, kind: p.kind });
   }
 
   // anything that lands on a building's tile chips at it; at zero it collapses into walkable rubble
-  hitBuilding(x: number, y: number, dmg: number) {
+  hitBuilding(x: number, y: number, dmg: number, from: Team) {
     const b = this.buildingAt(Math.floor(x), Math.floor(y));
     if (!b) return false;
     b.hp -= dmg;
@@ -1137,20 +1137,26 @@ export class Sim {
       b.hp = 0; b.alive = false;
       for (let yy = b.y; yy < b.y + b.d; yy++) for (let xx = b.x; xx < b.x + b.w; xx++) { this.map.blocked[yy * this.map.w + xx] = 0; this.map.height[yy * this.map.w + xx] = 0; }
       this.events.push({ e: 'collapse', b });
-      if (b.kind === 'fuel') this.explode(b.x + 0.5, b.y + 0.5, 2.3, 45);
+      if (b.kind === 'fuel') this.explode(b.x + 0.5, b.y + 0.5, 2.3, 45, from);
     } else this.events.push({ e: 'bhit', b });
     return true;
   }
 
   // is a shot from (sx, sy) coming at this mech from behind?
   fromRear(u: Unit, sx: number, sy: number) { return u.kind === 'mech' && Math.abs(angDiff(u.torso, Math.atan2(sy - u.y, sx - u.x))) > REAR_ARC; }
+  // the damage ratio: what the squad deals to the enemy (weapons, jump landings, fuel tanks it sets off), and everything
+  // the squad loses, whoever caused it (its own fuel blasts included)
+  tally(u: Unit, n: number, from: Team) {
+    if (!u.alive || this.result) return;
+    if (u.team === 'player') this.taken += Math.min(n, u.hp);
+    else if (from === 'player') this.dealt += n;
+  }
   // a weapon hit: extra damage from behind, and a tally of what the squad deals
   hurt(u: Unit, n: number, sx: number, sy: number, from: Team, loc?: Loc) {
     if (!u.alive || this.result) return;
     const rear = this.fromRear(u, sx, sy);
     if (rear) { n *= REAR; this.events.push({ e: 'rear', u, n }); }
-    if (from === 'player' && u.team === 'enemy') { this.dealt += n; if (rear) this.rearDealt += n; }
-    if (from === 'enemy' && u.team === 'player') this.taken += Math.min(n, u.hp);
+    this.tally(u, n, from); if (rear && from === 'player' && u.team === 'enemy') this.rearDealt += n;
     this.onHurt?.(u, n, sx, sy, from);
     this.damage(u, n, loc);
   }
@@ -1231,13 +1237,13 @@ export class Sim {
 
 
   // fuel tanks go up in a fireball that hurts anything close, including other tanks and buildings
-  explode(x: number, y: number, rad: number, dmg: number) {
+  explode(x: number, y: number, rad: number, dmg: number, from: Team) {
     this.events.push({ e: 'blast', x, y, rad });
-    for (const u of this.units) if (u.alive && Math.hypot(u.x - x, u.y - y) < rad) this.damage(u, dmg);
+    for (const u of this.units) if (u.alive && Math.hypot(u.x - x, u.y - y) < rad) { this.tally(u, dmg, from); this.damage(u, dmg); }
     for (const b of this.map.buildings) {
       if (!b.alive) continue;
       const cx = b.x + b.w / 2, cy = b.y + b.d / 2;
-      if (Math.hypot(cx - x, cy - y) < rad + 0.5) this.hitBuilding(cx, cy, dmg);
+      if (Math.hypot(cx - x, cy - y) < rad + 0.5) this.hitBuilding(cx, cy, dmg, from);
     }
   }
   // ---- suspend / resume: everything needed to carry on a mission, as plain JSON ----
