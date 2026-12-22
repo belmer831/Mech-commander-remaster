@@ -1,0 +1,87 @@
+/* Scoped to the game sheets, including the panels created after Phaser starts. */
+body #hud.portrait {
+  font:600 calc(13px * var(--hud-size,1))/1.32 system-ui,sans-serif;
+}
+body #hud.portrait .bar { inset:0 0 auto; padding:calc(7px + env(safe-area-inset-top)) 10px 7px; background:#111a1f; border-bottom:1px solid #35484e }
+body #hud.portrait .res { border:none; background:none; padding:0; gap:5px; height:40px }
+body #hud.portrait .res .ttl { color:#e6eef0; font-size:11px }
+body #hud.portrait .res small { font-size:10px }
+body #hud.portrait .res b { font-size:15px }
+body #hud.portrait .dock { padding:10px 10px calc(9px + env(safe-area-inset-bottom)); background:#111a1f; border-top:1px solid #3b505a; gap:7px }
+#hud .baytitle { display:flex; justify-content:space-between; font-size:10px; letter-spacing:.12em; color:#afc1c6 }
+#hud .baytitle span { color:#a5dca3; text-transform:uppercase; letter-spacing:.06em }
+body #hud.portrait button { border-radius:5px; background:#1c2a30; border-color:#364a52; min-height:40px; padding-inline:6px }
+body #hud.portrait .dock button { flex:1; font-size:clamp(12px,calc(13px * var(--hud-size,1)),15px) }
+body #hud.portrait .dock .tabs .on { background:#22362d; border-color:#a5dca3; color:#c5ebc4 }
+body #hud.portrait .dock .bay { border-color:#35484e; background:#19262c; border-radius:6px; padding:8px 10px; gap:4px }
+body #hud.portrait .bay .row { min-height:28px }
+body #hud.portrait .bay .row .fix { flex:0 0 auto; min-height:28px }
+body #hud.portrait .dock button.go,body #beh button.done,body #sbx button.go { background:#a5dca3; border-color:#a5dca3; color:#122118; font-weight:800 }
+body #hud.portrait .dock button.go { flex:none; height:44px; text-transform:uppercase; font-size:14px }
+body #hud.portrait .sheet,body #beh .box,body #sbx .card { touch-action:pan-y; overscroll-behavior:contain; background:#111b20 }
+body #hud.portrait .sheet { padding-bottom:calc(20px + env(safe-area-inset-bottom)) }
+body #hud.portrait .hd { gap:6px; flex-wrap:wrap }
+body #hud.portrait .hd h2 { font-size:18px }
+body #hud.portrait .row { flex-wrap:wrap }
+body #hud.portrait .line { gap:4px }
+body #hud.portrait .rcard { padding:8px; gap:6px }
+body #hud.portrait .rcard .grow { min-width:0 }
+body #hud.portrait .opt { gap:6px }
+body #hud.portrait .msg { width:95%; pointer-events:none }
+body #hud .tag.broken { color:#ffc9c4; text-decoration:line-through; background:repeating-linear-gradient(135deg,#391f24 0 4px,#99413f 4px 7px) }
+body #beh { font:600 13px/1.3 system-ui,sans-serif }
+body #beh .box { border-radius:9px; padding:12px }
+body #beh .who { font-size:12px }
+body #beh .tabs { padding:0; gap:4px; margin-top:12px }
+body #beh .tab { border-radius:5px; justify-content:center; align-items:center; padding:0; font-size:clamp(11px,3.05vw,14px); border-bottom:1px solid #35484e }
+body #beh .tab.on { margin:0; padding:0; box-shadow:none; border-color:#91d8ff }
+body #beh .tab.on small { color:#ffce78; font-size:9px }
+body #beh .description { margin:9px 1px; font-size:12px; font-weight:500; color:#afc4cc }
+body #beh .pnl { border:none; background:none; padding:0 }
+body #beh .pnl .row { margin-top:11px }
+body #beh .pnl .seg button { font-size:12px; min-height:39px; border-radius:5px; background:#1b292f; border-color:#3a505b }
+body #beh .pnl .seg button.on { background:#284552; color:#a4e1ff; border-color:#7fdcff }
+body #beh .pnl .lab { font-size:10px; letter-spacing:.12em }
+body #beh .pnl .dia { padding:9px 10px }
+body #beh .hd button { min-height:40px; border-radius:5px }
+body #sbx { background:#070d12bd; font:600 14px/1.32 system-ui,sans-serif }
+body #sbx .card { max-width:640px; border:1px solid #3b515b; padding:16px; gap:13px; border-radius:10px }
+body #sbx .card>* { flex-shrink:0 }
+body #sbx h2 { margin:3px 0; font-size:clamp(19px,5vw,26px); letter-spacing:-.035em }
+body #sbx .sub { color:#adc1c7; line-height:1.45 }
+body #sbx .hero { display:flex; flex-direction:column; gap:8px }
+body #sbx .hero .big,body #sbx .hero .sal { flex:auto; min-width:0; border:1px solid #45606c; background:#192d36; padding:12px 14px; border-radius:6px }
+body #sbx .hero span { color:#c3d4dc; font-size:12px }
+body #sbx .hero .big b { display:block; margin:3px 0; font-size:clamp(28px,10vw,44px); line-height:1.09; color:#a3e1fe; letter-spacing:-.04em }
+body #sbx .hero .sal { background:#29261f; border-color:#685739; display:grid; grid-template-columns:1fr auto; gap:5px; align-items:center }
+body #sbx .hero .sal b { color:#ffd07a; font-size:21px }
+body #sbx .meter { grid-column:1/-1 }
+body #sbx .row,body #sbx .ch,body #sbx .tile { background:#1b292f; border-radius:5px; padding:8px }
+body #sbx .rows { display:grid; gap:4px }
+body #sbx .row { display:flex; align-items:center; gap:8px; font-size:12px }
+body #sbx .row .nm { flex:1 }
+body #sbx .row .v { max-width:52%; text-align:right }
+#sbx .ok { color:#a5dca3 } #sbx .no { color:#ff9484 }
+body #sbx .acts { position:sticky; bottom:-16px; z-index:1; background:#111b20; padding:10px 0 14px; gap:5px; margin:-4px 0 -12px }
+body #sbx button { font-size:13px; min-height:44px; background:#1c2a30; border-color:#394e58; border-radius:5px }
+body #sbx .acts button { flex:1; padding:0 5px }
+body #sbx .tl small { color:#b3c4cb }
+body #sbx .tl button { padding:8px; gap:5px }
+body #sbx .tl .st { font-size:14px }
+body #sbx .charts { grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr)) }
+body #sbx .col.now .val { left:auto; right:0; transform:none }
+body #sbx .tot { grid-template-columns:1fr 1fr }
+@media(max-height:675px){
+  body #hud.portrait .dock { gap:4px; padding-top:6px }
+  body #hud.portrait .dock button { min-height:34px }
+  body #hud.portrait .dock .bay { padding:5px 8px }
+  body #hud.portrait .baytitle { display:none }
+}
+@media(min-width:620px){
+  body #sbx .hero { flex-direction:row }
+  body #sbx .hero .big { flex:1.2 }
+  body #sbx .hero .sal { flex:1; align-content:center }
+}
+
+
+body #beh .pnl.cus { background:none }

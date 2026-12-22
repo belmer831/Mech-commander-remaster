@@ -1,6 +1,6 @@
 import Phaser from 'phaser';
 import { campaign, saveCampaign } from './campaign';
-import { World, RES, UIS, updateScale } from './world';
+import { World, RES, UIS, updateScale, uiSizePref } from './world';
 import { UI, SAFE } from './ui';
 import { Hangar } from './hangar';
 import { makeMap, makeSandbox } from './map';
@@ -19,7 +19,6 @@ function readSafe() {
 }
 
 async function start() {
-  document.getElementById('anyway')?.addEventListener('click', () => document.body.classList.add('anyway'));
   try { await Promise.race([document.fonts.load('600 16px "Chakra Petch"'), new Promise(r => setTimeout(r, 1500))]); } catch { /* fonts optional */ }
   readSafe();
   // Measure the full-screen #game box rather than window.innerWidth/innerHeight: iOS (especially a
@@ -30,6 +29,8 @@ async function start() {
     const w = r.width || window.innerWidth, h = r.height || window.innerHeight;
     return { w: Math.round(w * RES), h: Math.round(h * RES) };
   };
+  const applySize = () => document.documentElement.style.setProperty('--hud-size', String(uiSizePref()));
+  applySize();
   const s = size();
   const game = new Phaser.Game({
     type: Phaser.AUTO, parent: 'game', width: s.w, height: s.h, zoom: 1 / RES,
@@ -48,7 +49,10 @@ async function start() {
   let last = '';
   const fit = () => {
     const n = size(); const key = n.w + 'x' + n.h;
-    if (key === last) return;
+    if (key === last) {
+      // Interface settings can change while the viewport stays the same size.
+      updateScale(); applySize(); readSafe(); return;
+    }
     last = key;
     updateScale(); readSafe();
     game.scale.resize(n.w, n.h); game.scale.setZoom(1 / RES);

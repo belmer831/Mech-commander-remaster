@@ -82,11 +82,11 @@ const grp = (s: Sim, g: string) => s.enemies.filter(e => e.group === g);
 export const TUTS: Record<TutId, TutDef> = {
   // 1. Move and command: two mechs take different lanes round a building and arrive together to free a pinned Kestrel.
   tut1: {
-    id: 'tut1', n: 1, title: 'Pinned at the crossing', teaches: 'Selecting, Plan mode routes, and Hold so mechs arrive together',
+    id: 'tut1', n: 1, title: 'Pinned at the crossing', teaches: 'Selecting, Plan mode routes, and Wait so mechs arrive together',
     steps: [
       'Tap a card to select a mech, slide across cards to pick both, tap ground to move.',
-      'Switch to Plan and tap several points to chain a route. Send the Warden by the north lane and the Bastion by the south.',
-      'The Warden is faster. When it reaches the corner of the building, tap Pause on it until the Bastion is in place.',
+      'Start in Plan. Tap several points to chain a route. Tap the mode bar to execute or pause. Send the Warden by the north lane and the Bastion by the south.',
+      'The Warden is faster. When it reaches the corner of the building, select it and tap Wait until the Bastion is in place.',
       'Resume both together and destroy the two turrets pinning the Kestrel.',
     ],
     hint: 'The Kestrel is pinned in the east. Send the Warden north and the Bastion south of the building.\nPause the first one to arrive, then resume both so they open fire together.',

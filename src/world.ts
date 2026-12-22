@@ -152,6 +152,7 @@ export class World extends Phaser.Scene {
     cam.setBounds(-200, -100, MAP_PX_W + 400, MAP_PX_H + 200);
     this.setZoom(ZOOM);
     const p = toScreen(this.sim.player[0].x + 3, this.sim.player[0].y);
+    this.trayOffset = 0;
     cam.centerOn(p.x, p.y);
 
     // input
@@ -167,7 +168,15 @@ export class World extends Phaser.Scene {
     this.events.once('shutdown', () => document.removeEventListener('visibilitychange', vis));
   }
 
-  onResize(size: Phaser.Structs.Size) { this.cameras.main.setSize(size.width, size.height); this.setZoom(this.zoom); }
+  onResize(size: Phaser.Structs.Size) {
+    // Keep the current view when the canvas changes size (rotation or browser controls).
+    const cam = this.cameras.main, {x, y} = cam.midPoint;
+    cam.panEffect.reset();
+    cam.setSize(size.width, size.height);
+    this.setZoom(this.zoom);
+    cam.centerOn(x, y - this.trayOffset);
+    this.trayOffset = 0;
+  }
   setZoom(z: number) { this.zoom = z; this.cameras.main.setZoom(z * DPR); }
   // screen (game px) -> world px, computed directly so it is right mid-gesture
   toWorldPx(sx: number, sy: number, zoom = this.zoom, sc = this.cameras.main) {
@@ -240,6 +249,11 @@ export class World extends Phaser.Scene {
     if (this.uiPointers.has(p.id)) { this.uiPointers.delete(p.id); return; }
     if (this.g === 'pinch') {
       if (this.activePtrs().length < 2) this.g = 'none';
+      return;
+    }
+    if (this.ui.isOver(p.x / DPR, p.y / DPR)) {
+      if (this.g === 'aim') this.ui.clearAim();
+      this.g = 'none'; this.drawn = [];
       return;
     }
     if (this.g === 'aim') {
@@ -411,9 +425,19 @@ export class World extends Phaser.Scene {
         const label = (x: number, y: number, txt: string, col: string) => {
           let tx = this.fcTxt[used];
           if (!tx) { tx = this.add.text(0, 0, '', { fontFamily: '"Chakra Petch", system-ui, sans-serif', fontSize: '11px', fontStyle: '600', stroke: '#000', strokeThickness: 3 }).setOrigin(0.5, 1).setDepth(2.4e5).setResolution(DPR); this.fcTxt.push(tx); }
-          // labels landing on top of each other (mechs heading for the same spot) stack upward
-          for (let i = 0; i < used; i++) { const o = this.fcTxt[i]; if (Math.abs(o.x - x) < 60 && Math.abs(o.y - y) < 12) { y = o.y - 13; i = -1; } }
-          used++; tx.setVisible(true).setPosition(x, y).setText(txt).setColor(col).setAlpha(0.9);
+          tx.setText(txt);
+          // Use the actual label widths when several paths meet near the edge of a phone.
+          const view = this.cameras.main.worldView, pad = tx.width / 2 + 6;
+          if (this.ui.portrait && x >= view.left && x <= view.right) {
+            x = Phaser.Math.Clamp(x, view.left + pad, view.right - pad);
+          }
+          for (let i = 0; i < used; i++) {
+            const o = this.fcTxt[i];
+            if (Math.abs(o.x - x) < (o.width + tx.width) / 2 + 4 && Math.abs(o.y - y) < tx.height + 2) {
+              y = o.y - o.height - 2; i = -1;
+            }
+          }
+          used++; tx.setVisible(true).setPosition(x, y).setColor(col).setAlpha(0.9);
         };
         for (const f of this.fc) {
           const mine = sel.includes(f.u), al = mine ? 1 : 0.6;
@@ -426,7 +450,7 @@ export class World extends Phaser.Scene {
               if (mine) label(q.x, q.y - 13, `${f.u.name} in range ${secs}s`, '#ffb08a');
             } else if (m.k === 'end') {
               gg.lineStyle(1.5, 0xd8f6ff, 0.55 * al); gg.strokeEllipse(q.x, q.y, 12, 6);
-              if (mine) label(q.x, q.y - 8, `${f.u.name} ${secs}s`, '#d8f6ff');
+              if (mine && !(this.ui.portrait && this.fcHold)) label(q.x, q.y - 8, `${f.u.name} ${secs}s`, '#d8f6ff');
             }
           }
           // the ghost: a small hollow pip with a short fading trail behind it, lifted off the ground mid-jump
@@ -456,7 +480,20 @@ export class World extends Phaser.Scene {
     }
     return { x: at.x, y: at.y };
   }
-  centerOnSel() { const u = this.live()[0]; if (!u) return; const s = toScreen(u.x, u.y); this.cameras.main.pan(s.x, s.y, 250, 'Sine.easeOut'); }
+  private trayOffset = 0;
+  frameTray() {
+    // Only shift the initial frame on short screens. Plan/Execute should keep the map still.
+    if (this.trayOffset || window.innerHeight >= 700) return;
+    this.trayOffset = this.focusY(0);
+    this.cameras.main.scrollY += this.trayOffset;
+  }
+  // The tactical tray can occupy half of a short phone. Center targets in the playable area.
+  focusY(y: number) {
+    const cam = this.cameras.main;
+    if (cam.width >= cam.height) return y;
+    return y + Math.max(0, cam.height / DPR - this.ui.stackTop - 105 / UIS) / (2 * this.zoom);
+  }
+  centerOnSel() { const u = this.live()[0]; if (!u) return; const s = toScreen(u.x, u.y); this.cameras.main.pan(s.x, this.focusY(s.y), 250, 'Sine.easeOut'); }
 
   // ---------- loop ----------
   update(t: number, dms: number) { guard('world', () => this.frame(t, dms), m => this.ui?.toast(m)); }

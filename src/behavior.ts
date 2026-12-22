@@ -8,7 +8,7 @@
 // close: old "point blank", dropped (no damage falloff made it pointless); read as 'all'
 export type Range = 'hold' | 'long' | 'all' | 'close';
 // fallback: armor fraction that triggers it, 0 = never. kite: when an enemy gets inside its range setting, back away to restore it
-export interface Behavior { range: Range; cover: boolean; fallback: number; kite?: boolean }
+export interface Behavior { base?: string; range: Range; cover: boolean; fallback: number; kite?: boolean }
 
 export const RANGES: { id: Range; name: string; desc: string }[] = [
   { id: 'hold', name: 'Hold', desc: 'Stays where you put it and fires at anything in reach. Never moves unless you order it.' },
@@ -42,3 +42,10 @@ export function normBeh(b: Behavior): Behavior {
 export const liveBeh = (b: Behavior): Behavior => { const n = normBeh(b); return n.range === 'hold' ? { ...n, kite: false, fallback: 0 } : n; };
 export const sameBeh = (x: Behavior, y: Behavior) => { const a = liveBeh(x), b = liveBeh(y); return a.range === b.range && a.cover === b.cover && a.fallback === b.fallback && !!a.kite === !!b.kite; };
 export const presetName = (b: Behavior) => PRESETS.find(p => sameBeh(p.b, b))?.name ?? 'Custom';
+
+// Retain provenance across hangar, deploy and save/load. Older custom settings have no known base.
+export function profileLabel(b: Behavior) {
+  const name = presetName(b);
+  const base = PRESETS.find(p => p.name === b.base);
+  return base && name !== base.name ? base.name + ' · Customized' : name;
+}

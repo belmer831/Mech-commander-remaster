@@ -1,0 +1,326 @@
+import type { UI } from './ui';
+import { ABILITY, PING, type Unit, type Objective, type Loc } from './sim';
+import { RES, UIS } from './world';
+import { toScreen } from './iso';
+
+const colors = ['#75878d', '#ff8372', '#ffca70', '#a5dca3'];
+const health = (f: number) => colors[f <= 0 ? 0 : f > .66 ? 3 : f > .33 ? 2 : 1];
+const shape: Record<Loc, string> = {
+  t: 'M9 1h12v15H9z', la: 'M2 5h5v16H2z', ra: 'M23 5h5v16h-5z',
+  ll: 'M9 19h5v14H9z', rl: 'M16 19h5v14h-5z',
+};
+const symbols = {
+  jump: '<path d="M5 11l7-8 7 8M12 4v15M6 15v4m12-4v4M2 21h4m12 0h4"/>',
+  smoke: '<path d="M4 17a4 4 0 0 1 1-8 6 6 0 0 1 12-1 5 5 0 1 1 2 9M3 13h10m-5 4h8M6 21h7"/>',
+  overcharge: '<path d="M11 2a10 10 0 0 0-7 15M13 22a10 10 0 0 0 7-15"/><path fill="currentColor" stroke="none" d="M16 1 5 14h6L8 23l11-13h-6z"/>',
+  ping: '<g transform="rotate(-40 12 10)" fill="currentColor" stroke="none"><path d="M1 7h5v6H1zm17 0h5v6h-5zM8 6h8v8H8zM7 16q5 7 10 0z"/></g><path d="M14 19q4 0 5-4M14 22q7 0 8-7"/>',
+};
+const icon = (key: keyof typeof symbols) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2">${symbols[key]}</svg>`;
+const progress = (o: Objective) => o.done ? 'Complete' : !o.active ? 'Locked'
+  : o.kind === 'hold' || o.kind === 'extract' ? `${Math.ceil(o.need - o.prog)}s left` : `${o.prog}/${o.need}`;
+const pct = (f: number) => Math.round(100 * Math.max(0, Math.min(1, f))) + '%';
+const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2,'0')}`;
+const button = (id: string, title: string, label = title) => `<button data-cmd="${id}" aria-label="${title}">${label}</button>`;
+const setText = (el: Element, value: string) => { if (el.textContent !== value) el.textContent = value; };
+const setHTML = (el: HTMLElement, html: string) => {
+  if (cache.get(el) !== html) { el.innerHTML = html; cache.set(el, html); }
+};
+const cache = new WeakMap<HTMLElement, string>();
+
+// Phaser owns the battlefield. Only the visible panels receive pointer events in this layer.
+// Never replace a captured control while a finger is down (especially during forecast playback).
+export class Portrait {
+  root = document.createElement('div');
+  private panel = '';
+  private shapeKey = '';
+  private lastPaint = -Infinity;
+  private observer: ResizeObserver;
+  private ui: UI;
+  private get w() { return this.ui.world; }
+  private find(q: string) { return this.root.querySelector<HTMLElement>(q)!; }
+  private control(id: string) { return this.find(`[data-cmd="${id}"]`); }
+
+  constructor(ui: UI) {
+    this.ui = ui;
+    const root = this.root;
+    root.id = 'combat';
+    root.innerHTML = `<header>
+      ${button('goals','Objectives','<b></b><span><strong></strong><small></small></span><i></i>')}
+      ${button('slow','Game speed','1×')}${button('menu','More commands','•••')}
+    </header><div class="skills"></div><div class="readout"></div>
+    <footer>
+      <div class="squadbar"><b>SQUAD</b>${button('sys','Systems')}${button('allbtn','Select all')}</div>
+      <div class="squad"></div>
+      <div class="preview">${button('play','Play or hold forecast')}<span></span></div>
+      <div class="cmds">${button('beh','AI behavior','AI Behavior')}${button('stop','Stop')}${button('pause','Wait')}</div>
+      ${button('mode','Toggle Plan and Execute')}
+    </footer><div class="notice"></div><div class="shade" hidden><section><div class="heading"><strong></strong>${button('close','Close','×')}</div><main></main></section></div>`;
+    document.body.appendChild(root);
+    this.observer = new ResizeObserver(() => this.measure());
+    this.observer.observe(this.find('footer'));
+    this.observer.observe(this.find('header'));
+    root.addEventListener('click', e => {
+      const el = (e.target as Element).closest<HTMLElement>('[data-cmd]');
+      if (el) this.action(el.dataset.cmd!);
+      else if (e.target === this.find('.shade')) this.open('');
+    });
+    root.addEventListener('pointerdown', e => this.pointer(e));
+    // Prevent the compatibility click from hitting the canvas or a newly opened sheet.
+    root.addEventListener('touchstart', e => {
+      e.stopPropagation();
+      if ((e.target as Element).closest('header,footer,.skills') && e.cancelable) e.preventDefault();
+    }, { passive:false });
+    for (const ev of ['touchmove','mousedown','wheel']) root.addEventListener(ev, e => e.stopPropagation(), { passive:true });
+  }
+
+  destroy() { this.ui.dbgOpen = false; this.observer.disconnect(); this.cancel?.(); this.root.remove(); }
+  covers(x: number, y: number) {
+    return !!document.elementFromPoint(x * UIS, y * UIS)?.closest('#combat');
+  }
+  private measure() {
+    this.ui.stackTop = this.find('footer').getBoundingClientRect().top / UIS;
+    this.root.style.setProperty('--header', this.find('header').getBoundingClientRect().bottom + 'px');
+  }
+  private open(panel: string) {
+    this.panel = panel;
+    this.ui.dbgOpen = panel === 'menu';
+    this.find('.shade').hidden = !panel;
+    this.find('.shade').classList.toggle('bottom', panel === 'systems');
+    if (panel) this.sheet();
+  }
+  private action(id: string) {
+    const ui = this.ui, w = this.w;
+    if (w.sim.result || w.briefing) return;
+    if (id === 'menu' || id === 'goals') return this.open(this.panel === id ? '' : id);
+    if (id === 'sys') return this.open('systems');
+    const btn = ui.btns.find(b => b.id === id && b.show());
+    this.open('');
+    if (id === 'close') return;
+    if (id === 'mode') { w.togglePause(); ui.hintT = 0; return; }
+    if (id === 'play') { w.fcHold = !w.fcHold; return; }
+    if (id === 'allbtn') ui.clearAim();
+    if (id === 'hint') { ui.showHint(); return; }
+    if (id.startsWith('goal-')) {
+      const o = w.sim.objectives[+id.slice(5)], p = toScreen(o.x, o.y);
+      w.cameras.main.pan(p.x, w.focusY(p.y), 350, 'Sine.easeOut');
+      return;
+    }
+    btn?.on();
+  }
+
+  private cancel?: () => void;
+  private pointer(e: PointerEvent) {
+    const el = (e.target as Element).closest<HTMLElement>('[data-cmd],.track');
+    if (!el || this.cancel || !e.isPrimary || e.button !== 0) return;
+    const ui = this.ui, w = this.w, id = el.dataset.cmd ?? '';
+    const card = id.startsWith('card'), track = el.classList.contains('track');
+    const ping = id === 'ping', unit = id.startsWith('ab') ? w.sim.player[+id.slice(2)] : null;
+    if (el.matches(':disabled')) return;
+    const touch = e.pointerType === 'touch' && !el.closest('.shade');
+    if (!track && !card && !ping && !unit && !touch) return;
+    const rect = el.getBoundingClientRect(), picked = new Set<number>();
+    let moved = false, used = false;
+    const pick = (s: string) => {
+      const i = +s.slice(4);
+      if (picked.has(i)) return;
+      picked.add(i);
+      const live = [...picked].map(j => w.sim.player[j]).filter(u => u?.alive);
+      if (picked.size > 1 && live.length) { w.selected = live; used = true; }
+    };
+    if (card) { ui.clearAim(); pick(id); }
+    const timer = card ? window.setTimeout(() => {
+      if (moved) return;
+      used = true;
+      ui.toggleCard(+id.slice(4));
+    },380) : 0;
+    const move = (p: PointerEvent) => {
+      if (track) {
+        if (!w.fcSpan) return;
+        w.fcHold = true;
+        w.fcClock = w.fcSpan * Math.min(1, Math.max(0, (p.clientX - rect.left) / rect.width));
+        return;
+      }
+      if (Math.hypot(p.clientX-e.clientX,p.clientY-e.clientY) > 9) moved = true;
+      if (!moved) return;
+      const over = document.elementFromPoint(p.clientX,p.clientY);
+      if (card) {
+        const hit = over?.closest<HTMLElement>('[data-cmd]')?.dataset.cmd;
+        if (hit?.startsWith('card')) pick(hit);
+        return;
+      }
+      if (ping ? !w.sim.canPing() : !unit?.ability || !ABILITY[unit.ability].target || !w.sim.canUse(unit)) return;
+      ui.mode = ping ? 'ping' : 'ability'; ui.abUnit = unit; ui.dragCast = true;
+      const offset = p.pointerType === 'touch' ? 44 : 0;
+      ui.aim = over === ui.game.canvas ? w.pickWorld(p.clientX * RES, (p.clientY-offset) * RES) : null;
+    };
+    const cancel = () => {
+      clearTimeout(timer);
+      el.removeEventListener('pointermove', move);
+      el.removeEventListener('pointerup', up);
+      el.removeEventListener('lostpointercapture', cancel);
+      if (ui.dragCast) ui.clearAim();
+      this.cancel = undefined;
+    };
+    const up = (p: PointerEvent) => {
+      move(p);
+      const aim = ui.dragCast ? ui.aim : null;
+      // A browser can omit the click on the first tap after a scrub. Handle taps on
+      // release, retaining click for keyboards, assistive technology and mouse input.
+      const tap = touch && !moved && !used && !track;
+      if (touch || moved || used || track) {
+        // Click follows pointerup on touch screens. Suppress just this gesture's click.
+        el.addEventListener('click', suppress, { once:true });
+        window.setTimeout(() => el.removeEventListener('click', suppress), 350);
+      }
+      cancel();
+      if (tap) this.action(id);
+      else if (aim && !w.sim.result) {
+        if (ping) w.castPing(aim.x, aim.y);
+        else if (unit?.alive) w.castAt(unit, aim.x, aim.y);
+      }
+    };
+    const suppress = (event: Event) => event.stopPropagation();
+    this.cancel = cancel;
+    el.setPointerCapture(e.pointerId);
+    el.addEventListener('lostpointercapture', cancel);
+    el.addEventListener('pointermove', move);
+    el.addEventListener('pointerup', up);
+    if (track) move(e);
+  }
+
+
+  private sheet() {
+    const ui = this.ui, w = this.w, sim = w.sim, goals = sim.objectives;
+    let title = '', body = '';
+    if (this.panel === 'goals') {
+      title = `Objectives · ${goals.filter(o=>o.done).length} of ${goals.length} complete`;
+      body = goals.map((o,i) => button('goal-'+i,o.name,
+        `<b>${o.done?'✓':o.id}</b><span>${o.name}${o.optional?' · Optional':''}</span><small>${progress(o)}</small>`)).join('');
+    } else if (this.panel === 'menu') {
+      title = 'Mission controls';
+      body = button('move','Move') + button('attackmove','Attack-move') + button('fire','Force fire')
+        + button('hint','Mission hint') + button('fps',ui.fpsOn?'Hide frame rate':'Show frame rate')
+        + button('err','Last error') + button('restart','Restart mission') + button('retreat','Retreat to hangar');
+    } else {
+      const u = ui.sysUnit();
+      if (!u) return this.open('');
+      const target = u.target?.alive ? u.target : u.aim?.alive ? u.aim : null;
+      title = `${u.name} · ${u.cls}`;
+      body = `<p>Armor ${Math.round(u.hp)}/${u.maxHp} · Heat ${Math.round(u.heat)}% ${u.shutdown>0?'· Shutdown':''}</p>`
+        + u.weapons.map(wp=>{
+          const status = target ? sim.weaponStatus(u,wp,target) : null;
+          const state = wp.off ? 'Offline' : status==='blocked' ? 'Blocked' : status==='far' ? 'Out of range'
+            : wp.t>0 ? `Reload ${wp.t.toFixed(1)}s` : 'Ready';
+          return `<div><span>${wp.name}<small>Range ${wp.range} · ${wp.shots>1?wp.shots+'×':''}${wp.dmg} damage</small></span>${state}</div>`;
+        }).join('') + (target ? `<p>Target · ${target.name}</p>` : '')
+        + (u.ability ? `<p>${ABILITY[u.ability].name} · ${sim.canUse(u)?'Ready':u.abT>0?Math.ceil(u.abT)+'s':'Unavailable'}</p>` : '');
+    }
+    setText(this.find('.heading strong'),title);
+    setHTML(this.find('section main'),body);
+  }
+
+  private roster() {
+    const w = this.w, sim = w.sim, plan = w.paused;
+    this.root.classList.toggle('plan',plan);
+    const squad = this.find('.squad');
+    squad.innerHTML = sim.player.map((u,i) => {
+      const svg = `<svg viewBox="0 0 30 34">${Object.entries(shape).map(([loc,d])=>`<path data-loc="${loc}" d="${d}"/>`).join('')}</svg>`;
+      const guns = u.weapons.map(wp=>`<span class="${wp.kind}"><i></i><b>${wp.short ?? wp.name.slice(0,3)}</b></span>`).join('');
+      return `<article>${button('card'+i, u.name, `<div class="identity">${svg}<span>${u.name}<small></small></span><b></b></div>
+        <div class="armor"><i></i></div><div class="heat"><i></i></div>${plan?'':`<div class="guns">${guns}</div>`}`)}
+        ${plan?'<div class="track"><div></div><i></i></div>':''}</article>`;
+    }).join('');
+    this.find('.skills').innerHTML = sim.player.map((u,i)=>u.ability ? button('ab'+i, u.name+' '+ABILITY[u.ability].name,
+      `<span>${icon(u.ability)}<small></small></span>`) : '').join('')
+      + button('ping',PING.name,`<span>${icon('ping')}<small></small></span>`);
+    this.measure();
+    w.frameTray();
+  }
+
+  private card(u: Unit, i: number) {
+    const w = this.w, card = this.control('card'+i), row = card.parentElement!;
+    row.classList.toggle('selected',u.alive && w.selected.includes(u));
+    row.classList.toggle('dead',!u.alive);
+    const frac = u.alive ? u.hp / u.maxHp : 0;
+    const off = u.weapons.some(wp=>wp.off);
+    const warning = !u.alive ? 'Destroyed' : u.shutdown>0 ? 'Overheat' : u.held ? 'Waiting' : off && w.paused ? 'Wpn down' : '';
+    const sub = card.querySelector('small')!;
+    setText(sub, warning || u.cls);
+    sub.classList.toggle('alert', !!warning && u.alive);
+    setText(card.querySelector('b')!, pct(frac));
+    card.style.setProperty('--hp',health(frac));
+    card.querySelector<HTMLElement>('.armor i')!.style.width = pct(frac);
+    card.querySelector<HTMLElement>('.heat i')!.style.width = pct(u.alive?u.heat/100:0);
+    card.querySelectorAll<SVGPathElement>('[data-loc]').forEach(p=>{
+      const part = u.parts?.[p.dataset.loc as Loc];
+      const fill = health(!u.alive ? 0 : part ? part.hp / part.max : frac);
+      if (p.getAttribute('fill') !== fill) p.setAttribute('fill',fill);
+    });
+    if (!w.paused) {
+      card.querySelectorAll<HTMLElement>('.guns span').forEach((el,j)=>{
+        const wp = u.weapons[j];
+        el.classList.toggle('off',wp.off);
+        el.querySelector('i')!.style.width = wp.off ? '0%' : pct(1 - wp.t / wp.cd);
+      });
+      return;
+    }
+    // Idle and destroyed mechs still own a lane. Forecast omits stationary units, so join by identity.
+    const f = w.fc.find(f=>f.u===u), span = w.fcSpan || 1;
+    const label = !u.alive ? 'Offline' : u.held ? 'Wait' : !f ? 'Idle' :
+      (f.segs.some(s=>s.arc) ? 'Jump' : u.order==='attack'?'Attack':'Move') + ' · ' + f.end.toFixed(1)+'s';
+    const marks = f?.marks.filter(m=>m.k!=='end').map(m=>`<i class="${m.k}" style="left:${pct(m.t/span)}"></i>`).join('') ?? '';
+    setHTML(row.querySelector<HTMLElement>('.track div')!,
+      `<span style="width:${pct((f?.end??0)/span)}"></span><b>${label}</b>${marks}`);
+  }
+
+  frame(now: number, dt: number, prompt: string) {
+    const ui = this.ui, w = this.w, sim = w.sim;
+    ui.hintT -= dt; ui.toastT -= dt;
+    this.root.hidden = !!sim.result || w.briefing;
+    if (this.root.hidden) return;
+    const key = String(w.paused) + sim.player.map(u=>u.id).join(',');
+    if (key !== this.shapeKey) { this.cancel?.(); this.shapeKey = key; this.roster(); }
+    else if (now-this.lastPaint < 33 && !this.cancel) return;
+    this.lastPaint = now;
+    const goals = sim.objectives;
+    const current = goals.find(o=>o.active&&!o.done&&!o.optional) ?? goals.find(o=>o.active&&!o.done) ?? goals[0];
+    const header = this.control('goals');
+    setText(header.querySelector('b')!, current ? `${goals.indexOf(current)+1} of ${goals.length}` : '–');
+    setText(header.querySelector('strong')!, current?.name ?? 'Mission');
+    const metrics = w.mission==='sandbox' ? `Dmg ${Math.round(sim.dealt)} · Rear ${pct(sim.rearDealt/(sim.dealt||1))} · ${clock(sim.time)}`
+      : `Salvage ${sim.salvage}` + (w.tut ? `/${w.tst.salvageMax??0} · Ratio ${sim.taken?(sim.dealt/sim.taken).toFixed(1)+'×':sim.dealt?'Clean':'–'}` : '');
+    setText(header.querySelector('small')!, [current && progress(current),metrics].filter(Boolean).join(' · '));
+    setText(this.control('slow'),w.speed===1?'1×':'½×');
+    setText(this.control('mode'),w.paused?'PLAN MODE':'EXECUTE MODE  Ⅱ');
+    setText(this.control('pause'),ui.allHeld()?'Resume':'Wait');
+    this.control('sys').hidden = !ui.sysUnit();
+    this.control('beh').toggleAttribute('disabled',!ui.btn('beh').show());
+    this.control('allbtn').classList.toggle('active',sim.player.every(u=>!u.alive||w.selected.includes(u)));
+    sim.player.forEach((u,i)=>{
+      this.card(u,i);
+      if (!u.ability) return;
+      const el = this.control('ab'+i);
+      el.hidden = !ui.btn('ab'+i).show();
+      const live = u.over>0 || !!u.jump;
+      el.classList.toggle('active',live || (ui.mode==='ability' && ui.abUnit===u));
+      el.classList.toggle('cool',!live&&!sim.canUse(u));
+      setText(el.querySelector('small')!,u.over>0?Math.ceil(u.over)+'s':u.abT>0?Math.ceil(u.abT)+'s':'');
+    });
+    const ping = this.control('ping'), pg = sim.ping;
+    ping.hidden = !ui.btn('ping').show();
+    ping.classList.toggle('active',ui.mode==='ping');
+    ping.classList.toggle('cool',!sim.canPing());
+    setText(ping.querySelector('small')!,!pg.left?'0':pg.cd>0?Math.ceil(pg.cd)+'s':'●'.repeat(pg.left));
+    if (w.paused) {
+      const span = w.fcSpan, time = Math.min(w.fcClock,span);
+      this.find('.squad').style.setProperty('--clock',pct(time/(span||1)));
+      this.control('play').toggleAttribute('disabled',!span);
+      this.control('play').classList.toggle('held',w.fcHold);
+      setText(this.control('play'),w.fcHold?'Preview':'Ⅱ Preview');
+      setText(this.find('.preview span'),span ? `${time.toFixed(1)} / ${span.toFixed(1)} s` : 'Tap the map to plan a route');
+    }
+    setText(this.find('.readout'),ui.fpsOn?Math.round(ui.game.loop.actualFps)+' fps':'');
+    setText(this.find('.notice'),ui.dragCast ? '' : prompt || (ui.toastT>0 ? ui.texts.toast.text : ui.hintT>0 ? ui.texts.hint.text : ''));
+    if (this.panel) this.sheet();
+  }
+}

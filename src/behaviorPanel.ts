@@ -1,6 +1,6 @@
 // Behavior sheet: an HTML overlay (like the hangar menus) for setting how each mech fights on its own.
 // Used from the mission (the gear chip by the mech strip) and from a mech's hangar sheet.
-import { RANGES, FALLBACKS, PRESETS, presetName, sameBeh, normBeh, type Behavior } from './behavior';
+import { RANGES, FALLBACKS, PRESETS, presetName, normBeh, type Behavior } from './behavior';
 import { UIS } from './world';
 
 export interface BehMech { name: string; cls: string; beh: Behavior; weapons: { name: string; short?: string; kind: string; range: number; off: boolean }[] }
@@ -41,8 +41,6 @@ const CSS = `
 #beh .tab small{font-size:10px;color:#8f99a3}
 #beh .tab.on{background:#12313f;border-color:#3d8fb0;color:#ffffff;margin-bottom:-1px;padding-bottom:1px;box-shadow:inset 0 3px 0 #7fdcff}
 #beh .tab.on small{color:#9fe4ff}
-#beh .tab.cus{flex:.8;border-style:dashed;background:transparent;color:#6b747d;cursor:default}
-#beh .tab.cus.on{background:#2e2610;border-style:solid;border-color:#a8822e;color:#ffd07a;box-shadow:inset 0 3px 0 #ffc24a}#beh .tab.cus.on small{color:#e8c070}
 #beh .pnl{border:1px solid #3d8fb0;border-radius:10px;background:#12313f;padding:4px 12px 10px}
 #beh .pnl.cus{border-color:#a8822e;background:#1f1d14}
 #beh .pnl .row{grid-template-columns:96px 1fr}
@@ -57,29 +55,41 @@ const CSS = `
 #beh .row.off{opacity:.4;pointer-events:none}#beh .note{font-size:11px;color:#8f99a3;margin-top:6px}
 `;
 
+let cleanup: (() => void) | undefined;
 let root: HTMLDivElement | null = null;
 export const behaviorOpen = () => !!root;
-export function closeBehavior() { root?.remove(); root = null; }
+export function closeBehavior() { cleanup?.(); cleanup = undefined; root?.remove(); root = null; }
 
 export function openBehavior(o: Opts) {
   closeBehavior();
   if (!document.getElementById('beh-css')) { const st = document.createElement('style'); st.id = 'beh-css'; st.textContent = CSS; document.head.appendChild(st); }
   const el = root = document.createElement('div'); el.id = 'beh';
-  // laid out in the game's layout px, scaled to the phone like the rest of the UI
-  Object.assign(el.style, { width: `${window.innerWidth / UIS}px`, height: `${window.innerHeight / UIS}px`, transform: `scale(${UIS})` });
-  el.classList.toggle('narrow', window.innerWidth / UIS < 560);
+  // Avoid shrinking the touch controls in portrait.
+  const layout = () => {
+    const scale = window.innerHeight > window.innerWidth ? 1 : UIS;
+    Object.assign(el.style, { width: `${window.innerWidth / scale}px`, height: `${window.innerHeight / scale}px`, transform: `scale(${scale})` });
+    el.classList.toggle('narrow', window.innerWidth / scale < 560);
+  };
+  layout();
+  window.addEventListener('resize', layout);
+  cleanup = () => window.removeEventListener('resize', layout);
   const lead = o.mechs[0];
   lead.beh = normBeh(lead.beh);
   const close = () => { closeBehavior(); o.onClose(); };
-  // the preset the settings came from, so a tweak reads as "Custom, edited from X"; and which rows a preset just changed
-  let base = presetName(lead.beh), flash = new Set<string>();
-  const set = (b: Behavior) => { lead.beh = b; o.onChange({ ...b }); render(); flash = new Set(); };
+  // A toggle can coincidentally match another preset. Only an explicit preset tap changes the base.
+  let base = lead.beh.base ?? presetName(lead.beh), flash = new Set<string>();
+  const set = (b: Behavior) => {
+    b.base = base;
+    lead.beh = b; o.onChange({ ...b }); render(); flash = new Set(); };
   const render = () => {
     const m = lead, b = m.beh, name = presetName(b);
     const who = o.mechs.map(q => q.name).join(' + ');
-    const cus = name === 'Custom';
-    const pre = PRESETS.map(p => `<button class="tab ${sameBeh(p.b, b) ? 'on' : ''}" data-a="pre" data-v="${p.name}">${p.name}<small>${p.desc.split(',')[0]}</small></button>`).join('')
-      + `<button class="tab cus ${cus ? 'on' : ''}" tabindex="-1">Custom<small>${cus && base !== 'Custom' ? `from ${base}` : '&nbsp;'}</small></button>`;
+    const cus = name === 'Custom' || name !== base;
+    const pre = PRESETS.map(p => {
+      const selected = p.name === (cus ? base : name);
+      return `<button class="tab ${selected?'on':''}" data-a="pre" data-v="${p.name}">${p.name}${selected && cus?'<small>Customized</small>':''}</button>`;
+    }).join('');
+    const description = cus ? 'Customized for this loadout' : PRESETS.find(p=>p.name===name)?.desc ?? 'Customized for this loadout';
     const fl = (k: string) => flash.has(k) ? ' flash' : '';
     const rng = RANGES.map(r => `<button class="${b.range === r.id ? 'on' : ''}" data-a="rng" data-v="${r.id}">${r.name}</button>`).join('');
     const cov = [['0', 'Off'], ['1', 'Seek cover']].map(([v, n]) => `<button class="${+b.cover === +v ? 'on' : ''}" data-a="cov" data-v="${v}">${n}</button>`).join('');
@@ -88,7 +98,7 @@ export function openBehavior(o: Opts) {
     const fb = FALLBACKS.map(f => `<button class="${b.fallback === f.v ? 'on' : ''}" data-a="fb" data-v="${f.v}">${f.name}</button>`).join('');
     el.innerHTML = `<div class="scrim" data-a="close"></div><div class="box">
       <div class="hd"><h2>Behavior</h2><span class="who">${who}</span><button class="done" data-a="close">Done</button></div>
-      <div class="tabs">${pre}</div>
+      <div class="tabs">${pre}</div><p class="description">${description}</p>
       <div class="pnl ${cus ? 'cus' : ''}">
       <div class="row${fl('range')}"><span class="lab">Engage at</span><div class="seg">${rng}</div>
         ${diagram(m)}</div>
@@ -114,6 +124,7 @@ export function openBehavior(o: Opts) {
   el.addEventListener('click', e => {
     const t = (e.target as HTMLElement).closest('[data-a]') as HTMLElement | null; if (!t) return;
     const a = t.dataset.a!, v = t.dataset.v ?? '', b = { ...lead.beh };
+    if (t.closest('.off')) return;
     if (a === 'close') return close();
     if (a === 'pre') {
       // light up the settings the preset just changed, so it is clear it set them

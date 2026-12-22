@@ -1,14 +1,17 @@
+import { campaign, WIN_PAY, LOSS_PAY } from './campaign';
 // Sandbox score sheet: shown when a flank drill ends. Totals for this run, plus one small bar chart per measure
 // across the recent runs (oldest left, this run highlighted), so Brent can see whether a plan is getting better.
 import type { Sim } from './sim';
 
 export interface Run { n: number; win: boolean; time: number; dealt: number; rear: number; taken: number; ps: number; ph: number; es: number; eh: number }
+let latest: Run | undefined;
 const KEY = 'mech-sandbox-runs', KEEP = 12;
 
 export function loadRuns(): Run[] { try { const v = JSON.parse(localStorage.getItem(KEY) ?? '[]'); return Array.isArray(v) ? v : []; } catch { return []; } }
 export function recordRun(s: Sim) {
   const runs = loadRuns(), n = (runs[runs.length - 1]?.n ?? 0) + 1;
   runs.push({ n, win: s.result === 'win', time: s.endTime || s.time, dealt: s.dealt, rear: s.rearDealt, taken: s.taken, ps: s.shots.player, ph: s.hits.player, es: s.shots.enemy, eh: s.hits.enemy });
+  latest = runs[runs.length-1];
   try { localStorage.setItem(KEY, JSON.stringify(runs.slice(-KEEP))); } catch { /* storage blocked: this run only */ }
 }
 
@@ -51,7 +54,8 @@ export function ensureReportCss() { if (!document.getElementById('sbx-css')) { c
 export function showReport(onAgain: () => void, onLeave: () => void) {
   hideReport();
   ensureReportCss();
-  const runs = loadRuns(), r = runs[runs.length - 1]; if (!r) return false;
+  const runs = loadRuns(), r = latest ?? runs[runs.length - 1]; if (!r) return false;
+  if (runs[runs.length-1]?.n !== r.n) runs.push(r);
   const tile = (v: string, l: string) => `<div class="tile"><b>${v}</b><span>${l}</span></div>`;
   const chart = (m: typeof MEASURES[number]) => {
     // percentages share a 0-100 scale; the others scale to the best (or worst) run shown
@@ -65,11 +69,11 @@ export function showReport(onAgain: () => void, onLeave: () => void) {
   const el = document.createElement('div'); el.id = 'sbx';
   el.innerHTML = `<div class="card">
     <div><h2>${r.win ? `Target down in ${clock(r.time)}` : `Squad destroyed at ${clock(r.time)}`}</h2><div class="sub">Run ${r.n}. Charts show your last ${runs.length} run${runs.length > 1 ? 's' : ''}, this one in amber.</div></div>
+    <div class="hero">
+      <div class="big"><span>Damage ratio</span><b>${r.taken?ratio(r).toFixed(1)+'×':r.dealt?'Clean':'–'}</b><span>${Math.round(r.dealt)} dealt / ${Math.round(r.taken)} taken</span></div>
+      <div class="sal"><span>Rear damage</span><b>${Math.round(pct(r.rear,r.dealt))}%</b><span>${Math.round(r.rear)} from behind</span></div>
+    </div>
     <div class="tot">
-      ${tile(String(Math.round(r.dealt)), 'damage dealt')}
-      ${tile(String(Math.round(r.taken)), 'damage taken')}
-      ${tile(`${ratio(r).toFixed(1)}x`, 'dealt per taken')}
-      ${tile(`${Math.round(r.rear)} (${Math.round(pct(r.rear, r.dealt))}%)`, 'damage from behind')}
       ${tile(`${r.ph}/${r.ps} (${Math.round(pct(r.ph, r.ps))}%)`, 'your hits / shots')}
       ${tile(`${r.eh}/${r.es} (${Math.round(pct(r.eh, r.es))}%)`, 'enemy hits / shots')}
     </div>
@@ -84,3 +88,29 @@ export function showReport(onAgain: () => void, onLeave: () => void) {
   return true;
 }
 export function hideReport() { document.getElementById('sbx')?.remove(); }
+
+/** Read-only debrief. World.settle already banked the rewards and roster damage. */
+export function showMissionReport(sim: Sim, leave: () => void) {
+  hideReport();
+  ensureReportCss();
+  const el = document.createElement('div');
+  el.id = 'sbx';
+  const win = sim.result === 'win';
+  const ratio = sim.taken ? (sim.dealt / sim.taken).toFixed(1) + '×' : sim.dealt ? 'Clean' : '–';
+  const done = sim.objectives.filter(o=>o.done).length;
+  el.innerHTML = `<div class="card mission">
+    <div><div class="sub">MISSION ${campaign().missions} · ${clock(sim.endTime||sim.time)}</div>
+    <h2>${win?'Mission complete':'Squad destroyed'}</h2></div>
+    <div class="hero">
+      <div class="big"><span>Damage ratio</span><b>${ratio}</b><span>${Math.round(sim.dealt)} dealt / ${Math.round(sim.taken)} taken</span></div>
+      <div class="sal"><span>Salvage recovered</span><b>+${sim.salvage}</b><span>+${win?WIN_PAY:LOSS_PAY} credits</span></div>
+    </div>
+    <div class="sub">OBJECTIVES · ${done} / ${sim.objectives.length}</div>
+    <div class="rows">${sim.objectives.map(o=>`<div class="row"><span class="${o.done?'ok':'no'}">${o.done?'✓':'–'}</span><span class="nm">${o.name}${o.optional?' · Optional':''}</span></div>`).join('')}</div>
+    <div class="sub">RETURNING SQUAD</div>
+    <div class="rows">${sim.player.map(u=>`<div class="row"><span class="nm">${u.name}</span><span class="${u.alive?'ok':'no'}">${u.alive?Math.round(u.hp/u.maxHp*100)+'% armor':'Wrecked'}</span></div>`).join('')}</div>
+    <div class="acts"><button class="go" data-a="leave">Return to hangar</button></div></div>`;
+  el.querySelector('button')!.addEventListener('click', leave, { once:true });
+  document.body.appendChild(el);
+  return true;
+}

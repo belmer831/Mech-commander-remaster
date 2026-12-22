@@ -8,7 +8,7 @@ import { ITEMS, HARDPOINTS, LOC_NAME, fits, type Item } from './items';
 import {
   campaign, saveCampaign, resetCampaign, repair, REPAIR_PER_POINT, repairCost, research, unlocked, wrecked, maxArmor, loadoutTons, damage, type RosterMech,
 } from './campaign';
-import { defaultBehavior, presetName, PRESETS } from './behavior';
+import { defaultBehavior, presetName, profileLabel, PRESETS } from './behavior';
 import { openBehavior, closeBehavior } from './behaviorPanel';
 import { showTrainingList } from './tutorials';
 
@@ -71,12 +71,12 @@ export class Hangar extends Phaser.Scene {
   build() {
     const W = this.W, H = this.H, tall = this.tall;
     // screen space the HTML takes: top bar, and the plates (plus tabs and Deploy in portrait) at the bottom
-    const barH = tall ? 64 : 44, dockH = tall ? 236 : 112;
+    const barH = tall ? 64 : 44, dockH = tall ? Math.min(H * .59, (window.innerHeight <= 675 ? 280 : 345) / UIS) : 112;
     this.bayW = tall ? W : W / 3;
     const worldW = this.bayW * 3;
     this.bayX = [0, 1, 2].map(i => this.bayW * (i + 0.5));
     // mechs as big as the space between the bar and the plates allows
-    this.S = Phaser.Math.Clamp(Math.min(this.bayW * 0.8 / 75, (H - barH - dockH - 16) / MH), 1.2, tall ? 3.6 : 4);
+    this.S = Phaser.Math.Clamp(Math.min(this.bayW * 0.8 / 75, (H - barH - dockH - 16) / MH), 1.2, tall ? 4.5 : 4);
     const mechH = MH * this.S;
     this.HH = Math.max(H * 2.2, 860); this.crew = [];
     this.floorY = this.HH - dockH;
@@ -243,9 +243,10 @@ export class Hangar extends Phaser.Scene {
       document.head.appendChild(st);
     }
     this.hud = document.createElement('div'); this.hud.id = 'hud';
-    // menus are laid out in the same layout px as the canvas, then scaled down to fit phones (see UIS)
-    Object.assign(this.hud.style, { width: `${window.innerWidth / UIS}px`, height: `${window.innerHeight / UIS}px`, transform: `scale(${UIS})` });
-    this.hud.classList.toggle('narrow', this.W < 640); this.hud.classList.toggle('short', this.H < 420);
+    // Portrait sheets use CSS pixels for touch targets.
+    const scale = this.tall ? 1 : UIS;
+    Object.assign(this.hud.style, { width: `${window.innerWidth / scale}px`, height: `${window.innerHeight / scale}px`, transform: `scale(${scale})` });
+    this.hud.classList.toggle('portrait', this.tall); this.hud.classList.toggle('narrow', this.tall || this.W < 640); this.hud.classList.toggle('short', this.H < 420);
     document.body.appendChild(this.hud);
     this.hud.addEventListener('click', e => this.onClick(e));
     // keep swipes on menus from scrolling the hangar behind them
@@ -296,7 +297,8 @@ export class Hangar extends Phaser.Scene {
 
   plate(i: number, pos: string) {
     const c = campaign(), m = c.roster[i], st = this.state(m), cost = repairCost(m);
-    const tags = m.loadout.map(id => id ? `<span class="tag t${ITEMS[id].type}">${ITEMS[id].short}</span>` : '').join('');
+    const slots = HARDPOINTS[m.chassis].slots;
+    const tags = m.loadout.map((id,k) => id ? `<span class="tag t${ITEMS[id].type} ${m.armor[slots[k].loc] <= 0 ? 'broken':''}">${ITEMS[id].short}</span>` : '').join('');
     return `<div class="bay" data-a="open" data-v="${i}" ${pos}>
       <div class="t"><b>${m.chassis}</b><span class="dim">${CHASSIS[m.chassis].cls}</span><span class="chip ${st.cls}">${st.label}</span></div>
       <div class="meter"><i style="width:${st.f * 100}%;background:${st.bar}"></i></div>
@@ -308,12 +310,13 @@ export class Hangar extends Phaser.Scene {
     if (!this.hud) return;
     const c = campaign(), anyReady = c.roster.some(m => !wrecked(m));
     const broke = !anyReady && c.roster.every(m => repairCost(m) > c.credits);
-    const go = broke ? '<button class="go" data-a="patch">Emergency patch-up</button>' : `<button class="go" data-a="deploy" ${anyReady ? '' : 'disabled'}>Deploy</button>`;
+    const go = broke ? '<button class="go" data-a="patch">Emergency patch-up</button>' : `<button class="go" data-a="deploy" ${anyReady ? '' : 'disabled'}>${this.tall?'Deploy squad':'Deploy'}</button>`;
     const res = `<div class="res"><span class="ttl">Mission ${c.missions + 1}</span><span class="sep"></span><span><b class="cr">${c.credits}</b><small>credits</small></span><span><b class="sv">${c.salvage}</b><small>salvage</small></span></div>`;
     let body: string;
     if (this.tall) {
+      const ready = c.roster.filter(m=>!wrecked(m)).length;
       const tabs = c.roster.map((m, i) => `<button class="${i === this.page ? 'on' : ''}" data-a="page" data-v="${i}"><span class="dot ${this.state(m).cls}"></span>${m.chassis}</button>`).join('');
-      body = `<div class="bar">${res}<button class="icon" data-a="settings" aria-label="Settings">⚙</button></div>` + (this.open ? '' : `<div class="dock"><div class="tabs">${tabs}</div>${this.plate(this.page, '')}<div class="acts"><button data-a="research">Research</button><button data-a="training">Training</button><button data-a="sandbox">Sandbox</button>${go}</div></div>`);
+      body = `<div class="bar">${res}<button class="icon" data-a="settings" aria-label="Settings">⚙</button></div>` + (this.open ? '' : `<div class="dock"><div class="baytitle">MECH BAY 0${this.page+1}<span>${ready} / ${c.roster.length} ready</span></div><div class="tabs">${tabs}</div>${this.plate(this.page, '')}<div class="acts"><button data-a="research">Research</button><button data-a="training">Training</button><button data-a="sandbox">Sandbox</button></div>${go}</div>`);
     } else {
       body = `<div class="bar">${res}<span class="grow"></span><button class="icon" data-a="settings" aria-label="Settings">⚙</button><button data-a="research">Research</button><button data-a="training">Training</button><button data-a="sandbox">Sandbox</button>${go}</div>` + (this.open ? '' : c.roster.map((_, i) => this.plate(i, `style="left:${(this.bayX[i] / this.W) * 100}%"`)).join(''));
     }
@@ -378,7 +381,7 @@ export class Hangar extends Phaser.Scene {
         <div class="row" style="margin-top:12px">${all ? `<button class="fix grow" data-a="repair" data-v="${o.i}" ${all > c.credits ? 'disabled' : ''}>Repair all · ${all}</button>` : '<span class="ok">Fully repaired</span>'}</div>
         <div class="dim" style="margin-top:6px">${c.credits} credits available · ${REPAIR_PER_POINT} per armor point</div>
         <h3>Behavior</h3>
-        <div class="row"><span><b>${presetName(m.beh ?? defaultBehavior(m.chassis))}</b><br><span class="dim">${PRESETS.find(p => p.name === presetName(m.beh ?? defaultBehavior(m.chassis)))?.desc ?? 'Your own mix of settings'}</span></span><button class="sm" style="margin-left:auto" data-a="beh" data-v="${o.i}">Change</button></div>
+        <div class="row"><span><b>${profileLabel(m.beh ?? defaultBehavior(m.chassis))}</b><br><span class="dim">${PRESETS.find(p => p.name === presetName(m.beh ?? defaultBehavior(m.chassis)))?.desc ?? 'Your own mix of settings'}</span></span><button class="sm" style="margin-left:auto" data-a="beh" data-v="${o.i}">Change</button></div>
       </div></div>
     </div>`;
   }
