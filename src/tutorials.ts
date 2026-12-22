@@ -86,8 +86,9 @@ const pct = (a: number, b: number) => (b > 0 ? Math.round((a / b) * 100) : 0);
 const grp = (s: Sim, g: string) => s.enemies.filter(e => e.group === g);
 
 // First contact: the Kestrel's first marker, its spot at the wall, the Bastion's spot, and the tank (arena coordinates).
-// The Bastion's missiles reach the tank from its spot, and the tank's gun reaches neither spot.
-const FIRST: Record<'a' | 'wall' | 'guns' | 'tank', [number, number]> = { a: [9.5, 16], wall: [9.5, 10.5], guns: [12, 12.5], tank: [10, 5] };
+// The Bastion's missiles reach the tank from its spot, but it stands well beyond its own sight (8.5 tiles): only the Kestrel
+// can spot the tank. The Bastion starts far enough back that it can't open fire before the Kestrel is at the wall.
+const FIRST: Record<'a' | 'wall' | 'guns' | 'tank', [number, number]> = { a: [9.5, 16], wall: [9.5, 10.5], guns: [13, 15], tank: [10, 5] };
 // ---------------------------------------------------------------------------------------------------------------
 export const TUTS: Record<TutId, TutDef> = {
   // First: one guided encounter with all the basics. Plan and Execute with one mech, then two mechs with their own routes,
@@ -101,10 +102,10 @@ export const TUTS: Record<TutId, TutDef> = {
       'Collect the salvage on your own.',
     ],
     hint: 'Follow the gold marker.',
-    squad: [{ c: 'Kestrel', at: [9.5, 20.5], hold: true }, { c: 'Bastion', at: [13, 19], load: [null, null, 'srm6'], hold: true }],
+    squad: [{ c: 'Kestrel', at: [9.5, 20.5], hold: true }, { c: 'Bastion', at: [14, 21], load: [null, null, 'lrm'], hold: true }],
     map: () => {
       const B = arena(20, 23, 20);
-      B.pad(11, 20, 2.6); B.line(3, 9, 16, 9, 2);
+      B.pad(11.5, 20, 3); B.line(3, 9, 16, 9, 2);
       B.wall(4, 14, 1); B.wall(5, 14, 1); B.wall(16, 15, 1); B.bld(1, 1, 2, 2, 34);
       return B.done({
         start: [11, 20],
@@ -117,7 +118,7 @@ export const TUTS: Record<TutId, TutDef> = {
       });
     },
     // dug in, and worn enough that a few salvos finish it
-    setup(s) { for (const e of s.enemies) { e.speed = 0; e.hp = e.maxHp = 130; } s.objectives[1].active = false; },
+    setup(s) { for (const e of s.enemies) { e.speed = 0; e.hp = e.maxHp = 110; } s.objectives[1].active = false; },
     ratio: 3,
     lesson: { name: 'Out of sight', target: 'The tank never gets a shot', tip: 'Keep the wall between your mechs and the tank until it is destroyed.' },
     track(s, st) {
@@ -158,7 +159,7 @@ export const TUTS: Record<TutId, TutDef> = {
         // the spotter has wandered off: nobody sees the tank, so the missiles have no target
         if (!s.teamSees('player', tank)) return C(t, bound(k, W) ? { text: v.paused ? RUN : 'The Kestrel is on its way back to the wall.', btn: v.paused ? 'mode' : undefined } : order(k, W, 'Nobody can see the tank. ', 'Tap the marker to send the Kestrel back to the wall.'));
         const set = b.target === tank || !!b.queue?.some(q => q.k === 'attack' && q.t === tank);
-        if (!set) return C(t, { ...order(b, tank, 'The Kestrel sees a tank over the wall, but the tank can\'t see it. ', 'Tap the tank to attack it with the Bastion\'s missiles.'), ...now });
+        if (!set) return C(t, { ...order(b, tank, 'The Kestrel sees a tank over the wall. The Bastion is too far back to see it. ', 'Tap the tank to fire the Bastion\'s missiles at what the Kestrel sees.'), ...now });
         return C(t, v.paused ? { text: `Missiles fly over walls, at anything a squadmate can see. ${RUN}`, btn: 'mode' } : { text: 'The Kestrel keeps the tank in sight while the Bastion fires over the wall.' });
       }
       const c = s.crates[0];
