@@ -28,8 +28,9 @@ export const PING = { name: 'Sat ping', charges: 2, cd: 30, r: 6, live: 4, fade:
 // catch with a chance (far), and nothing spreads past reach or through walls and buildings. Fire creeps outward (spread =
 // seconds per tile), burns for life seconds and does dps to anything standing in it, friend or foe; mechs take it on the legs.
 export const FIRE = { reach: 2.3, far: 0.55, spread: 0.6, life: 10, dps: 10 } as const;
-// one burning tile: t = seconds of fire left, wait = seconds until it catches, life = how long it burns in all
-export interface Fire { x: number; y: number; t: number; wait: number; life: number }
+// one burning tile: t = seconds of fire left, wait = seconds until it catches, life = how long it burns in all,
+// from = the side that blew the depot (its fire damage counts for them in the damage ratio)
+export interface Fire { x: number; y: number; t: number; wait: number; life: number; from: Team }
 export const PING_COL = 0x6fffd2; // satellite ping: button, scan ring and aim preview
 export type Pip = { x: number; y: number; t: number };
 export type Loc = 'la' | 'ra' | 't' | 'll' | 'rl';
@@ -442,7 +443,7 @@ export class Sim {
       for (const w of u.weapons) w.t -= DT;
       if (k >= 1) {
         u.jump = null; this.settle(u); this.events.push({ e: 'land', u });
-        for (const f of this.units) if (f.alive && f.team !== u.team && Math.hypot(f.x - u.x, f.y - u.y) < 1.4) this.damage(f, 12);
+        for (const f of this.units) if (f.alive && f.team !== u.team && Math.hypot(f.x - u.x, f.y - u.y) < 1.4) { this.tally(f, 12, u.team); this.damage(f, 12); }
       }
       return;
     }
@@ -1101,7 +1102,7 @@ export class Sim {
       this.events.push({ e: 'beam', x1: u.x, y1: u.y, x2: ex, y2: ey, hit, team: u.team });
       this.shots[u.team]++; if (hit && unit) this.hits[u.team]++;
       if (hit && unit) { this.hurt(unit, w.dmg, u.x, u.y, u.team, loc); this.struck(unit, u); }
-      else this.hitBuilding(ex, ey, w.dmg);
+      else this.hitBuilding(ex, ey, w.dmg, u.team);
       return;
     }
     for (let i = 0; i < w.shots; i++) {
@@ -1141,12 +1142,12 @@ export class Sim {
         this.hurt(u, dmg, p.sx, p.sy, p.team, u.id === p.tgt ? p.loc : undefined); const s = p.src != null ? this.units.find(o => o.id === p.src) : null; if (s) this.struck(u, s); hit = true; struckUnit = true; if (p.kind !== 'missile') break; }
     }
     this.shots[p.team]++; if (struckUnit) this.hits[p.team]++;
-    if (this.hitBuilding(p.x, p.y, p.dmg)) hit = true;
+    if (this.hitBuilding(p.x, p.y, p.dmg, p.team)) hit = true;
     this.events.push({ e: 'impact', x: p.x, y: p.y, hit, kind: p.kind });
   }
 
   // anything that lands on a building's tile chips at it; at zero it collapses into walkable rubble
-  hitBuilding(x: number, y: number, dmg: number) {
+  hitBuilding(x: number, y: number, dmg: number, from: Team) {
     const b = this.buildingAt(Math.floor(x), Math.floor(y));
     if (!b) return false;
     b.hp -= dmg;
@@ -1154,20 +1155,26 @@ export class Sim {
       b.hp = 0; b.alive = false;
       for (let yy = b.y; yy < b.y + b.d; yy++) for (let xx = b.x; xx < b.x + b.w; xx++) { this.map.blocked[yy * this.map.w + xx] = 0; this.map.height[yy * this.map.w + xx] = 0; }
       this.events.push({ e: 'collapse', b });
-      if (b.kind === 'fuel') { this.explode(b.x + 0.5, b.y + 0.5, 2.3, 45); this.spill(b.x + 0.5, b.y + 0.5); }
+      if (b.kind === 'fuel') { this.explode(b.x + 0.5, b.y + 0.5, 2.3, 45, from); this.spill(b.x + 0.5, b.y + 0.5, from); }
     } else this.events.push({ e: 'bhit', b });
     return true;
   }
 
   // is a shot from (sx, sy) coming at this mech from behind?
   fromRear(u: Unit, sx: number, sy: number) { return u.kind === 'mech' && Math.abs(angDiff(u.torso, Math.atan2(sy - u.y, sx - u.x))) > REAR_ARC; }
+  // the damage ratio: what the squad deals to the enemy (weapons, jump landings, fuel tanks it sets off), and everything
+  // the squad loses, whoever caused it (its own fuel blasts included)
+  tally(u: Unit, n: number, from: Team) {
+    if (!u.alive || this.result) return;
+    if (u.team === 'player') this.taken += Math.min(n, u.hp);
+    else if (from === 'player') this.dealt += n;
+  }
   // a weapon hit: extra damage from behind, and a tally of what the squad deals
   hurt(u: Unit, n: number, sx: number, sy: number, from: Team, loc?: Loc) {
     if (!u.alive || this.result) return;
     const rear = this.fromRear(u, sx, sy);
     if (rear) { n *= REAR; this.events.push({ e: 'rear', u, n }); }
-    if (from === 'player' && u.team === 'enemy') { this.dealt += n; if (rear) this.rearDealt += n; }
-    if (from === 'enemy' && u.team === 'player') this.taken += Math.min(n, u.hp);
+    this.tally(u, n, from); if (rear && from === 'player' && u.team === 'enemy') this.rearDealt += n;
     this.onHurt?.(u, n, sx, sy, from);
     this.damage(u, n, loc);
   }
@@ -1248,24 +1255,24 @@ export class Sim {
 
 
   // fuel tanks go up in a fireball that hurts anything close, including other tanks and buildings
-  explode(x: number, y: number, rad: number, dmg: number) {
+  explode(x: number, y: number, rad: number, dmg: number, from: Team) {
     this.events.push({ e: 'blast', x, y, rad });
-    for (const u of this.units) if (u.alive && Math.hypot(u.x - x, u.y - y) < rad) this.damage(u, dmg);
+    for (const u of this.units) if (u.alive && Math.hypot(u.x - x, u.y - y) < rad) { this.tally(u, dmg, from); this.damage(u, dmg); }
     for (const b of this.map.buildings) {
       if (!b.alive) continue;
       const cx = b.x + b.w / 2, cy = b.y + b.d / 2;
-      if (Math.hypot(cx - x, cy - y) < rad + 0.5) this.hitBuilding(cx, cy, dmg);
+      if (Math.hypot(cx - x, cy - y) < rad + 0.5) this.hitBuilding(cx, cy, dmg, from);
     }
   }
 
   // ---- burning fuel ----
   inFire(u: { x: number; y: number }) { return isHot(this.map, u.x, u.y); }
   // the fuel from a wrecked depot runs outward over open ground from (x, y) and burns
-  spill(x: number, y: number) {
+  spill(x: number, y: number, from: Team) {
     const m = this.map, x0 = Math.floor(x), y0 = Math.floor(y), seen = new Set<number>([y0 * m.w + x0]), open = [[x0, y0]], tiles: Fire[] = [];
     while (open.length) {
       const [cx, cy] = open.shift()!, d = Math.hypot(cx - x0, cy - y0), life = FIRE.life * (d < 1.5 ? 1 : 0.6 + Math.random() * 0.3);
-      const old = this.fires.find(f => f.x === cx && f.y === cy), f: Fire = { x: cx, y: cy, t: life, wait: d * FIRE.spread, life };
+      const old = this.fires.find(f => f.x === cx && f.y === cy), f: Fire = { x: cx, y: cy, t: life, wait: d * FIRE.spread, life, from };
       // fresh fuel on a tile that already burns keeps it going
       if (old) { old.t = Math.max(old.t, life); old.life = Math.max(old.life, old.t); } else { this.fires.push(f); tiles.push(f); }
       for (const [dx, dy] of N8) {
@@ -1286,19 +1293,16 @@ export class Sim {
   // the fires burn down, and burn whatever stands in them
   burnFires() {
     if (!this.fires.length) return;
-    const lit = new Set<number>(); let out = false;
+    const lit = new Map<number, Team>(); let out = false;
     for (const f of this.fires) {
       if (f.wait > 0) { f.wait -= DT; continue; }
-      f.t -= DT; if (f.t <= 0) out = true; else lit.add(f.y * this.map.w + f.x);
+      f.t -= DT; if (f.t <= 0) out = true; else lit.set(f.y * this.map.w + f.x, f.from);
     }
     if (out) { this.fires = this.fires.filter(f => f.t > 0); this.heatMap(); }
-    for (const u of this.units) if (u.alive && !u.jump && lit.has(Math.floor(u.y) * this.map.w + Math.floor(u.x))) this.scald(u, FIRE.dps * DT, Math.random() < 0.5 ? 'll' : 'rl');
-  }
-  // damage nobody aimed: it counts in the damage ratio like a weapon hit, for whichever side it lands on
-  scald(u: Unit, n: number, loc?: Loc) {
-    if (!u.alive || this.result) return;
-    if (u.team === 'enemy') this.dealt += Math.min(n, u.hp); else this.taken += Math.min(n, u.hp);
-    this.damage(u, n, loc);
+    for (const u of this.units) {
+      const from = u.alive && !u.jump && !this.result ? lit.get(Math.floor(u.y) * this.map.w + Math.floor(u.x)) : undefined;
+      if (from) { this.tally(u, FIRE.dps * DT, from); this.damage(u, FIRE.dps * DT, Math.random() < 0.5 ? 'll' : 'rl'); }
+    }
   }
   // the nearest open tile to p that isn't burning (p itself when it is fine)
   cool(p: { x: number; y: number }, u?: Unit) {

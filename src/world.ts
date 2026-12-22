@@ -69,7 +69,7 @@ export class World extends Phaser.Scene {
   // training: the vignette, its tracker's scratch state, its grade once over, and whether its brief is still up (the battle waits)
   tut: TutDef | null = null; tst: TutState = {}; tres: TutResult | null = null; briefing = false; rearT = new Map<number, number>(); limbAt = new Map<number, Partial<Record<Loc, number>>>(); views: View[] = []; blds: Bld[] = []; props: PropV[] = []; projViews = new Map<number, Phaser.GameObjects.Image>();
   crateViews = new Map<number, Phaser.GameObjects.Image>();
-  fireViews = new Map<object, { x: number; y: number; imgs: { img: Phaser.GameObjects.Image; s: number; ph: number }[] }>();
+  fireViews = new Map<object, { lit: boolean; imgs: { img: Phaser.GameObjects.Image; s: number; ph: number }[] }>();
   smokeViews: { sm: Sim['smokes'][number]; imgs: Phaser.GameObjects.Image[]; gone: boolean }[] = [];
   ground!: Phaser.GameObjects.Graphics; fog!: Phaser.GameObjects.Graphics; fogRT!: Phaser.GameObjects.RenderTexture; fogV = -1; rocks: { img: Phaser.GameObjects.Image; x: number; y: number }[] = []; top!: Phaser.GameObjects.Graphics; fx!: Phaser.GameObjects.Graphics;
   ringFx = new WeakMap<object, { t: number; p: number }>();
@@ -603,7 +603,7 @@ export class World extends Phaser.Scene {
         this.puffs(q.x, q.y - 20, 16, 0x2e2a2c); this.cameras.main.shake(420, 0.016);
         this.knockProps(ev.x, ev.y, ev.rad);
       } else if (ev.e === 'spill') {
-        for (const f of ev.tiles) { const q = toScreen(f.x + 0.5, f.y + 0.5); this.time.delayedCall(f.wait * 1000, () => this.scorch(q.x, q.y, 0.75)); this.knockProps(f.x + 0.5, f.y + 0.5, 0.6); }
+        for (const f of ev.tiles) this.knockProps(f.x + 0.5, f.y + 0.5, 0.6);
       } else if (ev.e === 'ping') {
         const s = toScreen(ev.x, ev.y);
         this.floatText(s.x, s.y - 40, 'SATELLITE PING', '#a8ffe6', 18, 1600);
@@ -676,13 +676,15 @@ export class World extends Phaser.Scene {
       const k = f.wait > 0 ? 0 : Math.min(1, (f.life - f.t) / 0.5 + 0.15, f.t / 2);
       let v = this.fireViews.get(f);
       if (!v) {
-        v = { x: f.x, y: f.y, imgs: [] };
+        v = { lit: false, imgs: [] };
         for (const [ox, oy] of [[0.25, 0.3], [0.72, 0.22], [0.5, 0.55], [0.26, 0.78], [0.78, 0.74]]) {
           const q = toScreen(f.x + ox + (Math.random() - 0.5) * 0.16, f.y + oy + (Math.random() - 0.5) * 0.16);
           v.imgs.push({ img: this.add.image(q.x, q.y + 3, 'flame').setOrigin(0.5, 1).setDepth(q.y), s: 0.75 + Math.random() * 0.45, ph: Math.random() * 6.28 });
         }
         this.fireViews.set(f, v);
       }
+      // the ground chars as it catches, and stays charred
+      if (k > 0 && !v.lit) { v.lit = true; const q = toScreen(f.x + 0.5, f.y + 0.5); this.scorch(q.x, q.y, 0.6); }
       if (seen && k > 0) {
         const pt = [toScreen(f.x, f.y), toScreen(f.x + 1, f.y), toScreen(f.x + 1, f.y + 1), toScreen(f.x, f.y + 1)];
         gg.fillStyle(0xff5a1a, (0.34 + 0.08 * Math.sin(now / 130 + f.x * 2 + f.y)) * k); gg.fillPoints(pt, true);
