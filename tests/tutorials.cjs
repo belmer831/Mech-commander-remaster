@@ -92,7 +92,8 @@ const ONLY = process.argv[2];
         else if (c.phase === 4) { if (boss && boss.target === k && c.s.canUse(b) && c.d(b, boss) < 7) c.s.useAbility(b); for (const u of c.P) keepOn(c, u, c.alive('boss').length ? 'boss' : undefined); } },
       // northeast first (flank its wall from the south-east), then the mast, then the core, then extract
       tut9: (c) => { const ob = c.s.objectives;
-        const go = (p) => { for (const u of c.P) if (u.alive) c.s.orderMove(u, p.x + (u.id % 3) * 0.7, p.y); };
+        // attack-move between corners: with narrow firing arcs a mech has to stop and face whatever jumps it on the way
+        const go = (p) => { for (const u of c.P) if (u.alive) c.s.orderAttackMove(u, p.x + (u.id % 3) * 0.7, p.y); };
         const [w, k, b] = c.P;
         if (c.phase === 0) { c.s.orderMove(w, L(28, 11).x, L(28, 11).y); c.s.orderMove(b, L(29, 11.5).x, L(29, 11.5).y); c.s.orderMove(k, L(34, 9).x, L(34, 9).y); c.s.appendMove(k, L(33.5, 2.5).x, L(33.5, 2.5).y); c.phase = 0.5; }
         else if (c.phase === 0.5 && !w.path.length && !b.path.length) { keepOn(c, w, 'x2'); keepOn(c, b, 'x2'); c.phase = 0.7; }

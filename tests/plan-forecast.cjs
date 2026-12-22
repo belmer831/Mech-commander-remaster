@@ -42,6 +42,8 @@ const { chromium } = require('playwright');
   const acc = await p.evaluate(() => {
     const W = window.game.scene.getScene('world'), s = W.sim;
     const pred = new Map(W.fc.map(f => [f.u.id, f.end]));
+    // the forecast doesn't model fights, so take the enemies out: with narrow firing arcs a fight on the way slows the walk a lot
+    for (const e of s.enemies) { e.alive = false; e.x = e.y = -99; }
     W.setPaused(false);
     const arrive = new Map(); const t0 = s.time;
     for (let i = 0; i < 20 * 60 && arrive.size < pred.size; i++) { s.step(); for (const u of s.player) if (u.alive && pred.has(u.id) && !arrive.has(u.id) && !u.path.length && !u.jump && !u.queue?.length) arrive.set(u.id, s.time - t0); }
