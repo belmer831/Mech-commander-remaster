@@ -21,27 +21,18 @@ function readSafe() {
 async function start() {
   try { await Promise.race([document.fonts.load('600 16px "Chakra Petch"'), new Promise(r => setTimeout(r, 1500))]); } catch { /* fonts optional */ }
   readSafe();
-  // Measure the full-screen #game box rather than window.innerWidth/innerHeight: iOS (especially a
-  // home-screen web app) reports stale inner sizes at launch and right after rotation.
   const host = document.getElementById('game')!;
   const installed = matchMedia('(display-mode: standalone), (display-mode: fullscreen)');
   const size = () => {
-    // Older iOS installs with an overlay status bar sometimes subtract its height
-    // twice. Only recover that exact gap, never browser chrome or a split view.
+    // Screen dimensions can include pixels reserved by iOS. Constrain the
+    // shared game surface to the smallest valid viewport reading while the
+    // browser settles after launch or rotation. The HUD handles safe insets.
+    const heights = [window.visualViewport?.height ?? 0, window.innerHeight, document.documentElement.clientHeight]
+      .filter(h => Number.isFinite(h) && h > 0);
+    const cap = heights.length ? Math.floor(Math.min(...heights)) + 'px' : '100%';
+    document.documentElement.style.setProperty('--visible-height', cap);
     const home = installed.matches || (navigator as Navigator & { standalone?: boolean }).standalone;
-    const top = SAFE.t * UIS;
-    const screenH = Math.max(screen.width, screen.height);
-    const missing = screenH - window.innerHeight;
-    const overlay = home && top > 0 && innerHeight > innerWidth &&
-      Math.abs(innerWidth - Math.min(screen.width, screen.height)) < 2;
-    const height = overlay && Math.abs(missing - top) < 2 ? screenH + 'px' : '';
-    if (document.body.style.height !== height) document.body.style.height = height;
-    document.body.classList.toggle('overlay-status', !!overlay);
-    // Never put a control below the tappable viewport, even if the backing
-    // surface can extend under the system UI. Don't add the home inset twice.
-    const visible = Math.max(window.innerHeight, window.visualViewport?.height ?? 0);
-    const gap = overlay ? Math.max(0, Math.min(top, document.body.clientHeight - visible)) : 0;
-    document.documentElement.style.setProperty('--edge-gap', gap ? (gap + 6) + 'px' : '0px');
+    document.body.classList.toggle('overlay-status', !!home && SAFE.t > 0 && innerHeight > innerWidth);
     const r = host.getBoundingClientRect();
     const w = r.width || window.innerWidth, h = r.height || window.innerHeight;
     return { w: Math.round(w * RES), h: Math.round(h * RES) };
@@ -79,7 +70,9 @@ async function start() {
   window.visualViewport?.addEventListener('resize', refit);
   window.addEventListener('pageshow', refit);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) refit(); });
-  new ResizeObserver(refit).observe(host);
+  const observer = new ResizeObserver(fit);
+  observer.observe(document.documentElement);
+  observer.observe(host);
   refit();
 }
 start();

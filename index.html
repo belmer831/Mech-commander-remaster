@@ -18,11 +18,10 @@
 <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@600;700&display=swap" rel="stylesheet">
 <style>
 html,body{margin:0;height:100%;overscroll-behavior:none;background:#10191e;overflow:hidden;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
-/* One containing block for Phaser and the DOM panels. Fixed bottom edges can
-   stop one status-bar height early in a Home Screen web app. */
-:root{--safe-top:env(safe-area-inset-top,0px);--safe-bottom:env(safe-area-inset-bottom,0px);--control-bottom:max(var(--safe-bottom),var(--edge-gap,0px))}
-body{position:fixed;inset:0 0 auto;height:100vh;height:100dvh}
-@media(display-mode:standalone),(display-mode:fullscreen){body{height:100lvh}}
+/* Use the fixed viewport, capped by the visible area. On iOS Home Screen,
+   100lvh can include the status bar even when the app begins below it. */
+:root{--safe-top:env(safe-area-inset-top,0px);--safe-bottom:env(safe-area-inset-bottom,0px);--control-bottom:var(--safe-bottom)}
+body{position:fixed;inset:0;height:auto;max-height:var(--visible-height,100%)}
 #game,body #combat,body #sbx{position:absolute;inset:0;overflow:hidden}
 #game{background:#1a1d1a}
 body #hud,body #beh{position:absolute}
