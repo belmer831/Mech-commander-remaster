@@ -74,6 +74,9 @@ export interface Unit {
   // that enemy while it is in sight, freezes where it was last seen, and is let go once the unit is FACE_RELEASE tiles from it.
   // It is also let go once the unit's side knows that enemy is dead (gone: the other side saw it go down, or its wreck).
   fp?: { x: number; y: number } | null; fpId?: number; gone?: boolean;
+  // stick to cover: the spot in cover a player order put it on; the enemy that hit it there from a side the cover doesn't
+  // protect (and when that enemy was last seen or hit it); how long its ordered target has been out of reach
+  post?: { x: number; y: number } | null; flankBy?: number; flankT?: number; lostT?: number;
   // the enemy that last hit it, and when (the cover shield shows cover against that attacker first)
   hitBy?: number; hitT?: number;
   target: Unit | null; aim: Unit | null; fire: { x: number; y: number; b: Building | null } | null; repath: number; moving: boolean; stride: number;
@@ -241,7 +244,7 @@ export class Sim {
     let path: { x: number; y: number }[] = [], cx = u.x, cy = u.y;
     for (const p of pts) { const seg = findPath(this.map, cx, cy, p.x, p.y); if (seg.length) { path = path.concat(seg); const l = seg[seg.length - 1]; cx = l.x; cy = l.y; } }
     u.path = path; u.order = path.length ? 'move' : 'idle'; u.target = null; u.fire = null; u.pace = 0; u.auto = false; u.mv = '';
-    u.dest = path.length ? path[path.length - 1] : null; u.wps = []; u.loop = null; u.rs = { x: u.x, y: u.y }; u.held = false;
+    u.dest = path.length ? path[path.length - 1] : null; u.wps = []; u.loop = null; u.rs = { x: u.x, y: u.y }; u.held = false; u.post = null;
   }
   // the points of its current route: waypoints, then the end
   routePts(u: Unit) { return u.dest && u.path.length && (u.order === 'move' || u.order === 'attackmove') ? [...(u.wps ?? []), u.dest] : []; }
@@ -299,11 +302,13 @@ export class Sim {
     while (q.length && q[0].k === 'attack' && !(q[0] as { t: Unit }).t.alive) q.shift();
     if (q.length && this.runStep(u, q[0])) q.shift();
   }
-  orderAttack(u: Unit, t: Unit) { u.held = false; u.loop = null; this.engage(u, t); u.pace = 0; u.order = 'attack'; u.target = t; u.fire = null; u.repath = 0; u.dest = null; u.auto = false; u.mv = ''; }
+  // auto: the mech picked this fight itself. A player's order on something it can't shoot from its cover calls it out of there.
+  orderAttack(u: Unit, t: Unit, auto = false) { if (!auto && u.post && !this.canShoot(u, t)) u.post = null; u.lostT = 0; u.held = false; u.loop = null; this.engage(u, t); u.pace = 0; u.order = 'attack'; u.target = t; u.fire = null; u.repath = 0; u.dest = null; u.auto = auto; u.mv = ''; }
   // force fire: shoot a building or a patch of ground until told otherwise
   orderFire(u: Unit, x: number, y: number) {
     const b = this.buildingAt(Math.floor(x), Math.floor(y));
     u.fire = b ? { x: b.x + b.w / 2, y: b.y + b.d / 2, b } : { x, y, b: null };
+    if (this.dist(u, u.fire) > u.engage || !this.los(u.x, u.y, u.fire.x, u.fire.y, 2, this.size(u))) u.post = null; // has to walk to it
     u.order = 'attack'; u.target = null; u.repath = 0; u.dest = null; u.path = []; u.auto = false; u.mv = ''; u.loop = null; u.held = false;
   }
   buildingAt(tx: number, ty: number) { return this.map.buildings.find(b => b.alive && tx >= b.x && tx < b.x + b.w && ty >= b.y && ty < b.y + b.d) ?? null; }
@@ -337,7 +342,7 @@ export class Sim {
       // leap over anything to a free tile; the landing jars nearby enemies
       const tx = x, ty = y;
       u.jump = { sx: u.x, sy: u.y, tx, ty, t: 0, dur: 0.6 + Math.hypot(tx - u.x, ty - u.y) * 0.08 };
-      u.path = []; u.loop = null; u.order = u.target || u.fire ? u.order : 'idle'; u.dest = null; u.heat += 20;
+      u.path = []; u.loop = null; u.post = null; u.order = u.target || u.fire ? u.order : 'idle'; u.dest = null; u.heat += 20;
       u.face = Math.atan2(ty - u.y, tx - u.x);
     } else if (a === 'smoke') {
       this.smokes.push({ x, y, r: 2.3, t: 12 }); this.updateVision();
@@ -372,7 +377,7 @@ export class Sim {
   // a player's Stop also keeps the mech from picking a fight on its own for a few seconds
   // pause one mech where it stands (keeps its orders) or let it carry on
   setHeld(u: Unit, on: boolean) { u.held = on; if (on) u.moving = false; }
-  orderStop(u: Unit) { u.held = false; u.loop = null; u.queue = []; u.order = 'idle'; u.path = []; u.target = null; u.fire = null; u.dest = null; u.auto = false; u.mv = ''; if (u.beh) u.holdT = 4; }
+  orderStop(u: Unit) { if (!this.atPost(u)) u.post = null; u.held = false; u.loop = null; u.queue = []; u.order = 'idle'; u.path = []; u.target = null; u.fire = null; u.dest = null; u.auto = false; u.mv = ''; if (u.beh) u.holdT = 4; }
 
   // ---- tick ----
   step() {
@@ -410,7 +415,7 @@ export class Sim {
       u.x = j.sx + (j.tx - j.sx) * k; u.y = j.sy + (j.ty - j.sy) * k; u.moving = false;
       for (const w of u.weapons) w.t -= DT;
       if (k >= 1) {
-        u.jump = null; this.events.push({ e: 'land', u });
+        u.jump = null; this.settle(u); this.events.push({ e: 'land', u });
         for (const f of this.units) if (f.alive && f.team !== u.team && Math.hypot(f.x - u.x, f.y - u.y) < 1.4) this.damage(f, 12);
       }
       return;
@@ -427,7 +432,9 @@ export class Sim {
     const spot = u.fire;
     const eng = this.updateFacing(u);
     // pick what to shoot: ordered target first, then the enemy it is already engaging while that one is in reach, else nearest in reach
+    // (a mech sticking to cover shoots others while its ordered target is out of its reach)
     let aim = u.target;
+    if (aim && this.sticking(u) && !this.canShoot(u, aim)) aim = null;
     if (!aim && !spot) {
       if (eng && this.dist(u, eng) <= u.maxRange + 0.01 && this.canTarget(u, eng)) aim = eng;
       else {
@@ -530,7 +537,11 @@ export class Sim {
   }
   // hit by an enemy it isn't facing while its own target is out of reach: it turns toward the attacker
   struck(u: Unit, src: Unit) {
-    if (u.alive && src.alive && src.team !== u.team) { u.hitBy = src.id; u.hitT = this.time; }
+    if (u.alive && src.alive && src.team !== u.team) {
+      u.hitBy = src.id; u.hitT = this.time;
+      // hit in its cover from a side that isn't covered: against this attacker it counts as being in the open
+      if (this.atPost(u) && !this.flanker(u) && !this.coverInfo(u, src.x, src.y)?.lvl) { u.flankBy = src.id; u.flankT = this.time; }
+    }
     if (!u.alive || !src.alive || src.team === u.team || src.id === u.fpId) return;
     const cur = u.target ?? (u.fpId ? this.units.find(o => o.id === u.fpId && o.alive) : null);
     if (cur && this.dist(u, cur) <= u.maxRange + 0.01 && this.canTarget(u, cur)) return;
@@ -551,9 +562,42 @@ export class Sim {
   canHitFrom(u: Unit, x: number, y: number, t: Unit) {
     return u.weapons.some(w => !w.off && (w.kind === 'missile' ? this.teamSees(u.team, t) : this.lof(u, x, y, t)));
   }
+  // can a working weapon hit t from where the unit stands, range included?
+  canShoot(u: Unit, t: Unit) { return u.weapons.some(w => this.weaponStatus(u, w, t) === 'ok'); }
+  // ---- stick to cover ----
+  // is there cover on any side of this tile for a unit of this size?
+  hasCover(p: { x: number; y: number }, size: number) { return this.sides(Math.floor(p.x), Math.floor(p.y), size).some(l => l > 0); }
+  sticks(u: Unit) { return u.team === 'player' && !!u.beh && u.beh.range !== 'hold' && u.beh.stick !== false; }
+  // a player order just finished here: if the spot has cover, the mech is assigned to it until its next order
+  settle(u: Unit) { u.flankBy = 0; u.post = this.sticks(u) && this.hasCover(u, this.size(u)) ? { x: u.x, y: u.y } : null; }
+  atPost(u: Unit) { return !!u.post && Math.floor(u.x) === Math.floor(u.post.x) && Math.floor(u.y) === Math.floor(u.post.y); }
+  // the enemy that got at it past its cover, for as long as it could still do so: alive, seen in the last 3 seconds, and with
+  // the assigned spot in its reach from a side that isn't covered
+  flanker(u: Unit): Unit | null {
+    if (!u.post || !u.flankBy) return null;
+    const f = this.units.find(o => o.id === u.flankBy);
+    if (f?.alive && this.dist(f, u.post) <= f.maxRange + 1 && !this.coverInfo(u.post, f.x, f.y, this.size(u))?.lvl) {
+      if (this.teamSees(u.team, f)) u.flankT = this.time;
+      if (this.time - (u.flankT ?? -99) < 3) return f;
+    }
+    u.flankBy = 0; return null;
+  }
+  sticking(u: Unit) { return !!u.post && !this.flanker(u); }
+  // stand on the assigned spot, or walk back to it after dealing with a flanker
+  holdPost(u: Unit) {
+    if (this.atPost(u)) { u.path = []; u.mv = ''; return; }
+    const p = u.post!, end = u.path[u.path.length - 1];
+    if (end && this.dist(end, p) < 0.3) return;
+    // a squadmate has taken the spot since, or there is no way back
+    const taken = this.player.some(o => o !== u && o.alive && !(o.path.length && !o.post) && this.dist(o.post ?? o, p) < 0.9);
+    u.path = taken ? [] : findPath(this.map, u.x, u.y, p.x, p.y); u.mv = u.path.length ? 'spot' : '';
+    if (!u.path.length) u.post = null;
+  }
   playerAI(u: Unit, foes: Unit[]) {
     const b = u.beh!;
     if (u.holdT > 0) u.holdT -= DT;
+    // switched off, or its cover has been shot away
+    if (u.post && (!this.sticks(u) || !this.hasCover(u.post, this.size(u)))) u.post = null;
     const seen = foes.filter(f => this.teamSees(u.team, f));
     let near: Unit | null = null, nd = 1e9;
     for (const f of seen) { const d = this.dist(u, f); if (d < nd) { nd = d; near = f; } }
@@ -561,10 +605,21 @@ export class Sim {
     // It still shoots whatever wanders into range, but picks no fights; a player order sends it back in.
     // Hold never moves on its own, so it never falls back either (only a player order moves it)
     if (b.fallback > 0 && b.range !== 'hold' && !u.fellBack && u.hp / u.maxHp < b.fallback && (u.order !== 'move' || u.loop)) {
-      u.fellBack = true; u.repath = 0;
+      u.fellBack = true; u.repath = 0; u.post = null;
       if (u.loop) { u.loop = null; u.order = 'idle'; u.path = []; u.dest = null; u.wps = []; }
       if (u.order === 'attack' && !u.queue?.length) { u.order = 'idle'; u.target = null; u.path = []; u.mv = ''; }
       this.events.push({ e: 'fallback', u });
+    }
+    // assigned to cover: it stays there and shoots what it can reach, and picks no fights it would have to walk to.
+    // An enemy hitting it from an uncovered side is fought as if it stood in the open; afterwards it goes back.
+    if (u.post) {
+      const fl = this.flanker(u), own = u.auto && u.order === 'attack';
+      if (own && (!fl || !this.teamSees(u.team, fl))) { u.order = 'idle'; u.target = null; u.path = []; u.mv = ''; u.auto = false; }
+      if (!fl) { if (u.order === 'idle' && !u.queue?.length) this.holdPost(u); return; }
+      if (!u.fellBack) {
+        if ((u.order === 'idle' || own) && u.target !== fl && !u.queue?.length && u.holdT <= 0 && this.teamSees(u.team, fl)) { u.path = []; this.orderAttack(u, fl, true); }
+        return;
+      }
     }
     if (u.fellBack && u.order === 'idle' && !u.queue?.length) {
       if ((u.repath -= DT) <= 0) {
@@ -595,21 +650,29 @@ export class Sim {
     if (u.order === 'idle' && !u.fire && b.range !== 'hold' && u.holdT <= 0 && near && nd <= this.sight(u) + 2) {
       let pick = near, pn = need(near);
       for (const f of seen) if (f !== near && this.dist(u, f) <= this.sight(u) + 2) { const n = need(f); if (n < pn - 0.01) { pn = n; pick = f; } }
-      this.orderAttack(u, pick); u.auto = true;
+      this.orderAttack(u, pick, true);
     }
     // a self-picked target gives way to a much closer one, or, while it would still have to walk, to one it can shoot from where it stands
     else if (u.auto && u.order === 'attack' && u.target) {
       const t = u.target, td = this.dist(u, t);
-      if (near && near !== t && nd < td - 2.5) { this.orderAttack(u, near); u.auto = true; }
+      if (near && near !== t && nd < td - 2.5) this.orderAttack(u, near, true);
       else if (b.range !== 'hold' && (td > want + 0.3 || !this.canHitFrom(u, u.x, u.y, t))) {
         const easy = seen.filter(f => f !== t && this.dist(u, f) <= want && this.canHitFrom(u, u.x, u.y, f)).sort((x, y) => this.dist(u, x) - this.dist(u, y))[0];
-        if (easy) { this.orderAttack(u, easy); u.auto = true; }
+        if (easy) this.orderAttack(u, easy, true);
       }
     }
   }
   // movement while attacking a unit, per the profile: close to the standoff distance, back off if rushed (max range), use cover
   engageMove(u: Unit, t: Unit) {
     const b = u.beh!, r = this.effRange(u), d = this.dist(u, t), want = this.standoff(u);
+    // in assigned cover: fight from there. Only the enemy that got round its cover makes it move. When its target has been
+    // out of reach for a while the order ends, and it stays put rather than give chase.
+    if (u.post && this.flanker(u) !== t) {
+      this.holdPost(u);
+      u.lostT = this.canShoot(u, t) ? 0 : (u.lostT ?? 0) + DT;
+      if (u.lostT > 3) { u.order = 'idle'; u.target = null; u.lostT = 0; }
+      return;
+    }
     const blind = !this.canHitFrom(u, u.x, u.y, t);
     // walking toward the target: stop as soon as it is in reach with a clear shot
     if (u.mv === 'close' && d <= want && !blind) { u.path = []; u.mv = ''; }
@@ -645,8 +708,8 @@ export class Sim {
   kiteAt(u: Unit, want: number, d: number) { if (d >= want) u.kt = undefined; return u.kt !== undefined ? want : want - 1; }
   // Hold overrides keep distance: a holding mech never steps back on its own
   kites(u: Unit) { return !!u.beh && u.beh.range !== 'hold' && !!normBeh(u.beh).kite; }
-  // a player mech on Hold standing on its spot (no route of its own): squadmates can't shove it off it
-  anchored(u: Unit) { return u.team === 'player' && u.beh?.range === 'hold' && !u.path.length && !u.jump; }
+  // a player mech on Hold or in its assigned cover, standing on its spot (no route of its own): squadmates can't shove it off it
+  anchored(u: Unit) { return u.team === 'player' && (u.beh?.range === 'hold' || this.atPost(u)) && !u.path.length && !u.jump; }
   // every enemy the squad knows about: the ones in view, plus the others where they were last seen.
   // A walker that has been out of sight a while may have moved, so its reach is padded a little.
   knownThreats(): Threat[] {
@@ -920,7 +983,7 @@ export class Sim {
   walk(u: Unit) {
     const wp = u.path[0];
     const dx = wp.x - u.x, dy = wp.y - u.y, d = Math.hypot(dx, dy);
-    if (d < 0.08) { const r = u.path.shift(); if (r && u.wps?.length && u.wps[0] === r) u.wps.shift(); if (!u.path.length) u.wps = []; return; }
+    if (d < 0.08) { const r = u.path.shift(); if (r && u.wps?.length && u.wps[0] === r) u.wps.shift(); if (!u.path.length) { u.wps = []; if (!u.loop?.length && (u.order === 'move' || u.order === 'attackmove')) this.settle(u); } return; }
     const want = Math.atan2(dy, dx), mx = u.turn * DT;
     const legs = u.parts ? (u.parts.ll.hp > 0 ? 0.5 : 0) + (u.parts.rl.hp > 0 ? 0.5 : 0) : 1;
     const spd = (u.pace ? Math.min(u.speed, u.pace) : u.speed) * (0.35 + 0.65 * legs);

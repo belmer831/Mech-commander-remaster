@@ -369,7 +369,10 @@ export class UI extends Phaser.Scene {
       mechs: mechs.map(u => ({ name: u.name, cls: u.cls, beh: { ...u.beh! }, weapons: u.weapons })),
       onChange: b => {
         for (const u of mechs) {
+          // switched on while it stands in cover: that is the cover it sticks to
+          const stuck = w.sim.sticks(u);
           u.beh = { ...b }; u.repath = 0; u.mv = '';
+          if (!stuck && w.sim.sticks(u) && !u.path.length && !u.jump) w.sim.settle(u);
           // remembered for the next mission too
           if (!w.tut && w.mission !== 'sandbox') {
             const r = campaign().roster[u.roster]; if (r) r.beh = { ...b };
@@ -472,7 +475,7 @@ export class UI extends Phaser.Scene {
       T[`cn${i}`].setPosition(tx, cb.y + 3).setText(u.name).setAlpha(u.alive ? 1 : 0.5);
       // a lost weapon replaces the class line: "AC OFF" (what used to sit in the weapon strip)
       const offW = u.weapons.filter(wp => wp.off).map(wp => `${wp.short ?? SH[wp.name] ?? wp.name.slice(0, 3)} OFF`).join(' ');
-      T[`cc${i}`].setPosition(tx, cb.y + 17).setText(!u.alive ? 'Destroyed' : u.held ? 'Paused' : offW || u.cls).setColor(!u.alive ? '#ff5a36' : u.held ? '#ffc24a' : offW ? '#ff7a5a' : '#9ba5af');
+      T[`cc${i}`].setPosition(tx, cb.y + 17).setText(!u.alive ? 'Destroyed' : u.held ? 'Paused' : offW || (w.sim.sticking(u) && w.sim.atPost(u) ? 'In cover' : u.cls)).setColor(!u.alive ? '#ff5a36' : u.held ? '#ffc24a' : offW ? '#ff7a5a' : '#9ba5af');
       if (u.parts) {
         const dx = cb.x + 6, dy = cb.y + (cb.h - 35 * k) / 2;
         const box: Record<string, number[]> = { la: [0, 3, 6, 14], t: [7, 0, 10, 18], ra: [18, 3, 6, 14], ll: [6, 19, 5, 16], rl: [13, 19, 5, 16] };

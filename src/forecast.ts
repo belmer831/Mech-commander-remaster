@@ -58,10 +58,12 @@ export function forecast(sim: Sim, u: Unit): Forecast {
   const inReach = (th: Threat, x: number, y: number, r: number) =>
     Math.hypot(th.x - x, th.y - y) <= r && (u.weapons.some(w => w.kind === 'missile' && !w.off) || sim.los(x, y, th.x, th.y, 2, sim.size(u), sim.size(th.u)));
   // walk toward an enemy until it is within the mech's engage distance with a clear shot
-  const closeOn = (tu: Unit) => {
+  const closeOn = (tu: Unit, stay: boolean) => {
     const th = threats.find(h => h.u === tu); const tx = th?.x ?? tu.x, ty = th?.y ?? tu.y;
     const tgt: Threat = th ?? { u: tu, x: tx, y: ty, reach: tu.maxRange, now: false };
     if (inReach(tgt, at.x, at.y, u.engage)) return;
+    // sticking to cover: it shoots from there if any weapon reaches
+    if (stay && inReach(tgt, at.x, at.y, rng)) return;
     walk(findPath(sim.map, at.x, at.y, tx, ty), (x, y) => inReach(tgt, x, y, u.engage));
   };
   const jump = (tx: number, ty: number, dur: number) => {
@@ -81,12 +83,12 @@ export function forecast(sim: Sim, u: Unit): Forecast {
   // the order under way now
   if (u.jump) { const j = u.jump, k = Math.min(1, j.t / j.dur); at = { x: j.sx + (j.tx - j.sx) * k, y: j.sy + (j.ty - j.sy) * k }; jump(j.tx, j.ty, Math.max(0, j.dur - j.t)); }
   else if (u.path.length && (u.order === 'move' || u.order === 'attackmove')) walk(u.path, undefined, [...(u.wps ?? []), ...(u.dest ? [u.dest] : [])]);
-  else if (u.order === 'attack' && u.target?.alive) closeOn(u.target);
+  else if (u.order === 'attack' && u.target?.alive) closeOn(u.target, sim.sticking(u));
   // then everything queued behind it
   for (const st of u.queue ?? []) {
     if (t >= HORIZON) break;
     if (st.k === 'move') { const pth = findPath(sim.map, at.x, at.y, st.x, st.y); walk(pth, undefined, pth.slice(-1)); }
-    else if (st.k === 'attack') { if (st.t.alive) closeOn(st.t); }
+    else if (st.k === 'attack') { if (st.t.alive) closeOn(st.t, sim.sticks(u) && sim.hasCover(at, sim.size(u))); }
     else ability(st.x, st.y);
   }
   const end = Math.min(t, HORIZON);

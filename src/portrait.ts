@@ -249,7 +249,7 @@ export class Portrait {
     const off = u.weapons.some(wp=>wp.off);
     const warning = !u.alive ? 'Destroyed' : u.shutdown>0 ? 'Overheat' : u.held ? 'Waiting' : off && w.paused ? 'Wpn down' : '';
     const sub = card.querySelector('small')!;
-    setText(sub, warning || u.cls);
+    setText(sub, warning || (w.sim.sticking(u) && w.sim.atPost(u) ? 'In cover' : u.cls));
     sub.classList.toggle('alert', !!warning && u.alive);
     setText(card.querySelector('b')!, pct(frac));
     card.style.setProperty('--hp',health(frac));
