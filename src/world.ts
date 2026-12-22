@@ -99,7 +99,9 @@ export class World extends Phaser.Scene {
       this.events.once('shutdown', hideBrief);
     } else this.briefing = false;
     this.views = []; this.projViews.clear(); this.smokeViews = []; this.crateViews.clear(); this.beams = []; this.markers = []; this.acc = 0;
-    this.paused = resumed; this.speed = 1; this.resumed = resumed;
+    // every level opens in Plan: nothing moves until the player taps Execute. The clock hasn't run yet, so light up what the squad sees now
+    sim.updateVision();
+    this.paused = true; this.planned.clear(); this.speed = 1; this.resumed = resumed;
     this.fxNow = 0; this.slow = 1; this.slowT = 0; this.finale = false; this.tweens.timeScale = 1; this.time.timeScale = 1;
     // bake the ground into one texture
     const rt = this.add.renderTexture(0, 0, MAP_PX_W, MAP_PX_H).setOrigin(0).setDepth(-100);
@@ -389,8 +391,8 @@ export class World extends Phaser.Scene {
     const on = this.paused && !this.sim.result;
     let used = 0;
     if (on) {
-      // the forecast only changes when orders do; re-check a few times a second
-      if ((this.fcT -= dt) <= 0) {
+      // the forecast only changes when orders do; re-check a few times a second (every frame until there is a plan, so the first order shows at once)
+      if ((this.fcT -= dt) <= 0 || !this.fc.length) {
         this.fcT = 0.25;
         const key = this.sim.player.filter(u => u.alive).map(u => [u.id, u.order, u.path.length, u.dest?.x, u.dest?.y, u.target?.id, u.jump?.tx, (u.queue ?? []).map(q => q.k === 'attack' ? 'a' + q.t.id : `${q.k}${q.x.toFixed(1)},${q.y.toFixed(1)}`).join(';')].join('|')).join('/');
         if (key !== this.fcKey) {

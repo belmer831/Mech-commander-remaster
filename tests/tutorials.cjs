@@ -1,4 +1,4 @@
-// Headless checks for the training vignettes: each loads from the hangar's Training list, its brief starts the fight,
+// Headless checks for the training vignettes: each loads from the hangar's Training list, its brief opens the level in Plan, Execute starts the fight,
 // and a scripted squad can finish it. Build, run `npx vite preview --port 4173`, then `node tests/tutorials.cjs`.
 // Screenshots go to /tmp/tut-*.png.
 const { chromium } = require('playwright');
@@ -12,17 +12,19 @@ const ONLY = process.argv[2];
   const out = [];
   const rec = (name, pass, detail) => { out.push(`${pass ? 'PASS' : 'FAIL'}  ${name}: ${detail}`); console.log(out[out.length - 1]); };
   const ids = ONLY ? [ONLY] : ['tut1', 'tut2', 'tut3', 'tut4', 'tut5', 'tut6', 'tut7', 'tut8', 'tut9'];
-  // 1. each vignette opens from the hangar list, shows its brief, and the battle waits for Start
+  // 1. each vignette opens from the hangar list, shows its brief, opens in Plan on Start, and only runs on Execute
   for (const id of ids) {
     await p.click('[data-a="training"]'); await p.waitForTimeout(300);
     await p.click(`#sbx [data-a="${id}"]`); await p.waitForTimeout(1500);
     const before = await p.evaluate(() => { const W = window.game.scene.getScene('world'); return { m: W.mission, t: W.sim.time, brief: !!document.querySelector('#sbx [data-a="go"]'), n: W.sim.enemies.length, sal: W.tst.salvageMax }; });
     await p.screenshot({ path: `/tmp/tut-${id}-brief.png` });
-    await p.click('#sbx [data-a="go"]'); await p.waitForTimeout(2500);
+    await p.click('#sbx [data-a="go"]'); await p.waitForTimeout(700);
+    const plan = await p.evaluate(() => { const W = window.game.scene.getScene('world'), U = window.game.scene.getScene('ui'); const r = { paused: W.paused, t: W.sim.time }; U.btn('exec').on(); return r; });
+    await p.waitForTimeout(2500);
     const after = await p.evaluate(() => { const W = window.game.scene.getScene('world'); return { t: W.sim.time, players: W.sim.player.map(u => `${u.name}@${u.x.toFixed(0)},${u.y.toFixed(0)}`).join(' '), blocked: W.sim.player.filter(u => W.sim.map.blocked[Math.floor(u.y) * W.sim.map.w + Math.floor(u.x)]).length }; });
     await p.screenshot({ path: `/tmp/tut-${id}-play.png` });
-    rec(`${id} loads with brief`, before.m === id && before.brief && before.t === 0 && after.t > 0.5 && before.n > 0 && after.blocked === 0,
-      `mission ${before.m}, brief ${before.brief}, clock ${before.t} -> ${after.t.toFixed(1)}s after Start, ${before.n} enemies, salvage available ${before.sal}, squad ${after.players}`);
+    rec(`${id} loads with brief`, before.m === id && before.brief && before.t === 0 && plan.paused && plan.t === 0 && after.t > 0.5 && before.n > 0 && after.blocked === 0,
+      `mission ${before.m}, brief ${before.brief}, clock ${before.t} -> ${plan.t} in Plan (${plan.paused}) -> ${after.t.toFixed(1)}s after Execute, ${before.n} enemies, salvage available ${before.sal}, squad ${after.players}`);
     await p.evaluate(() => window.game.scene.getScene('ui').toHangar()); await p.waitForTimeout(800);
   }
 
