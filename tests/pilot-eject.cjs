@@ -6,7 +6,8 @@ const { chromium } = require('playwright');
   const p = await b.newPage({ viewport: { width: 844, height: 390 }, deviceScaleFactor: 1 });
   const errs = []; p.on('pageerror', e => errs.push(e.message));
   await p.goto('http://localhost:4173/'); await p.evaluate(() => localStorage.clear()); await p.reload(); await p.waitForTimeout(1500);
-  await p.click('[data-a="deploy"]'); await p.waitForTimeout(1500);
+  await p.click('[data-a="deploy"]'); await p.waitForTimeout(300); await p.evaluate(() => window.game.scene.getScene('world').setPaused(false)); // levels open in Plan
+  await p.waitForTimeout(1500);
   const out = [], rec = (name, pass, detail) => out.push(`${pass ? 'PASS' : 'FAIL'}  ${name}: ${detail}`);
   const pilotY = () => p.evaluate(() => { const pl = window.game.scene.getScene('world').children.getByName('pilot'); return pl ? pl.y : null; });
   const start = await p.evaluate(() => {

@@ -7,7 +7,8 @@ const { chromium } = require('playwright');
   const errs = [];
   p.on('pageerror', e => { errs.push(e.message); console.log('ERR', e.message); });
   await p.goto('http://localhost:4173/'); await p.evaluate(() => localStorage.clear()); await p.reload(); await p.waitForTimeout(1500);
-  await p.click('[data-a="deploy"]'); await p.waitForTimeout(1500);
+  await p.click('[data-a="deploy"]'); await p.waitForTimeout(300); await p.evaluate(() => window.game.scene.getScene('world').setPaused(false)); // levels open in Plan
+  await p.waitForTimeout(1500);
   const out = [];
   const rec = (name, pass, detail) => out.push(`${pass ? 'PASS' : 'FAIL'}  ${name}: ${detail}`);
   const btnPos = id => p.evaluate(id => { const U = window.game.scene.getScene('ui'), q = U.btn(id), c = window.game.canvas.getBoundingClientRect(); const k = c.width / U.W; return { x: c.left + (q.x + q.w / 2) * k, y: c.top + (q.y + q.h / 2) * k, w: q.w, shown: q.show() }; }, id);

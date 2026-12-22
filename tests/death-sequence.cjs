@@ -11,7 +11,8 @@ const { chromium } = require('playwright');
 
   // ---- sandbox: kill the Warlord, the run's only enemy ----
   await p.goto('http://localhost:4173/'); await p.evaluate(() => localStorage.clear()); await p.reload(); await p.waitForTimeout(1500);
-  await p.click('[data-a="sandbox"]'); await p.waitForTimeout(1200);
+  await p.click('[data-a="sandbox"]'); await p.waitForTimeout(300); await p.evaluate(() => window.game.scene.getScene('world').setPaused(false)); // levels open in Plan
+  await p.waitForTimeout(1200);
   const k0 = await W(W => {
     const e = W.sim.enemies[0], v = W.views.find(q => q.u === e), m = W.sim.player[0];
     // bring the Warlord into the squad's sight so its death is on screen
@@ -42,7 +43,8 @@ const { chromium } = require('playwright');
 
   // ---- mission: lose the whole squad; no damage or salvage changes during the outro ----
   await p.goto('http://localhost:4173/'); await p.evaluate(() => localStorage.clear()); await p.reload(); await p.waitForTimeout(1500);
-  await p.click('[data-a="deploy"]'); await p.waitForTimeout(1200);
+  await p.click('[data-a="deploy"]'); await p.waitForTimeout(300); await p.evaluate(() => window.game.scene.getScene('world').setPaused(false)); // levels open in Plan
+  await p.waitForTimeout(1200);
   let m0 = await W(W => {
     for (const u of W.sim.player) { for (const l in u.parts) u.parts[l].hp = 1; let n = 0; while (u.alive && n++ < 500) W.sim.damage(u, 5); }
     return {};

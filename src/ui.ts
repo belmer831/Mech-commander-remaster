@@ -246,7 +246,7 @@ export class UI extends Phaser.Scene {
       else { g.fillStyle(0xc9cfd4); g.fillRect(bx - 5, bc - 5, 3.5, 10); g.fillRect(bx + 1.5, bc - 5, 3.5, 10); }
     }
     if (span <= 0) {
-      T.tlE.setVisible(true).setPosition(x + ww / 2, bc).setText('PLAN  ·  Tap the map to give orders. Their timing shows here.');
+      T.tlE.setVisible(true).setPosition(x + ww / 2, bc).setText('PLAN  ·  Tap the map to give orders, then tap EXECUTE.');
       return y + h + 6;
     }
     const tc = Math.min(w.fcClock, span), px = t0 + (t1 - t0) * tc / span, sel = w.live();

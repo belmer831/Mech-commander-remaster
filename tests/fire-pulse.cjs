@@ -7,7 +7,8 @@ const { chromium } = require('playwright');
   const errs = [];
   p.on('pageerror', e => errs.push(e.message));
   await p.goto('http://localhost:4173/'); await p.evaluate(() => localStorage.clear()); await p.reload(); await p.waitForTimeout(1500);
-  await p.click('[data-a="deploy"]'); await p.waitForTimeout(1500);
+  await p.click('[data-a="deploy"]'); await p.waitForTimeout(300); await p.evaluate(() => window.game.scene.getScene('world').setPaused(false)); // levels open in Plan
+  await p.waitForTimeout(1500);
   const info = await p.evaluate(() => {
     const W = window.game.scene.getScene('world'), m = W.sim.player.find(u => u.alive && u.weapons.some(w => w.arc < Math.PI - 0.01));
     W.selected = [m]; window.__m = m;
