@@ -10,6 +10,7 @@ const shape: Record<Loc, string> = {
   ll: 'M9 19h5v14H9z', rl: 'M16 19h5v14h-5z',
 };
 const symbols = {
+  fire: '<circle cx="12" cy="12" r="7.5"/><path d="M12 1v6m0 10v6M1 12h6m10 0h6"/><circle cx="12" cy="12" r="1" fill="currentColor"/>',
   jump: '<path d="M5 11l7-8 7 8M12 4v15M6 15v4m12-4v4M2 21h4m12 0h4"/>',
   smoke: '<path d="M4 17a4 4 0 0 1 1-8 6 6 0 0 1 12-1 5 5 0 1 1 2 9M3 13h10m-5 4h8M6 21h7"/>',
   overcharge: '<path d="M11 2a10 10 0 0 0-7 15M13 22a10 10 0 0 0 7-15"/><path fill="currentColor" stroke="none" d="M16 1 5 14h6L8 23l11-13h-6z"/>',
@@ -47,7 +48,8 @@ export class Portrait {
     root.innerHTML = `<header>
       ${button('goals','Objectives','<b></b><span><strong></strong><small></small></span><i></i>')}
       ${button('slow','Game speed','1×')}${button('menu','More commands','•••')}
-    </header><div class="skills"></div><div class="readout"></div>
+    </header><div class="skills abilities"></div><div class="readout"></div>
+    <div class="skills targeting">${button('fire','Force fire at a building or the ground',`<span>${icon('fire')}</span>`)}</div>
     <footer>
       <div class="squadbar"><b>SQUAD</b>
         <div class="preview">${button('play','Play or hold forecast')}<span></span></div>
@@ -55,7 +57,7 @@ export class Portrait {
       <div class="squad"></div>
       <div class="cmds">${button('beh','AI behavior','AI Behavior')}${button('stop','Stop')}${button('pause','Wait')}
         ${button('mode','Toggle Plan and Execute')}</div>
-    </footer><div class="notice"></div><div class="shade" hidden><section><div class="heading"><strong></strong>${button('close','Close','×')}</div><main></main></section></div>`;
+    </footer>${button('cancelFire','Cancel force fire','Tap a building or the ground <b>×</b>')}<div class="notice"></div><div class="shade" hidden><section><div class="heading"><strong></strong>${button('close','Close','×')}</div><main></main></section></div>`;
     document.body.appendChild(root);
     this.observer = new ResizeObserver(() => this.measure());
     this.observer.observe(this.find('footer'));
@@ -69,7 +71,7 @@ export class Portrait {
     // Prevent the compatibility click from hitting the canvas or a newly opened sheet.
     root.addEventListener('touchstart', e => {
       e.stopPropagation();
-      if ((e.target as Element).closest('header,footer,.skills') && e.cancelable) e.preventDefault();
+      if ((e.target as Element).closest('header,footer,.skills,[data-cmd=cancelFire]') && e.cancelable) e.preventDefault();
     }, { passive:false });
     for (const ev of ['touchmove','mousedown','wheel']) root.addEventListener(ev, e => e.stopPropagation(), { passive:true });
   }
@@ -95,11 +97,12 @@ export class Portrait {
   private action(id: string) {
     const ui = this.ui, w = this.w;
     if (w.sim.result || w.briefing) return;
+    if ((ui.mode === 'fire') !== (id === 'fire')) ui.clearAim();
     if (id === 'menu' || id === 'goals') return this.open(this.panel === id ? '' : id);
     if (id === 'sys') return this.open('systems');
     const btn = ui.btns.find(b => b.id === id && b.show());
     this.open('');
-    if (id === 'close') return;
+    if (id === 'close' || id === 'cancelFire') return;
     if (id === 'mode') { w.togglePause(); ui.hintT = 0; return; }
     if (id === 'play') { w.fcHold = !w.fcHold; return; }
     if (id === 'allbtn') ui.clearAim();
@@ -202,7 +205,7 @@ export class Portrait {
         `<b>${o.done?'✓':o.id}</b><span>${o.name}${o.optional?' · Optional':''}</span><small>${progress(o)}</small>`)).join('');
     } else if (this.panel === 'menu') {
       title = 'Mission controls';
-      body = button('move','Move') + button('attackmove','Attack-move') + button('fire','Force fire')
+      body = button('move','Move') + button('attackmove','Attack-move')
         + button('hint','Mission hint') + button('fps',ui.fpsOn?'Hide frame rate':'Show frame rate')
         + button('err','Last error') + button('restart','Restart mission') + button('retreat','Retreat to hangar');
     } else {
@@ -234,7 +237,7 @@ export class Portrait {
         <div class="armor"><i></i></div><div class="heat"><i></i></div>${plan?'':`<div class="guns">${guns}</div>`}`)}
         ${plan?'<div class="track"><div></div><i></i></div>':''}</article>`;
     }).join('');
-    this.find('.skills').innerHTML = sim.player.map((u,i)=>u.ability ? button('ab'+i, u.name+' '+ABILITY[u.ability].name,
+    this.find('.abilities').innerHTML = sim.player.map((u,i)=>u.ability ? button('ab'+i, u.name+' '+ABILITY[u.ability].name,
       `<span>${icon(u.ability)}<small></small></span>`) : '').join('')
       + button('ping',PING.name,`<span>${icon('ping')}<small></small></span>`);
     this.measure();
@@ -270,7 +273,7 @@ export class Portrait {
     }
     // Idle and destroyed mechs still own a lane. Forecast omits stationary units, so join by identity.
     const f = w.fc.find(f=>f.u===u), span = w.fcSpan || 1;
-    const label = !u.alive ? 'Offline' : u.held ? 'Wait' : !f ? 'Idle' :
+    const label = !u.alive ? 'Offline' : u.held ? 'Wait' : u.fire ? 'Force fire' : !f ? 'Idle' :
       (f.segs.some(s=>s.arc) ? 'Jump' : u.order==='attack'?'Attack':'Move') + ' · ' + f.end.toFixed(1)+'s';
     const marks = f?.marks.filter(m=>m.k!=='end').map(m=>`<i class="${m.k}" style="left:${pct(m.t/span)}"></i>`).join('') ?? '';
     setHTML(row.querySelector<HTMLElement>('.track div')!,
@@ -310,6 +313,10 @@ export class Portrait {
       el.classList.toggle('cool',!live&&!sim.canUse(u));
       setText(el.querySelector('small')!,u.over>0?Math.ceil(u.over)+'s':u.abT>0?Math.ceil(u.abT)+'s':'');
     });
+    const fire = this.control('fire'), armed = ui.mode === 'fire';
+    fire.setAttribute('aria-pressed', String(armed));
+    fire.toggleAttribute('disabled', !w.selected.some(u=>u.alive));
+    this.control('cancelFire').hidden = !armed;
     const ping = this.control('ping'), pg = sim.ping;
     ping.hidden = !ui.btn('ping').show();
     ping.classList.toggle('active',ui.mode==='ping');
@@ -321,10 +328,10 @@ export class Portrait {
       this.control('play').hidden = !span;
       this.control('play').classList.toggle('held',w.fcHold);
       setText(this.control('play'),w.fcHold?'Preview':'Ⅱ Preview');
-      setText(this.find('.preview span'),span ? `${time.toFixed(1)} / ${span.toFixed(1)} s` : 'Tap the map to plan a route');
+      setText(this.find('.preview span'),span ? `${time.toFixed(1)} / ${span.toFixed(1)} s` : armed ? 'Force fire' : 'Tap the map to plan a route');
     }
     setText(this.find('.readout'),ui.fpsOn?Math.round(ui.game.loop.actualFps)+' fps':'');
-    setText(this.find('.notice'),ui.dragCast ? '' : prompt || (ui.toastT>0 ? ui.texts.toast.text : ui.hintT>0 ? ui.texts.hint.text : ''));
+    setText(this.find('.notice'),ui.dragCast || armed ? '' : prompt || (ui.toastT>0 ? ui.texts.toast.text : ui.hintT>0 ? ui.texts.hint.text : ''));
     if (this.panel) this.sheet();
   }
 }

@@ -117,7 +117,7 @@ const assert = require('node:assert/strict');
     await shot('small');
     await cmd('menu'); await cmd('attackmove');
     assert.equal(await page.evaluate(()=>window.game.scene.getScene('ui').mode),'attackmove');
-    await cmd('menu'); await cmd('fire');
+    await cmd('fire');
     assert.equal(await page.evaluate(()=>window.game.scene.getScene('ui').mode),'fire');
     await cmd('menu'); await cmd('restart'); await menu('go');
     await page.waitForSelector('#combat.plan .track');
