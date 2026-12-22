@@ -6,7 +6,7 @@ import { MISSIONS, type MissionId, type Building, type Prop } from './map';
 import { Sim, DT, Unit, ABILITY, REAR_ARC, PING, PING_COL } from './sim';
 import type { UI } from './ui';
 import { recordRun } from './sandboxReport';
-import { TUTS, isTut, tutSquad, setupTut, grade, recordTut, showBrief, hideBrief, type TutDef, type TutId, type TutState, type TutResult } from './tutorials';
+import { TUTS, isTut, tutSquad, setupTut, grade, recordTut, showBrief, hideBrief, type Coach, type TutDef, type TutId, type TutState, type TutResult } from './tutorials';
 import { campaign, finishMission, maxArmor, type RosterMech } from './campaign';
 import { LOCS, type Loc } from './sim';
 import { forecast, posAt, type Forecast } from './forecast';
@@ -67,7 +67,7 @@ const FINALE_SLOW = 0.35, FINALE_MS = 2300;
 export class World extends Phaser.Scene {
   sim!: Sim; mission: Mid = 'dustline';
   // training: the vignette, its tracker's scratch state, its grade once over, and whether its brief is still up (the battle waits)
-  tut: TutDef | null = null; tst: TutState = {}; tres: TutResult | null = null; briefing = false; rearT = new Map<number, number>(); limbAt = new Map<number, Partial<Record<Loc, number>>>(); views: View[] = []; blds: Bld[] = []; props: PropV[] = []; projViews = new Map<number, Phaser.GameObjects.Image>();
+  tut: TutDef | null = null; coach: Coach | null = null; tst: TutState = {}; tres: TutResult | null = null; briefing = false; rearT = new Map<number, number>(); limbAt = new Map<number, Partial<Record<Loc, number>>>(); views: View[] = []; blds: Bld[] = []; props: PropV[] = []; projViews = new Map<number, Phaser.GameObjects.Image>();
   crateViews = new Map<number, Phaser.GameObjects.Image>();
   fireViews = new Map<object, { lit: boolean; imgs: { img: Phaser.GameObjects.Image; s: number; ph: number }[] }>();
   smokeViews: { sm: Sim['smokes'][number]; imgs: Phaser.GameObjects.Image[]; gone: boolean }[] = [];
@@ -85,7 +85,7 @@ export class World extends Phaser.Scene {
   create() {
     makeArt(this);
     this.mission = missionStore.get();
-    this.tut = isTut(this.mission) ? TUTS[this.mission] : null; this.tst = {}; this.tres = null;
+    this.tut = isTut(this.mission) ? TUTS[this.mission] : null; this.tst = {}; this.tres = null; this.coach = null;
     const make = this.tut ? this.tut.map : MISSIONS[this.mission as MissionId];
     let map = make();
     this.sim = new Sim(map, squadFor(this.mission)); this.paid = false;
@@ -145,7 +145,7 @@ export class World extends Phaser.Scene {
     this.fog = this.make.graphics({}, false); this.fogRT = this.add.renderTexture(0, 0, Math.ceil(MAP_PX_W / 2), Math.ceil(MAP_PX_H / 2)).setOrigin(0).setScale(2).setDepth(-40); this.fog.setScale(0.5); this.fogV = -1;
     this.fx = this.add.graphics().setDepth(1e5);
     this.top = this.add.graphics().setDepth(2e5);
-    this.selected = this.sim.player.slice();
+    this.selected = this.tut?.coach ? [this.sim.player[0]] : this.sim.player.slice();
 
     // camera
     const cam = this.cameras.main;
@@ -196,6 +196,31 @@ export class World extends Phaser.Scene {
     if (p) for (const u of this.sim.player) if (u.alive && (u.queue?.length || u.jump || ((u.order === 'move' || u.order === 'attackmove') && u.path.length))) this.planned.add(u);
   }
   togglePause() { this.setPaused(!this.paused); }
+  // guided training: keep the instruction up to date; a new part can stop time and turn the camera to what it is about
+  updateCoach() {
+    if (!this.tut?.coach || this.briefing || this.sim.result) { this.coach = null; return; }
+    const was: number = this.tst.part ?? 0, c = this.tut.coach(this.sim, { paused: this.paused, selected: this.live() }, was);
+    this.coach = c;
+    if (c.part === was) {
+      // bring what to tap clear of the panels and the screen edges when it changes
+      const key = c.at ? `${c.text}${Math.round(c.at.x)},${Math.round(c.at.y)}` : '';
+      if (this.cameras.main.panEffect.isRunning) return;
+      if (key && key !== this.tst.at && this.ui?.portrait) {
+        const cam = this.cameras.main, q = toScreen(c.at!.x, c.at!.y), o = this.toWorldPx(0, 0);
+        const x = (q.x - o.x) * this.zoom * UIS, y = (q.y - o.y) * this.zoom * UIS, W = cam.width / RES;
+        const head = this.ui.portrait.coachBottom(), foot = this.ui.stackTop * UIS;
+        const dx = x < 60 ? x - 60 : x > W - 60 ? x - W + 60 : 0, dy = y < head + 70 ? y - head - 70 : y > foot - 40 ? y - foot + 40 : 0;
+        if (dx || dy) cam.pan(cam.midPoint.x + dx / this.zoom / UIS, cam.midPoint.y + dy / this.zoom / UIS, 300, 'Sine.easeOut');
+      }
+      this.tst.at = key;
+      return;
+    }
+    this.tst.part = c.part; this.tst.at = '';
+    if (c.pause) this.setPaused(true);
+    if (c.look) { const p = toScreen(c.look.x, c.look.y); this.cameras.main.pan(p.x, this.focusY(p.y), 600, 'Sine.easeInOut'); }
+  }
+  // a tap near the coach's marker counts as a tap on it
+  coachSnap(p: { x: number; y: number }) { const a = this.coach?.at; return a && Math.hypot(a.x - p.x, a.y - p.y) < 1.6 ? { x: a.x, y: a.y } : p; }
   // plan mode = paused; mechs given an order since entering it get further taps as waypoints
   planned = new Set<Unit>();
   toggleSlow() { this.speed = this.speed === 1 ? 0.5 : 1; }
@@ -315,7 +340,7 @@ export class World extends Phaser.Scene {
       this.command('fire', bl ? { x: bl.b.x + bl.b.w / 2, y: bl.b.y + bl.b.d / 2 } : this.pickWorld(sx, sy));
       return;
     }
-    const w = this.pickWorld(sx, sy);
+    const w = this.coachSnap(this.pickWorld(sx, sy));
     if (mode === 'move' && this.patrolTap(sx, sy)) return;
     if (mode === 'attackmove') { this.command('attackmove', w); return; }
     this.groupMove(w.x, w.y);
@@ -324,6 +349,7 @@ export class World extends Phaser.Scene {
   // a tap (or move order) on a waypoint of a selected mech's own route turns that route into a patrol loop:
   // from the tapped point through the rest of the route and back again, until it gets another order
   patrolTap(sx: number, sy: number) {
+    if (this.tut?.coach) return false; // patrols aren't part of the basics, and a double tap would start one
     const sel = this.live(), wp = this.toWorldPx(sx, sy), r = 26 / this.zoom;
     let hit = -1, hn = 0, bd = r;
     for (const m of sel) this.sim.routePts(m).forEach((p, i, a) => { const q = toScreen(p.x, p.y), d = Math.hypot(q.x - wp.x, q.y - wp.y); if (d < bd) { bd = d; hit = i; hn = a.length; } });
@@ -338,7 +364,7 @@ export class World extends Phaser.Scene {
   // in Plan, tapping the one selected mech again makes where it stands a patrol point of its route
   patrolSelf(sx: number, sy: number) {
     const sel = this.live(), m = sel[0];
-    if (!this.paused || this.ui.mode !== 'move' || sel.length !== 1 || this.unitAt(sx, sy) !== m || !this.sim.loopHere(m)) return false;
+    if (!this.paused || this.tut?.coach || this.ui.mode !== 'move' || sel.length !== 1 || this.unitAt(sx, sy) !== m || !this.sim.loopHere(m)) return false;
     this.planned.add(m); this.patrolSet(m.loop!); return true;
   }
   patrolSet(L: { x: number; y: number }[]) {
@@ -518,6 +544,7 @@ export class World extends Phaser.Scene {
     if (this.slowT > 0 && (this.slowT -= dt * 1000) <= 0) this.setSlow(1);
     // the outro has to play out, so a decided mission can't sit in Plan
     if (this.sim.result && this.paused) this.setPaused(false);
+    this.updateCoach();
     if (!this.paused && !this.briefing) {
       this.acc += dt * this.speed * BASE_SPEED * this.slow;
       while (this.acc >= DT) { this.sim.step(); if (this.tut?.track && !this.sim.result) this.tut.track(this.sim, this.tst); this.acc -= DT; this.handleEvents(); }
@@ -1002,6 +1029,13 @@ export class World extends Phaser.Scene {
         }
       }
     }
+    // guided training: a pulsing ring under what to tap (its arrow is drawn on top of everything, below)
+    if (this.coach?.at) {
+      const t = this.coach.at as Unit, moving = t.px !== undefined, x = moving ? t.px + (t.x - t.px) * a : t.x, y = moving ? t.py + (t.y - t.py) * a : t.y;
+      const q = toScreen(x, y), k = (this.time.now % 1200) / 1200;
+      gg.lineStyle(3, 0xffc24a, 0.95); gg.strokeEllipse(q.x, q.y, 52, 26);
+      gg.lineStyle(2, 0xffc24a, 1 - k); gg.strokeEllipse(q.x, q.y, 52 + k * 44, 26 + k * 22);
+    }
     // awareness: an enemy that hasn't noticed the squad yet wakes when a player unit comes inside this ring with a clear line of sight
     // (tanks within 11 tiles, sight or not). A faint dashed red ring on each one in view; it goes once the enemy is fighting.
     for (const e of this.sim.enemies) {
@@ -1187,6 +1221,10 @@ export class World extends Phaser.Scene {
 
     // health bars and target brackets
     const tg = this.top; tg.clear();
+    if (this.coach?.at) {
+      const t = this.coach.at, q = toScreen(t.x, t.y), up = ('hp' in t ? 78 : 26) + Math.abs(Math.sin(this.time.now / 260)) * 10;
+      tg.fillStyle(0xffc24a, 1); tg.fillTriangle(q.x - 13, q.y - up - 16, q.x + 13, q.y - up - 16, q.x, q.y - up);
+    }
     for (const v of this.views) {
       const u = v.u; if (!u.alive) continue;
       if (u.team === 'enemy' && ((!u.active && u.hp === u.maxHp) || !this.seen(u))) continue;

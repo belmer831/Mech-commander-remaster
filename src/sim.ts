@@ -1007,6 +1007,16 @@ export class Sim {
       const ha = this.anchored(a), hb = this.anchored(b), ka = ha && !hb ? 0 : hb && !ha ? 2 * k : k, kb = hb && !ha ? 0 : ha && !hb ? 2 * k : k;
       if (ka && free(a.x - dx * ka, a.y - dy * ka)) { a.x -= dx * ka; a.y -= dy * ka; }
       if (kb && free(b.x + dx * kb, b.y + dy * kb)) { b.x += dx * kb; b.y += dy * kb; }
+      // a mech walking into one that holds its spot slides round it, on the side it is already leaning to, rather than jam against it
+      if (ha !== hb) {
+        const m = ha ? b : a, o = ha ? a : b, g = m.path[0]; if (!g) continue;
+        // the corner it was making for is taken: go on to the next point as soon as there is a clear way to it
+        if (m.path.length > 1 && this.dist(g, o) < min && clearLine(this.map, m.x, m.y, m.path[1].x, m.path[1].y)) { m.path.shift(); if (m.wps?.[0] === g) m.wps.shift(); continue; }
+        const gx = g.x - m.x, gy = g.y - m.y, gl = Math.hypot(gx, gy) || 1, nx = -gy / gl, ny = gx / gl;
+        if ((o.x - m.x) * gx + (o.y - m.y) * gy <= 0) continue; // already past it
+        const side = (m.x - o.x) * nx + (m.y - o.y) * ny < 0 ? -0.06 : 0.06;
+        for (const q of [side, -side]) if (free(m.x + nx * q, m.y + ny * q)) { m.x += nx * q; m.y += ny * q; break; }
+      }
     }
   }
   walk(u: Unit) {
