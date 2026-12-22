@@ -297,12 +297,9 @@ export class World extends Phaser.Scene {
     return best;
   }
   tap(sx: number, sy: number) {
+    if (this.patrolSelf(sx, sy)) return;
     const u = this.unitAt(sx, sy);
-    if (u && u.team === 'player' && u.alive) {
-      // in Plan, tapping the one selected mech again makes where it stands a patrol point of its route
-      if (this.paused && this.ui.mode === 'move' && this.live().length === 1 && this.selected.includes(u) && this.sim.loopHere(u)) { this.planned.add(u); this.patrolSet(u.loop!); return; }
-      this.selected = [u]; return;
-    }
+    if (u && u.team === 'player' && u.alive) { this.selected = [u]; return; }
     const sel = this.live(); if (!sel.length) return;
     const mode = this.ui.mode; this.ui.mode = 'move';
     // in Plan, the attack joins each mech's queue after what it already has planned (a reticle marks the enemy)
@@ -332,6 +329,12 @@ export class World extends Phaser.Scene {
     if (!n) return false;
     this.patrolSet(sel.find(m => m.loop)!.loop!);
     return true;
+  }
+  // in Plan, tapping the one selected mech again makes where it stands a patrol point of its route
+  patrolSelf(sx: number, sy: number) {
+    const sel = this.live(), m = sel[0];
+    if (!this.paused || this.ui.mode !== 'move' || sel.length !== 1 || this.unitAt(sx, sy) !== m || !this.sim.loopHere(m)) return false;
+    this.planned.add(m); this.patrolSet(m.loop!); return true;
   }
   patrolSet(L: { x: number; y: number }[]) {
     for (const p of L) this.mark(p.x, p.y, 0x8fe388);
