@@ -118,6 +118,16 @@ const fighter = () => {
       const nearest = window.__nearest;
       const FIGHT = {
         steady: window.__steady,
+        // the same, from a position: the Kestrel behind the sandbags that face the way they come, until they are busy with the Bastion
+        ready(s) {
+          const [k, b] = s.player, up = s.enemies.filter(e => e.alive && s.teamSees('player', e)), at = L(5.5, 15.5);
+          if (!s.enemies.some(e => e.alive && e.group === 'wave')) return;
+          if (k.alive && up.length < 3 && up.every(e => e.kind === 'tank') && !k.hot) { if (s.dist(k, at) > 0.8) { if (!k.path.length) s.orderMove(k, at.x, at.y); return; } if (k.held) s.setHeld(k, false);
+            const t = nearest(s, k, up); if (t && b.alive && !s.tooClose(b, s.dist(t, b)) && b.target !== t) s.orderAttack(b, t); if (t && s.dist(b, t) < 11 && s.canUse(b)) s.useAbility(b); return; }
+          window.__steady(s);
+        },
+        // in no hurry: from the same spot, a plain attack order every four seconds and nothing else
+        casual(s, j) { if (j % 80 === 0) for (const u of s.player) { const t = u.alive && !u.target?.alive && nearest(s, u, s.enemies.filter(e => e.alive && s.teamSees('player', e))); if (t) s.orderAttack(u, t); } },
         idle() {},
         reckless(s) { for (const u of s.player) if (u.alive && !u.target?.alive) { const t = nearest(s, u, s.enemies.filter(e => e.alive)); if (t) s.orderAttack(u, t); } },
       };
@@ -136,7 +146,7 @@ const fighter = () => {
           if (!mess({ s, st, k, b, gun, tank, v, L, go, once }, part, i) && i % 10 === 0 && !s.result) {
             if (part === 13) {
               v.paused = false; const m = s.player.filter(u => u.alive)[0];
-              if (s.objectives[7].active) { v.selected = [m]; if (!m.path.length && s.crates[0]) go(m, nearest(s, m, s.crates)); } else if (c.next) c.next.go();
+              if (s.objectives[7].active) { v.selected = [m]; if (m.held) s.setHeld(m, false); if (!m.path.length && s.crates[0]) go(m, nearest(s, m, s.crates)); } else if (c.next) c.next.go();
               if (s.enemies.some(e => e.group === 'wave' && e.alive)) FIGHT.steady(s);
             } else if (part === 6) { v.paused = false; if (c.at && !k.path.length) go(k, c.at); }
             else if (c.next) c.next.go();
@@ -155,16 +165,16 @@ const fighter = () => {
             if (part < 13) least = Math.min(least, ...Object.values(k.parts).map(p => p.hp / p.max)); s.events.length = 0;
           }
         }
-        const r = T.grade(s, t, st); return { win: r.win, stars: r.stars, ratio: +r.ratio.toFixed(1), t: Math.round(r.time), own, early, cov: `${s.cov.blocked - (st.cov?.blocked ?? 0)}/${s.cov.shots - (st.cov?.shots ?? 0)}`, hits: hitsAtReport, least: +least.toFixed(2), pinned: Math.round(pinned), pinName, jumps, over, waits, down: !!st.down, bout: st.bout?.toFixed(0), rear: st.rear, late: st.late?.toFixed(0), lost: r.lesson.v, sal: `${r.salvage}/${r.salvageMax}`, landed: !!st.landed, fast: st.fast, duel: st.duel?.toFixed(0), bas: +(b0(s)).toFixed(2), part, coach: c.text };
+        const r = T.grade(s, t, st); return { ...(r.win ? {} : { stuck: JSON.stringify([s.units.filter(u => u.alive).map(u => [u.name, u.x - 10, u.y - 14, u.order, u.path.length, u.held, u.shutdown, u.target?.name, u.hp]), s.crates.map(c => [c.x - 10, c.y - 14])]) }), win: r.win, stars: r.stars, ratio: +r.ratio.toFixed(1), t: Math.round(r.time), own, early, cov: `${s.cov.blocked - (st.cov?.blocked ?? 0)}/${s.cov.shots - (st.cov?.shots ?? 0)}`, hits: hitsAtReport, least: +least.toFixed(2), pinned: Math.round(pinned), pinName, jumps, over, waits, down: !!st.down, bout: st.bout?.toFixed(0), rear: st.rear, late: st.late?.toFixed(0), lost: r.lesson.v, sal: `${r.salvage}/${r.salvageMax}`, landed: !!st.landed, fast: st.fast, duel: st.duel?.toFixed(0), bas: +(b0(s)).toFixed(2), part, coach: c.text };
       };
       // the wave on its own, from the checkpoint a lost fight goes back to
       const waves = {}; { const s = new window.__Sim(t.map(), T.tutSquad(t)), st = {}; T.setupTut(s, t, st); window.__mark = null; play((x, p) => { window.__mark ??= x.st.mark; return p === 13 && (x.s.finish('lose'), true); }); }
       for (const [n, f] of Object.entries(FIGHT)) { waves[n] = []; for (let i = 0; i < 20; i++) {
         const s = new window.__Sim(t.map(), T.tutSquad(t)), st = {}; T.setupTut(s, t, st); T.retryFrom('tut0', { mark: window.__mark }); T.takeCheckpoint(s, t, st);
         const d0 = s.dealt, t0 = s.taken, at = s.time; st.ready = true;
-        st.eta = 0;
-        for (let j = 0; j < 20 * 240 && !s.over; j++) { if (j % 10 === 0 && !s.result) f(s); s.step(); t.track(s, st); s.events.length = 0; if (s.objectives[6].done) st.finish = true; }
-        const g = T.grade(s, t, st); waves[n].push({ r: s.result, lost: g.lesson.v, up: s.player.filter(u => u.alive).length, dealt: Math.round(s.dealt - d0), taken: Math.round(s.taken - t0), all: +g.ratio.toFixed(1), t: Math.round(s.time - at) });
+        if (n === 'ready' || n === 'casual') { s.orderMove(s.player[0], L(5.5, 15.5).x, L(5.5, 15.5).y); st.eta = 12; } else st.eta = 0;
+        for (let j = 0; j < 20 * 240 && !s.over; j++) { if (j % 10 === 0 && !s.result) f(s, j); s.step(); t.track(s, st); s.events.length = 0; if (s.objectives[6].done) st.finish = true; }
+        const g = T.grade(s, t, st); waves[n].push({ r: s.result, lost: g.lesson.v, up: s.player.filter(u => u.alive).length, dealt: Math.round(s.dealt - d0), taken: Math.round(s.taken - t0), all: +g.ratio.toFixed(1), t: Math.round(s.time - at), left: s.result ? '' : JSON.stringify(s.units.filter(u => u.alive).map(u => [u.name, u.x - 10 | 0, u.y - 14 | 0, u.order, u.target?.name, Math.round(u.hp), u.held, u.weapons.map(w => !w.off)])) });
       } }
       if (new URLSearchParams(location.search).has('waves')) return { waves };
       for (let n = 0; n < 20; n++) out['script' + n] = play(() => false);
@@ -212,12 +222,18 @@ const fighter = () => {
         for (const u of [x.k, x.b]) if (u && !u.rise && u.target !== e) x.s.orderAttack(u, e);
         x.v.paused = false; return i % 200 !== 0 || p !== 4;
       });
+      // other ways to get there that the coach never asks for
+      out.shootsThroughTheGap = play((x, p) => { if (p !== 4 || !x.tank.alive) return false; x.v.paused = false; if (x.once('gap')) x.go(x.k, x.L(11.9, 10.5)); if (!x.k.path.length && x.once('fire')) x.s.orderAttack(x.k, x.tank); return true; });
+      out.tankFirst = play((x, p, i) => { if (i === 1) x.go(x.k, x.L(11.9, 10.5)); if (!x.tank.alive || i > 20 * 90) return false; x.v.paused = false; if (!x.k.path.length && x.once('fire')) x.s.orderAttack(x.k, x.tank); return true; });
+      out.coverBehindTheWall = play((x, p) => { if (p !== 7) return false; if (x.once('w')) x.go(x.k, x.L(12.5, 8.5)); x.v.paused = false; return true; });
+      out.shootsTheLightTanks = play((x, p) => { const e = [x.st.one, x.st.two].find(e => e?.alive); if ((p !== 7 && p !== 8) || !e) return false; for (const u of [x.k, x.b]) if (u.target !== e) x.s.orderAttack(u, e); x.v.paused = false; return true; });
+      out.walksRoundTheWall = play((x, p) => { if (p !== 9 || !x.st.raid) return false; if (x.k.target !== x.st.tank) x.s.orderAttack(x.k, x.st.tank); x.v.paused = false; return true; });
       return { ...out, waves };
     });
-    for (const [n, w] of Object.entries(res.waves ?? {})) console.log(n, w.map(q => `${q.r}/${q.up} ${q.lost} ${q.dealt}:${q.taken} ${q.all}x ${q.t}s`).join(' | '));
+    for (const [n, w] of Object.entries(res.waves ?? {})) console.log(n, w.map(q => `${q.r}/${q.up} ${q.lost} ${q.dealt}:${q.taken} ${q.all}x ${q.t}s${q.left}`).join(' | '));
     if (process.env.WAVES) return;
     const { waves, ...runs } = res;
-    for (const [n, r] of Object.entries(runs)) { console.log(n, JSON.stringify(r)); check(r.win, `${n} still finishes`); check(n === 'straightToTank' || r.pinned <= 41, `${n}: no enemy stays unkillable (${r.pinName}, ${r.pinned}s)`); check(r.least >= 0.39, `${n}: the Kestrel never loses a limb`); check(n === 'straightToTank' || r.hits == null || r.hits >= 3, `${n}: the turret has landed its hits before the report`); }
+    for (const [n, r] of Object.entries(runs)) { console.log(n, JSON.stringify(r)); check(r.win, `${n} still finishes`); check(r.pinned <= 26, `${n}: no enemy stays unkillable (${r.pinName}, ${r.pinned}s)`); check(r.least >= 0.39, `${n}: the Kestrel never loses a limb`); check(n === 'straightToTank' || r.hits == null || r.hits >= 3, `${n}: the turret has landed its hits before the report`); }
     // the wave is a real fight, so luck can cost a star now and then
     let gold = 0; for (const [n, r] of Object.entries(res)) if (n.startsWith('script')) { if (r.stars.every(Boolean)) gold++; check(r.sal === '370/370', `${n} can collect every wreck's salvage: ${r.sal}`); assert.deepEqual([r.own, r.early], [0, 0], 'the Bastion never sees the tank itself, and never fires before its part'); }
     check(gold >= 17, `good play earns three stars nearly every time: ${gold} of 20`);

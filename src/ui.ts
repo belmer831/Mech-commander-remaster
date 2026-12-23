@@ -2,7 +2,7 @@ import { rangeText } from './items';
 import { Portrait } from './portrait';
 import { guard, lastErrors } from './guard';
 import Phaser from 'phaser';
-import { DPR, World, saveStore, missionStore } from './world';
+import { DPR, UIS, World, saveStore, missionStore } from './world';
 import { showMissionReport, showReport, hideReport } from './sandboxReport';
 import { showTutReport, nextTut, retryFrom } from './tutorials';
 import { REAR } from './sim';
@@ -646,10 +646,10 @@ export class UI extends Phaser.Scene {
     // site pins: over the site when on screen, pinned to the screen edge with a pointer when not
     const cam = w.cameras.main, wv = cam.worldView, placed: { x: number; y: number }[] = [];
     objs.forEach((o, i) => {
-      const lab = T[`pin${i}`], show = !end && o.active && !o.done && (!w.tut?.coach || !!w.coach?.free); // guided training has its own marker
+      const lab = T[`pin${i}`], show = !end && ((o.active && !o.done && (!w.tut?.coach || !!w.coach?.free)) || w.coach?.pin === o.id); // guided training has its own marker
       lab.setVisible(show); if (!show) return;
       const s0 = toScreen(o.x, o.y), sx = (s0.x - wv.x) * cam.zoom / DPR, sy = (s0.y - (o.kind === 'kill' ? 118 : 60) - wv.y) * cam.zoom / DPR;
-      const minY = this.portrait ? topY + 20 : Math.max(sx < ox + objW + 24 ? oy + oh + 20 : (T.banner.visible ? 100 : 30) + SAFE.t, topY + 20), maxY = this.stackTop - 24, minX = 22, maxX = this.W - 22;
+      const minY = this.portrait ? Math.max(topY + 20, w.coach?.free && w.coach.text ? this.portrait.coachBottom() / UIS + 18 : 0) : Math.max(sx < ox + objW + 24 ? oy + oh + 20 : (T.banner.visible ? 100 : 30) + SAFE.t, topY + 20), maxY = this.stackTop - 24, minX = 22, maxX = this.W - 22;
       let px = Phaser.Math.Clamp(sx, minX, maxX), py = Phaser.Math.Clamp(sy, minY, maxY);
       const off = px !== sx || py !== sy;
       // pins stacked on the same stretch of edge slide apart
