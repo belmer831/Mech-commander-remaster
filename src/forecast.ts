@@ -34,6 +34,7 @@ export function forecast(sim: Sim, u: Unit, claim: P[] = []): Forecast {
   const spd = Math.max(0.05, (u.pace ? Math.min(u.speed, u.pace) : u.speed) * (0.35 + 0.65 * legs));
   const threats = sim.knownThreats();
   const rng = Math.max(0, ...u.weapons.filter(w => !w.off).map(w => w.range));
+  const missilesOnly = rng > 0 && u.weapons.every(w => w.off || w.kind === 'missile');
   let t = 0, at: P = { x: u.x, y: u.y }, face = u.face, abT = Math.max(0, u.abT);
   const still = (dt: number) => { if (dt > 0) { segs.push({ ax: at.x, ay: at.y, bx: at.x, by: at.y, t0: t, t1: t + dt }); t += dt; } };
   // walk a polyline; stopAt (for attack orders) ends the walk early once it returns true at a sample point
@@ -68,7 +69,8 @@ export function forecast(sim: Sim, u: Unit, claim: P[] = []): Forecast {
     return false;
   };
   const inReach = (th: Threat, x: number, y: number, r: number) =>
-    Math.hypot(th.x - x, th.y - y) <= r && (u.weapons.some(w => w.kind === 'missile' && !w.off) || sim.los(x, y, th.x, th.y, 2, sim.size(u), sim.size(th.u)));
+    Math.hypot(th.x - x, th.y - y) <= r && (u.weapons.some(w => w.kind === 'missile' && !w.off && Math.hypot(th.x - x, th.y - y) >= w.min)
+      || !missilesOnly && sim.los(x, y, th.x, th.y, 2, sim.size(u), sim.size(th.u)));
   // walk toward an enemy until it is within the mech's engage distance with a clear shot
   const closeOn = (tu: Unit, stay: boolean, step: number) => {
     const from = at, n = segs.length;
@@ -89,7 +91,7 @@ export function forecast(sim: Sim, u: Unit, claim: P[] = []): Forecast {
     if (inReach(tgt, at.x, at.y, want)) return;
     // a missile mech already in range fires from there (as Sim.missilesBear)
     const ws = u.weapons.filter(w => !w.off), d = Math.hypot(tx - at.x, ty - at.y);
-    if (ws.length && !tu.moving && ws.every(w => w.kind === 'missile' && d <= w.range)) return;
+    if (ws.length && !tu.moving && ws.every(w => w.kind === 'missile' && d <= w.range && d >= w.min)) return;
     // sticking to cover: it shoots from there if any weapon reaches
     if (stay && inReach(tgt, at.x, at.y, rng)) return;
     // the nearest spot it can fire from (missiles: this side of a wall will do), or the target itself when there is none

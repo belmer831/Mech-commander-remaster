@@ -1,3 +1,4 @@
+import { rangeText } from './items';
 import { Portrait } from './portrait';
 import { guard, lastErrors } from './guard';
 import Phaser from 'phaser';
@@ -607,13 +608,13 @@ export class UI extends Phaser.Scene {
           const y = py + 32 + j * 20;
           g.fillStyle(wp.off ? 0x3a3f45 : KC[wp.kind]); g.fillRect(px + 10, y + 3, 4, 12);
           T[`sysN${j}`].setVisible(true).setPosition(px + 20, y + 1).setText(wp.name).setColor(wp.off ? '#7d878f' : '#eef1f4');
-          T[`sysR${j}`].setVisible(true).setPosition(px + 112, y + 2).setText(`rng ${wp.range}  ·  ${wp.shots > 1 ? wp.shots + '×' : ''}${wp.dmg} dmg`);
+          T[`sysR${j}`].setVisible(true).setPosition(px + 112, y + 2).setText(`rng ${rangeText(wp)}  ·  ${wp.shots > 1 ? wp.shots + '×' : ''}${wp.dmg} dmg`);
           // reload bar
           const rx = px + pw - 148, rf = wp.off ? 0 : Math.max(0, Math.min(1, 1 - wp.t / wp.cd));
           if (wp.off) offBar(g, rx, y + 5, 40, 8);
           else { g.fillStyle(0x000000, 0.6); g.fillRect(rx, y + 7, 40, 4); g.fillStyle(rf >= 1 ? KC[wp.kind] : 0x5a646e); g.fillRect(rx, y + 7, 40 * rf, 4); }
           const st = wp.off ? 'off' : tgt ? this.world.sim.weaponStatus(u, wp, tgt) : null;
-          const [txt, col] = wp.off ? ['OFFLINE', '#ff7a5a'] : st === 'far' ? ['Out of range', '#9aa3ab'] : st === 'blocked' ? ['No line of fire', '#ffc24a'] : wp.t > 0 ? [`Reload ${wp.t.toFixed(1)}s`, '#b6bfc8'] : st === 'ok' ? ['Firing', '#8fe388'] : ['Ready', '#8fe388'];
+          const [txt, col] = wp.off ? ['OFFLINE', '#ff7a5a'] : st === 'far' ? ['Out of range', '#9aa3ab'] : st === 'near' ? ['Too close', '#9aa3ab'] : st === 'blocked' ? ['No line of fire', '#ffc24a'] : wp.t > 0 ? [`Reload ${wp.t.toFixed(1)}s`, '#b6bfc8'] : st === 'ok' ? ['Firing', '#8fe388'] : ['Ready', '#8fe388'];
           T[`sysS${j}`].setVisible(true).setPosition(px + pw - 10, y + 2).setText(txt).setColor(col);
         });
         const mx = u.parts ? Object.values(u.parts).reduce((a, p) => a + p.max, 0) : 0, cur = u.parts ? Object.values(u.parts).reduce((a, p) => a + Math.max(0, p.hp), 0) : 0;
@@ -677,16 +678,16 @@ export class UI extends Phaser.Scene {
         const ok = rows.some(m => m.weapons.some(wp => sim.weaponStatus(m, wp, tgt) === 'ok'));
         T.tipT.setPosition(bx + 10, by + 6).setText(`${tgt.name}  ${Math.round(tgt.hp)} hp`);
         g.fillStyle(ok ? 0x8fe388 : 0xffc24a); g.fillRect(bx, by + 6, 3, bh - 12);
-        T.tipL.setPosition(bx + 10, by + bh - 16).setText('Green: can fire. Amber: blocked. Grey: too far.');
+        T.tipL.setPosition(bx + 10, by + bh - 16).setText('Green: can fire. Amber: blocked. Grey: out of range.');
         const SH: Record<string, string> = { Autocannon: 'AC', Laser: 'LAS', 'Missile rack': 'MSL' };
-        const COLS = { ok: 0x8fe388, blocked: 0xffc24a, far: 0x4a525a, off: 0x2a2e33 } as const;
+        const COLS = { ok: 0x8fe388, blocked: 0xffc24a, far: 0x4a525a, near: 0x4a525a, off: 0x2a2e33 } as const;
         rows.forEach((m, i) => {
           const y = by + 28 + i * 22;
           T[`tipN${i}`].setVisible(true).setPosition(bx + 10, y + 2).setText(m.name);
           m.weapons.slice(0, 3).forEach((wp, j) => {
             const st = sim.weaponStatus(m, wp, tgt), cx = bx + 100 + j * 44;
             g.fillStyle(COLS[st]); g.fillRoundedRect(cx - 20, y + 1, 40, 17, 4);
-            T[`tipW${i}_${j}`].setVisible(true).setPosition(cx, y + 9.5).setText(`${wp.short ?? SH[wp.name] ?? wp.name.slice(0, 3)} ${wp.range}`).setColor(st === 'far' || st === 'off' ? '#9ba5af' : '#0b0d0f');
+            T[`tipW${i}_${j}`].setVisible(true).setPosition(cx, y + 9.5).setText(`${wp.short ?? SH[wp.name] ?? wp.name.slice(0, 3)} ${wp.range}`).setColor(st === 'far' || st === 'near' || st === 'off' ? '#9ba5af' : '#0b0d0f');
           });
         });
       }

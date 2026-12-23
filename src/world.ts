@@ -1247,7 +1247,7 @@ export class World extends Phaser.Scene {
       const c = toScreen(m.px + (m.x - m.px) * a, m.py + (m.y - m.py) * a), seen = new Set<string>();
       // a ring flares and swells for a moment when one of its weapons fires (a weapon fired when its reload timer jumps back up)
       // keyed like the arcs below, so a shot flares only its own weapon's arc, not every ring of that range
-      const flare = new Map<string, number>(), arcKey = (wp: { range: number; arc: number; kind: string }) => `${wp.range}|${wp.arc.toFixed(3)}|${wp.kind}`;
+      const flare = new Map<string, number>(), arcKey = (wp: { range: number; min: number; arc: number; kind: string }) => `${wp.min}|${wp.range}|${wp.arc.toFixed(3)}|${wp.kind}`;
       for (const wp of m.weapons) {
         const st = this.ringFx.get(wp) ?? { t: wp.t, p: 0 };
         if (wp.t > st.t + 0.05) st.p = 1;
@@ -1256,6 +1256,7 @@ export class World extends Phaser.Scene {
       }
       // firing arcs: each weapon has its own, measured either side of where the legs point. Its ring is drawn faintly all
       // round, the part inside its arc as the bright outline, and two edge lines close that outline back to the mech.
+      // A weapon with a minimum range is a band instead: the outline closes along the minimum, leaving the dead zone round the mech empty.
       const fc = lerpAng(m.pface, m.face, a);
       const arcPt = (r: number, o: number) => toScreen(m.px + (m.x - m.px) * a + Math.cos(fc + o) * r, m.py + (m.y - m.py) * a + Math.sin(fc + o) * r);
       for (const wp of [...m.weapons].sort((p, q) => q.range - p.range)) {
@@ -1265,12 +1266,19 @@ export class World extends Phaser.Scene {
         const al = Math.min(1, (this.hover ? 0.6 : 0.35) + p * 0.6), full = wp.arc >= Math.PI - 0.01;
         // only a full-circle weapon's ring flares all round; a limited arc keeps its faint ring thin and flares its arc shape
         gg.lineStyle(full ? 1.5 + p * 3 : 1.5, KC[wp.kind], full ? al : (this.hover ? 0.6 : 0.35) * 0.3); gg.strokeEllipse(c.x, c.y, rx, ry);
+        if (wp.min) { gg.lineStyle(1.5, KC[wp.kind], full ? al : (this.hover ? 0.6 : 0.35) * 0.3); gg.strokeEllipse(c.x, c.y, wp.min * 2 * 45.25, wp.min * 2 * 22.63); }
+        const inner = wp.min || 0.7; // where the edge lines start
         if (!full) {
           gg.lineStyle(2 + p * 3, KC[wp.kind], Math.min(1, al + 0.25)); gg.beginPath();
           for (let k = 0; k <= 32; k++) { const q = arcPt(wp.range, -wp.arc + 2 * wp.arc * k / 32); if (k) gg.lineTo(q.x, q.y); else gg.moveTo(q.x, q.y); }
           gg.strokePath();
+          if (wp.min) {
+            gg.beginPath();
+            for (let k = 0; k <= 16; k++) { const q = arcPt(wp.min, -wp.arc + 2 * wp.arc * k / 16); if (k) gg.lineTo(q.x, q.y); else gg.moveTo(q.x, q.y); }
+            gg.strokePath();
+          }
           gg.lineStyle(1.5, KC[wp.kind], al * 0.75);
-          for (const o of [-wp.arc, wp.arc]) { const q0 = arcPt(0.7, o), q1 = arcPt(wp.range, o); gg.lineBetween(q0.x, q0.y, q1.x, q1.y); }
+          for (const o of [-wp.arc, wp.arc]) { const q0 = arcPt(inner, o), q1 = arcPt(wp.range, o); gg.lineBetween(q0.x, q0.y, q1.x, q1.y); }
         }
         // the swell after a shot: a copy of the same shape that grows and fades (the whole ring, or the arc wedge)
         if (p > 0) {
@@ -1278,9 +1286,9 @@ export class World extends Phaser.Scene {
           if (full) gg.strokeEllipse(c.x, c.y, rx * k, ry * k);
           else {
             const r = wp.range * k; gg.beginPath();
-            const q0 = arcPt(0.7, -wp.arc); gg.moveTo(q0.x, q0.y);
+            const q0 = arcPt(inner, -wp.arc); gg.moveTo(q0.x, q0.y);
             for (let j = 0; j <= 32; j++) { const q = arcPt(r, -wp.arc + 2 * wp.arc * j / 32); gg.lineTo(q.x, q.y); }
-            const q1 = arcPt(0.7, wp.arc); gg.lineTo(q1.x, q1.y); gg.strokePath();
+            const q1 = arcPt(inner, wp.arc); gg.lineTo(q1.x, q1.y); gg.strokePath();
           }
         }
       }

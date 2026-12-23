@@ -4,7 +4,7 @@ import Phaser from 'phaser';
 import { makeArt, SPR, SPR_CX, SPR_CY } from './art';
 import { DPR, UIS, UI_SIZES, uiSizePref, saveStore, missionStore } from './world';
 import { CHASSIS, LOCS, type Loc } from './sim';
-import { ITEMS, HARDPOINTS, LOC_NAME, fits, type Item } from './items';
+import { ITEMS, HARDPOINTS, LOC_NAME, fits, rangeText, type Item } from './items';
 import {
   campaign, saveCampaign, resetCampaign, repair, REPAIR_PER_POINT, repairCost, research, unlocked, wrecked, maxArmor, loadoutTons, damage, type RosterMech,
 } from './campaign';
@@ -385,5 +385,5 @@ export class Hangar extends Phaser.Scene {
       </div></div>
     </div>`;
   }
-  statLine(i: Item) { return `${i.shots > 1 ? i.shots + 'x' : ''}${i.dmg} dmg · range ${i.range} · arc ${i.arc * 2}° · every ${i.cd}s · heat ${i.heat}`; }
+  statLine(i: Item) { return `${i.shots > 1 ? i.shots + 'x' : ''}${i.dmg} dmg · range ${rangeText(i)} · arc ${i.arc * 2}° · every ${i.cd}s · heat ${i.heat}`; }
 }

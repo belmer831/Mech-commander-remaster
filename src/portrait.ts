@@ -1,3 +1,4 @@
+import { rangeText } from './items';
 import type { UI } from './ui';
 import { ABILITY, PING, OVERHEAT, type Unit, type Weapon, type Objective, type Loc } from './sim';
 import { RES, UIS } from './world';
@@ -9,7 +10,7 @@ const shape: Record<Loc, string> = {
   t: 'M9 1h12v15H9z', la: 'M2 5h5v16H2z', ra: 'M23 5h5v16h-5z',
   ll: 'M9 19h5v14H9z', rl: 'M16 19h5v14h-5z',
 };
-const limits = { blocked: 'Blocked', far: 'Out of range', heat: 'Shut down', arc: 'Out of arc', aim: 'Aiming', jump: 'Jumping', wait: 'Waiting' };
+const limits = { blocked: 'Blocked', far: 'Out of range', near: 'Too close', heat: 'Shut down', arc: 'Out of arc', aim: 'Aiming', jump: 'Jumping', wait: 'Waiting' };
 const symbols = {
   blocked: '<circle cx="12" cy="12" r="9.25" stroke-width="3"/><path d="M5.5 5.5l13 13" stroke-width="3"/>',
   fire: '<circle cx="12" cy="12" r="7.5"/><path d="M12 1v6m0 10v6M1 12h6m10 0h6"/><circle cx="12" cy="12" r="1" fill="currentColor"/>',
@@ -246,7 +247,7 @@ export class Portrait {
       body = `<p>Armor ${Math.round(u.hp)}/${u.maxHp} · Heat ${Math.round(u.heat)}% ${u.shutdown>0?'· Shutdown':''}</p>`
         + u.weapons.map(wp=>{
           const state = this.weaponState(u,wp,target).label;
-          return `<div><span>${wp.name}<small>Range ${wp.range} · ${wp.shots>1?wp.shots+'×':''}${wp.dmg} damage</small></span>${state}</div>`;
+          return `<div><span>${wp.name}<small>Range ${rangeText(wp)} · ${wp.shots>1?wp.shots+'×':''}${wp.dmg} damage</small></span>${state}</div>`;
         }).join('') + (target ? `<p>Target · ${name}</p>` : '')
         + (u.ability ? `<p>${ABILITY[u.ability].name} · ${sim.canUse(u)?'Ready':u.abT>0?Math.ceil(u.abT)+'s':'Unavailable'}</p>` : '');
     }
