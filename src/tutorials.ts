@@ -5,7 +5,7 @@
 import { MW, MH } from './iso';
 import { rng, T, type GameMap, type Building, type Spawn, type Site } from './map';
 import { makeSandbox } from './map';
-import { findPath } from './path';
+import { findPath, nearestFree } from './path';
 import { CHASSIS, DT, LOCS, REAR, type Sim, type Loc, type Unit } from './sim';
 import { HARDPOINTS } from './items';
 import { defaultBehavior } from './behavior';
@@ -33,8 +33,8 @@ export interface TutDef {
 }
 // one instruction on screen: which part of the lesson it belongs to, what to tap (a spot or unit on the map, or a button),
 // and, when a new part (or a new step within it) begins, whether to stop or run time and where to turn the camera.
-// point: a part of the squad bar to look at, not tap; shield: ring this mech's cover shield; powers: show the selected mechs' ability buttons; next: a button in the panel itself; report: show this mech's damage
-export interface Coach { part: number; parts: number; title: string; text: string; step?: string; at?: { x: number; y: number }; btn?: string; point?: string; shield?: Unit; powers?: boolean; next?: { label: string; go: () => void }; report?: Unit; pause?: boolean; run?: boolean; look?: { x: number; y: number } }
+// point: a part of the squad bar to look at, not tap; shield: ring this mech's cover shield; powers: show the selected mechs' ability buttons; heat: show the Wait button; rear: show the enemies' rear arcs while time runs too; next: a button in the panel itself; report: show this mech's damage
+export interface Coach { part: number; parts: number; title: string; text: string; step?: string; at?: { x: number; y: number }; btn?: string; point?: string; shield?: Unit; powers?: boolean; heat?: boolean; rear?: boolean; next?: { label: string; go: () => void }; report?: Unit; pause?: boolean; run?: boolean; look?: { x: number; y: number } }
 // armed: the mech whose ability is waiting for a spot on the map
 export interface CoachView { paused: boolean; selected: Unit[]; armed?: Unit | null }
 
@@ -101,6 +101,8 @@ const FIRST: Record<'a' | 'turret' | 'wall' | 'tank' | 'hatch' | 'left' | 'right
   a: [12, 20], turret: [20, 15.5], wall: [9.5, 10.5], tank: [10, 5], hatch: [13, 15] };
 // the side of the barricade (at x = 14) that has it between the Kestrel and this tank, wherever the tank has got to
 const shelter = (e: Unit) => L(...(e.x > X0 + 14.5 ? FIRST.left : FIRST.right));
+// a spot behind a mech, going by where its torso points: inside its rear arc and in laser range
+const behind = (s: Sim, e: Unit) => { const f = nearestFree(s.map, e.x - Math.cos(e.torso) * 3, e.y - Math.sin(e.torso) * 3); return f ? { x: f.x + 0.5, y: f.y + 0.5 } : { x: e.x, y: e.y }; };
 // where a jump at this unit should land: the free tile next to it that is nearest the jumper, close enough for the landing to hurt it
 const beside = (s: Sim, e: Unit, u: Unit) => {
   const out: { x: number; y: number }[] = [];
@@ -117,8 +119,9 @@ export const TUTS: Record<TutId, TutDef> = {
   // target too big for one mech: the Kestrel spots a tank over a wall and the Bastion comes up through a hatch to shell it.
   // Then cover, on the same map: a light tank from the right, and a second one from behind, with one barricade between them.
   // Then powers: the Kestrel jumps the wall onto a tank that is shelling the Bastion, and the Bastion overcharges to stop a mech.
+  // Last, a Warlord takes on the Bastion: the Kestrel overheats shooting at it, cools down with Wait, and then gets behind it.
   tut0: {
-    id: 'tut0', n: 1, title: 'First contact', teaches: 'Plan, Execute, attacking, damage, spotting for missiles, cover, and your mechs\' powers',
+    id: 'tut0', n: 1, title: 'First contact', teaches: 'Plan, Execute, attacking, damage, spotting for missiles, cover, powers, heat, and hitting from behind',
     steps: [
       'Plan a walk for your Kestrel, then execute it.',
       'Destroy a gun turret, and check what it did to you.',
@@ -126,6 +129,7 @@ export const TUTS: Record<TutId, TutDef> = {
       'Call in the Bastion and hit it over the wall.',
       'Take cover from what comes next, and mind which side it protects.',
       'Use each mech\'s power to save the Bastion.',
+      'Beat a heavy mech: keep your cool, and get behind it.',
     ],
     hint: 'Follow the gold marker.',
     squad: [{ c: 'Kestrel', at: [8, 25], hold: true }],
@@ -143,6 +147,7 @@ export const TUTS: Record<TutId, TutDef> = {
           { id: 'S', name: 'Recover its salvage', kind: 'destroy', x: FIRST.tank[0], y: FIRST.tank[1] },
           { id: 'C', name: 'Stop the light tanks', kind: 'kill', x: FIRST.left[0], y: FIRST.left[1], grp: 'light' },
           { id: 'P', name: 'Defend the Bastion', kind: 'kill', x: FIRST.hatch[0], y: FIRST.hatch[1], grp: 'raid' },
+          { id: 'W', name: 'Destroy the Warlord', kind: 'kill', x: FIRST.hatch[0], y: FIRST.hatch[1], grp: 'boss' },
         ],
         extra: { noDrop: true, hatch: L(...FIRST.hatch) },
       });
@@ -222,6 +227,36 @@ export const TUTS: Record<TutId, TutDef> = {
       if (st.met) st.duel = (st.duel ?? 0) + DT;
       // it holds out until the Bastion has fired twice overcharged (or half a minute, for a player who won't)
       if (st.fast >= 2 || st.duel > 30) m.guard = undefined;
+      if (m.alive) return;
+      // the Warlord: heat first, then its back. It comes from the first of these corners nobody is watching.
+      if (!st.boss) {
+        o[5].active = true;
+        const from = ([[13, 25], [4, 25.5], [20.5, 25.5], [1.5, 12]] as [number, number][]).map(p => L(...p));
+        const w: Unit = st.boss = s.spawn({ type: 'Warlord', ...(from.find(p => s.player.every(u => dist(u, p) > s.sight(u) + 0.5)) ?? from[0]), group: 'boss', tough: 0.5 });
+        Object.assign(w, { guard: 0.55, noWreck: true, speed: 0, active: true }); for (const g of w.weapons) g.dmg = Math.ceil(g.dmg * 0.2);
+        w.torso = w.ptorso = w.face = w.pface = Math.atan2(b.y - w.y, b.x - w.x);
+        k.sink = CHASSIS.Kestrel.sink; // heat counts from here on
+      }
+      const w: Unit = st.boss;
+      if (!w.alive) return;
+      st.lull3 = (st.lull3 ?? 0) + DT;
+      if (st.lull3 > 1.5) {
+        // it is after the Bastion and nobody else (its own AI would turn on whoever is nearest), so its back stays open
+        w.speed = CHASSIS.Warlord.speed; w.retreatT = 9; if (w.target !== b) s.orderAttack(w, b);
+      }
+      for (const ev of s.events) {
+        if (ev.e === 'fire' && ev.u === w && s.teamSees('player', w)) st.brawl = true;
+        if (ev.e === 'rear' && ev.u === w && st.cooled) { st.rear = (st.rear ?? 0) + 1; st.rearT = s.time; }
+        if (ev.e === 'restart' && ev.u === k) st.cooled = true;
+      }
+      if (st.brawl) st.bout = (st.bout ?? 0) + DT;
+      if (k.shutdown > 0) st.down = true;
+      if (k.hot && !st.hot) { st.hot = true; st.held = 0; }
+      if (st.hot && k.held) st.held += DT;
+      // cooled off: long enough to read about it, and well below the warning (or, for a player who never gets there, move on)
+      if ((st.hot && !k.hot && k.heat <= 30 && (st.held >= 3 || !k.held)) || st.bout > 45) st.cooled = true;
+      if (st.cooled) st.late = (st.late ?? 0) + DT;
+      if (st.rear >= 3 || st.late > 45) w.guard = undefined;
     },
     lessonVal(s, st) { const cov = st.covEnd ?? s.cov, n = cov.shots - (st.cov?.shots ?? 0), b = cov.blocked - (st.cov?.blocked ?? 0); return { v: st.cov ? `${b} of ${n} shots stopped` : 'not reached', ok: !!st.cov && n > 0 && b >= n / 5 }; },
     coach(s, v, part, st) {
@@ -234,8 +269,9 @@ export const TUTS: Record<TutId, TutDef> = {
       // the steps to give one mech one order: stop time, select it, tap the target
       const order = (u: Unit, p: { x: number; y: number }, lead: string, text: string) => !v.paused ? { text: `${lead}${STOP}`, btn: 'mode' }
         : !only(u) ? { text: `${lead}Tap the ${u.name}, or its card below, to select it.`, at: u, btn: 'card' + s.player.indexOf(u) } : { text, at: p };
-      const one: Unit | undefined = st.one, two: Unit | undefined = st.two, raider: Unit | undefined = st.tank, mech: Unit | undefined = st.mech;
-      if (raider && !raider.alive) part = 10;
+      const one: Unit | undefined = st.one, two: Unit | undefined = st.two, raider: Unit | undefined = st.tank, mech: Unit | undefined = st.mech, boss: Unit | undefined = st.boss;
+      if (boss) part = st.cooled ? 12 : 11;
+      else if (raider && !raider.alive) part = 10;
       else if (raider) part = 9;
       else if (one && !one.alive) part = 8;
       else if (one) part = 7;
@@ -245,7 +281,7 @@ export const TUTS: Record<TutId, TutDef> = {
       else if (part < 3 && !gun.alive && st.calm > 1.6) part = 3;
       else if (part < 2 && (there(k, A) || !gun.alive)) part = 2;
       part = Math.max(1, part);
-      const C = (title: string, c: Partial<Coach> & { text: string }): Coach => ({ part, parts: 10, title, powers: part >= 9, ...c });
+      const C = (title: string, c: Partial<Coach> & { text: string }): Coach => ({ part, parts: 12, title, powers: part >= 9, ...c });
       if (part === 1) {
         const t = 'Your first mech';
         if (!bound(k, A)) return C(t, order(k, A, only(k) ? '' : 'This is your Kestrel, a fast scout. ', 'Time is stopped, so you can plan. Tap the gold marker to draw its route.'));
@@ -316,6 +352,28 @@ export const TUTS: Record<TutId, TutDef> = {
         }
         if (v.paused) return C(t, { text: `Overcharged: for 6 seconds it reloads twice as fast, at half the heat. ${RUN}`, btn: 'mode', ...now });
         return C(t, { ...(b.over > 0 ? { text: 'Watch the pink bar now. It fills twice as fast.', point: 'gun-1-0' } : { text: 'Powers take a while to recharge, so save them for the moment that counts.' }), ...now });
+      }
+      if (part === 11) {
+        const t = 'Heat', W = boss!;
+        if (!st.brawl) return C(t, { text: v.paused ? RUN : 'One more on the way, and it is a big one.', btn: v.paused ? 'mode' : undefined });
+        const now = { step: st.hot ? 'hot' : 'boss', pause: true, heat: !!st.hot, look: { x: (k.x + W.x) / 2, y: (k.y + W.y) / 2 } };
+        if (k.shutdown > 0) return C(t, { ...(v.paused ? { text: RUN, btn: 'mode' } : { text: 'Shut down. For 5 seconds it can\'t move or shoot. Next time, tap Wait before the bar is full.', point: 'heat-0' }), ...now });
+        if (st.hot && k.held) return C(t, { ...(v.paused ? { text: `Waiting: it stands still, holds its fire and cools twice as fast. ${RUN}`, btn: 'mode' } : { text: 'Cooling down. Its next order, or Resume, puts it back in the fight.', point: 'heat-0' }), ...now });
+        if (st.hot && !st.down) {
+          const o = order(k, k, 'The Kestrel is overheating! ', '');
+          return C(t, { ...(o.text ? o : { text: 'The Kestrel is overheating! When the heat bar is full, it shuts down for 5 seconds. Tap Wait to let it cool.', btn: 'pause' }), ...now });
+        }
+        if (!attacks(k, W) && !st.hot) return C(t, { ...order(k, W, 'A Warlord, a heavy mech, is going for the Bastion. ', 'A Warlord, a heavy mech, is going for the Bastion. Tap it to send the Kestrel in.'), ...now });
+        return C(t, { ...(v.paused ? { text: RUN, btn: 'mode' } : { text: 'See the orange bar on the Kestrel\'s card? That is heat. Every shot adds some, and lasers run hot.', point: 'heat-0' }), ...now });
+      }
+      if (part === 12) {
+        const t = 'Get behind it', W = boss!, q = behind(s, W);
+        // the marker stays put unless the Warlord has really moved or turned
+        if (!st.back || dist(st.back, q) > 1.6) st.back = q;
+        const P: { x: number; y: number } = st.back, now = { step: 'flank', pause: true, heat: true, rear: true, look: { x: (k.x + W.x) / 2, y: (k.y + W.y) / 2 } };
+        // once it is landing rear hits, leave it to it
+        if (!bound(k, P) && !(s.time - st.rearT < 5)) return C(t, { ...order(k, P, 'The Warlord is busy with the Bastion. ', `The Warlord is busy with the Bastion, so its back is open. Shots from inside the orange arc do ${REAR} times the damage. Tap the marker.`), ...now });
+        return C(t, { ...(v.paused ? { text: RUN, btn: 'mode' } : { text: st.rear ? `Rear hits, ${REAR} times the damage each. One mech holds its attention, the other gets behind it.` : 'Round the back, while it is looking the other way.' }), ...now });
       }
       const c = s.crates[0];
       return C('Payoff', { text: `Tank destroyed. ${Math.round(s.dealt)} damage dealt for ${Math.round(s.taken)} taken${s.taken > 0 ? `, a ratio of ${(s.dealt / s.taken).toFixed(1)}` : ''}. Send the Kestrel round the wall to collect the salvage.`, at: c, look: c });
