@@ -12,7 +12,8 @@ export type Kind = 'mech' | 'turret' | 'tank';
 export type WKind = 'ballistic' | 'energy' | 'missile';
 export type Order = 'idle' | 'move' | 'attack' | 'attackmove';
 // one planned order: walk somewhere, attack an enemy, or use the mech's ability at a point
-export type Step = { k: 'move'; x: number; y: number; atk?: boolean } | { k: 'attack'; t: Unit } | { k: 'ability'; x: number; y: number };
+// (ask, askN: as on Unit, for a step that decides where the mech ends up)
+export type Step = { k: 'move'; x: number; y: number; atk?: boolean; ask?: { x: number; y: number }; askN?: number } | { k: 'attack'; t: Unit } | { k: 'ability'; x: number; y: number; ask?: { x: number; y: number }; askN?: number };
 
 // one signature ability per chassis, on its own cooldown
 export type Ability = 'jump' | 'smoke' | 'overcharge';
@@ -74,6 +75,9 @@ export interface Unit {
   parts: Record<Loc, Part> | null; heat: number; sink: number; shutdown: number; cls: string;
   patrol: { x: number; y: number }[]; patrolI: number; retreatT: number; retreated: boolean;
   wps?: { x: number; y: number }[];
+  // where the player asked its route to end, and when (a running count of orders). dest differs from it while a squadmate has that spot: see Sim.spread
+  ask?: { x: number; y: number }; askN?: number;
+  jam?: { left: number; t: number; n: number }; // see Sim.unjam
   // patrol: the route points it walks round and round (set by tapping a waypoint of its own route), and where its route began
   loop?: { x: number; y: number }[] | null; rs?: { x: number; y: number };
   // plan mode: orders that run one after another once the current one is done
@@ -104,6 +108,8 @@ export interface Unit {
 export const LEG_SLACK = 0.5;
 // how far past its missiles' minimum range a mech steps back when its target is too close for them (tiles)
 export const STEP_BACK = 0.75;
+// two mechs can't stand closer than BODY; a spot this close to a squadmate's (CLASH) counts as the same one
+const BODY = 0.9, CLASH = 0.8;
 // how far from a frozen facing point (an enemy no longer in sight) a unit walks before its torso returns to its legs
 export const FACE_RELEASE = 10;
 // hits from behind a mech (more than REAR_ARC radians off where its torso points) do REAR times the damage
@@ -285,6 +291,7 @@ export class Sim {
     for (const p of pts) { const seg = findPath(this.map, cx, cy, p.x, p.y); if (seg.length) { path = path.concat(seg); const l = seg[seg.length - 1]; cx = l.x; cy = l.y; } }
     u.path = path; u.order = path.length ? 'move' : 'idle'; u.target = null; u.fire = null; u.pace = 0; u.auto = false; u.mv = '';
     u.dest = path.length ? path[path.length - 1] : null; u.wps = []; u.loop = null; u.rs = { x: u.x, y: u.y }; u.held = false; u.post = null;
+    this.asked(u);
   }
   // the points of its current route: waypoints, then the end
   routePts(u: Unit) { return u.dest && u.path.length && (u.order === 'move' || u.order === 'attackmove') ? [...(u.wps ?? []), u.dest] : []; }
@@ -319,6 +326,93 @@ export class Sim {
     const seg = findPath(this.map, u.dest.x, u.dest.y, x, y); if (!seg.length) return;
     u.loop = null; (u.wps ??= []).push(u.dest); u.path = u.path.concat(seg); u.dest = seg[seg.length - 1];
     if (attack) u.order = 'attackmove';
+    this.asked(u);
+  }
+  // ---- one mech to a spot ----
+  // Two mechs sent to the same spot would shove each other off it for good, so only one gets it. A mech standing there
+  // with nowhere to go keeps it, then whoever was sent there first; the others end on the nearest free tile. What each was
+  // asked for is remembered, so when the spot comes free while a mech is still on its way, it gets it after all.
+  private askCount = 0;
+  private asked(u: Unit) {
+    u.ask = u.dest ? { x: u.dest.x, y: u.dest.y } : undefined; u.askN = this.nextAsk(); u.jam = undefined;
+    this.spread();
+  }
+  private nextAsk() { return this.askCount = Math.max(this.askCount, ...this.units.map(u => Math.max(u.askN ?? 0, ...(u.queue ?? []).map(q => q.k === 'attack' ? 0 : q.askN ?? 0)))) + 1; }
+  // the queued step that decides where a mech ends up (its last walk or jump), if there is one
+  private lastStop(u: Unit) {
+    const q = u.queue ?? [];
+    for (let i = q.length - 1; i >= 0; i--) { const s = q[i]; if (s.k === 'move' || (s.k === 'ability' && u.ability === 'jump')) return s; }
+    return null;
+  }
+  // walking a route that ends somewhere (a patrol doesn't)
+  private routed(u: Unit) { return !!u.dest && u.path.length > 0 && !u.loop?.length && (u.order === 'move' || u.order === 'attackmove'); }
+  // standing still for now, whatever it has planned for later
+  private parked(u: Unit) { return !u.jump && (!u.path.length || !!u.held || u.shutdown > 0 || (u.order === 'attackmove' && !u.moving && !!u.aim)); }
+  // give every player mech its own spot to end on
+  spread() {
+    const us = this.player.filter(u => u.alive), taken: { x: number; y: number }[] = [], movers: { u: Unit; n: number }[] = [];
+    for (const u of us) {
+      const st = this.lastStop(u);
+      if (st) movers.push({ u, n: st.askN ?? 0 });
+      else if (this.routed(u)) movers.push({ u, n: u.askN ?? 0 });
+      else if (u.jump) taken.push({ x: u.jump.tx, y: u.jump.ty });
+      else if (!u.loop?.length) taken.push(u.path.length ? u.path[u.path.length - 1] : u.post ?? u);
+    }
+    movers.sort((a, b) => a.n - b.n);
+    for (const { u } of movers) {
+      const st = this.lastStop(u);
+      // a squadmate still standing on the end of the route when the mech is nearly there is in the way, wherever it is off to later
+      if (this.routed(u)) {
+        const ask = u.ask ?? u.dest!, near = this.dist(u, ask) < 3 ? us.filter(o => o !== u && this.parked(o)) : [];
+        const to = this.ownSpot(u, ask, st ? near : [...taken, ...near], u.dest!);
+        if (this.dist(to, u.dest!) > 0.05) this.endAt(u, to);
+      }
+      if (st) { const to = this.ownSpot(u, st.ask ?? st, taken, st); if (this.dist(to, st) > 0.05) { st.ask ??= { x: st.x, y: st.y }; st.x = to.x; st.y = to.y; } }
+      taken.push(st ? { x: st.x, y: st.y } : { x: u.dest!.x, y: u.dest!.y });
+    }
+  }
+  // ask itself, or the nearest tile to it that is clear of every spot in taken: on the same side of any wall, in cover if the
+  // spot asked for was, and on the mech's own side of it. now = the spot it has at present, kept unless another is clearly
+  // better, so it doesn't change its mind on the way.
+  private ownSpot(u: Unit, ask: { x: number; y: number }, taken: { x: number; y: number }[], now: { x: number; y: number } = ask) {
+    if (!taken.some(o => this.dist(o, ask) < CLASH)) return ask;
+    const m = this.map, ax = Math.floor(ask.x), ay = Math.floor(ask.y), size = this.size(u), cover = this.hasCover(ask, size);
+    let best = ask, bs = 1e9;
+    for (let y = ay - 4; y <= ay + 4; y++) for (let x = ax - 4; x <= ax + 4; x++) {
+      const c = { x: x + 0.5, y: y + 0.5 };
+      if (isBlocked(m, x, y) || isHot(m, x, y) || taken.some(o => this.dist(o, c) < BODY)) continue;
+      const s = this.dist(c, ask) + (clearLine(m, ask.x, ask.y, c.x, c.y) ? 0 : 5) + (cover && !this.hasCover(c, size) ? 0.2 : 0) + 0.01 * this.dist(c, u) - (this.dist(c, now) < 0.05 ? 0.3 : 0);
+      if (s < bs) { bs = s; best = c; }
+    }
+    return best;
+  }
+  // squadmates standing shoulder to shoulder can shut a mech out. When it has been up against one for 2 seconds without
+  // getting any closer, it walks round them; if that doesn't work either and it is nearly there, it stops where it is.
+  private unjam(u: Unit) {
+    const mates = this.player.filter(o => o !== u && o.alive && this.parked(o));
+    if (!this.routed(u) || this.parked(u) || !mates.some(o => this.dist(o, u) < BODY + 0.1)) { if (u.jam) u.jam.t = this.time; return; }
+    let left = 0, at: { x: number; y: number } = u; for (const p of u.path) { left += this.dist(at, p); at = p; }
+    const j = u.jam ??= { left, t: this.time, n: 0 };
+    if (left < j.left - 0.15) { j.left = left; j.t = this.time; return; }
+    if (this.time - j.t < 2) return;
+    j.t = this.time; j.n++;
+    const m = this.map, i = mates.map(o => Math.floor(o.y) * m.w + Math.floor(o.x)).filter(k => !m.blocked[k] && k !== Math.floor(u.y) * m.w + Math.floor(u.x));
+    if (j.n === 1) {
+      const stops = [...(u.wps ?? []), u.dest!], path: { x: number; y: number }[] = [], ends: { x: number; y: number }[] = []; let ok = true, from: { x: number; y: number } = u;
+      for (const k of i) m.blocked[k] = 1;
+      for (const p of stops) { const seg = findPath(m, from.x, from.y, p.x, p.y), e = seg[seg.length - 1]; if (!e || this.dist(e, p) > 0.05) { ok = false; break; } path.push(...seg); ends.push(e); from = e; }
+      for (const k of i) m.blocked[k] = 0;
+      if (ok) { u.path = path; u.dest = ends.pop()!; u.wps = ends; j.left = 1e9; return; }
+    }
+    if (this.dist(u, u.dest!) < 3) { const p = this.ownSpot(u, { x: u.x, y: u.y }, mates); u.wps = []; u.ask = { x: p.x, y: p.y }; this.endAt(u, p); j.left = 1e9; }
+  }
+  // move the end of a mech's route, keeping its waypoints
+  private endAt(u: Unit, to: { x: number; y: number }) {
+    const w = u.wps?.[u.wps.length - 1], i = w ? u.path.findIndex(p => this.dist(p, w) < 0.01) : -1, from = i >= 0 ? u.path[i] : u;
+    let seg = findPath(this.map, from.x, from.y, to.x, to.y);
+    // already on that tile
+    if (!seg.length) { if (Math.floor(from.x) !== Math.floor(to.x) || Math.floor(from.y) !== Math.floor(to.y)) return; seg = [{ x: to.x, y: to.y }]; }
+    u.path = [...u.path.slice(0, i + 1), ...seg]; u.dest = u.path[u.path.length - 1];
   }
   // ---- plan mode: a queue of orders per mech ----
   // still carrying out its current order (walking a route, mid-jump, or attacking something alive)
@@ -328,11 +422,16 @@ export class Sim {
     const q = (u.queue ??= []);
     if (s.k === 'move' && !q.length && !u.jump && u.path.length && (u.order === 'move' || u.order === 'attackmove')) { this.appendMove(u, s.x, s.y, s.atk); return; }
     if (!q.length && !this.busy(u) && this.runStep(u, s)) return;
-    q.push(s);
+    if (s.k !== 'attack') s.askN = this.nextAsk();
+    q.push(s); this.spread();
   }
   // start a step; false if it has to wait (its ability is still recharging)
   runStep(u: Unit, s: Step) {
-    if (s.k === 'move') { if (s.atk) this.orderAttackMove(u, s.x, s.y); else this.orderMove(u, s.x, s.y); return true; }
+    if (s.k === 'move') {
+      const p = s.ask ?? s; if (s.atk) this.orderAttackMove(u, p.x, p.y); else this.orderMove(u, p.x, p.y);
+      if (s.askN) { u.askN = s.askN; this.spread(); } // it keeps its place in line from when it was planned
+      return true;
+    }
     if (s.k === 'attack') { if (s.t.alive) this.orderAttack(u, s.t); return true; }
     if (!this.canUse(u)) return false;
     this.useAbility(u, s.x, s.y); return true;
@@ -387,7 +486,12 @@ export class Sim {
     const d = Math.hypot(x - u.x, y - u.y);
     if (d > A.range) { x = u.x + (x - u.x) / d * A.range; y = u.y + (y - u.y) / d * A.range; }
     if (u.ability === 'jump') {
-      const f = nearestFree(this.map, x, y);
+      let f = nearestFree(this.map, x, y);
+      // not onto a squadmate, or where one is headed
+      if (f) {
+        const c = { x: f.x + 0.5, y: f.y + 0.5 }, p = this.ownSpot(u, c, this.player.filter(o => o.id !== u.id && o.alive && !o.loop?.length).map(o => this.lastStop(o) ?? (o.jump ? { x: o.jump.tx, y: o.jump.ty } : o.path.length ? o.path[o.path.length - 1] : o.post ?? o)));
+        if (Math.hypot(p.x - u.x, p.y - u.y) <= A.range + 0.8) f = { x: Math.floor(p.x), y: Math.floor(p.y) };
+      }
       return f && Math.hypot(f.x + 0.5 - u.x, f.y + 0.5 - u.y) <= A.range + 0.8 ? { x: f.x + 0.5, y: f.y + 0.5, ok: true } : { x, y, ok: false };
     }
     return { x, y, ok: x >= 0 && y >= 0 && x < this.map.w && y < this.map.h };
@@ -452,6 +556,7 @@ export class Sim {
     for (const u of this.units) { u.px = u.x; u.py = u.y; u.pface = u.face; u.ptorso = u.torso; }
     for (const p of this.projs) { p.px = p.x; p.py = p.y; p.pz = p.z; }
     for (const u of this.units) if (u.rise && (u.rise -= DT) <= 0) { u.rise = undefined; this.events.push({ e: 'risen', u }); this.updateVision(); }
+    if (this.tick % 4 === 0) { for (const u of this.player) if (u.alive) this.unjam(u); this.spread(); }
     for (const u of this.units) if (u.alive && !u.rise) this.think(u);
     this.separate();
     for (const p of this.projs) this.moveProj(p);
@@ -1133,7 +1238,9 @@ export class Sim {
   walk(u: Unit) {
     const wp = u.path[0];
     const dx = wp.x - u.x, dy = wp.y - u.y, d = Math.hypot(dx, dy);
-    if (d < 0.08) { const r = u.path.shift(); if (r && u.wps?.length && u.wps[0] === r) u.wps.shift(); if (!u.path.length) { u.wps = []; if (!u.loop?.length && (u.order === 'move' || u.order === 'attackmove')) this.settle(u); } return; }
+    // the end of the route is close enough once a squadmate standing beside it is what keeps the mech off it
+    const there = d < 0.25 && u.path.length === 1 && this.units.some(o => o !== u && o.alive && o.team === u.team && this.parked(o) && this.dist(o, u) < BODY + 0.02);
+    if (d < 0.08 || there) { const r = u.path.shift(); if (r && u.wps?.length && u.wps[0] === r) u.wps.shift(); if (!u.path.length) { u.wps = []; if (!u.loop?.length && (u.order === 'move' || u.order === 'attackmove')) this.settle(u); } return; }
     const want = Math.atan2(dy, dx), mx = u.turn * DT;
     const legs = u.parts ? (u.parts.ll.hp > 0 ? 0.5 : 0) + (u.parts.rl.hp > 0 ? 0.5 : 0) : 1;
     const spd = (u.pace ? Math.min(u.speed, u.pace) : u.speed) * (0.35 + 0.65 * legs);
@@ -1468,7 +1575,7 @@ export class Sim {
       path.push(...seg); const e = seg[seg.length - 1]; ends.push(e); cx = e.x; cy = e.y;
     }
     u.path = path;
-    if (route) { u.dest = ends.pop() ?? null; u.wps = ends; }
+    if (route) { u.dest = ends.pop() ?? null; u.wps = ends; if (u.dest) u.ask = { x: u.dest.x, y: u.dest.y }; }
   }
   // ---- suspend / resume: everything needed to carry on a mission, as plain JSON ----
   save() {
@@ -1499,6 +1606,8 @@ export class Sim {
       const f = u.fire as unknown as { x: number; y: number; b: number } | null;
       u.fire = f ? { x: f.x, y: f.y, b: f.b >= 0 ? this.map.buildings[f.b] : null } : null;
     }
+    // missions saved before minimum ranges existed: take them from the catalog
+    for (const u of this.units) for (const w of u.weapons) w.min ??= Object.values(ITEMS).find(i => i.short === w.short)?.min ?? 0;
     // missions saved before behavior profiles existed: give the squad their profiles now
     for (const u of this.units) if (u.team === 'player' && u.kind === 'mech') {
       u.beh = normBeh({ ...(u.beh ?? this.roster?.[u.roster]?.beh ?? defaultBehavior(u.name)) });

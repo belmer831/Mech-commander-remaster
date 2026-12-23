@@ -42,6 +42,7 @@ const { chromium } = require('playwright');
       { const { s, u } = setup(L, []); s.orderFire(u, 22.5, 20.5); const r = run(s, u, 20); row('LRM shelling the ground 2 away: steps back first', r, r.n.LRM >= 2 && r.near >= 4 && r.far < 5); }
       { const { s, u } = setup(S, []); s.orderFire(u, 22.5, 20.5); const r = run(s, u, 10); row('Stock Bastion shelling the ground 2 away: guns do it, stays put', r, r.n.AC > 10 && !r.n.SRM6 && r.far < 0.1); }
       { const { s, u, es } = setup(L, [2]); const w = u.weapons[0], at = d => { es[0].x = u.x + d; return s.weaponStatus(u, w, es[0]); }; const st = [at(3.9), at(4.1), at(13.1)].join(); out.push(['Weapon readout: too close, in range, too far', st === 'near,ok,far', st]); }
+      { const { s } = setup(S, []), d = JSON.parse(s.save()); for (const u of d.units) for (const w of u.weapons) delete w.min; const ok = s.load(JSON.stringify(d)), m = s.player[0].weapons.map(w => w.min).join(); out.push(['Mission saved before this existed: minimums filled in', ok === false ? false : m === '0,0,2.5', `loaded ${ok}, minimums ${m}`]); }
       // walled in on every side: with nowhere to step back to it stays, rather than walking onto the target
       { const { s, u, es } = setup(L, [2]); const m = s.map; for (let y = 18; y <= 22; y++) for (let x = 18; x <= 24; x++) if (y === 18 || y === 22 || x === 18 || x === 24) m.blocked[y * m.w + x] = 1; s.orderAttack(u, es[0]); const r = run(s, u, 8); row('Boxed in at 2: stays put', r, r.far < 0.1 && !r.n.LRM); }
       return out;
