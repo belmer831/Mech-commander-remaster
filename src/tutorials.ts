@@ -234,7 +234,7 @@ export const TUTS: Record<TutId, TutDef> = {
       // (No enemy in this level is ever held alive for its lesson: a hit that does nothing looks like a bug. They have the armor
       // to last through it at a normal pace, and the level moves on if they fall sooner.)
       k.guard = 0.4; st.hits = 0;
-      k.sink = 20; // heat is a later lesson: no overheat warning in the middle of this one
+      k.sink = 32; // heat is a later lesson: no overheat warning in the middle of this one, torso damage or not
       gun.name = 'Gun turret'; gun.hp = gun.maxHp = 110;
       s.onHurt = (u, _n, _x, _y, from) => { if (u === k && from === 'enemy' && u.alive) st.hits++; };
       // dug in behind the wall. It takes the Bastion, or a Kestrel that trades shots with it through one of the low spots
@@ -468,11 +468,11 @@ export const TUTS: Record<TutId, TutDef> = {
         const t = 'Heat', W = boss!;
         if (!st.brawl) return C(t, { text: v.paused ? RUN : 'One more on the way, and it is a big one.', btn: v.paused ? 'mode' : undefined });
         const now = { step: st.hot ? 'hot' : 'boss', pause: true, heat: !!st.hot, look: { x: (k.x + W.x) / 2, y: (k.y + W.y) / 2 } };
-        if (k.shutdown > 0) return C(t, { ...(v.paused ? { text: RUN, btn: 'mode' } : { text: 'Shut down. For 5 seconds it can\'t move or shoot. Next time, tap Wait before the bar is full.', point: 'heat-0' }), ...now });
+        if (k.shutdown > 0) return C(t, { ...(v.paused ? { text: RUN, btn: 'mode' } : { text: `Shut down. For ${Math.round(k.down ?? 5)} seconds it can\'t move or shoot. Next time, tap Wait before the bar is full.`, point: 'heat-0' }), ...now });
         if (st.hot && k.held) return C(t, { ...(v.paused ? { text: `Waiting: it stands still, holds its fire and cools twice as fast. ${RUN}`, btn: 'mode' } : { text: 'Cooling down. Its next order, or Resume, puts it back in the fight.', point: 'heat-0' }), ...now });
         if (st.hot && !st.down) {
           const o = order(k, k, 'The Kestrel is overheating! ', '');
-          return C(t, { ...(o.text ? o : { text: 'The Kestrel is overheating! When the heat bar is full, it shuts down for 5 seconds. Tap Wait to let it cool.', btn: 'pause' }), ...now });
+          return C(t, { ...(o.text ? o : { text: `The Kestrel is overheating! When the heat bar is full, it shuts down for ${Math.round(s.downTime(k))} seconds. Tap Wait to let it cool.`, btn: 'pause' }), ...now });
         }
         if (!attacks(k, W) && !st.hot) return C(t, { ...order(k, W, 'A Warlord, a heavy mech, is going for the Bastion. ', 'A Warlord, a heavy mech, is going for the Bastion. Tap it to send the Kestrel in.'), ...now });
         return C(t, { ...(v.paused ? { text: RUN, btn: 'mode' } : { text: 'See the orange bar on the Kestrel\'s card? That is heat. Every shot adds some, and lasers run hot.', point: 'heat-0' }), ...now });

@@ -10,7 +10,7 @@ const shape: Record<Loc, string> = {
   t: 'M9 1h12v15H9z', la: 'M2 5h5v16H2z', ra: 'M23 5h5v16h-5z',
   ll: 'M9 19h5v14H9z', rl: 'M16 19h5v14h-5z',
 };
-const limits = { blocked: 'Blocked', far: 'Out of range', near: 'Too close', heat: 'Shut down', arc: 'Out of arc', aim: 'Aiming', jump: 'Jumping', wait: 'Waiting' };
+const limits = { blocked: 'Blocked', far: 'Out of range', near: 'Too close', heat: 'Shut down', arc: 'Out of arc', aim: 'Aiming', jump: 'Jumping', wait: 'Waiting', rest: 'Switched off' };
 const symbols = {
   blocked: '<circle cx="12" cy="12" r="9.25" stroke-width="3"/><path d="M5.5 5.5l13 13" stroke-width="3"/>',
   fire: '<circle cx="12" cy="12" r="7.5"/><path d="M12 1v6m0 10v6M1 12h6m10 0h6"/><circle cx="12" cy="12" r="1" fill="currentColor"/>',
@@ -38,6 +38,7 @@ export class Portrait {
   private panel = '';
   private inspect = '';
   private inspectUntil = 0;
+  private pressing = false;
   private shapeKey = '';
   private lastPaint = -Infinity;
   private observer: ResizeObserver;
@@ -73,7 +74,15 @@ export class Portrait {
       if (el) this.action(el.dataset.cmd!);
       else if (e.target === this.find('.shade')) this.open('');
     });
-    root.addEventListener('pointerdown', e => this.pointer(e));
+    root.addEventListener('pointerdown', e => {
+      // a sheet's live numbers must not replace the row under a finger before its click arrives
+      if ((e.target as Element).closest('.shade')) {
+        this.pressing = true;
+        const done = () => { removeEventListener('pointerup',done); removeEventListener('pointercancel',done); setTimeout(()=>{ this.pressing = false; },60); };
+        addEventListener('pointerup',done); addEventListener('pointercancel',done);
+      }
+      this.pointer(e);
+    });
     // Prevent the compatibility click from hitting the canvas or a newly opened sheet.
     root.addEventListener('touchstart', e => {
       e.stopPropagation();
@@ -107,13 +116,21 @@ export class Portrait {
     if ((ui.mode === 'fire') !== (id === 'fire')) ui.clearAim();
     if (id.startsWith('gun-')) {
       ui.clearAim();
-      this.inspect = this.inspect === id ? '' : id;
-      this.inspectUntil = performance.now() + 2400;
+      // tap: switch it off or on, and say so. The guided level has its own order of lessons, so there a tap only
+      // shows the weapon's state until heat has come up.
+      const [i, j] = id.slice(4).split('-').map(Number), wp = w.sim.player[i]?.weapons[j];
+      if (wp && !wp.off && !this.locked()) { w.sim.setRest(wp, !wp.rest); this.inspect = ''; }
+      this.show(id);
       return;
     }
     this.inspect = '';
     if (id === 'menu' || id === 'goals') return this.open(this.panel === id ? '' : id);
     if (id === 'sys') return this.open('systems');
+    if (id.startsWith('sysgun-')) {
+      const wp = ui.sysUnit()?.weapons[+id.slice(7)];
+      if (wp && !wp.off && !this.locked()) w.sim.setRest(wp, !wp.rest);
+      return;
+    }
     const btn = ui.btns.find(b => b.id === id && b.show());
     this.open('');
     if (id === 'close' || id === 'cancelFire') return;
@@ -130,16 +147,23 @@ export class Portrait {
     btn?.on();
   }
 
+  private locked() { return !!this.w.tut?.coach && !this.w.coach?.heat; }
+  // a weapon's state, spelled out across its card for a moment (hold a weapon to see it without switching it)
+  private show(id: string) {
+    this.inspect = this.inspect === id ? '' : id;
+    this.inspectUntil = performance.now() + 2400;
+  }
   private cancel?: () => void;
   private pointer(e: PointerEvent) {
     const el = (e.target as Element).closest<HTMLElement>('[data-cmd],.track');
     if (!el || this.cancel || !e.isPrimary || e.button !== 0) return;
     const ui = this.ui, w = this.w, id = el.dataset.cmd ?? '';
     const card = id.startsWith('card'), track = el.classList.contains('track');
+    const gun = id.startsWith('gun-');
     const ping = id === 'ping', unit = id.startsWith('ab') ? w.sim.player[+id.slice(2)] : null;
     if (el.matches(':disabled')) return;
     const touch = e.pointerType === 'touch' && !el.closest('.shade');
-    if (!track && !card && !ping && !unit && !touch) return;
+    if (!track && !card && !ping && !unit && !gun && !touch) return;
     const rect = el.getBoundingClientRect(), picked = new Set<number>();
     let moved = false, used = false;
     const pick = (s: string) => {
@@ -150,9 +174,10 @@ export class Portrait {
       if (picked.size > 1 && live.length) { w.selected = live; used = true; }
     };
     if (card) { ui.clearAim(); pick(id); }
-    const timer = card ? window.setTimeout(() => {
+    const timer = card || gun ? window.setTimeout(() => {
       if (moved) return;
       used = true;
+      if (gun) { this.inspect = ''; this.show(id); return; }
       ui.toggleCard(+id.slice(4));
     },380) : 0;
     const move = (p: PointerEvent) => {
@@ -220,11 +245,14 @@ export class Portrait {
 
   private weaponState(u: Unit, wp: Weapon, target: ReturnType<Portrait['currentTarget']>) {
     if (wp.off) return { blocked:false, label:'Offline' };
+    if (wp.rest) return { blocked:false, label:limits.rest };
     const status = target ? this.w.sim.shotStatus(u,wp,target) : 'ok';
     if (status !== 'ok' && status !== 'off') return { blocked:true, label:limits[status] };
     const seconds = wp.t / (u.over > 0 && !u.jump && u.shutdown <= 0 ? 2 : 1);
     return { blocked:false, label:wp.t>0 ? 'Reload ' + seconds.toFixed(1) + 's' : 'Ready' };
   }
+
+  private cool(u: Unit) { return Math.round(100 * this.w.sim.cooling(u) / (u.sink || 1)); }
 
   private sheet() {
     const ui = this.ui, w = this.w, sim = w.sim, goals = sim.objectives;
@@ -244,10 +272,12 @@ export class Portrait {
       const target = this.currentTarget(u);
       const name = target && ('b' in target ? (target.b ? 'Building' : 'Ground') : target.name);
       title = `${u.name} · ${u.cls}`;
-      body = `<p>Armor ${Math.round(u.hp)}/${u.maxHp} · Heat ${Math.round(u.heat)}% ${u.shutdown>0?'· Shutdown':''}</p>`
-        + u.weapons.map(wp=>{
+      body = `<p>Armor ${Math.round(u.hp)}/${u.maxHp} · Heat ${Math.round(u.heat)}%${u.shutdown>0?' · Shutdown':''}${this.cool(u)<100?` · Cooling at ${this.cool(u)}%, torso damaged`:''}</p>`
+        + u.weapons.map((wp,j)=>{
           const state = this.weaponState(u,wp,target).label;
-          return `<div><span>${wp.name}<small>Range ${rangeText(wp)} · ${wp.shots>1?wp.shots+'×':''}${wp.dmg} damage</small></span>${state}</div>`;
+          const row = `<span>${wp.name}<small>Range ${rangeText(wp)} · ${wp.shots>1?wp.shots+'×':''}${wp.dmg} damage · ${wp.heat} heat</small></span>`;
+          return wp.off || this.locked() ? `<div>${row}${state}</div>`
+            : button('sysgun-'+j,`${wp.name}, ${wp.rest?'switched off':'on'}`,`${row}${wp.rest?'':state}<b class="switch${wp.rest?'':' on'}">${wp.rest?'OFF':'ON'}</b>`);
         }).join('') + (target ? `<p>Target · ${name}</p>` : '')
         + (u.ability ? `<p>${ABILITY[u.ability].name} · ${sim.canUse(u)?'Ready':u.abT>0?Math.ceil(u.abT)+'s':'Unavailable'}</p>` : '');
     }
@@ -295,8 +325,9 @@ export class Portrait {
     const frac = u.alive ? u.hp / u.maxHp : 0;
     const off = u.weapons.some(wp=>wp.off);
     const warning = !u.alive ? 'Destroyed' : u.shutdown>0 ? `Down ${Math.ceil(u.shutdown)}s` : u.hot ? 'Overheat' : u.held ? 'Waiting' : off && w.paused ? 'Wpn down' : '';
+    const rested = w.paused ? u.weapons.filter(wp=>wp.rest && !wp.off) : [];
     const sub = card.querySelector('small')!;
-    setText(sub, warning || (w.sim.sticking(u) && w.sim.atPost(u) ? 'In cover' : u.cls));
+    setText(sub, warning || (rested.length===1 ? `${rested[0].short} off` : rested.length ? `${rested.length} guns off` : '') || (w.sim.sticking(u) && w.sim.atPost(u) ? 'In cover' : u.cls));
     sub.classList.toggle('alert', !!warning && u.alive);
     setText(card.querySelector('b')!, pct(frac));
     card.style.setProperty('--hp',health(frac));
@@ -305,7 +336,7 @@ export class Portrait {
     card.querySelector('.heat')!.classList.toggle('hot',u.alive && (!!u.hot || u.shutdown > 0));
     row.classList.toggle('hot',u.alive && !!u.hot);
     row.classList.toggle('shut',u.alive && u.shutdown > 0);
-    row.style.setProperty('--cool',pct(1 - u.shutdown / OVERHEAT.secs));
+    row.style.setProperty('--cool',pct(1 - u.shutdown / (u.down ?? OVERHEAT.secs)));
     card.querySelectorAll<SVGPathElement>('[data-loc]').forEach(p=>{
       const part = u.parts?.[p.dataset.loc as Loc];
       const fill = health(!u.alive ? 0 : part ? part.hp / part.max : frac);
@@ -319,12 +350,13 @@ export class Portrait {
         const wp = u.weapons[j], state = this.weaponState(u,wp,target);
         const expanded = this.inspect === el.dataset.cmd;
         el.classList.toggle('off',wp.off);
+        el.classList.toggle('rest',!!wp.rest && !wp.off);
         el.classList.toggle('blocked',state.blocked);
         el.classList.toggle('inspect',expanded);
         el.setAttribute('aria-label',u.name+' '+wp.name+' · '+state.label);
-        el.setAttribute('aria-pressed',String(expanded));
+        el.setAttribute('aria-pressed',String(!wp.off && !wp.rest));
         setText(el.querySelector('em')!,expanded ? state.label : '');
-        el.querySelector('i')!.style.width = wp.off || state.blocked ? '0%' : pct(1 - wp.t / wp.cd);
+        el.querySelector('i')!.style.width = wp.off || wp.rest || state.blocked ? '0%' : pct(1 - wp.t / wp.cd);
       });
       return;
     }
@@ -375,7 +407,7 @@ export class Portrait {
     const rank = (u: Unit) => u.shutdown > 0 ? 1 : 0;
     setHTML(this.find('.alerts'), sim.player.filter(u=>u.alive && !u.held && (u.hot || u.shutdown>0)).sort((a,b)=>rank(a)-rank(b)).map(u=>
       u.shutdown>0 ? `<div class="down"><strong>${u.name} shut down</strong><span>Back in ${Math.ceil(u.shutdown)}s</span></div>`
-        : `<div><strong>${u.name} overheating</strong><span>${w.tut?.coach && !w.coach?.heat ? 'Shuts down at 100%' : 'Select it, tap Wait to cool'}</span></div>`).join(''));
+        : `<div><strong>${u.name} overheating</strong><span>${w.tut?.coach && !w.coach?.heat ? 'Shuts down at 100%' : (w.tut?.coach || w.paused ? this.cool(u)<85 ? `Cooling ${this.cool(u)}%: tap Wait` : 'Tap Wait to cool' : this.cool(u)<85 ? `Cooling ${this.cool(u)}%: guns off or Wait` : 'Tap guns off, or Wait')}</span></div>`).join(''));
     const fire = this.control('fire'), armed = ui.mode === 'fire';
     fire.setAttribute('aria-pressed', String(armed));
     fire.toggleAttribute('disabled', !w.selected.some(u=>u.alive));
@@ -406,6 +438,6 @@ export class Portrait {
     for (const el of this.root.querySelectorAll<HTMLElement>('.coach-point')) if ((el.dataset.cmd ?? el.dataset.point) !== c?.point) el.classList.remove('coach-point');
     if (c?.point) this.root.querySelector(`[data-cmd="${c.point}"],[data-point="${c.point}"]`)?.classList.add('coach-point');
     setText(this.find('.notice'),ui.dragCast || armed || c ? '' : prompt || (ui.toastT>0 ? ui.texts.toast.text : ui.hintT>0 ? ui.texts.hint.text : ''));
-    if (this.panel) this.sheet();
+    if (this.panel && !this.pressing) this.sheet();
   }
 }

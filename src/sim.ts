@@ -22,11 +22,15 @@ export const ABILITY = {
   smoke: { name: 'Smoke', cd: 24, range: 8, target: true, desc: 'A smoke cloud for 12s. Nothing can see or shoot into or through it.' },
   overcharge: { name: 'Overcharge', cd: 26, range: 0, target: false, desc: 'Weapons cycle twice as fast at half heat for 6s.' },
 } as const;
-// Overheating (Brent, 2026-12-22): guns fire freely until heat reaches 100; then the mech shuts down for `secs` (it can't move,
+// Overheating (Brent, 2026-12-22): guns fire freely until heat reaches 100; then the mech shuts down for `secs`, longer with a damaged torso (it can't move,
 // turn, shoot or use its ability) while its heat drains to `to`. The squad is warned from `warn` up, until heat drops below `calm`.
 // Mechs never manage heat themselves; Wait (setHeld) is how the player quiets the guns, and a waiting mech cools `vent` times as
 // fast, so waiting in time always beats taking the shutdown.
 export const OVERHEAT = { warn: 70, calm: 50, secs: 5, to: 50, vent: 2 } as const;
+// The heat sinks sit in the torso (Brent, 2026-12-23): cooling falls in step with torso armor, from all of `sink` down to this
+// share of it. Same for enemy mechs. The answer is to switch single weapons off (Weapon.rest) or to Wait.
+export const TORSO_COOL = 0.4;
+export const coolShare = (torso: number) => TORSO_COOL + (1 - TORSO_COOL) * Math.max(0, Math.min(1, torso));
 // satellite ping: a squad-wide scan aimed anywhere on the map. For a few seconds every enemy inside the circle shows
 // as a plain pip (no type, no facing); after that each pip stays as a "last known" marker that fades out.
 export const PING = { name: 'Sat ping', charges: 2, cd: 30, r: 6, live: 4, fade: 20, desc: 'Scan a wide area anywhere on the map. Enemies inside show as plain pips for 4s, then fade to last-known markers.' } as const;
@@ -60,7 +64,7 @@ export interface CoverInfo { x: number; y: number; h: number; parts: Loc[]; lvl:
 export const MISSILE_COVER = 0.25;
 // min: closest it can hit (0 = point blank)
 // arc: radians either side of where the legs point that the weapon can be brought to bear (Math.PI = all round)
-export interface Weapon { short?: string; name: string; kind: WKind; range: number; min: number; arc: number; cd: number; t: number; rate?: number; dmg: number; shots: number; heat: number; loc: Loc; off: boolean } // rate: how fast this reload fills (see RELOAD)
+export interface Weapon { short?: string; name: string; kind: WKind; range: number; min: number; arc: number; cd: number; t: number; rate?: number; dmg: number; shots: number; heat: number; loc: Loc; off: boolean; rest?: boolean } // rate: how fast this reload fills (see RELOAD)
 export interface Part { hp: number; max: number }
 export interface Unit {
   id: number; kind: Kind; team: Team; name: string;
@@ -90,6 +94,7 @@ export interface Unit {
   noWreck?: boolean; hunts?: boolean; // leaves no salvage
   held?: boolean; // held: told to wait by the player: keeps its orders but neither walks nor shoots until resumed
   hot?: boolean; // heat warning on (see OVERHEAT)
+  down?: number; // how long the current shutdown lasts in all
   // watch: the bearing it keeps its guns on while walking // kt: when it last planned a back-off
   // facing point: where the torso keeps turning. Set when the unit engages an enemy (fires at it or is ordered to attack it), follows
   // that enemy while it is in sight, freezes where it was last seen, and is let go once the unit is FACE_RELEASE tiles from it.
@@ -140,6 +145,7 @@ export type Ev =
   | { e: 'limb'; u: Unit; loc: Loc }
   | { e: 'overheat'; u: Unit } // heat warning
   | { e: 'shutdown'; u: Unit }
+  | { e: 'cooling'; u: Unit } // torso armor has just dropped below half
   | { e: 'restart'; u: Unit } // running again after a shutdown
   | { e: 'ability'; u: Unit; a: Ability; x: number; y: number }
   | { e: 'land'; u: Unit }
@@ -461,8 +467,9 @@ export class Sim {
   setPace(us: Unit[]) { const p = us.length > 1 ? Math.min(...us.map(u => u.speed)) : 0; for (const u of us) u.pace = p; }
   // Range and visibility drive AI movement. A mech turning, cooling or reloading
   // can still have a good position, so those checks belong in shotStatus only.
-  weaponStatus(u: Unit, w: Weapon, t: Unit | NonNullable<Unit['fire']>): 'off' | 'far' | 'near' | 'blocked' | 'ok' {
+  weaponStatus(u: Unit, w: Weapon, t: Unit | NonNullable<Unit['fire']>): 'off' | 'rest' | 'far' | 'near' | 'blocked' | 'ok' {
     if (w.off) return 'off';
+    if (w.rest && !this.guns(u).includes(w)) return 'rest';
     const d = this.dist(u, t);
     if (d > w.range) return 'far';
     if (d < w.min) return 'near';
@@ -474,6 +481,7 @@ export class Sim {
   }
   // Shared by the firing loop and the HUD. Reload is shown separately by the fill.
   shotStatus(u: Unit, w: Weapon, t: Unit | NonNullable<Unit['fire']>) {
+    if (w.rest && !w.off) return 'rest';
     const status = this.weaponStatus(u, w, t);
     if (status !== 'ok') return status;
     if (u.jump) return 'jump';
@@ -484,6 +492,17 @@ export class Sim {
     if (Math.abs(angDiff(u.torso, brg)) > 0.18) return 'aim';
     return 'ok';
   }
+  // the weapons a mech positions itself for: the working ones that are switched on. With all of them switched off it moves as if
+  // they were on (so it doesn't walk up to an enemy it has nothing to fire at); they still don't shoot.
+  guns(u: Unit) { const ws = u.weapons.filter(w => !w.off), on = ws.filter(w => !w.rest); return on.length ? on : ws; }
+  // the player switches one weapon off or on; it stays that way through every order until switched back
+  setRest(w: Weapon, on: boolean) { w.rest = on; }
+  // has it a working weapon, but every one of them switched off?
+  silent(u: Unit) { const ws = u.weapons.filter(w => !w.off); return ws.length > 0 && ws.every(w => w.rest); }
+  // heat lost per second right now
+  cooling(u: Unit) { return u.sink * (u.parts ? coolShare(u.parts.t.hp / u.parts.t.max) : 1); }
+  // how long a shutdown lasts it: longer with a damaged torso
+  downTime(u: Unit) { return OVERHEAT.secs * u.sink / this.cooling(u); }
   canUse(u: Unit) { return !!u.ability && u.alive && u.abT <= 0 && !u.jump && u.shutdown <= 0; }
   // where a targeted ability would actually land for an aim point (shared by the preview and the real thing)
   abilityTarget(u: Unit, x: number, y: number) {
@@ -593,12 +612,12 @@ export class Sim {
     if (u.parts) {
       if (u.shutdown > 0) {
         u.shutdown = Math.max(0, u.shutdown - DT); u.moving = false; this.reload(u);
-        u.heat = OVERHEAT.to + (100 - OVERHEAT.to) * u.shutdown / OVERHEAT.secs;
+        u.heat = OVERHEAT.to + (100 - OVERHEAT.to) * u.shutdown / (u.down ?? OVERHEAT.secs);
         if (!u.shutdown) { u.hot = false; this.events.push({ e: 'restart', u }); }
         return;
       }
       if (this.checkHeat(u)) return; // a jump can push it over; it shuts down once it lands
-      u.heat = Math.max(0, u.heat - u.sink * DT * (u.held ? OVERHEAT.vent : 1));
+      u.heat = Math.max(0, u.heat - this.cooling(u) * DT * (u.held ? OVERHEAT.vent : 1));
     }
     if (u.target && !u.target.alive) { u.target = null; u.mv = ''; if (u.order === 'attack' && !u.fire) u.order = 'idle'; }
     if (u.fire?.b && !u.fire.b.alive) { u.fire = null; if (u.order === 'attack') u.order = 'idle'; }
@@ -635,8 +654,8 @@ export class Sim {
         const d = this.dist(u, goal);
         // keep closing in while walls block a clear shot (missiles fly over them: any spot in range will do)
         // and a target inside their minimum range calls for a step back, unless a gun can take it on
-        const arc = !!spot && u.weapons.some(w => w.kind === 'missile' && !w.off), near = arc && d < this.minMissile(u);
-        const gun = near && u.weapons.some(w => w.kind !== 'missile' && !w.off) && this.los(u.x, u.y, goal.x, goal.y, 2, this.size(u));
+        const arc = !!spot && this.guns(u).some(w => w.kind === 'missile'), near = arc && d < this.minMissile(u);
+        const gun = near && this.guns(u).some(w => w.kind !== 'missile') && this.los(u.x, u.y, goal.x, goal.y, 2, this.size(u));
         const lob = arc && !near, back = near && !gun, clear = back ? this.minMissile(u) + STEP_BACK : 0;
         const blind = u.target ? !this.canTarget(u, u.target, true) : !!spot && !lob && !gun && !this.los(u.x, u.y, spot.x, spot.y, 2, this.size(u));
         if (d > u.engage || blind || back) {
@@ -697,7 +716,7 @@ export class Sim {
   // heat warning and shutdown; true if the mech has just shut down
   checkHeat(u: Unit) {
     if (u.heat >= 100) {
-      u.heat = 100; u.shutdown = OVERHEAT.secs; u.over = 0; u.hot = true; u.moving = false;
+      u.heat = 100; u.shutdown = u.down = this.downTime(u); u.over = 0; u.hot = true; u.moving = false;
       this.events.push({ e: 'shutdown', u }); return true;
     }
     if (!u.hot && u.heat >= OVERHEAT.warn) { u.hot = true; this.events.push({ e: 'overheat', u }); }
@@ -707,7 +726,7 @@ export class Sim {
 
   // the narrowest firing arc among working weapons that can reach t (the unit's widest arc when none can)
   needArc(u: Unit, t: { x: number; y: number } | null) {
-    const d = t ? this.dist(u, t) : 0, a = u.weapons.filter(w => !w.off && w.range >= d && w.min <= d).map(w => w.arc);
+    const d = t ? this.dist(u, t) : 0, a = this.guns(u).filter(w => w.range >= d && w.min <= d).map(w => w.arc);
     return a.length ? Math.min(...a) : u.arc;
   }
   // the unit engages an enemy: its facing point jumps to it and follows it while it is in sight
@@ -745,7 +764,7 @@ export class Sim {
   effRange(u: Unit): Range { const r = u.beh!.range; return r === 'close' ? 'all' : r; }
   // how far from its target the mech wants to stand
   standoff(u: Unit) {
-    const ws = u.weapons.filter(w => !w.off);
+    const ws = this.guns(u);
     if (!ws.length) return 1.5;
     const lo = Math.min(...ws.map(w => w.range)), hi = Math.max(...ws.map(w => w.range)), r = this.effRange(u);
     return r === 'long' ? hi * 0.92 : r === 'close' ? Math.min(2.5, lo * 0.9) : lo * 0.9;
@@ -753,19 +772,19 @@ export class Sim {
   // does any working weapon have a shot at t from (x, y), maximum range aside? (missiles need the team to
   // see it and their minimum range, guns a clear line)
   canHitFrom(u: Unit, x: number, y: number, t: Unit) {
-    return u.weapons.some(w => !w.off && (w.kind === 'missile' ? Math.hypot(t.x - x, t.y - y) >= w.min && this.teamSees(u.team, t) : this.lof(u, x, y, t)));
+    return this.guns(u).some(w => (w.kind === 'missile' ? Math.hypot(t.x - x, t.y - y) >= w.min && this.teamSees(u.team, t) : this.lof(u, x, y, t)));
   }
   // can a working weapon hit t from where the unit stands, range included?
   canShoot(u: Unit, t: Unit) { return u.weapons.some(w => this.weaponStatus(u, w, t) === 'ok'); }
   // the closest its working missiles can hit (Infinity without any), and whether a target is too close for everything it has:
   // only a mech with nothing but missiles working has to step back to fight something at its feet
-  minMissile(u: Unit) { return Math.min(...u.weapons.filter(w => w.kind === 'missile' && !w.off).map(w => w.min)); }
-  tooClose(u: Unit, d: number) { const ws = u.weapons.filter(w => !w.off); return ws.length > 0 && ws.every(w => d < w.min); }
+  minMissile(u: Unit) { return Math.min(...this.guns(u).filter(w => w.kind === 'missile').map(w => w.min)); }
+  tooClose(u: Unit, d: number) { const ws = this.guns(u); return ws.length > 0 && ws.every(w => d < w.min); }
   // the spot nearest to `from` (by walking) that has t within reach and a shot at it, so an attack order never walks further
   // than it needs to: missiles go over a wall, so the near side of it will do. While nobody on the team sees t, missiles
   // need a spot the mech can see it from itself. null when there is no such spot, or it is already standing on it.
   firingSpot(u: Unit, from: { x: number; y: number }, t: Unit, at: { x: number; y: number } = t, reach = this.standoff(u), seen = this.teamSees(u.team, t)) {
-    const ws = u.weapons.filter(w => !w.off), missile = ws.some(w => w.kind === 'missile'), gun = ws.some(w => w.kind !== 'missile'), eyes = this.sight(u) - 0.5, min = this.minMissile(u);
+    const ws = this.guns(u), missile = ws.some(w => w.kind === 'missile'), gun = ws.some(w => w.kind !== 'missile'), eyes = this.sight(u) - 0.5, min = this.minMissile(u);
     const clear = min > 0 ? min + STEP_BACK : 0; // some room to spare, so one step by the target doesn't put it out of reach again
     const taken = this.units.filter(o => o !== u && o.alive && o.team === u.team).map(o => o.path.length ? o.path[o.path.length - 1] : o);
     const p = nearestTile(this.map, from.x, from.y, (x, y) => {
@@ -778,7 +797,7 @@ export class Sim {
   }
   // a missile mech (nothing but missiles working) that can already hit t from here: an order to attack it calls for no walking.
   // Guns still close in to their standoff distance, so a target can't slip out of reach with one step.
-  missilesBear(u: Unit, t: Unit) { const ws = u.weapons.filter(w => !w.off); return ws.length > 0 && ws.every(w => w.kind === 'missile' && this.weaponStatus(u, w, t) === 'ok'); }
+  missilesBear(u: Unit, t: Unit) { const ws = this.guns(u); return ws.length > 0 && ws.every(w => w.kind === 'missile' && this.weaponStatus(u, w, t) === 'ok'); }
   // ---- stick to cover ----
   // is there cover on any side of this tile for a unit of this size?
   hasCover(p: { x: number; y: number }, size: number) { return this.sides(Math.floor(p.x), Math.floor(p.y), size).some(l => l > 0); }
@@ -864,7 +883,7 @@ export class Sim {
     // to bring under its guns (already in reach with a clear shot beats a nearer one behind a wall)
     const want = this.standoff(u);
     const need = (f: Unit) => { const d = this.dist(u, f); return Math.max(0, d - want) + (this.canHitFrom(u, u.x, u.y, f) ? 0 : 2) + 0.1 * d; };
-    if (u.order === 'idle' && !u.fire && b.range !== 'hold' && u.holdT <= 0 && near && nd <= this.sight(u) + 2) {
+    if (u.order === 'idle' && !u.fire && !this.silent(u) && b.range !== 'hold' && u.holdT <= 0 && near && nd <= this.sight(u) + 2) {
       let pick = near, pn = need(near);
       for (const f of seen) if (f !== near && this.dist(u, f) <= this.sight(u) + 2) { const n = need(f); if (n < pn - 0.01) { pn = n; pick = f; } }
       this.orderAttack(u, pick, true);
@@ -942,7 +961,7 @@ export class Sim {
       if (b.cover && r !== 'hold' && d <= want + 4) { const c = this.findCover(u, t, want, 5); if (c && go(c.x, c.y, 'spot')) return; }
       // else the nearest spot it can fire from; straight at the target only when there is none. (A mech with guns that
       // picked the fight itself goes straight in: it may as well bring them to bear as settle behind a wall.)
-      const s = u.auto && u.weapons.some(w => !w.off && w.kind !== 'missile') ? null : this.firingSpot(u, u, t);
+      const s = u.auto && this.guns(u).some(w => w.kind !== 'missile') ? null : this.firingSpot(u, u, t);
       // too close for its missiles: back to where they reach (all the way, not just over the line), and never onto the target
       if (this.tooClose(u, d)) { if (!s || !go(s.x, s.y, 'spot')) { u.path = []; u.mv = ''; } return; }
       if (!s || !go(s.x, s.y, 'close')) go(t.x, t.y, 'close');
@@ -1149,8 +1168,8 @@ export class Sim {
     return this.enemySees.has(f);
   }
   canTarget(u: Unit, f: Unit, strict = false) {
-    if (u.weapons.some(w => w.kind !== 'missile' && !w.off) && this.lof(u, u.x, u.y, f)) return true;
-    return !strict && u.weapons.some(w => w.kind === 'missile' && !w.off && this.dist(u, f) >= w.min) && this.teamSees(u.team, f);
+    if (this.guns(u).some(w => w.kind !== 'missile') && this.lof(u, u.x, u.y, f)) return true;
+    return !strict && this.guns(u).some(w => w.kind === 'missile' && this.dist(u, f) >= w.min) && this.teamSees(u.team, f);
   }
   // a building or rock right beside the target, on the shooter's side, gives cover
   coverFrom(t: { x: number; y: number }, sx: number, sy: number) {
@@ -1431,6 +1450,7 @@ export class Sim {
     if (u.parts) {
       // hits land on a random location (torso 25%, each arm 20%, each leg 17.5%, so arms and their weapons can go before the mech dies);
       // damage past a destroyed location spills into the torso
+      const torso = u.parts.t.hp;
       let loc: Loc = at ?? this.rollLoc();
       let part = u.parts[loc];
       if (part.hp <= 0) { loc = 't'; part = u.parts.t; }
@@ -1444,6 +1464,7 @@ export class Sim {
       if (spill > 0 && loc !== 't') u.parts.t.hp = Math.max(0, u.parts.t.hp - spill);
       u.hp = LOCS.reduce((a, l) => a + u.parts![l].hp, 0);
       if (u.parts.t.hp <= 0) this.kill(u);
+      else if (torso >= u.parts.t.max / 2 && u.parts.t.hp < u.parts.t.max / 2) this.events.push({ e: 'cooling', u });
       return;
     }
     u.hp = Math.max(Math.min(u.hp, (u.guard ?? 0) * u.maxHp), u.hp - n);
