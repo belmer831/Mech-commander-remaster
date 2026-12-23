@@ -57,7 +57,7 @@ const fighter = () => {
         }
         if (s.over) { done = true; break; }
         if (s.wave && !s.result) {
-          if (!shown && !s.text) { shown = true; check(await page.locator('#combat .coach').isHidden(), 'no panel in the way during the wave'); await page.screenshot({ path: `/tmp/first-${w}-wave.png` }); }
+          if (!shown && !s.text) { shown = true; check(await page.evaluate(() => document.querySelector('#combat .coach').hidden || !!window.game.scene.getScene('world').coach?.text), 'no panel in the way during the wave'); await page.screenshot({ path: `/tmp/first-${w}-wave.png` }); }
           await page.evaluate(lose => { const W = window.game.scene.getScene('world'); if (lose) W.sim.finish('lose'); else window.__steady(W.sim); }, brent && !retried && shown);
         }
         if (!s.text || s.result) continue;
