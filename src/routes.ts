@@ -9,8 +9,8 @@ import { findPath } from './path';
 
 type Point = { x: number; y: number };
 const project = (p: Point) => toScreen(p.x,p.y);
-const ink = 0x12191d, chalk = 0xfff4d9, patrol = 0x84e8e3, range = 0xff9955;
-const attackMove = 0xffbf8a;
+const ink = 0x151c1e, chalk = 0xeeeede, patrol = 0xb3d8d6, range = 0xffbd78;
+const attackMove = 0xe6c7aa;
 const time = (t: number) => t.toFixed(1) + 's';
 const dist = (a: Point,b: Point) => Math.hypot(a.x-b.x,a.y-b.y);
 
@@ -31,17 +31,14 @@ export class Routes {
     this.tags = w.add.graphics().setDepth(239999);
   }
 
-  private arrow(x:number,y:number,dx:number,dy:number,color:number) {
-    const k = this.k;
-    for (const [width,c] of [[4.8,ink],[2.2,color]]) {
-      const g = this.lines;
-      g.lineStyle(width*k,c,.98);
-      g.beginPath();
-      g.moveTo(x-(3*dx+4*dy)*k,y-(3*dy-4*dx)*k);
-      g.lineTo(x+2.5*dx*k,y+2.5*dy*k);
-      g.lineTo(x-(3*dx-4*dy)*k,y-(3*dy+4*dx)*k);
-      g.strokePath();
-    }
+  private arrow(x: number, y: number, dx: number, dy: number, color: number) {
+    const k = this.k, g = this.lines;
+    g.lineStyle(1.15*k, color, .88);
+    g.beginPath();
+    g.moveTo(x - (2*dx + 3*dy)*k, y - (2*dy - 3*dx)*k);
+    g.lineTo(x + 2.5*dx*k, y + 2.5*dy*k);
+    g.lineTo(x - (2*dx - 3*dy)*k, y - (2*dy + 3*dx)*k);
+    g.strokePath();
   }
 
   // A continuous route, with a dashed return or queued leg. Drop only collinear
@@ -57,17 +54,17 @@ export class Routes {
         (b.x-a.x)*(q.x-b.x)+(b.y-a.y)*(q.y-b.y)>0) pts.pop();
       pts.push(q);
     }
-    for (const [width,c,alpha] of [[4.2,ink,.72],[1.9,color,.97]]) {
+    for (const [width,c,alpha] of [[2.25,ink,.22],[1.05,color,dashed ? .63 : .73]]) {
       g.lineStyle(width*k,c,alpha);
       if (dashed) {
         let offset=0;
         for (let i=1;i<pts.length;i++) {
           const a=pts[i-1], b=pts[i], len=dist(a,b), dx=(b.x-a.x)/len, dy=(b.y-a.y)/len;
-          for(let d=-offset;d<len;d+=12*k) {
-            const s=Math.max(0,d), e=Math.min(len,d+7*k);
+          for(let d=-offset;d<len;d+=9*k) {
+            const s=Math.max(0,d), e=Math.min(len,d+4.5*k);
             if(e>s) g.lineBetween(a.x+s*dx,a.y+s*dy,a.x+e*dx,a.y+e*dy);
           }
-          offset=(offset+len)%(12*k);
+          offset=(offset+len)%(9*k);
         }
       } else if (pts.length>1) {
         g.beginPath(); g.moveTo(pts[0].x,pts[0].y);
@@ -75,40 +72,53 @@ export class Routes {
         g.strokePath();
       }
     }
-    for(let i=1;i<pts.length;i++) {
-      const a=pts[i-1],b=pts[i],len=dist(a,b),dx=(b.x-a.x)/len,dy=(b.y-a.y)/len;
+    // One direction cue on the longest clear stretch. Short hops need only the pip.
+    let longest = 0, span = 0;
+    for (let i = 1; i < pts.length; i++) {
+      const a = pts[i-1], b = pts[i], len = dist(a, b);
       this.segments.push([a,b]);
-      if(!arrows || len<39*k) continue;
-      const count=Math.max(1,Math.round(len/(92*k)));
-      for(let j=0;j<count;j++) {
-        const d=len*(j+.5)/count;
-        this.arrow(a.x+dx*(d+(both?6*k:0)),a.y+dy*(d+(both?6*k:0)),dx,dy,color);
-        if(both) this.arrow(a.x+dx*(d-6*k),a.y+dy*(d-6*k),-dx,-dy,color);
-      }
+      if (len > span) { longest = i; span = len; }
     }
+    if (!arrows || span < (both ? 43 : 65)*k) return;
+    const a = pts[longest-1], b = pts[longest];
+    const dx = (b.x-a.x)/span, dy = (b.y-a.y)/span;
+    const d = span * (both ? .5 : .67);
+    const x = a.x + dx*d, y = a.y + dy*d;
+    const offset = both ? 5*k : 0;
+    this.arrow(x+dx*offset, y+dy*offset, dx, dy, color);
+    if (both) this.arrow(x-dx*offset, y-dy*offset, -dx, -dy, color);
   }
 
-  private waypoint(p:Point,c:number) {
-    const {x,y}=project(p), g=this.marks, k=this.k;
-    g.fillStyle(ink,.95); g.fillEllipse(x,y,14*k,9*k);
-    g.lineStyle(1.8*k,c); g.strokeEllipse(x,y,12*k,7*k);
-    g.fillStyle(c); g.fillEllipse(x,y,4*k,2.5*k);
+  private waypoint(p: Point, c: number) {
+    const {x,y} = project(p), g = this.marks, k = this.k;
+    g.fillStyle(ink,.62); g.fillCircle(x,y,2.8*k);
+    g.lineStyle(k,c,.86); g.strokeCircle(x,y,2.6*k);
   }
 
-  private stop(q:Point,c:number,selected:boolean) {
-    const {x,y}=q,g=this.marks,k=this.k*(selected?1:.74),a=selected?1:.55;
-    g.fillStyle(ink,.88*a); g.fillEllipse(x,y,29*k,16*k);
-    g.lineStyle(1.8*k,c,a); g.strokeEllipse(x,y,25*k,13*k);
-    g.fillStyle(c,a); g.fillRect(x-3*k,y-3*k,6*k,6*k);
-    for(const side of [-1,1]) g.fillRect(x+(14*side-2)*k,y-k,4*k,2*k);
+  private stop(q: Point, c: number, selected: boolean, joined = false) {
+    const {x,y} = q, g = this.marks, k = this.k * (selected ? 1 : .8);
+    const a = selected ? .92 : .48;
+    g.fillStyle(ink,.57*a); g.fillRect(x-4*k,y-4*k,8*k,8*k);
+    g.lineStyle(1.2*k,c,a); g.strokeRect(x-4*k,y-4*k,8*k,8*k);
+    if (joined) this.diamond(q, 2.6*k, true);
   }
 
-  private enter(q:Point,hit:boolean) {
-    const {x,y}=q,g=this.marks,k=this.k;
-    g.fillStyle(ink); g.fillCircle(x,y,8*k);
-    g.lineStyle(2*k,range); g.beginPath(); g.moveTo(x,y-8*k); g.lineTo(x+8*k,y);
-    g.lineTo(x,y+8*k); g.lineTo(x-8*k,y); g.closePath(); g.strokePath();
-    g.fillStyle(hit?range:chalk); g.fillCircle(x,y,2.6*k);
+  private diamond(q: Point, r: number, filled: boolean) {
+    const {x,y} = q, g = this.marks;
+    g.beginPath();
+    g.moveTo(x,y-r); g.lineTo(x+r,y); g.lineTo(x,y+r); g.lineTo(x-r,y);
+    g.closePath();
+    g.fillStyle(filled ? range : ink, filled ? .86 : .62); g.fillPath();
+    g.lineStyle(1.25*this.k,range,.96); g.strokePath();
+  }
+
+  private loopMark(p: Point) {
+    const {x,y} = project(p), g = this.marks, k = this.k;
+    g.fillStyle(ink,.56); g.fillCircle(x,y,6*k);
+    g.lineStyle(1.2*k,patrol,.94);
+    g.beginPath(); g.arc(x,y,5*k,.15*Math.PI,1.95*Math.PI); g.strokePath();
+    g.fillStyle(patrol,.96);
+    g.fillTriangle(x+2*k,y-2*k,x+5.6*k,y+.4*k,x+7*k,y-3.7*k);
   }
 
   // Pool text objects. Alternate sides when flags share a short final leg.
@@ -118,19 +128,20 @@ export class Routes {
     if(p.x<v.left || p.x>v.right || p.y<top || p.y>bottom) return;
     let t=w.fcTxt[this.used];
     if(!t) {
-      t=w.add.text(0,0,'',{fontFamily:'system-ui,sans-serif',fontStyle:'700',fontSize:'33px'})
+      t=w.add.text(0,0,'',{fontFamily:'ui-monospace,monospace',fontSize:'31px',
+          stroke:'rgba(10,17,18,.84)',strokeThickness:5})
         .setOrigin(.5).setDepth(240000);
       w.fcTxt.push(t);
     }
-    t.setText(text).setScale(k/3).setColor('#'+c.toString(16).padStart(6,'0'));
-    const hw=t.displayWidth/2+6*k,hh=9*k;
+    t.setText(text).setAlpha(.93).setScale(k/3).setColor('#'+c.toString(16).padStart(6,'0'));
+    const hw=t.displayWidth/2+1*k,hh=7*k;
     const sign=below?1:-1;
-    const candidates=[[0,25*sign],[-hw/k-22,0],[hw/k+22,0],[0,-25*sign],[0,49*sign],[0,-49*sign]];
+    const candidates=[[0,19*sign],[-hw/k-15,0],[hw/k+15,0],[0,-19*sign],[0,49*sign],[0,-49*sign]];
     // Prefer open ground. A nearby segment or a mech can force a side label.
     for(const strict of [true,false]) for(const [dx,dy] of candidates) {
       const x=Math.max(v.left+hw+5*k,Math.min(v.right-hw-5*k,p.x+dx*k));
       const y=p.y+dy*k;
-      if(y-hh<top || y+hh>bottom || (!dy && Math.abs(x-p.x)<hw+18*k)) continue;
+      if(y-hh<top || y+hh>bottom || (!dy && Math.abs(x-p.x)<hw+13*k)) continue;
       let free=true;
       for(let i=0;i<this.used;i++) {
         const o=w.fcTxt[i];
@@ -152,11 +163,9 @@ export class Routes {
         })) continue;
       }
       const sx=Math.sign(x-p.x),sy=Math.sign(dy);
-      g.lineStyle(1.2*k,c,.96);
-      if(dy) g.lineBetween(p.x,p.y+sy*9*k,Math.max(x-hw+3*k,Math.min(x+hw-3*k,p.x)),y-sy*hh);
-      else g.lineBetween(p.x+sx*10*k,y,x-sx*hw,y);
-      g.fillStyle(ink,.96); g.fillRect(x-hw,y-hh,hw*2,hh*2);
-      g.fillStyle(c); g.fillRect(x-hw,y-hh,2*k,hh*2);
+      g.lineStyle(.85*k,c,.62);
+      if(dy) g.lineBetween(p.x,p.y+sy*6*k,Math.max(x-hw+3*k,Math.min(x+hw-3*k,p.x)),y-sy*hh);
+      else g.lineBetween(p.x+sx*6*k,y,x-sx*hw,y);
       t.setPosition(x,y).setVisible(true); this.used++; return;
     }
   }
@@ -198,7 +207,10 @@ export class Routes {
       const path=[u,...u.path];
       if(loop) {
         const back=this.returnLeg(u);
-        this.line(back,patrol,true,false,!both);
+        // Avoid doubling the stroke on a two-point out-and-back.
+        if (!both || !back.every(p => path.some(q => dist(p,q) < .05))) {
+          this.line(back,patrol,true,false,!both);
+        }
         // A route may join a patrol partway along. Its approach is one-way.
         const first=u.loop![0];
         const join=path.findIndex(p=>dist(p,first)<.05);
@@ -207,8 +219,10 @@ export class Routes {
           path.splice(0,join);
         }
       }
-      this.line(path,c,false,both);
-      for(const wp of u.wps??[]) this.waypoint(wp,loop?chalk:c);
+      this.line(path,c,false,both,!loop || both);
+      for (const wp of u.wps ?? []) {
+        if (!u.loop?.some(p => dist(p,wp) < .05)) this.waypoint(wp,loop ? chalk : c);
+      }
     }
     if (f && selected) {
       for (const leg of f.walks) this.line(leg.path, chalk, leg.step >= 0);
@@ -216,7 +230,9 @@ export class Routes {
         const st = u.queue?.[i];
         this.line(path, st?.k === 'move' && st.atk ? attackMove : chalk, true);
       }
-      if (!loop) for (const m of f.marks) if (m.k === 'way') this.waypoint(m, c);
+      if (!loop && u.queue?.length) for (const m of f.marks) {
+        if (m.k === 'way' && !u.wps?.some(p => dist(p,m) < .05)) this.waypoint(m, c);
+      }
     }
 
     // The final move may be followed by time waiting on an ability. Show the
@@ -233,35 +249,35 @@ export class Routes {
     const stop = arrival ?? (walking && !u.queue?.length ? u.dest : null);
     const target = stop && project(stop), entry = contact && project(contact);
     const joined = target && entry && arrival && Math.abs(contact.t - arrival.t) < .05 && dist(target, entry) < 3*k;
-    if(loop) {
-      if(selected) {
-        for(const pt of u.loop!) this.waypoint(pt,patrol);
-        this.label(project(loop),name+(u.loop!.length===2?'↔  PATROL':'↻  PATROL'),patrol,true);
-      }
-    } else if(target) {
-      this.stop(target,joined?range:c,selected);
-      if(selected && arrival) {
-        const text=(joined ? 'IN RANGE + STOP  ' : 'STOP  ')+time(arrival.t);
-        this.label(target,name+text,joined?range:c,true);
+    // Let the route read as geometry while the preview plays. Scrubbing or
+    // pausing the timeline reveals the exact event names and predicted times.
+    const inspect = selected && w.paused && w.fcHold;
+    if (loop && selected) {
+      for (const pt of u.loop!) if (dist(pt,loop) > .05) this.waypoint(pt,patrol);
+      this.loopMark(loop);
+      if (inspect) this.label(project(loop),name+(u.loop!.length === 2 ? '↔ PATROL' : 'PATROL'),patrol,true);
+    } else if (!loop && target) {
+      this.stop(target,c,selected,!!joined);
+      if (inspect && arrival) {
+        const text = (joined ? 'IN RANGE + STOP ' : 'STOP ') + time(arrival.t);
+        this.label(target,name+text,joined ? range : c,true);
       }
     }
-    if(selected && entry && contact && !joined) {
-      this.enter(entry,w.fcClock>=contact.t);
-      this.label(entry,name+'IN RANGE  '+time(contact.t),range);
+    if (selected && entry && contact && !joined) {
+      this.diamond(entry,5*k,w.fcClock >= contact.t);
+      if (inspect) this.label(entry,name+'IN RANGE '+time(contact.t),range);
     }
     if(!f) return;
     const p=posAt(f,Math.min(w.fcClock,f.end)),q=project(p),g=this.marks;
-    const y=q.y-p.air*40,alpha=selected?1:.55;
-    if(p.air) { g.fillStyle(ink,.4);g.fillEllipse(q.x,q.y,11*k,5*k); }
-    if(target && arrival && w.fcClock>=arrival.t) {
-      // Keep the square visible when the preview pip arrives.
-      g.lineStyle(1.4*k,0xffffff,alpha*.8);
-      g.strokeEllipse(q.x,q.y,32*k,19*k);
+    const y = q.y - p.air*40, alpha = selected ? .96 : .5;
+    if (p.air) { g.fillStyle(ink,.35); g.fillEllipse(q.x,q.y,8*k,4*k); }
+    if (target && arrival && w.fcClock >= arrival.t) {
+      if (!joined) { g.fillStyle(c,alpha); g.fillRect(q.x-2*k,y-2*k,4*k,4*k); }
       return;
     }
-    g.fillStyle(ink,.98*alpha);g.fillCircle(q.x,y,5.8*k);
-    g.fillStyle(0xffffff,alpha);g.fillCircle(q.x,y,3.6*k);
-    if(w.fcHold && multi && w.fcClock<f.end) this.label({x:q.x,y},u.name,0xd8f6ff);
+    g.fillStyle(ink,.58*alpha); g.fillCircle(q.x,y,3.65*k);
+    g.fillStyle(chalk,alpha); g.fillCircle(q.x,y,2.55*k);
+    if (inspect && multi && w.fcClock < f.end) this.label({x:q.x,y},u.name,chalk);
   }
 
   draw(pixel:number) {

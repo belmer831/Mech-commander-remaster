@@ -30,6 +30,9 @@ const assert = require('node:assert/strict');
       window.plan = () => w.fc.find(f => f.u === u);
     });
     const waitLabel = text => page.waitForFunction(t => labels().includes(t), text, { timeout: 8000 });
+    await page.waitForFunction(() => !!plan());
+    assert.equal(await page.evaluate(() => labels()), '');
+    await page.evaluate(() => { W.fcHold = true; });
     await waitLabel('STOP');
     assert.equal(await page.evaluate(() => plan().marks.filter(m => m.k === 'way').length), 2);
 
@@ -77,6 +80,8 @@ const assert = require('node:assert/strict');
     });
     await waitLabel('IN RANGE + STOP');
     assert.equal(await page.evaluate(() => contact().t), await page.evaluate(() => plan().end));
+    await page.evaluate(() => { W.fcHold = false; });
+    await page.waitForFunction(() => !labels());
     assert.deepEqual(errors, []);
     console.log('PASS  Stops, full and partial patrols, wall detour, weapon reach, coincident markers');
   } finally { await browser.close(); }
