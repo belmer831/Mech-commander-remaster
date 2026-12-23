@@ -60,7 +60,7 @@ export interface CoverInfo { x: number; y: number; h: number; parts: Loc[]; lvl:
 export const MISSILE_COVER = 0.25;
 // min: closest it can hit (0 = point blank)
 // arc: radians either side of where the legs point that the weapon can be brought to bear (Math.PI = all round)
-export interface Weapon { short?: string; name: string; kind: WKind; range: number; min: number; arc: number; cd: number; t: number; dmg: number; shots: number; heat: number; loc: Loc; off: boolean }
+export interface Weapon { short?: string; name: string; kind: WKind; range: number; min: number; arc: number; cd: number; t: number; rate?: number; dmg: number; shots: number; heat: number; loc: Loc; off: boolean } // rate: how fast this reload fills (see RELOAD)
 export interface Part { hp: number; max: number }
 export interface Unit {
   id: number; kind: Kind; team: Team; name: string;
@@ -156,8 +156,13 @@ export interface Objective extends Site { done: boolean; prog: number; active: b
 export interface Threat { u: Unit; x: number; y: number; reach: number; now: boolean }
 export interface Crate { id: number; x: number; y: number; v: number }
 
+// Brent (2026-12-23): matching weapons (the Kestrel's two lasers) should go off slightly apart, not as one. Every reload fills
+// up to `vary` faster or slower than the catalog says, rolled again each shot, so the average rate of fire stays the same.
+// When two are ready on the same tick (the opening shots of a fight) the second follows `gap` seconds later.
+export const RELOAD = { vary: 0.05, gap: [0.05, 0.2] };
+const reloadRate = () => 1 + (Math.random() * 2 - 1) * RELOAD.vary;
 const W = (name: string, kind: WKind, range: number, cd: number, dmg: number, shots = 1, heat = 0, loc: Loc = 't', arc = Math.PI): Weapon =>
-  ({ name, kind, range, min: 0, arc, cd, t: Math.random() * cd * 0.5, dmg, shots, heat, loc, off: false });
+  ({ name, kind, range, min: 0, arc, cd, t: Math.random() * cd * 0.5, rate: reloadRate(), dmg, shots, heat, loc, off: false });
 // a weapon from the catalog, firing arc and all
 const IW = (id: string, loc: Loc): Weapon => { const I = ITEMS[id]; return { ...W(I.name, I.kind, I.range, I.cd, I.dmg, I.shots, I.heat, loc, I.arc * Math.PI / 180), min: I.min, short: I.short }; };
 const AC = (loc: Loc) => IW('ac', loc);
@@ -578,7 +583,7 @@ export class Sim {
     if (u.jump) {
       const j = u.jump; j.t += DT; const k = Math.min(1, j.t / j.dur);
       u.x = j.sx + (j.tx - j.sx) * k; u.y = j.sy + (j.ty - j.sy) * k; u.moving = false;
-      for (const w of u.weapons) w.t -= DT;
+      this.reload(u);
       if (k >= 1) {
         u.jump = null; this.settle(u); this.events.push({ e: 'land', u });
         for (const f of this.units) if (f.alive && f.team !== u.team && Math.hypot(f.x - u.x, f.y - u.y) < 1.4) { this.tally(f, 12, u.team); this.damage(f, 12); }
@@ -587,7 +592,7 @@ export class Sim {
     }
     if (u.parts) {
       if (u.shutdown > 0) {
-        u.shutdown = Math.max(0, u.shutdown - DT); u.moving = false; for (const w of u.weapons) w.t -= DT;
+        u.shutdown = Math.max(0, u.shutdown - DT); u.moving = false; this.reload(u);
         u.heat = OVERHEAT.to + (100 - OVERHEAT.to) * u.shutdown / OVERHEAT.secs;
         if (!u.shutdown) { u.hot = false; this.events.push({ e: 'restart', u }); }
         return;
@@ -676,14 +681,19 @@ export class Sim {
     const tr = Math.max(-u.arc - 0.3, Math.min(u.arc + 0.3, angDiff(u.face, u.torso))), mx = u.torsoTurn * DT;
     u.torso = u.face + tr + Math.max(-mx, Math.min(mx, rel - tr));
     // fire
+    this.reload(u, u.over > 0 ? 2 : 1);
     for (const w of u.weapons) {
-      w.t -= DT * (u.over > 0 ? 2 : 1);
       if (!tgt || w.t > 0 || this.shotStatus(u, w, tgt) !== 'ok') continue;
       if (aim && aim.id !== u.fpId) this.engage(u, aim);
-      this.fire(u, w, tgt.x, tgt.y, aim); w.t = w.cd;
+      this.fire(u, w, tgt.x, tgt.y, aim);
+      // the part of a tick it ran over counts toward the next reload, so whole ticks don't slow the average down
+      w.t = w.cd + Math.max(w.t, -DT); w.rate = reloadRate();
+      for (const o of u.weapons) if (o !== w && o.name === w.name && o.t <= 0) o.t = RELOAD.gap[0] + Math.random() * (RELOAD.gap[1] - RELOAD.gap[0]);
       if (u.parts) { u.heat += w.heat * (u.over > 0 ? 0.5 : 1); if (this.checkHeat(u)) break; }
     }
   }
+  // one tick of reloading, `k` times as fast as usual
+  reload(u: Unit, k = 1) { for (const w of u.weapons) w.t -= DT * k * (w.rate ?? 1); }
   // heat warning and shutdown; true if the mech has just shut down
   checkHeat(u: Unit) {
     if (u.heat >= 100) {
