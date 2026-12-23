@@ -72,7 +72,16 @@ function makeSheet(scene:Phaser.Scene) {
     }
     poly('#ffffff',...xy);
   });
-  cell('spark',()=>poly('#ffffff',-30,0,12,-6,30,0,12,6));
+  cell('spark',()=>{
+    // A bright head and a narrow molten tail stay legible at game zoom.
+    poly('#ff7321',-31,0,15,-11,30,-4,30,4,15,11);
+    poly('#ffce46',-19,0,17,-9,29,-4,29,4,17,9);
+    poly('#fffddb',-5,0,18,-7,29,-4,29,4,18,7);
+  });
+  cell('chip',()=>{
+    poly('#30242a',-25,0,-12,-20,25,-7,16,15,-6,20);
+    poly('#ff9c36',-25,0,-12,-20,25,-7,-4,-5);
+  });
   cell('wave',()=>{
     c.strokeStyle='#fff'; c.lineWidth=2.6;
     c.beginPath(); c.arc(0,0,29,0,TAU); c.stroke();
@@ -154,6 +163,11 @@ export class MissileFX {
     for(const b of this.bursts) {
       this.burst(b,Math.max(0,now-b.start));
     }
+    // Keep shrapnel visible over the next detonation in the salvo.
+    for(const b of this.bursts) {
+      const age=now-b.start;
+      if(age>=0 && age<.6)this.fragments(b,age);
+    }
     this.ground.finish(); this.smoke.finish(); this.light.finish(); this.body.finish();
   }
   private flight(f:Flight,t:number) {
@@ -186,17 +200,17 @@ export class MissileFX {
       // Stretch young puffs along the local tangent so even a steep dive
       // leaves a connected wake. Older smoke separates as it drifts up.
       const vx=dx+fan*Math.PI*Math.cos(Math.PI*r), vy=dy-4*loft*(1-2*r);
-      const size=(6+age*13)*(1+drift*.35);
+      const size=(4.8+age*11)*(1+drift*.35);
       const length=size+Math.hypot(vx,vy)*interval/duration*(1-age)*1.18;
       this.smoke.put('cloud',px,py,length,size,.58*(1-age)**1.45,
         friendly?0xfff5dd:0xd1b3a6,Math.atan2(vy,vx)+drift*age*2);
     }
     if(p.done)return;
-    const length=(16+5*Math.sin(t*77+p.id)+9*clamp(1-t/.19));
-    const nozzleX=x-c*7, nozzleY=y-s*7;
-    this.light.put('halo',nozzleX,nozzleY,31,31,.88,warm);
-    this.body.put('jet',nozzleX-c*length*.46,nozzleY-s*length*.46,length,16,1,friendly?0xffffff:0xff9878,a);
-    this.body.put(friendly?'rocket':'hostile',x,y,18,18,1,0xffffff,a);
+    const length=13+4*Math.sin(t*77+p.id)+7*clamp(1-t/.19);
+    const nozzleX=x-c*4.8, nozzleY=y-s*4.8;
+    this.light.put('halo',nozzleX,nozzleY,24,24,.85,warm);
+    this.body.put('jet',nozzleX-c*length*.46,nozzleY-s*length*.46,length,12,1,friendly?0xffffff:0xff9878,a);
+    this.body.put(friendly?'rocket':'hostile',x,y,12,12,1,0xffffff,a);
   }
   private burst(b:Burst,t:number) {
     const {x,y,hit,seed}=b, power=hit?1:.79;
@@ -219,20 +233,41 @@ export class MissileFX {
       const size=(13+u*22)*power;
       this.smoke.put('cloud',x+Math.cos(a)*r+10*u,cy+Math.sin(a)*r-u*(hit?37:20),
         size,size,.8*(1-u),hit?0x574d49:0x98816d,a+u*.6);
-      const fire=clamp(1-t/(.22+.09*q)), w=power*(9+23*Math.sin(fire*Math.PI*.9));
-      this.body.put('fire',x+Math.cos(a)*(3+9*(1-fire)),cy+(Math.sin(a)*8-14)*(1-fire),
-        w,w,Math.min(1,fire*2),0xffffff,a);
+      const fire=clamp(1-t/(.18+.08*q)), w=power*(6+20*Math.sin(fire*Math.PI*.9));
+      this.body.put('fire',x+Math.cos(a)*(3+7*(1-fire)),cy+(Math.sin(a)*8-14)*(1-fire),
+        w,w,Math.min(1,fire*2),fire>.48?0xffffff:0xffa267,a);
     }
     this.light.put('halo',x,cy,100*power,80*power,hot,0xff8a27);
     this.body.put('flash',x,cy,63*power,54*power,pop,0xfffbd5,seed);
     this.light.put('halo',x,cy,108*power,7,pop,0xffcc72);
-    for(let i=0;i<(hit?10:6);i++) {
-      const q=noise(seed+i*31), a=(i+q)*2.4;
-      const u=clamp(t/(.28+.24*q)), speed=(23+q*31)*power;
-      const vx=Math.cos(a)*speed, vy=Math.sin(a)*speed*.68-23;
-      const px=x+vx*u, py=cy+vy*u+34*u*u;
-      this.body.put('spark',px,py,(1-u)*19+3,14*(1-u)+3,1-u*u,
-        i%3===0?0x3d3029:u<.36?0xfff5b9:0xff9a34,Math.atan2(vy+68*u,vx));
+  }
+  private fragments(b:Burst,t:number) {
+    const {x,y,hit,seed}=b, cy=y-(hit?15:4);
+    const count=hit?12:6;
+    // The sparks break clear of the flash immediately, then slow and fall.
+    // Space their directions around the impact with a little irregularity.
+    for(let i=0;i<count;i++) {
+      const q=noise(seed+31*i), j=noise(seed+13*i+4);
+      const u=t/(.28+.26*j);
+      if(u>=1)continue;
+      const a=seed+TAU*(i+.65*q)/count;
+      const speed=(38+32*q)*(hit?1:.7);
+      const vx=Math.cos(a)*speed, vy=Math.sin(a)*speed*.78-15;
+      const travel=1-(1-u)**3, fall=30*u*u;
+      const px=x+vx*travel, py=cy+vy*travel+fall;
+      const drag=3*(1-u)**2, angle=Math.atan2(vy*drag+60*u,vx*drag);
+      const len=5+(15+10*j)*(1-u)**2;
+      const alpha=clamp((1-u)*2.5);
+      this.body.put('spark',px,py,len,9-3*u,alpha,u<.5?0xffffff:0xffb052,angle);
+    }
+    // Heavier pieces tumble out through the sparks and settle on the ground.
+    for(let i=0;i<(hit?4:3);i++) {
+      const q=noise(seed+19*i+8), u=t/(.38+.22*q);
+      if(u>=1)continue;
+      const dx=(i%2?1:-1)*(16+30*q), lift=11+22*noise(seed+7*i);
+      const py=cy+(y-cy)*u-4*lift*u*(1-u);
+      const size=4+q*3;
+      this.body.put('chip',x+dx*u,py,size,size,clamp(4-4*u),0xffffff,seed+dx*u*.36);
     }
   }
 }
