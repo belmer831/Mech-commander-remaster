@@ -160,7 +160,7 @@ export class World extends Phaser.Scene {
     };
     this.ground = this.add.graphics().setDepth(-60);
     this.fog = this.make.graphics({}, false); this.fogRT = this.add.renderTexture(0, 0, Math.ceil(MAP_PX_W / 2), Math.ceil(MAP_PX_H / 2)).setOrigin(0).setScale(2).setDepth(-40); this.fog.setScale(0.5); this.fogV = -1;
-    this.missiles = new MissileFX(this);
+    this.missiles = new MissileFX(this, sim.scars);
     this.fx = this.add.graphics().setDepth(1e5);
     this.top = this.add.graphics().setDepth(2e5);
     this.selected = this.tut?.coach ? [] : this.sim.player.slice();
