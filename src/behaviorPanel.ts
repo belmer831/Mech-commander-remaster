@@ -3,7 +3,7 @@
 import { RANGES, FALLBACKS, PRESETS, presetName, normBeh, type Behavior } from './behavior';
 import { UIS } from './world';
 
-export interface BehMech { name: string; cls: string; beh: Behavior; weapons: { name: string; short?: string; kind: string; range: number; off: boolean }[] }
+export interface BehMech { name: string; cls: string; beh: Behavior; weapons: { name: string; short?: string; kind: string; range: number; min?: number; off: boolean }[] }
 // one or more mechs programmed together (several when the player opens it with several selected); the first one's settings and weapons are shown
 interface Opts { mechs: BehMech[]; onChange: (b: Behavior) => void; onClose: () => void }
 
@@ -121,7 +121,7 @@ export function openBehavior(o: Opts) {
     const lo = Math.min(...ws.map(w => w.range)), hi = Math.max(...ws.map(w => w.range)), span = Math.max(10, hi + 1);
     const at = b.range === 'long' ? hi * 0.92 : lo * 0.9;
     const pct = (v: number) => `${(v / span) * 100}%`;
-    const bars = ws.slice(0, 4).map(w => `<div class="wb"><i style="width:${pct(w.range)};background:${KC[w.kind]};opacity:${w.range >= at ? 1 : 0.3}"></i><span style="left:${pct(w.range)}">${w.short ?? SH[w.name] ?? w.name.slice(0, 3)} ${w.range}</span></div>`).join('');
+    const bars = ws.slice(0, 4).map(w => `<div class="wb"><i style="${w.min ? `margin-left:${pct(w.min)};` : ''}width:${pct(w.range - (w.min ?? 0))};background:${KC[w.kind]};opacity:${w.range >= at ? 1 : 0.3}"></i><span style="left:${pct(w.range)}">${w.short ?? SH[w.name] ?? w.name.slice(0, 3)} ${w.range}</span></div>`).join('');
     const reach = ws.filter(w => w.range >= at).length;
     const cap = b.range === 'hold' ? `Holds its spot. Shoots anything that comes within ${hi} tiles.` : `Stands about ${at.toFixed(1)} tiles off: ${reach === ws.length ? 'every weapon reaches' : `${reach} of ${ws.length} weapons reach`}.`;
     return `<div class="dia"><div class="trk"><span class="me"></span>${bars}${b.range === 'hold' ? '' : `<span class="foe" style="left:${pct(at)}"><b></b></span>`}</div><div class="cap"><span>${cap}</span><span>tiles</span></div></div>`;
