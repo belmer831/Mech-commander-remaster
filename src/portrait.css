@@ -124,7 +124,9 @@
 #combat .coach-point:after { content:''; position:absolute; left:50%; bottom:calc(100% + 6px); border:9px solid transparent; border-top:12px solid var(--gold); border-bottom:0; transform:translateX(-50%); filter:drop-shadow(0 0 2px #000) drop-shadow(0 1px 2px #000); animation:coach-bob .8s ease-in-out infinite alternate }
 @keyframes coach-bob { to { bottom:calc(100% + 13px) } }
 @keyframes coach-tap { 50% { box-shadow:0 0 0 4px #ffc24a,0 0 16px 5px #ffc24a99 } }
-#combat.basics .skills,#combat.basics [data-cmd=beh],#combat.basics [data-cmd=stop],#combat.basics [data-cmd=pause],#combat.basics [data-cmd=sys] { display:none }
+#combat.powers .coach { right:54px }
+#combat.powers .skills { flex-direction:column; top:calc(var(--header) + 8px) }
+#combat.basics:not(.powers) .skills,#combat.basics .skills [data-cmd=ping],#combat.basics [data-cmd=beh],#combat.basics [data-cmd=stop],#combat.basics [data-cmd=pause],#combat.basics [data-cmd=sys] { display:none }
 #combat.basics .cmds { grid-template-columns:1fr }
 #combat .shade { top:var(--header); bottom:0; background:#080e1366; display:flex; align-items:flex-start }
 #combat .shade.bottom { align-items:flex-end }

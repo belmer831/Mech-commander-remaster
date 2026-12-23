@@ -99,7 +99,7 @@ export class UI extends Phaser.Scene {
       return this.texts[k];
     };
     t('fps', 12, '#9ba5af'); t('sal', 12, '#ffd07a'); t('toast', 15).setOrigin(0.5);
-    for (let i = 0; i < 4; i++) { t(`ob${i}`, 12); t(`pin${i}`, 13, '#0b0d0f').setOrigin(0.5); }
+    for (let i = 0; i < 8; i++) { t(`ob${i}`, 12); t(`pin${i}`, 13, '#0b0d0f').setOrigin(0.5); }
     for (let i = 0; i < 3; i++) { t(`cn${i}`, 12); t(`cc${i}`, 10, '#9ba5af'); }
     t('all', 12).setOrigin(0.5);
     // Plan timeline: lane names, the 0 and end times, the playhead time and an empty-plan note
@@ -415,7 +415,7 @@ export class UI extends Phaser.Scene {
     const objW = 240, ox = 14 + SAFE.l, oy = 14 + SAFE.t, oh = 10 + rows.length * 18 + 16;
     panel(ox, oy, objW, oh);
     g.fillStyle(0xff5a36); g.fillRect(ox, oy + 8, 3, oh - 16);
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < 8; i++) {
       const tx = T[`ob${i}`], k = rows[i]; tx.setVisible(k !== undefined && !end);
       if (k === undefined || end) continue;
       const o = objs[k], y = oy + 4 + i * 18;

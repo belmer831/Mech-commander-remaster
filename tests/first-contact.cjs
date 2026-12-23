@@ -1,5 +1,6 @@
 // First contact (the first training encounter), played on a portrait phone with real taps, doing only what the coach says.
 // Build, run `npx vite preview --port 4173`, then `node tests/first-contact.cjs`. Screenshots go to /tmp/first-*.png
+// Battle time runs three times as fast outside the cooldown lesson (SLOW=1: real speed); taps wait for the coach either way.
 // (SHOTS=1: sharper, and a series of the hatch; SIM=1: only the off-script runs, no phones).
 const { chromium } = require('playwright');
 const assert = require('node:assert/strict');
@@ -8,15 +9,16 @@ const URL = process.env.URL || 'http://localhost:4173/';
   const browser = await chromium.launch();
   try {
     const check = (ok, msg) => assert(ok, msg);
-    // the three phones run side by side
+    // the three phones run side by side, each in its own browser: pages of one browser share a single software renderer
     await Promise.all((process.env.SIM ? [] : [[390, 844], [375, 667], [320, 568]]).map(async ([w, h]) => {
-      const page = await browser.newPage({ viewport: { width: w, height: h }, deviceScaleFactor: process.env.SHOTS ? 2 : 1, hasTouch: true, isMobile: true });
+      const own = await chromium.launch(); try {
+      const page = await own.newPage({ viewport: { width: w, height: h }, deviceScaleFactor: process.env.SHOTS ? 2 : 1, hasTouch: true, isMobile: true });
       const errors = []; page.on('pageerror', e => errors.push(e.message));
       await page.goto(URL); await page.tap('[data-a="training"]');
       await page.tap('#sbx [data-a="tut0"]'); await page.waitForSelector('#sbx [data-a="go"]');
       await page.waitForTimeout(600); await page.screenshot({ path: `/tmp/first-${w}-brief.png` });
       await page.tap('#sbx [data-a="go"]'); await page.waitForSelector('#combat .coach:not([hidden])');
-      const seen = [], cards = new Set(); let last = '', done = false, report = null, points = [];
+      let jump = null; const seen = [], cards = new Set(); let last = '', done = false, report = null, points = [];
       const state = () => page.evaluate(() => {
         const W = window.game.scene.getScene('world'), c = W.coach, s = W.sim;
         const r = { over: !!document.querySelector('#sbx .hero'), result: s.result, cards: document.querySelectorAll('#combat article').length, rise: !!s.units.find(u => u.rise), hits: W.tst.hits, taken: s.taken, dealt: s.dealt, least: Math.min(...Object.values(s.player[0].parts).map(p => p.hp / p.max)) };
@@ -27,10 +29,10 @@ const URL = process.env.URL || 'http://localhost:4173/';
           const o = W.toWorldPx(0, 0), at = c.at, q = { x: (at.x - at.y) * 32 + 56 * 32 + 64, y: (at.x + at.y) * 16 + 160 - ('hp' in at ? 26 : 0) };
           tap = { x: (q.x - o.x) * cam.zoom * k + box.left, y: (q.y - o.y) * cam.zoom * k + box.top };
         }
-        return { ...r, part: c.part, text: c.text, btn: c.btn, next: !!c.next, first: c.at && !('hp' in c.at) && c.part === 1 ? (c.at.x - c.at.y) - (s.player[0].x - s.player[0].y) : null, bar: c.point && (el => { const b = el.getBoundingClientRect(); return { mark: el.classList.contains('coach-point'), t: performance.now(), fill: parseFloat(el.querySelector('i').style.width), ok: b.left >= 0 && b.right <= innerWidth && b.bottom <= innerHeight && !el.classList.contains('blocked') }; })(document.querySelector(`[data-cmd="${c.point}"]`)), tap, busy: cam.panEffect.isRunning, paused: W.paused, top: document.querySelector('.coach').getBoundingClientRect().bottom, foot: document.querySelector('#combat footer').getBoundingClientRect().top };
+        return { ...r, armed: W.ui.mode === 'ability', part: c.part, text: c.text, btn: c.btn, next: !!c.next, first: c.at && !('hp' in c.at) && c.part === 1 ? (c.at.x - c.at.y) - (s.player[0].x - s.player[0].y) : null, bar: c.point && (el => { const b = el.getBoundingClientRect(); return { mark: el.classList.contains('coach-point'), t: performance.now(), fill: parseFloat(el.querySelector('i').style.width), ok: b.left >= 0 && b.right <= innerWidth && b.bottom <= innerHeight && !el.classList.contains('blocked') }; })(document.querySelector(`[data-cmd="${c.point}"]`)), tap, busy: cam.panEffect.isRunning, paused: W.paused, top: document.querySelector('.coach').getBoundingClientRect().bottom, foot: document.querySelector('#combat footer').getBoundingClientRect().top };
       });
       const t0 = Date.now(); let crate = 0;
-      while (Date.now() - t0 < 400000 && !done) {
+      while (Date.now() - t0 < 300000 && !done) {
         await page.waitForTimeout(150);
         const s = await state();
         if (s.over) { done = true; break; }
@@ -40,6 +42,7 @@ const URL = process.env.URL || 'http://localhost:4173/';
           await page.screenshot({ path: `/tmp/first-${w}-${String(seen.length).padStart(2, '0')}.png` });
           if (s.rise && process.env.SHOTS) for (let i = 0; i < 9; i++) { await page.waitForTimeout(400); await page.screenshot({ path: `/tmp/first-${w}-rise${i}.png` }); }
         }
+        if (!process.env.SLOW) await page.evaluate(p => { window.game.scene.getScene('world').speed = p === 5 ? 1 : 3; }, s.part);
         const n = await state(); if (n.text !== last || n.busy) continue;
         if (n.bar) points.push(n.bar);
         if (n.first != null) check(n.first > 3, `the first walk goes right on screen: ${n.first}`);
@@ -57,18 +60,22 @@ const URL = process.env.URL || 'http://localhost:4173/';
         }
         if (n.next) { const b = await page.locator('[data-cmd=coachnext]').boundingBox(); check(b.y + b.height <= n.foot + 1, `button clear of the squad bar: ${JSON.stringify([b, n.foot])}`); await page.tap('[data-cmd=coachnext]'); }
         else if (n.btn) await page.tap(`[data-cmd="${n.btn}"]`);
-        else if (n.tap) { check(inView(n), `marker in view for "${n.text}": ${JSON.stringify(n)}`); await page.touchscreen.tap(n.tap.x, n.tap.y); }
+        else if (n.tap) { if (n.armed) { jump = n; await page.screenshot({ path: `/tmp/first-${w}-jump.png` }); } check(inView(n), `marker in view for "${n.text}": ${JSON.stringify(n)}`); await page.touchscreen.tap(n.tap.x, n.tap.y); }
       }
       await page.waitForTimeout(300); await page.screenshot({ path: `/tmp/first-${w}-end.png` });
+      if (!done) console.log(`${w}: stuck`, await page.evaluate(() => { const { sim: s, tst: t, paused } = window.game.scene.getScene('world'); return JSON.stringify({ paused, time: s.time, fast: t.fast, duel: t.duel, units: s.units.filter(u => u.alive).map(u => [u.name, u.x, u.y, u.order, u.guard, u.hp, s.teamSees('player', u), u.weapons.map(w => w.off)]) }); }));
       const r = await page.evaluate(() => { const W = window.game.scene.getScene('world'); return W.tres && { win: W.tres.win, stars: W.tres.stars, taken: W.tres.taken, dealt: W.tres.dealt, sal: W.tres.salvage, max: W.tres.salvageMax, t: W.tres.time }; });
       console.log(`${w}x${h}\n  ` + seen.join('\n  ') + `\n  ${JSON.stringify(r)} cards ${[...cards]} at the report: ${JSON.stringify(report && { hits: report.hits, taken: report.taken, least: report.least })}`);
-      check(done && r?.win && r.stars.every(Boolean), 'finishes with all three stars by following the coach');
+      check(done && r?.win && r.stars.every(Boolean), `finishes with all three stars by following the coach (last seen: ${seen.at(-1)})`);
       assert.deepEqual([...cards].sort(), ['after2', 'before1'], 'the Bastion joins the squad only once it is up');
       const spell = points.length ? (points.at(-1).t - points[0].t) / 1000 : 0, fills = points.map(q => q.fill); console.log(`  ${w}: cooldown bar pointed out for ${spell.toFixed(1)}s, fill ${fills.join(' ')}`);
       check(spell > 5 && points.every(q => q.mark && q.ok) && Math.max(...fills) - Math.min(...fills) > 50, `the cooldown bar is pointed out while it fills: ${JSON.stringify(points)}`);
+      check(jump && await page.evaluate(() => window.game.scene.getScene('world').tst.landed), 'the jump lands beside the tank');
+      check(await page.evaluate(() => window.game.scene.getScene('world').tst.fast >= 2), 'the Bastion fires twice while overcharged');
       check(report && report.hits >= 3 && report.least > 0.35, 'the turret leaves a mark, and no lost limb');
+      errors.push(...await page.evaluate(() => JSON.parse(localStorage.getItem('mc_errors') ?? '[]'))); // caught by the game's own error guard
       assert.deepEqual(errors, []); console.log(`PASS  ${w}x${h}`);
-      await page.close();
+      } finally { await own.close(); }
     }));
     // players who go off script, played straight on the sim: the coach has to lead back to the finish every time
     const page = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
@@ -76,22 +83,25 @@ const URL = process.env.URL || 'http://localhost:4173/';
     await page.goto(URL); await page.waitForFunction(() => window.__Sim);
     const res = await page.evaluate(() => {
       const T = window.__tut, t = T.TUTS.tut0, out = {}, L = (x, y) => ({ x: x + 10, y: y + 14 });
+      const b0 = s => s.player[1] ? Math.min(...Object.values(s.player[1].parts).map(p => p.hp / p.max)) : 1;
       const play = mess => {
         const s = new window.__Sim(t.map(), T.tutSquad(t)), st = {}; T.setupTut(s, t, st);
-        const [k] = s.player, [gun, tank] = s.enemies, v = { paused: true, selected: [] };
-        let part = 0, step = '', c, own = 0, early = 0, least = 1, hitsAtReport = null; const texts = [];
+        const [k] = s.player, [gun, tank] = s.enemies, v = { paused: true, selected: [], armed: null };
+        let jumps = 0, over = 0, part = 0, step = '', c, own = 0, early = 0, least = 1, hitsAtReport = null; const texts = [];
         const go = (u, p) => s.orderMove(u, p.x, p.y), flag = {}, once = n => !flag[n] && (flag[n] = true);
         for (let i = 0; i < 20 * 300 && !s.over; i++) {
           c = t.coach(s, v, part, st); if (texts.at(-1) !== c.text) texts.push(c.text);
           if (c.part !== part || (c.step ?? '') !== step) { part = c.part; step = c.step ?? ''; if (c.pause) v.paused = true; else if (c.run) v.paused = false; }
           if (part === 3) hitsAtReport ??= st.hits;
           const b = s.player[1];
-          if (!mess({ s, k, b, gun, tank, v, L, go, once }, part, i) && i % 10 === 0 && !s.result) {
+          if (!mess({ s, st, k, b, gun, tank, v, L, go, once }, part, i) && i % 10 === 0 && !s.result) {
             if (part === 6) { v.paused = false; if (c.at && !k.path.length) go(k, c.at); }
             else if (c.next) c.next.go();
             else if (c.btn === 'mode') v.paused = !v.paused;
+            else if (c.btn === 'ab0') v.armed = k;
+            else if (c.btn === 'ab1') { s.useAbility(b); over++; }
             else if (c.btn) v.selected = [s.player[+c.btn.slice(4)]];
-            else if (c.at) { const u = v.selected[0]; if ('hp' in c.at) s.orderAttack(u, c.at); else go(u, c.at); }
+            else if (c.at) { const u = v.selected[0]; if (v.armed) { s.useAbility(v.armed, c.at.x, c.at.y); v.armed = null; jumps++; } else if ('hp' in c.at) s.orderAttack(u, c.at); else go(u, c.at); }
           }
           if (!v.paused) {
             s.step(); t.track(s, st);
@@ -100,9 +110,9 @@ const URL = process.env.URL || 'http://localhost:4173/';
             least = Math.min(least, ...Object.values(k.parts).map(p => p.hp / p.max)); s.events.length = 0;
           }
         }
-        const r = T.grade(s, t, st); return { win: r.win, stars: r.stars, ratio: +r.ratio.toFixed(1), t: Math.round(r.time), own, early, cov: `${s.cov.blocked - (st.cov?.blocked ?? 0)}/${s.cov.shots - (st.cov?.shots ?? 0)}`, hits: hitsAtReport, least: +least.toFixed(2), part, coach: c.text };
+        const r = T.grade(s, t, st); return { win: r.win, stars: r.stars, ratio: +r.ratio.toFixed(1), t: Math.round(r.time), own, early, cov: `${s.cov.blocked - (st.cov?.blocked ?? 0)}/${s.cov.shots - (st.cov?.shots ?? 0)}`, hits: hitsAtReport, least: +least.toFixed(2), jumps, over, landed: !!st.landed, fast: st.fast, duel: st.duel?.toFixed(0), bas: +(b0(s)).toFixed(2), part, coach: c.text };
       };
-      for (let n = 0; n < 12; n++) out['script' + n] = play(() => false);
+      for (let n = 0; n < 40; n++) out['script' + n] = play(() => false);
       out.wrongSpot = play((x, p, i) => { if (i === 1 || i === 41) { x.go(x.k, x.L(3, 25)); x.v.paused = false; return true; } });
       out.turretFirst = play((x, p, i) => { if (i === 1) { x.go(x.k, x.L(16, 20)); x.v.paused = false; return true; } });
       out.runsFromTurret = play((x, p) => { if (p === 2 && !x.v.paused && x.s.dist(x.k, x.gun) < 7 && x.once('run')) { x.go(x.k, x.L(8, 25)); return true; } });
@@ -116,6 +126,13 @@ const URL = process.env.URL || 'http://localhost:4173/';
       out.leavesCover = play((x, p) => { if (p === 7 && !x.v.paused && x.s.dist(x.k, x.L(13.5, 5.5)) < 0.5 && x.once('leave')) { x.go(x.k, x.L(6, 3)); return true; } });
       out.spotterLeaves = play((x, p) => { if (p === 5 && x.b && !x.v.paused && x.once('left')) { x.go(x.k, x.L(9.5, 24)); return true; } });
       out.bastionAway = play((x, p) => { if (p === 5 && x.b && x.once('away')) { x.go(x.b, x.L(18, 25)); return true; } });
+      const wall = x => x.L(8, 4);
+      out.farFromTheTank = play((x, p, i) => { if (p === 9 && x.once('far')) { x.go(x.k, wall(x)); x.v.paused = false; return true; } });
+      out.jumpsAstray = play((x, p) => { if (p === 9 && x.st.raid && x.once('stray')) { x.s.useAbility(x.k, x.L(12, 4).x, x.L(12, 4).y); x.v.paused = false; return true; } });
+      let feet = 0; out.walksToTheTank = play((x, p) => { if (p === 9 && x.st.raid && feet++ < 20 * 40) { if (x.once('walk')) x.s.orderAttack(x.k, x.st.tank); x.v.paused = false; return true; } });
+      let idle = 0; out.ignoresTheTank = play((x, p) => { if (p === 9 && x.st.raid && idle++ < 20 * 60) { x.v.paused = false; return true; } });
+      out.overchargesEarly = play((x, p) => { if (p === 9 && x.st.raid && x.once('early')) { x.s.useAbility(x.b); return true; } });
+      let never = 0; out.neverOvercharges = play((x, p) => { if (p === 10 && x.st.met && never++ < 20 * 80) { x.v.paused = false; return true; } });
       return out;
     });
     for (const [n, r] of Object.entries(res)) { console.log(n, JSON.stringify(r)); check(r.win, `${n} still finishes`); check(r.least >= 0.39, `${n}: the Kestrel never loses a limb`); check(n === 'straightToTank' || r.hits == null || r.hits >= 3, `${n}: the turret has landed its hits before the report`); }
