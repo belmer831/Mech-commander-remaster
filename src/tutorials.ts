@@ -355,15 +355,16 @@ export const TUTS: Record<TutId, TutDef> = {
         return { ...own, step: 'mop', text: !left ? 'You held.' : `You held. ${left === 1 ? 'One wreck still has' : `${left} wrecks still have`} salvage: collect it, or finish here.`, next: { label: 'Finish', go: () => { st.finish = true; } } };
       }
       const k = s.player[0], b: Unit | undefined = s.player[1], [gun, tank] = s.enemies, A = L(...FIRST.a), W = L(...FIRST.wall), H = L(...FIRST.hatch);
-      const there = (u: Unit, p: { x: number; y: number }) => dist(u, p) < 1.2 && !u.path.length;
-      const bound = (u: Unit, p: { x: number; y: number }) => there(u, p) || (!!u.dest && u.path.length > 0 && dist(u.dest, p) < 1.2);
+      // (a patrol never stops, so a mech on one has been there once it passes by, and is free to be sent somewhere else)
+      const there = (u: Unit, p: { x: number; y: number }) => dist(u, p) < 1.2 && (!u.path.length || !!u.loop);
+      const bound = (u: Unit, p: { x: number; y: number }) => there(u, p) || (!u.loop && !!u.dest && u.path.length > 0 && dist(u.dest, p) < 1.2);
       const attacks = (u: Unit, t: Unit) => u.target === t || !!u.queue?.some(q => q.k === 'attack' && q.t === t);
       const only = (u: Unit) => v.selected.length === 1 && v.selected[0] === u;
       const RUN = 'Tap the gold PLAN MODE button to run it.', STOP = 'Tap EXECUTE MODE to stop time.';
       // the steps to give one mech one order: stop time, select it, tap the target
       // (or none of that, while the mech is busy with an order no step has asked for: the player's own idea, which may work too)
       const asked: { x: number; y: number }[] = st.asked ??= [];
-      const own = (u: Unit) => u.order === 'attack' ? !u.auto && !!u.target?.alive && !asked.includes(u.target) : u.path.length > 0 && !!u.dest && !asked.some(q => dist(q, u.dest!) < 1.7);
+      const own = (u: Unit) => u.order === 'attack' ? !u.auto && !!u.target?.alive && !asked.includes(u.target) : !u.loop && u.path.length > 0 && !!u.dest && !asked.some(q => dist(q, u.dest!) < 1.7);
       const order = (u: Unit, p: { x: number; y: number }, lead: string, text: string): { text: string; at?: { x: number; y: number }; btn?: string } => {
         if (p !== u && own(u)) return v.paused ? { text: `Your own plan? That can work too. ${RUN}`, btn: 'mode', at: p } : { text: `${lead}Trying it your way.` };
         if (p !== u && !asked.includes(p) && !(asked.length && !('hp' in p) && dist(asked[asked.length - 1], p) < 0.1)) asked.push(p);
@@ -382,7 +383,7 @@ export const TUTS: Record<TutId, TutDef> = {
       else if (part < 5 && st.called) part = 5;
       else if (part < 4 && st.checked) part = 4;
       else if (part < 3 && !gun.alive && st.calm > 1.6 && (!s.crates.includes(st.loot) || s.teamSees('player', tank))) part = 3;
-      else if (part < 2 && (there(k, A) || !gun.alive || attacks(k, gun) || (!k.path.length && dist(k, L(8, 25)) > 3))) part = 2;
+      else if (part < 2 && (there(k, A) || !gun.alive || attacks(k, gun) || ((!k.path.length || k.loop) && dist(k, L(8, 25)) > 3))) part = 2;
       part = Math.max(1, part);
       const C = (title: string, c: Partial<Coach> & { text: string }): Coach => ({ part, parts: 13, title, powers: part >= 9, ...c });
       if (part === 1) {
@@ -405,7 +406,7 @@ export const TUTS: Record<TutId, TutDef> = {
       if (part === 3) return C('Damage report', { text: 'You won, but the turret hit back. Every part has its own armor.', report: k, pause: true, look: k, next: { label: 'Got it', go: () => { st.checked = true; } } });
       if (part === 4) {
         const t = 'Too big for one mech';
-        if (s.teamSees('player', tank) && (there(k, W) || !k.path.length || tank.hp < tank.maxHp)) st.seen = true;
+        if (s.teamSees('player', tank) && (there(k, W) || !k.path.length || k.loop || tank.hp < tank.maxHp)) st.seen = true;
         if (!st.seen && !bound(k, W)) return C(t, { ...order(k, W, 'Something is behind that wall. ', 'Something is behind that wall. Tap the marker to send the Kestrel up for a look.'), pause: true, look: { x: (k.x + W.x) / 2, y: (k.y + W.y) / 2 } });
         if (!st.seen) return C(t, v.paused ? { text: RUN, btn: 'mode' } : { text: 'Mechs stand tall enough to see over a wall. A tank can\'t.' });
         return C(t, { step: 'seen', pause: true, look: { x: (tank.x + W.x) / 2, y: (tank.y + W.y) / 2 }, text: 'A heavy tank. Your lasers can\'t shoot through a wall this high. They can where it drops to sandbags, but so can its gun. We\'re going to need more firepower.', next: { label: 'Call for reinforcements', go: () => { st.called = true; s.raise(squadOf(BASTION), H.x, H.y); } } });

@@ -228,6 +228,8 @@ const fighter = () => {
       out.coverBehindTheWall = play((x, p) => { if (p !== 7) return false; if (x.once('w')) x.go(x.k, x.L(12.5, 8.5)); x.v.paused = false; return true; });
       out.shootsTheLightTanks = play((x, p) => { const e = [x.st.one, x.st.two].find(e => e?.alive); if ((p !== 7 && p !== 8) || !e) return false; for (const u of [x.k, x.b]) if (u.target !== e) x.s.orderAttack(u, e); x.v.paused = false; return true; });
       out.walksRoundTheWall = play((x, p) => { if (p !== 9 || !x.st.raid) return false; if (x.k.target !== x.st.tank) x.s.orderAttack(x.k, x.st.tank); x.v.paused = false; return true; });
+      // a patrol never arrives anywhere: the coach has to be able to go on, and to take the mech off it again
+      const loops = new Set(); out.patrols = play((x, p) => { if ([1, 4, 7, 12].includes(p) && !loops.has(p) && x.k.path.length > 0 && !x.v.paused) { loops.add(p); x.s.loopHere(x.k); return true; } });
       return { ...out, waves };
     });
     for (const [n, w] of Object.entries(res.waves ?? {})) console.log(n, w.map(q => `${q.r}/${q.up} ${q.lost} ${q.dealt}:${q.taken} ${q.all}x ${q.t}s${q.left}`).join(' | '));
