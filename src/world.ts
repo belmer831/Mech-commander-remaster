@@ -3,7 +3,7 @@ import Phaser from 'phaser';
 import { makeArt, buildingKey, siteKey, wallKey, mechKey, SPR_CX, SPR_CY, SPR } from './art';
 import { toScreen, toWorld, dirIndex, lerpAng, TW, TH, MAP_PX_W, MAP_PX_H } from './iso';
 import { MISSIONS, type MissionId, type Building, type Prop } from './map';
-import { Sim, DT, Unit, ABILITY, REAR_ARC, PING, PING_COL } from './sim';
+import { Sim, DT, Unit, ABILITY, REAR_ARC, PING, PING_COL, RISE } from './sim';
 import type { UI } from './ui';
 import { recordRun } from './sandboxReport';
 import { TUTS, isTut, tutSquad, setupTut, grade, recordTut, showBrief, hideBrief, type Coach, type TutDef, type TutId, type TutState, type TutResult } from './tutorials';
@@ -54,7 +54,7 @@ const COVER_NAME = ['', 'LIGHT COVER', 'HEAVY COVER', 'HIDDEN'];
 
 interface Bld { img: Phaser.GameObjects.Image; b: Building; x: number; y: number; top: number; base: number; bx: number; l: number; r: number }
 interface PropV { p: Prop; img: Phaser.GameObjects.Image; down: boolean }
-interface View { u: Unit; shadow: Phaser.GameObjects.Image; low: Phaser.GameObjects.Image; high: Phaser.GameObjects.Image; smokeT: number; dieAt?: number }
+interface View { u: Unit; shadow: Phaser.GameObjects.Image; low: Phaser.GameObjects.Image; high: Phaser.GameObjects.Image; smokeT: number; dieAt?: number; pit?: Phaser.GameObjects.Graphics }
 type Gesture = 'none' | 'pending' | 'pan' | 'pinch' | 'path' | 'aim';
 
 // seconds a freshly destroyed limb smokes heavily before settling to a thin wisp
@@ -63,6 +63,8 @@ const LIMB_SMOKE_S = 4;
 // BLAST_MS and the torso topples onto the wreck over TOPPLE_MS. The wreck burns for BURN_MS after the blast.
 const BLAST_MS = 620, TOPPLE_MS = 520, BURN_MS = 9000;
 // the kill that decides a mission plays in slow motion for this long (real ms), with the camera swung onto it
+// the ground hatch: half its width in tiles, and how deep its lift starts (px)
+const HATCH_R = 1.15, PIT_DEPTH = 125;
 const FINALE_SLOW = 0.35, FINALE_MS = 2300;
 export class World extends Phaser.Scene {
   sim!: Sim; mission: Mid = 'dustline';
@@ -145,7 +147,7 @@ export class World extends Phaser.Scene {
     this.fog = this.make.graphics({}, false); this.fogRT = this.add.renderTexture(0, 0, Math.ceil(MAP_PX_W / 2), Math.ceil(MAP_PX_H / 2)).setOrigin(0).setScale(2).setDepth(-40); this.fog.setScale(0.5); this.fogV = -1;
     this.fx = this.add.graphics().setDepth(1e5);
     this.top = this.add.graphics().setDepth(2e5);
-    this.selected = this.tut?.coach ? [this.sim.player[0]] : this.sim.player.slice();
+    this.selected = this.tut?.coach ? [] : this.sim.player.slice();
 
     // camera
     const cam = this.cameras.main;
@@ -199,9 +201,17 @@ export class World extends Phaser.Scene {
   // guided training: keep the instruction up to date; a new part can stop time and turn the camera to what it is about
   updateCoach() {
     if (!this.tut?.coach || this.briefing || this.sim.result) { this.coach = null; return; }
-    const was: number = this.tst.part ?? 0, c = this.tut.coach(this.sim, { paused: this.paused, selected: this.live() }, was);
+    const was: number = this.tst.part ?? 0, c = this.tut.coach(this.sim, { paused: this.paused, selected: this.live() }, was, this.tst);
     this.coach = c;
-    if (c.part === was) {
+    if (c.part === was && (c.step ?? '') === (this.tst.step ?? '')) {
+      // a turn of the camera waits until the panel shows its new text, so it can centre on the map left clear below it
+      if (this.tst.look) {
+        if (this.time.now < this.tst.lookT) return;
+        const p = toScreen(this.tst.look.x, this.tst.look.y), cam = this.cameras.main, top = this.ui?.portrait ? this.ui.portrait.coachBottom() / UIS : 0;
+        this.tst.look = null;
+        cam.pan(p.x, p.y + (cam.height / DPR - this.ui.stackTop - top) / (2 * this.zoom), 600, 'Sine.easeInOut');
+        return;
+      }
       // bring what to tap clear of the panels and the screen edges when it changes
       const key = c.at ? `${c.text}${Math.round(c.at.x)},${Math.round(c.at.y)}` : '';
       if (this.cameras.main.panEffect.isRunning) return;
@@ -215,9 +225,9 @@ export class World extends Phaser.Scene {
       this.tst.at = key;
       return;
     }
-    this.tst.part = c.part; this.tst.at = '';
-    if (c.pause) this.setPaused(true);
-    if (c.look) { const p = toScreen(c.look.x, c.look.y); this.cameras.main.pan(p.x, this.focusY(p.y), 600, 'Sine.easeInOut'); }
+    this.tst.part = c.part; this.tst.step = c.step ?? ''; this.tst.at = '';
+    if (c.pause) this.setPaused(true); else if (c.run) this.setPaused(false);
+    this.tst.look = c.look ?? null; this.tst.lookT = this.time.now + 90;
   }
   // a tap near the coach's marker counts as a tap on it
   coachSnap(p: { x: number; y: number }) { const a = this.coach?.at; return a && Math.hypot(a.x - p.x, a.y - p.y) < 1.6 ? { x: a.x, y: a.y } : p; }
@@ -317,7 +327,7 @@ export class World extends Phaser.Scene {
     const w = this.toWorldPx(sx, sy), r = 34 / this.zoom;
     let best: Unit | null = null, bd = r;
     for (const u of this.sim.units) {
-      if (u.team === 'enemy' && (!u.alive || !this.seen(u))) continue;
+      if (u.rise || (u.team === 'enemy' && (!u.alive || !this.seen(u)))) continue;
       const s = toScreen(u.x, u.y), d = Math.hypot(s.x - w.x, s.y - 26 - w.y);
       if (d < bd) { bd = d; best = u; }
     }
@@ -397,6 +407,58 @@ export class World extends Phaser.Scene {
     const high = this.add.image(0, 0, highKey).setOrigin(SPR_CX / SPR, SPR_CY / SPR);
     const k = this.scaleOf(u); low.setScale(k); high.setScale(k); shadow.setScale(shadow.scaleX * k);
     this.views.push({ u, shadow, low, high, smokeT: 0 });
+  }
+  // ---------- ground hatch ----------
+  // how far below the ground a mech on the lift is, as a (negative) lift in px; masks its sprites to the opening on the way
+  riseLift(v: View, s: { x: number; y: number }) {
+    const t = v.u.rise ? RISE.secs - v.u.rise : RISE.secs, k = Phaser.Math.Clamp((t - RISE.open) / RISE.lift, 0, 1);
+    if (k >= 1) { if (v.pit) { v.low.clearMask(); v.high.clearMask(); v.pit.destroy(); v.pit = undefined; } return 0; }
+    if (!v.pit) {
+      const rx = HATCH_R * TW, ry = rx / 2;
+      v.pit = this.make.graphics({}, false);
+      v.pit.fillStyle(0xffffff).fillPoints([{ x: s.x - rx, y: s.y - 400 }, { x: s.x + rx, y: s.y - 400 }, { x: s.x + rx, y: s.y }, { x: s.x, y: s.y + ry }, { x: s.x - rx, y: s.y }], true);
+      const m = v.pit.createGeometryMask(); v.low.setMask(m); v.high.setMask(m);
+    }
+    return -PIT_DEPTH * (1 - Phaser.Math.Easing.Sine.InOut(k));
+  }
+  // two steel doors in the ground. They slide apart over a lit shaft, and the lift comes up to fill the gap
+  drawHatch(gg: Phaser.GameObjects.Graphics) {
+    const h = this.sim.map.hatch; if (!h || !this.tileState(h.x, h.y)) return;
+    const R = HATCH_R, P = (dx: number, dy: number, down = 0) => { const q = toScreen(h.x + dx, h.y + dy); return { x: q.x, y: q.y + down }; };
+    const quad = (x0: number, y0: number, x1: number, y1: number, c: number, down = 0) => { gg.fillStyle(c, 1); gg.fillPoints([P(x0, y0, down), P(x1, y0, down), P(x1, y1, down), P(x0, y1, down)], true); };
+    const u = this.sim.units.find(q => q.rise), up = !u && this.sim.player.length > (this.tut?.squad.length ?? 9);
+    const t = u ? RISE.secs - u.rise! : 0, open = u ? Phaser.Math.Easing.Sine.InOut(Math.min(1, t / RISE.open)) : up ? 1 : 0;
+    const k = up ? 1 : Phaser.Math.Clamp((t - RISE.open) / RISE.lift, 0, 1), down = PIT_DEPTH * (1 - Phaser.Math.Easing.Sine.InOut(k));
+    // rim
+    quad(-R - 0.16, -R - 0.16, R + 0.16, R + 0.16, 0x23282b);
+    for (let i = -4; i < 4; i++) for (const [a, b] of [[-R - 0.13, -R - 0.02], [R + 0.02, R + 0.13]]) {
+      if (i % 2) continue; const c0 = i * R / 4, c1 = (i + 1) * R / 4;
+      quad(c0, a, c1, b, 0xe0a63a); quad(a, c0, b, c1, 0xe0a63a);
+    }
+    quad(-R, -R, R, R, 0x07090b);
+    if (open > 0) {
+      // the two far walls of the shaft, down to the lift (the near ones face away from the camera). The lift's plate is only
+      // drawn where the opening shows it: its near corner is always hidden until it is almost up
+      const f = Math.min(1, down / (R * TW)), m = -R + 2 * R * f; // the plate shows as a smaller diamond at the near end
+      gg.fillStyle(0x2c3338, 1); gg.fillPoints([P(-R, -R), P(-R, R), P(m, R), P(m, m)], true);
+      gg.fillStyle(0x3a4349, 1); gg.fillPoints([P(-R, -R), P(R, -R), P(R, m), P(m, m)], true);
+      if (f < 1) {
+        quad(m, m, R, R, 0x4d565c);
+        gg.lineStyle(2, 0xe0a63a, 0.9); gg.strokePoints([P(m + 0.12, m + 0.12), P(R - 0.12, m + 0.12), P(R - 0.12, R - 0.12), P(m + 0.12, R - 0.12)], true, true);
+      }
+    }
+    if (open < 1) for (const s of [-1, 1]) {
+      const a = s * R * open, b = s * R; quad(Math.min(a, b), -R, Math.max(a, b), R, s < 0 ? 0x59636a : 0x525c63);
+      const e0 = P(a, -R), e1 = P(a, R); gg.lineStyle(3, 0xe0a63a, 1); gg.lineBetween(e0.x, e0.y, e1.x, e1.y);
+      const m = P((a + b) / 2, 0); gg.lineStyle(1.5, 0x3a4349, 1); gg.strokeEllipse(m.x, m.y, 16, 8);
+    }
+    // warning lights at the corners flash until the lift has locked
+    const on = !!u && Math.floor(this.time.now / 220) % 2 === 0;
+    for (const [i, [dx, dy]] of [[-1, -1], [1, -1], [1, 1], [-1, 1]].entries()) {
+      const q = P(dx * (R + 0.08), dy * (R + 0.08)), lit = u && on === (i % 2 === 0);
+      if (lit) { gg.fillStyle(0xff7a2a, 0.28); gg.fillEllipse(q.x, q.y, 58, 29); }
+      gg.fillStyle(lit ? 0xffc24a : up ? 0x8fe388 : 0x6b4a20, 1); gg.fillCircle(q.x, q.y - 3, 4);
+    }
   }
   // use an ability now, or in Plan add it to the mech's queue after what it already has planned
   castAt(u: Unit, x: number, y: number) {
@@ -694,6 +756,14 @@ export class World extends Phaser.Scene {
         if (down && (mine || this.sim.playerSees.has(ev.u))) { this.floatText(s.x, s.y - 110, 'SHUTDOWN', '#ff6a4a', 20, 1900); this.puffs(s.x, s.y - 40, 6, 0xd8dcdc); this.sparks(s.x, s.y - 36, 0xffb070, 8); }
         else if (mine && !down) this.floatText(s.x, s.y - 110, 'OVERHEATING', '#ffb050', 16, 1400);
         if (mine && !this.ui.portrait) this.ui.toast(down ? `${ev.u.name} overheated and shut down` : `${ev.u.name} is overheating. Make it wait to cool.`);
+      } else if (ev.e === 'hatch') {
+        const s = toScreen(ev.u.x, ev.u.y);
+        this.floatText(s.x, s.y - 60, 'STAND CLEAR', '#ffc24a', 18, 2000); this.cameras.main.shake(260, 0.004);
+        for (const dx of [-40, 0, 40]) this.puffs(s.x + dx, s.y + 6, 3, 0xb8b4a8);
+      } else if (ev.e === 'risen') {
+        const s = toScreen(ev.u.x, ev.u.y);
+        this.floatText(s.x, s.y - 110, `${ev.u.name.toUpperCase()} ONLINE`, '#8fe388', 20, 1900);
+        this.shock(s.x, s.y, 0xffc24a); this.puffs(s.x, s.y + 8, 6, 0xb8b4a8); this.cameras.main.shake(180, 0.007);
       } else if (ev.e === 'fallback') {
         this.ui.toast(`${ev.u.name} is falling back`);
       } else if (ev.e === 'land') {
@@ -953,9 +1023,12 @@ export class World extends Phaser.Scene {
         const k = Math.min(1, (u.jump.t + DT * a) / u.jump.dur); lift = Math.sin(Math.PI * k) * (40 + u.jump.dur * 30);
         if (sec > 0 && Math.random() < 0.7) { const t = this.add.image(s.x + (Math.random() - 0.5) * 10, s.y - lift + 4, 'puff').setTint(0xffb050).setScale(0.5).setDepth(s.y - 1).setBlendMode(Phaser.BlendModes.ADD); this.tweens.add({ targets: t, alpha: 0, y: t.y + 14, scale: 1.1, duration: 300, onComplete: () => t.destroy() }); }
       }
-      v.shadow.setPosition(s.x, s.y + 2).setScale((u.kind === 'tank' ? 1.5 : 1.3) * this.scaleOf(u) * (1 - lift / 300));
-      v.low.setPosition(s.x, s.y - lift).setDepth(s.y + (lift ? 60 : 0));
-      v.high.setPosition(s.x, s.y - bob - lift).setDepth(s.y + 0.5 + (lift ? 60 : 0));
+      // coming up through the hatch: below ground to start with, and hidden by the ground in front of the opening
+      if (u.rise || v.pit) lift = this.riseLift(v, s);
+      v.shadow.setVisible(!u.rise || u.team === 'enemy');
+      v.shadow.setPosition(s.x, s.y + 2).setScale((u.kind === 'tank' ? 1.5 : 1.3) * this.scaleOf(u) * (1 - Math.max(0, lift) / 300));
+      v.low.setPosition(s.x, s.y - lift).setDepth(s.y + (lift > 0 ? 60 : 0));
+      v.high.setPosition(s.x, s.y - bob - lift).setDepth(s.y + 0.5 + (lift > 0 ? 60 : 0));
       if (u.alive && u.parts) { if (u.over > 0) v.high.setTint(Math.sin(this.time.now / 90) > 0 ? 0xbfefff : 0xffffff); else v.high.clearTint(); }
       if (!u.alive) {
         const age = v.dieAt === undefined ? 1e9 : this.fxNow - v.dieAt;
@@ -1020,6 +1093,7 @@ export class World extends Phaser.Scene {
 
     // ground overlays: selection, path, markers
     const gg = this.ground; gg.clear();
+    this.drawHatch(gg);
     // overcharged mechs: a pulsing ring on the ground under them for as long as it runs
     for (const u of this.sim.player) {
       if (!u.alive || u.over <= 0) continue;
@@ -1255,7 +1329,7 @@ export class World extends Phaser.Scene {
       tg.fillStyle(0xffc24a, 1); tg.fillTriangle(q.x - 13, q.y - up - 16, q.x + 13, q.y - up - 16, q.x, q.y - up);
     }
     for (const v of this.views) {
-      const u = v.u; if (!u.alive) continue;
+      const u = v.u; if (!u.alive || u.rise) continue;
       if (u.team === 'enemy' && ((!u.active && u.hp === u.maxHp) || !this.seen(u))) continue;
       const s = toScreen(u.px + (u.x - u.px) * a, u.py + (u.y - u.py) * a);
       const w = 40, y = s.y - (u.kind === 'mech' ? 84 : 58);

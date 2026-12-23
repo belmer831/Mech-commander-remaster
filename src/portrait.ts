@@ -116,6 +116,7 @@ export class Portrait {
     const btn = ui.btns.find(b => b.id === id && b.show());
     this.open('');
     if (id === 'close' || id === 'cancelFire') return;
+    if (id === 'coachnext') { w.coach?.next?.go(); return; }
     if (id === 'mode') { w.togglePause(); ui.hintT = 0; return; }
     if (id === 'play') { w.fcHold = !w.fcHold; return; }
     if (id === 'allbtn') ui.clearAim();
@@ -274,6 +275,18 @@ export class Portrait {
     w.frameTray();
   }
 
+  // guided training: what the last fight did to a mech, part by part, and the damage ratio so far
+  private report(u: Unit) {
+    const { dealt, taken } = this.w.sim, P = u.parts!, f = (l: Loc) => P[l].hp / P[l].max;
+    const val = (l: Loc) => `<b class="${f(l) < 1 ? 'hit' : ''}">${pct(f(l))}</b>`;
+    const fig = Object.entries(shape).map(([l,d])=>`<path fill="${f(l as Loc) < 1 ? colors[f(l as Loc) > .33 ? 2 : 1] : colors[3]}" d="${d}"/>`).join('');
+    return `<div class="report"><svg viewBox="0 0 30 34">${fig}</svg><dl>
+      <dt>Arms</dt><dd>${val('la')} ${val('ra')}<small>Lose one and its laser goes with it</small></dd>
+      <dt>Legs</dt><dd>${val('ll')} ${val('rl')}<small>Lose one and it walks slower</small></dd>
+      <dt>Torso</dt><dd>${val('t')}<small>Lose this and the mech is gone</small></dd></dl></div>
+      <p class="ratio"><b>${Math.round(dealt)}</b> dealt / <b>${Math.round(taken)}</b> taken = <strong>${taken ? (dealt / taken).toFixed(1) + '×' : 'clean'}</strong><small>Your damage ratio. Every mission is scored on it.</small></p>`;
+  }
+
   private card(u: Unit, i: number) {
     const w = this.w, card = this.control('card'+i), row = card.parentElement!;
     row.classList.toggle('selected',u.alive && w.selected.includes(u));
@@ -383,7 +396,7 @@ export class Portrait {
     const c = w.coach, coach = this.find('.coach');
     coach.hidden = !c;
     this.root.classList.toggle('basics',!!w.tut?.coach);
-    if (c) setHTML(coach,`<small>PART ${c.part} OF ${c.parts} · ${c.title}</small><p>${c.text}</p>`);
+    if (c) setHTML(coach,`<small>PART ${c.part} OF ${c.parts} · ${c.title}</small><p>${c.text}</p>${c.report ? this.report(c.report) : ''}${c.next ? button('coachnext',c.next.label) : ''}`);
     for (const el of this.root.querySelectorAll<HTMLElement>('.coach-tap')) if (el.dataset.cmd !== c?.btn) el.classList.remove('coach-tap');
     if (c?.btn) this.control(c.btn).classList.add('coach-tap');
     setText(this.find('.notice'),ui.dragCast || armed || c ? '' : prompt || (ui.toastT>0 ? ui.texts.toast.text : ui.hintT>0 ? ui.texts.hint.text : ''));
