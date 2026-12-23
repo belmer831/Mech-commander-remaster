@@ -106,7 +106,8 @@ class Rig {
 type Armor=Record<Loc,number>;
 export class Hunter {
   private rig?:Rig;
-  private texture?: Phaser.Textures.CanvasTexture;
+  private texture?: Phaser.Textures.Texture;
+  private failed=0;
   private key='hunter-d1-'+(++serial);
   private elapsed=0;
   private next=-1;
@@ -161,26 +162,34 @@ export class Hunter {
       g.fillStyle(0x000000,.54*contact).fillEllipse(px,py,24,12);
     }
   }
+  private keepPose() {
+    // Brief interruptions can reuse the previous pose at the updated world
+    // position. On a sustained failure let World draw its original sprites.
+    return ++this.failed<=6 && this.cached && this.high.texture===this.texture;
+  }
   private paint(dt:number,pose:(rig:Rig)=>void) {
     this.elapsed+=dt;
     const model=renderer();
-    if (!model) return false;
+    if (!model) return this.keepPose();
     if (this.rig?.model!==model) { this.rig=new Rig(model); this.next=-1; }
     if (this.elapsed>=this.next) {
       if (!this.texture) {
         const size=this.bay?576:256;
-        const tex=this.scene.textures.createCanvas(this.key,size,size);
+        const tex=!this.bay && this.scene.game.renderer.type===Phaser.WEBGL
+          ? this.scene.textures.addUint8Array(this.key,new Uint8Array(size*size*4),size,size)
+          : this.scene.textures.createCanvas(this.key,size,size);
         if (!tex) return false;
         this.texture=tex; tex.setFilter(Phaser.Textures.FilterMode.LINEAR);
       }
       this.rig.reset(); pose(this.rig); this.rig.compose();
-      if (!model.draw(this.rig.world,this.texture,this.radius)) return false;
+      if (!model.draw(this.rig.world,this.texture,this.radius)) return this.keepPose();
+      this.failed=0;
       this.next=this.elapsed+1/(this.bay?19:27)-.002;
       this.cached=true;
     }
     if (!this.cached || !this.texture) return false;
     this.low.setVisible(false);
-    if (this.high.texture!==this.texture) this.high.setTexture(this.key).setScale(this.low.scaleX*SPR/this.texture.canvas.width);
+    if (this.high.texture!==this.texture) this.high.setTexture(this.key).setScale(this.low.scaleX*SPR/this.texture.source[0].width);
     return true;
   }
   hangar(dt:number,armor:Armor,slots:(string|null)[]) {

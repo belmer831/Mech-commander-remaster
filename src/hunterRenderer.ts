@@ -183,10 +183,41 @@ export class HunterRenderer {
     }
     return true;
   }
-  draw(m:Float32Array, texture:Phaser.Textures.CanvasTexture, radius:number) {
+  private readback?:Uint8Array;
+  private rows:Uint8Array[]=[];
+  // Keep the last valid sprite in Phaser across empty frames or context
+  // interruptions. Avoid passing the animated WebGL image through a second
+  // 2D canvas, which can silently produce a transparent texture.
+  private upload(texture:Phaser.Textures.Texture,size:number) {
+    const source=texture.source[0], dst=source.glTexture;
+    if (!dst?.webGLTexture || dst.gl.isContextLost() || !(dst.pixels instanceof Uint8Array)) return false;
+    const gl=this.gl, stride=size*4;
+    if (!this.readback || this.readback.length!==stride*size) {
+      const data=this.readback=new Uint8Array(stride*size);
+      // WebGL rows start at the bottom. Cache row views for the vertical flip.
+      this.rows=Array.from({length:size},(_,i)=>data.subarray((size-1-i)*stride,(size-i)*stride));
+    }
+    const data=this.readback;
+    gl.readPixels(0,0,size,size,gl.RGBA,gl.UNSIGNED_BYTE,data);
+    if (gl.isContextLost()) return false;
+    // Every pose, including the wreck, covers many points on an 8px grid.
+    let opaque=0;
+    for(let y=4;y<size && opaque<8;y+=8)
+      for(let x=4;x<size;x+=8) if(data[y*stride+x*4+3]>160) opaque++;
+    if (opaque<8) return false;
+    for(let y=0;y<size;y++) dst.pixels.set(this.rows[y],y*stride);
+    // Update the existing allocation. Preserve Phaser's current texture binding.
+    const out=dst.gl;
+    const previous=out.getParameter(out.TEXTURE_BINDING_2D);
+    out.bindTexture(out.TEXTURE_2D,dst.webGLTexture);
+    out.texSubImage2D(out.TEXTURE_2D,0,0,0,size,size,out.RGBA,out.UNSIGNED_BYTE,dst.pixels);
+    out.bindTexture(out.TEXTURE_2D,previous);
+    return true;
+  }
+  draw(m:Float32Array, texture:Phaser.Textures.Texture, radius:number) {
     const gl=this.gl;
     if (gl.isContextLost()) return false;
-    const size=texture.canvas.width;
+    const size=texture.source[0].width;
     if (this.canvas.width!==size) this.canvas.width=this.canvas.height=size;
     // A 2x color/depth target preserves the small shapes as the color
     // texture resolves to the 256px sprite. The bay draws directly as before.
@@ -205,9 +236,11 @@ export class HunterRenderer {
       gl.useProgram(this.mesh);
       gl.enable(gl.DEPTH_TEST);
     }
-    texture.context.globalCompositeOperation='copy';
-    texture.context.drawImage(this.canvas,0,0);
-    texture.refresh();
+    if(!('canvas' in texture)) return this.upload(texture,size);
+    const target=texture as Phaser.Textures.CanvasTexture;
+    target.context.globalCompositeOperation='copy';
+    target.context.drawImage(this.canvas,0,0);
+    target.refresh();
     return true;
   }
 }
