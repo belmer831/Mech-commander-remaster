@@ -1386,7 +1386,8 @@ export class World extends Phaser.Scene {
       const u = v.u; if (!u.alive || u.rise) continue;
       if (u.team === 'enemy' && ((!u.active && u.hp === u.maxHp) || !this.seen(u))) continue;
       const s = toScreen(u.px + (u.x - u.px) * a, u.py + (u.y - u.py) * a);
-      const w = 40, y = s.y - (u.kind === 'mech' ? 84 : 58);
+      // Keep the health bar clear of Hunter's elevated launcher at every heading.
+      const w = 40, y = s.y - (v.hunter ? 96 : u.kind === 'mech' ? 84 : 58);
       tg.fillStyle(0x000000, 0.6); tg.fillRect(s.x - w / 2 - 1, y - 1, w + 2, 5);
       const f = u.hp / u.maxHp;
       tg.fillStyle(u.team === 'player' ? (f > 0.35 ? 0x8fe388 : 0xffc24a) : 0xff5a36); tg.fillRect(s.x - w / 2, y, w * f, 3);
