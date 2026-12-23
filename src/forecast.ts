@@ -61,10 +61,16 @@ export function forecast(sim: Sim, u: Unit): Forecast {
   const closeOn = (tu: Unit, stay: boolean) => {
     const th = threats.find(h => h.u === tu); const tx = th?.x ?? tu.x, ty = th?.y ?? tu.y;
     const tgt: Threat = th ?? { u: tu, x: tx, y: ty, reach: tu.maxRange, now: false };
-    if (inReach(tgt, at.x, at.y, u.engage)) return;
+    const want = u.beh ? sim.standoff(u) : u.engage;
+    if (inReach(tgt, at.x, at.y, want)) return;
+    // a missile mech already in range fires from there (as Sim.missilesBear)
+    const ws = u.weapons.filter(w => !w.off), d = Math.hypot(tx - at.x, ty - at.y);
+    if (ws.length && !tu.moving && ws.every(w => w.kind === 'missile' && d <= w.range)) return;
     // sticking to cover: it shoots from there if any weapon reaches
     if (stay && inReach(tgt, at.x, at.y, rng)) return;
-    walk(findPath(sim.map, at.x, at.y, tx, ty), (x, y) => inReach(tgt, x, y, u.engage));
+    // the nearest spot it can fire from (missiles: this side of a wall will do), or the target itself when there is none
+    const s = sim.firingSpot(u, at, tu, tgt, want, true) ?? tgt;
+    walk(findPath(sim.map, at.x, at.y, s.x, s.y), (x, y) => inReach(tgt, x, y, want));
   };
   const jump = (tx: number, ty: number, dur: number) => {
     segs.push({ ax: at.x, ay: at.y, bx: tx, by: ty, t0: t, t1: t + dur, arc: true }); t += dur; at = { x: tx, y: ty };
