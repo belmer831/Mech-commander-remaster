@@ -1,6 +1,6 @@
 // Missile presentation only. The sim owns the salvo, destination, damage and clock.
 import Phaser from 'phaser';
-import { DT, type Proj } from './sim';
+import { DT, type Proj, type Sim } from './sim';
 import { toScreen } from './iso';
 
 type Point = { x:number; y:number };
@@ -9,6 +9,7 @@ type Flight = {
   fan:number; loft:number; interval:number;
 };
 type Burst = Point & { hit:boolean; start:number; seed:number };
+const craterVariants = 5;
 const TAU = Math.PI * 2;
 const atlas = 'rocket-fx';
 const clamp = (v:number) => Math.min(1,Math.max(0,v));
@@ -86,6 +87,44 @@ function makeSheet(scene:Phaser.Scene) {
     c.strokeStyle='#fff'; c.lineWidth=2.6;
     c.beginPath(); c.arc(0,0,29,0,TAU); c.stroke();
   });
+  // Draw top-down and compress vertically on the ground plane. Keep
+  // the broken lip lit from the same side in every variation.
+  for(let v=0;v<craterVariants;v++) cell('scar'+v,()=>{
+    let seed=320*v+71;
+    const rand=()=>noise(seed++);
+    const stain=c.createRadialGradient(0,0,5,0,0,30);
+    stain.addColorStop(0,'rgba(27,17,14,.85)');
+    stain.addColorStop(.52,'rgba(34,21,16,.48)');
+    stain.addColorStop(1,'rgba(44,26,18,0)');
+    c.fillStyle=stain; c.fillRect(-31,-31,62,62);
+    for(let i=0;i<23;i++) {
+      const a=(i+rand())*TAU/23, len=16+rand()*15, w=1+rand()*3;
+      c.save(); c.rotate(a);
+      poly('rgba(29,18,15,.38)',8,-w,len,-rand(),15,w*.6,9,w);
+      c.restore();
+    }
+    const n=19;
+    const rim=Array.from({length:n},(_,i)=>{
+      const a=TAU*(i+rand()*.4)/n, r=10+rand()*4;
+      return {x:r*Math.cos(a),y:r*Math.sin(a)};
+    });
+    poly('#201a18',...rim.flatMap(p=>[p.x,p.y]));
+    for(let i=0;i<n;i++) {
+      const p=rim[i], q=rim[(i+1)%n];
+      const edge=p.y+p.x*.5, k=1.08+rand()*.26;
+      // Sunlit raised rim on the far side, exposed soil inside the near wall.
+      if(rand()>.24)poly(edge<0?'#8b7254':'#33271f',
+        p.x,p.y,q.x,q.y,q.x*1.09,q.y*1.09,p.x*k,p.y*k);
+      if(edge>0)poly(rand()>.45?'#654b37':'#49362b',
+        p.x,p.y,q.x,q.y,q.x*.73,q.y*.73,p.x*.68,p.y*.68);
+    }
+    for(let i=0;i<20;i++) {
+      const a=rand()*TAU, r=15+rand()*13, x=Math.cos(a)*r, y=Math.sin(a)*r;
+      const k=.6+rand()*1.6;
+      poly('#271f1b',x-k,y,x,y-k,x+k,y+.3,x,y+k*.6);
+      if(k>1.4)poly('#a78d69',x-k,y,x,y-k,x+k*.65,y-.6);
+    }
+  });
   tex.refresh(); tex.setFilter(Phaser.Textures.FilterMode.LINEAR);
 }
 
@@ -119,10 +158,12 @@ export class MissileFX {
   private bursts:Burst[]=[];
   private ports=new Map<number,number>();
   private ground:Layer;
+  private marks:Phaser.GameObjects.Image[]=[];
+  private terrainDirty=true;
   private smoke:Layer;
   private light:Layer;
   private body:Layer;
-  constructor(scene:Phaser.Scene) {
+  constructor(private scene:Phaser.Scene,private scars:Sim['scars']) {
     makeSheet(scene);
     this.ground=new Layer(scene,-63);
     this.smoke=new Layer(scene,90000);
@@ -150,16 +191,30 @@ export class MissileFX {
     this.flights.set(p.id,{p,start:time-p.t+DT,duration,origin,end,fan,loft,interval});
   }
   impact(x:number,y:number,hit:boolean,time:number) {
+    this.terrainDirty=true;
     this.bursts.push({x,y,hit,start:time,seed:x*11+y*3+time});
   }
+  // Static between impacts, below blast waves, orders, shadows and fog.
+  private refreshTerrain() {
+    this.scars.forEach(({x,y,hits},i)=>{
+      const s=toScreen(x,y), seed=x*13+y*27;
+      const frame='scar'+Math.floor(noise(seed)*craterVariants);
+      const width=55+noise(seed+1)*8+(hits-1)*9;
+      const img=this.marks[i]??=this.scene.add.image(0,0,atlas,frame).setDepth(-65);
+      img.setFrame(frame).setPosition(s.x,s.y).setDisplaySize(width,width*.5)
+        .setAlpha(.83+.05*(hits-1));
+    });
+    this.terrainDirty=false;
+  }
   draw(now:number) {
+    if(this.terrainDirty)this.refreshTerrain();
     for(const [id,f] of this.flights) {
       const age=Math.max(0,now-f.start);
       if(age>f.duration+.42 && f.p.done) this.flights.delete(id);
       else this.flight(f,age);
     }
     // Keep the latest flash above the fading fireballs in a tight salvo.
-    while(this.bursts.length && now-this.bursts[0].start>=1.35)this.bursts.shift();
+    while(this.bursts.length && now-this.bursts[0].start>=1)this.bursts.shift();
     for(const b of this.bursts) {
       this.burst(b,Math.max(0,now-b.start));
     }
@@ -218,7 +273,6 @@ export class MissileFX {
     const hot=clamp(1-t/.24), pop=clamp(1-t/.105);
     // Ground disturbance stays below selection rings. Hits throw hot
     // metal much farther than misses, which kick up low, sandy dust.
-    this.ground.put('halo',x,y,60,31,.88*(1-t/1.35),0x160e0b);
     const wave=clamp(t/.28), span=power*(14+64*(1-(1-wave)**3));
     this.ground.put('wave',x,y,span,span*.5,.82*(1-wave),0xffde9b);
     for(let i=0;i<4;i++) {

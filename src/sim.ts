@@ -203,6 +203,8 @@ export const N8S = [[1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, -1],
 export class Sim {
   units: Unit[] = []; projs: Proj[] = []; events: Ev[] = [];
   fires: Fire[] = [];
+  // Cosmetic terrain damage only. These never change cover or pathing.
+  scars: { x: number; y: number; hits: number }[] = [];
   time = 0; nid = 1; objectives: Objective[] = []; salvage = 0; crates: Crate[] = []; reinforced = false; smokes: { x: number; y: number; r: number; t: number }[] = []; result: null | 'win' | 'lose' = null; outro = 0; endTime = 0;
   // the end screen shows once the outro has played out
   get over() { return !!this.result && this.outro <= 0; }
@@ -1438,7 +1440,27 @@ export class Sim {
     }
     this.shots[p.team]++; if (struckUnit) this.hits[p.team]++;
     if (this.hitBuilding(p.x, p.y, p.dmg, p.team)) hit = true;
+    if (p.kind === 'missile') this.markBlast(p.x, p.y);
     this.events.push({ e: 'impact', x: p.x, y: p.y, hit, kind: p.kind });
+  }
+
+  // A tight salvo digs into a shared crater. Keep the most recent sites
+  // so a long firefight cannot grow the save or the sprite pool forever.
+  private markBlast(x: number, y: number) {
+    if (x < 0 || y < 0 || x >= this.map.w || y >= this.map.h) return;
+    let nearest = -1, distance = 0.46 ** 2;
+    for (let i = 0; i < this.scars.length; i++) {
+      const m = this.scars[i], d = (x - m.x) ** 2 + (y - m.y) ** 2;
+      if (d < distance) { nearest = i; distance = d; }
+    }
+    if (nearest >= 0) {
+      const [mark] = this.scars.splice(nearest, 1);
+      mark.hits = Math.min(4, mark.hits + 1);
+      this.scars.push(mark);
+    } else {
+      if (this.scars.length >= 128) this.scars.shift();
+      this.scars.push({ x, y, hits: 1 });
+    }
   }
 
   // anything that lands on a building's tile chips at it; at zero it collapses into walkable rubble
@@ -1662,13 +1684,14 @@ export class Sim {
       blds: this.map.buildings.map(b => [b.hp, b.alive ? 1 : 0]),
       explored: Array.from(this.explored.reduce<number[]>((a, v, i) => (v && a.push(i), a), [])),
       ping: this.ping, pings: this.pings, pips: [...this.pips],
-      smokes: this.smokes, fires: this.fires, crates: this.crates, objectives: this.objectives.map(o => [o.prog, o.done ? 1 : 0, o.active ? 1 : 0]),
+      smokes: this.smokes, fires: this.fires, scars: this.scars, crates: this.crates, objectives: this.objectives.map(o => [o.prog, o.done ? 1 : 0, o.active ? 1 : 0]),
     });
   }
   load(json: string) {
     const d = JSON.parse(json);
     if (d.v !== 1 || d.units.length < 3 || d.blds.length !== this.map.buildings.length || d.objectives.length !== this.objectives.length) return false;
     Object.assign(this, { time: d.time, nid: d.nid, tick: d.tick, salvage: d.salvage, reinforced: d.reinforced, smokes: d.smokes, crates: d.crates, dealt: d.dealt ?? 0, rearDealt: d.rearDealt ?? 0, taken: d.taken ?? 0, log: d.log ?? [], losses: d.losses ?? [], shots: d.shots ?? { player: 0, enemy: 0 }, hits: d.hits ?? { player: 0, enemy: 0 } });
+    this.scars = d.scars ?? [];
     this.fires = d.fires ?? []; this.heatMap();
     this.ping = d.ping ?? { left: PING.charges, cd: 0 }; this.pings = d.pings ?? []; this.pips = new Map(d.pips ?? []);
     d.blds.forEach(([hp, alive]: number[], i: number) => {
