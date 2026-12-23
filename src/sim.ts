@@ -87,7 +87,7 @@ export interface Unit {
   beh: Behavior | null; auto: boolean; holdT: number; fellBack: boolean; mv: '' | 'close' | 'spot'; kt?: number; watch?: number | null; tdir?: number; // tdir: which way round it is turning to a target behind it (+1/-1, 0 = none)
   rise?: number; // coming up out of a ground hatch: seconds until it is up and joins the squad (it isn't in the fight before that)
   guard?: number; // training: no part of it can drop below this share of its armor
-  noWreck?: boolean; // leaves no salvage
+  noWreck?: boolean; hunts?: boolean; // leaves no salvage
   held?: boolean; // held: told to wait by the player: keeps its orders but neither walks nor shoots until resumed
   hot?: boolean; // heat warning on (see OVERHEAT)
   // watch: the bearing it keeps its guns on while walking // kt: when it last planned a back-off
@@ -1296,7 +1296,7 @@ export class Sim {
     }
     if (u.kind === 'tank') {
       if (u.flee && u.path === u.flee && u.path.length) return; // driving out of a fire
-      if (d > 5) { if ((u.repath -= DT) <= 0) { u.path = findPath(this.map, u.x, u.y, near.x, near.y); u.repath = 1.5; u.order = 'move'; } }
+      if (d > 5 || (u.hunts && !this.lof(u, u.x, u.y, near))) { if ((u.repath -= DT) <= 0) { u.path = findPath(this.map, u.x, u.y, near.x, near.y); u.repath = 1.5; u.order = 'move'; } }
       else { u.path = []; u.order = 'idle'; }
     }
   }
