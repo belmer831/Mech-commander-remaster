@@ -348,7 +348,7 @@ export class Portrait {
     this.lastPaint = now;
     if (this.inspect && performance.now() >= this.inspectUntil) this.inspect = '';
     const goals = sim.objectives;
-    const current = goals.find(o=>o.active&&!o.done&&!o.optional) ?? goals.find(o=>o.active&&!o.done) ?? goals[0];
+    const current = goals.find(o=>o.active&&!o.done&&!o.optional) ?? goals.find(o=>o.active&&!o.done) ?? goals.filter(o=>o.done).pop() ?? goals[0];
     const header = this.control('goals');
     setText(header.querySelector('b')!, current ? `${goals.indexOf(current)+1} of ${goals.length}` : '–');
     setText(header.querySelector('strong')!, current?.name ?? 'Mission');
@@ -395,11 +395,12 @@ export class Portrait {
     }
     setText(this.find('.readout'),ui.fpsOn?Math.round(ui.game.loop.actualFps)+' fps':'');
     const c = w.coach, coach = this.find('.coach');
-    coach.hidden = !c;
+    coach.hidden = !c?.text;
     this.root.classList.toggle('basics',!!w.tut?.coach);
     this.root.classList.toggle('powers',!!c?.powers);
     this.root.classList.toggle('waits',!!c?.heat);
-    if (c) setHTML(coach,`<small>PART ${c.part} OF ${c.parts} · ${c.title}</small><p>${c.text}</p>${c.report ? this.report(c.report) : ''}${c.next ? button('coachnext',c.next.label) : ''}`);
+    if (c) setHTML(coach,`<small>PART ${c.part} OF ${c.parts} · ${c.title}</small>${c.clock !== undefined ? '<em class="clock"></em>' : ''}<p>${c.text}</p>${c.report ? this.report(c.report) : ''}${c.next ? button('coachnext',c.next.label) : ''}`);
+    if (c?.clock !== undefined) setText(coach.querySelector('.clock')!, `${Math.ceil(c.clock)}s`);
     for (const el of this.root.querySelectorAll<HTMLElement>('.coach-tap')) if (el.dataset.cmd !== c?.btn) el.classList.remove('coach-tap');
     if (c?.btn) this.control(c.btn).classList.add('coach-tap');
     for (const el of this.root.querySelectorAll<HTMLElement>('.coach-point')) if ((el.dataset.cmd ?? el.dataset.point) !== c?.point) el.classList.remove('coach-point');

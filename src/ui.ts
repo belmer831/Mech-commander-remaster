@@ -4,7 +4,7 @@ import { guard, lastErrors } from './guard';
 import Phaser from 'phaser';
 import { DPR, World, saveStore, missionStore } from './world';
 import { showMissionReport, showReport, hideReport } from './sandboxReport';
-import { showTutReport, nextTut } from './tutorials';
+import { showTutReport, nextTut, retryFrom } from './tutorials';
 import { REAR } from './sim';
 import { toScreen } from './iso';
 import { ABILITY, PING, PING_COL, type Unit } from './sim';
@@ -646,7 +646,7 @@ export class UI extends Phaser.Scene {
     // site pins: over the site when on screen, pinned to the screen edge with a pointer when not
     const cam = w.cameras.main, wv = cam.worldView, placed: { x: number; y: number }[] = [];
     objs.forEach((o, i) => {
-      const lab = T[`pin${i}`], show = !end && o.active && !o.done && !w.tut?.coach; // guided training has its own marker
+      const lab = T[`pin${i}`], show = !end && o.active && !o.done && (!w.tut?.coach || !!w.coach?.free); // guided training has its own marker
       lab.setVisible(show); if (!show) return;
       const s0 = toScreen(o.x, o.y), sx = (s0.x - wv.x) * cam.zoom / DPR, sy = (s0.y - (o.kind === 'kill' ? 118 : 60) - wv.y) * cam.zoom / DPR;
       const minY = this.portrait ? topY + 20 : Math.max(sx < ox + objW + 24 ? oy + oh + 20 : (T.banner.visible ? 100 : 30) + SAFE.t, topY + 20), maxY = this.stackTop - 24, minX = 22, maxX = this.W - 22;
@@ -702,7 +702,7 @@ export class UI extends Phaser.Scene {
     if (sbEnd && !this.report && w.paid) {
       if (w.tut && w.tres) {
         const nx = nextTut(w.tut.id);
-        this.report = showTutReport(w.tres, w.tut, { again: () => this.restart(), leave: () => this.toHangar(), next: nx ? () => { missionStore.set(nx); this.restart(); } : null });
+        this.report = showTutReport(w.tres, w.tut, { again: () => this.restart(), leave: () => this.toHangar(), retry: !w.tres.win && w.tst.mark ? () => { retryFrom(w.tut!.id, w.tst); this.restart(); } : null, next: nx ? () => { missionStore.set(nx); this.restart(); } : null });
       } else if (!w.tut) this.report = showReport(() => this.restart(), () => this.toHangar());
     }
     if (fin && !sbEnd && w.paid && !this.report) {

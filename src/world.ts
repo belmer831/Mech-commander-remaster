@@ -6,7 +6,7 @@ import { MISSIONS, type MissionId, type Building, type Prop } from './map';
 import { Sim, DT, Unit, ABILITY, REAR_ARC, PING, PING_COL, RISE } from './sim';
 import type { UI } from './ui';
 import { recordRun } from './sandboxReport';
-import { TUTS, isTut, tutSquad, setupTut, grade, recordTut, showBrief, hideBrief, type Coach, type TutDef, type TutId, type TutState, type TutResult } from './tutorials';
+import { TUTS, isTut, tutSquad, setupTut, takeCheckpoint, grade, recordTut, showBrief, hideBrief, type Coach, type TutDef, type TutId, type TutState, type TutResult } from './tutorials';
 import { campaign, finishMission, maxArmor, type RosterMech } from './campaign';
 import { LOCS, type Loc } from './sim';
 import { forecastAll, posAt, type Forecast } from './forecast';
@@ -97,8 +97,8 @@ export class World extends Phaser.Scene {
     const sim = this.sim; map = sim.map; this.saveT = 5;
     if (this.tut) {
       saveStore.clear(); setupTut(sim, this.tut, this.tst);
-      this.briefing = true;
-      showBrief(this.tut, () => { this.briefing = false; this.ui?.showHint(); }, () => this.ui?.toHangar());
+      this.briefing = !takeCheckpoint(sim, this.tut, this.tst);
+      if (this.briefing) showBrief(this.tut, () => { this.briefing = false; this.ui?.showHint(); }, () => this.ui?.toHangar());
       this.events.once('shutdown', hideBrief);
     } else this.briefing = false;
     this.views = []; this.projViews.clear(); this.smokeViews = []; this.fireViews.clear(); this.crateViews.clear(); this.beams = []; this.markers = []; this.acc = 0;
