@@ -1,6 +1,7 @@
 // The hangar: a tall bay you swipe up and down through, with the squad standing huge over a tiny crew.
 // Phaser draws the space; the menus (repair, refit, research, deploy) are an HTML layer on top, which suits lists and touch.
 import Phaser from 'phaser';
+import { Hunter } from './hunter';
 import { makeArt, SPR, SPR_CX, SPR_CY } from './art';
 import { DPR, UIS, UI_SIZES, uiSizePref, saveStore, missionStore } from './world';
 import { CHASSIS, LOCS, coolShare, type Loc } from './sim';
@@ -18,6 +19,7 @@ const TYPE_NAME = { B: 'Ballistic', E: 'Energy', M: 'Missile' } as const;
 const SIZE_NAME = ['', 'S', 'M', 'L'];
 
 export class Hangar extends Phaser.Scene {
+  private hunter?: Hunter;
   static lastPage = 0;
   W = 0; H = 0; HH = 0; floorY = 0; S = 4; bayX: number[] = []; bayW = 100; tall = false; page = 0;
   live!: Phaser.GameObjects.Graphics; crew: Crew[] = []; crane = { x: 100, v: 26, carry: 0 };
@@ -128,12 +130,14 @@ export class Hangar extends Phaser.Scene {
         this.crew.push({ x: gx, y, a: x0 + 3, b: x1 - 3, v: 5 + Math.random() * 6, c: 0xffb050, weld: 0 });
       }
     }
+    this.hunter = undefined;
     // the squad, huge; wrecked mechs slump dark in their bay
     campaign().roster.forEach((m, i) => {
       const bx = this.bayX[i], d = [3, 2, 1][i], k = this.S, wr = wrecked(m);
       this.add.image(bx, F + 6, 'shadow').setScale(k * 1.4, k * 0.9).setDepth(-2).setAlpha(0.6);
       const low = this.add.image(bx, F, `legs_player_${d}`).setOrigin(SPR_CX / SPR, SPR_CY / SPR).setScale(k * (m.chassis === 'Kestrel' ? 0.85 : m.chassis === 'Bastion' ? 1.1 : 1)).setDepth(-1);
       const high = this.add.image(bx, F, `torso_player_${d}`).setOrigin(SPR_CX / SPR, SPR_CY / SPR).setScale(low.scale).setDepth(-0.5);
+      if (m.chassis === 'Warden') this.hunter = new Hunter(this, low, high, true);
       if (wr) { low.setTint(0x4a4644); high.setTint(0x3a3634).setAngle(8); }
       else if (damage(m) > 0) high.setTint(0xd8c8b8);
     });
@@ -150,6 +154,10 @@ export class Hangar extends Phaser.Scene {
   update(_t: number, dms: number) {
     if (!this.live) return;
     const dt = dms / 1000, g = this.live; g.clear();
+    if (this.hunter && (!this.tall || this.page === 0 || this.drag)) {
+      const m = campaign().roster.find(m => m.chassis === 'Warden');
+      if (m) this.hunter.hangar(dt, m.armor, m.loadout);
+    }
     // crane trolley runs the rail, carrying a part on a long cable
     const cr = this.crane; cr.x += cr.v * dt; if (cr.x < 40 || cr.x > this.bayW * 3 - 40) cr.v *= -1;
     const hookY = this.floorY - MH * this.S - 70;
@@ -300,7 +308,7 @@ export class Hangar extends Phaser.Scene {
     const slots = HARDPOINTS[m.chassis].slots;
     const tags = m.loadout.map((id,k) => id ? `<span class="tag t${ITEMS[id].type} ${m.armor[slots[k].loc] <= 0 ? 'broken':''}">${ITEMS[id].short}</span>` : '').join('');
     return `<div class="bay" data-a="open" data-v="${i}" ${pos}>
-      <div class="t"><b>${m.chassis}</b><span class="dim">${CHASSIS[m.chassis].cls}</span><span class="chip ${st.cls}">${st.label}</span></div>
+      <div class="t"><b>${m.chassis}</b><span class="dim">${CHASSIS[m.chassis].cls}${m.chassis === 'Warden' ? ' · Hunter D1' : ''}</span><span class="chip ${st.cls}">${st.label}</span></div>
       <div class="meter"><i style="width:${st.f * 100}%;background:${st.bar}"></i></div>
       <div class="row">${tags}${cost ? `<button class="sm fix" style="margin-left:auto" data-a="repair" data-v="${i}" ${cost > c.credits ? 'disabled' : ''}>Repair ${cost}</button>` : '<span class="open">Refit ›</span>'}</div>
     </div>`;
