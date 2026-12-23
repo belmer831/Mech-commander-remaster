@@ -92,8 +92,15 @@ class Rig {
       }
     });
   }
-  muzzle(kind:WKind) {
+  muzzle(kind:WKind,slot?:number) {
     const m=this.world, id=this.model.id;
+    // Cell origins remain on the four tube mouths even after their tips
+    // are hidden. Match the ejection order of the authored SRM4 clip.
+    if (kind==='missile' && slot!==undefined) {
+      const j=[id.Cell1,id.Cell3,id.Cell0,id.Cell2][slot%4]*16;
+      const x=m[j+12],y=m[j+13],z=m[j+14];
+      return {x:(x+z)*Math.SQRT1_2*12.5,y:-(.8660254*y+.35355339*(x-z))*12.5};
+    }
     const i=(kind==='missile'?id.Dorsal_Launcher_Tilt:kind==='energy'?id.L_A2_Laser_Module:id.Barrel)*16;
     const height=kind==='missile'?.30:0, reach=kind==='missile'?1.89:kind==='energy'?.68:.38;
     const lateral=kind==='ballistic'?.302:0;
@@ -133,7 +140,7 @@ export class Hunter {
       this.texture=undefined;
     });
   }
-  muzzle(kind:WKind) { return this.cached && renderer()===this.rig?.model ? this.rig?.muzzle(kind) : undefined; }
+  muzzle(kind:WKind,slot?:number) { return this.cached && renderer()===this.rig?.model ? this.rig?.muzzle(kind,slot) : undefined; }
   fire(kind:WKind) {
     this.shot[kind]=this.elapsed;
     // A new target can be acquired and fired upon within the same sim tick.

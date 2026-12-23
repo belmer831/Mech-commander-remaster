@@ -170,7 +170,6 @@ export function makeArt(scene: Phaser.Scene) {
     g.fillStyle(0xff8a2a); g.fillRect(1, 2, 3, 3);
   });
   gen(scene, 'tracer', 10, 3, g => { g.fillStyle(0xfff1a8); g.fillRect(0, 0, 10, 3); g.fillStyle(0xffffff); g.fillRect(6, 1, 4, 1); });
-  gen(scene, 'missile', 6, 6, g => { g.fillStyle(0xe8e2d0); g.fillRect(0, 0, 6, 6); g.fillStyle(0xff7a3a); g.fillRect(2, 2, 2, 2); });
   gen(scene, 'rubble', 64, 40, g => {
     const r = rng(99);
     g.fillStyle(0x4a4741); g.fillPoints([{ x: 32, y: 9 }, { x: 62, y: 24 }, { x: 32, y: 39 }, { x: 2, y: 24 }], true);

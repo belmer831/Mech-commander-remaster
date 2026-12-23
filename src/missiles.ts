@@ -1,0 +1,238 @@
+// Missile presentation only. The sim owns the salvo, destination, damage and clock.
+import Phaser from 'phaser';
+import { DT, type Proj } from './sim';
+import { toScreen } from './iso';
+
+type Point = { x:number; y:number };
+type Flight = {
+  p:Proj; start:number; duration:number; origin:Point; end:Point;
+  fan:number; loft:number; interval:number;
+};
+type Burst = Point & { hit:boolean; start:number; seed:number };
+const TAU = Math.PI * 2;
+const atlas = 'rocket-fx';
+const clamp = (v:number) => Math.min(1,Math.max(0,v));
+// Stable variations across frames. Visuals shouldn't consume the game's random numbers.
+const noise = (n:number) => { const v=Math.sin(n*17.17+3.5)*4817.23; return v-Math.floor(v); };
+
+// Paint one shared sheet at startup. Each cell is drawn about its center.
+function makeSheet(scene:Phaser.Scene) {
+  if (scene.textures.exists(atlas)) return;
+  const tex=scene.textures.createCanvas(atlas,256,256)!;
+  const c=tex.context;
+  let n=0;
+  function cell(name:string,draw:()=>void) {
+    const x=(n%4)*64, y=Math.floor(n++/4)*64;
+    tex.add(name,0,x,y,64,64);
+    c.save(); c.translate(x+32,y+32); draw(); c.restore();
+  }
+  function poly(color:string, ...xy:number[]) {
+    c.fillStyle=color; c.beginPath(); c.moveTo(xy[0],xy[1]);
+    for(let i=2;i<xy.length;i+=2)c.lineTo(xy[i],xy[i+1]);
+    c.closePath(); c.fill();
+  }
+  function disk(color:string,x:number,y:number,r:number) {
+    c.fillStyle=color; c.beginPath(); c.arc(x,y,r,0,TAU); c.fill();
+  }
+  for(const friendly of [true,false]) cell(friendly?'rocket':'hostile',()=>{
+    // Fin silhouette, shaded casing, band and bright tip. Nose points right.
+    poly('#231e23',-29,-17,-20,-17,-8,-11,12,-11,31,0,12,11,-8,11,-20,17,-29,17,-25,0);
+    poly('#77818a',-24,-13,-9,-7,-9,7,-24,13,-21,0);
+    poly(friendly?'#b5b9b1':'#a74330',-19,-7,11,-7,24,0,11,7,-19,7);
+    poly(friendly?'#fff9df':'#ff7352',-19,-7,11,-7,24,0,-19,1);
+    poly('#454045',-12,-7,-6,-7,-6,7,-12,7);
+    poly(friendly?'#ff6829':'#ffdbc1',8,-7,13,-7,26,0,13,7,8,7);
+    poly('#fff5cd',12,-6,23,-1,12,-2);
+    poly('#ffbf55',-27,-5,-21,-5,-21,5,-27,5);
+  });
+  cell('jet',()=>{
+    poly('#fd4715',-31,0,-5,-5,-10,-9,20,-6,30,0,20,6,-4,8,0,5);
+    poly('#ffaf1b',-24,0,7,-5,29,-4,29,4,7,5);
+    poly('#fffccb',-10,0,20,-4,31,-3,31,3,20,4);
+  });
+  cell('halo',()=>{
+    const g=c.createRadialGradient(0,0,0,0,0,31);
+    g.addColorStop(0,'#ffffff'); g.addColorStop(.27,'rgba(255,255,255,.58)');
+    g.addColorStop(.63,'rgba(255,255,255,.16)'); g.addColorStop(1,'rgba(255,255,255,0)');
+    c.fillStyle=g; c.fillRect(-32,-32,64,64);
+  });
+  cell('cloud',()=>{
+    disk('#938e8b',1,5,21); disk('#bdbab6',-11,6,15); disk('#cfcac3',12,4,15);
+    disk('#e7e3db',-2,-6,20); disk('#fffdf7',-7,-11,13); disk('#f3f0ea',11,-8,11);
+  });
+  cell('fire',()=>{
+    disk('#bd391f',1,4,24); disk('#ff5b13',-11,1,17); disk('#ff7016',11,-2,17);
+    disk('#ff9b17',-2,-9,18); disk('#ffcd38',1,-2,19); disk('#fff5a2',-3,2,13);
+  });
+  cell('flash',()=>{
+    const xy:number[]=[];
+    for(let i=0;i<20;i++) {
+      const a=i*TAU/20, r=i%2?8:30-10*noise(i);
+      xy.push(r*Math.cos(a),r*Math.sin(a));
+    }
+    poly('#ffffff',...xy);
+  });
+  cell('spark',()=>poly('#ffffff',-30,0,12,-6,30,0,12,6));
+  cell('wave',()=>{
+    c.strokeStyle='#fff'; c.lineWidth=2.6;
+    c.beginPath(); c.arc(0,0,29,0,TAU); c.stroke();
+  });
+  tex.refresh(); tex.setFilter(Phaser.Textures.FilterMode.LINEAR);
+}
+
+// One pool per drawing layer. Reuse the high water mark across all salvos.
+class Layer {
+  private images:Phaser.GameObjects.Image[]=[];
+  private used=0;
+  constructor(private scene:Phaser.Scene,private depth:number,private glow=false) {}
+  put(frame:string,x:number,y:number,w:number,h:number,alpha=1,tint=0xffffff,angle=0) {
+    if(alpha<.015 || w<=0 || h<=0) return;
+    const camera=this.scene.cameras.main.worldView;
+    if(x<camera.left-90 || x>camera.right+90 || y<camera.top-90 || y>camera.bottom+90) return;
+    let img=this.images[this.used];
+    if(!img) {
+      img=this.scene.add.image(0,0,atlas,frame).setDepth(this.depth);
+      if(this.glow)img.setBlendMode(Phaser.BlendModes.ADD);
+      this.images.push(img);
+    }
+    this.used++;
+    img.setVisible(true).setFrame(frame).setPosition(x,y).setScale(w/64,h/64)
+      .setAlpha(alpha).setTint(tint).setRotation(angle);
+  }
+  finish() {
+    for(let i=this.used;i<this.images.length && this.images[i].visible;i++)this.images[i].setVisible(false);
+    this.used=0;
+  }
+}
+
+export class MissileFX {
+  private flights=new Map<number,Flight>();
+  private bursts:Burst[]=[];
+  private ports=new Map<number,number>();
+  private ground:Layer;
+  private smoke:Layer;
+  private light:Layer;
+  private body:Layer;
+  constructor(scene:Phaser.Scene) {
+    makeSheet(scene);
+    this.ground=new Layer(scene,-63);
+    this.smoke=new Layer(scene,90000);
+    this.light=new Layer(scene,90001,true);
+    this.body=new Layer(scene,90002);
+  }
+  startVolley(id:number) { this.ports.set(id,0); }
+  nextPort(id:number) {
+    const n=this.ports.get(id)??0;
+    this.ports.set(id,n+1);
+    return n;
+  }
+  has(p:Proj) { return this.flights.has(p.id); }
+  launch(p:Proj,origin:Point,time:number) {
+    const end=toScreen(p.tx,p.ty);
+    end.y-=6;
+    const dx=end.x-origin.x, dy=end.y-origin.y;
+    const size=Math.min(1,p.dur/.5);
+    const fan=(p.id%2?1:-1)*(7+noise(p.id)*8+22*Math.max(0,1-Math.abs(dx)/85))*size;
+    const loft=(p.arc*40+Math.abs(dy)*.12)*size;
+    // Interpolation renders from the previous sim tick. Reach the target
+    // on the tick that removes the projectile, including fractional trips.
+    const duration=Math.max(DT,(Math.ceil(p.dur/DT)-1)*DT);
+    const interval=duration*6/Math.max(40,Math.hypot(dx,dy)+loft*1.6);
+    this.flights.set(p.id,{p,start:time-p.t+DT,duration,origin,end,fan,loft,interval});
+  }
+  impact(x:number,y:number,hit:boolean,time:number) {
+    this.bursts.push({x,y,hit,start:time,seed:x*11+y*3+time});
+  }
+  draw(now:number) {
+    for(const [id,f] of this.flights) {
+      const age=Math.max(0,now-f.start);
+      if(age>f.duration+.42 && f.p.done) this.flights.delete(id);
+      else this.flight(f,age);
+    }
+    // Keep the latest flash above the fading fireballs in a tight salvo.
+    while(this.bursts.length && now-this.bursts[0].start>=1.35)this.bursts.shift();
+    for(const b of this.bursts) {
+      this.burst(b,Math.max(0,now-b.start));
+    }
+    this.ground.finish(); this.smoke.finish(); this.light.finish(); this.body.finish();
+  }
+  private flight(f:Flight,t:number) {
+    const {p,origin:o,end,fan,loft,duration,interval}=f;
+    const dx=end.x-o.x, dy=end.y-o.y, friendly=p.team==='player';
+    const warm=friendly?0xff982e:0xff4a28;
+    // Sample the same curve for the centerline, its tangent and the wake.
+    // Fix the origin on ejection so a turning launcher can't drag the trail.
+    const k=clamp(t/duration);
+    const x=o.x+dx*k+fan*Math.sin(Math.PI*k), y=o.y+dy*k-4*loft*k*(1-k);
+    const a=Math.atan2(dy-4*loft*(1-2*k),dx+fan*Math.PI*Math.cos(Math.PI*k));
+    const c=Math.cos(a), s=Math.sin(a);
+    if(t<.32) {
+      const u=t/.32, flare=clamp(1-t/.115);
+      this.light.put('halo',o.x,o.y,64,54,flare,warm);
+      this.body.put('flash',o.x,o.y,36*flare,29*flare,flare,0xfff2b0,a);
+      for(let j=-1;j<=1;j+=2) {
+        const r=5+13*u, size=10+14*u;
+        this.smoke.put('cloud',o.x+u*5+j*r,o.y+4-u*10,size,size*.8,.65*(1-u),0xe0d3c0,j*u);
+      }
+    }
+    // Fixed emission times keep the smoke continuous at low frame rates
+    // and preserve its fading end after the rocket itself has detonated.
+    const life=.39;
+    for(let i=Math.max(0,Math.ceil((t-life)/interval));i*interval<Math.min(t,duration);i++) {
+      const age=(t-i*interval)/life, r=i*interval/duration;
+      const drift=noise(p.id*17+i)-.5;
+      const px=o.x+dx*r+fan*Math.sin(Math.PI*r)+age*(6+drift*12);
+      const py=o.y+dy*r-4*loft*r*(1-r)-age*(13+drift*14);
+      // Stretch young puffs along the local tangent so even a steep dive
+      // leaves a connected wake. Older smoke separates as it drifts up.
+      const vx=dx+fan*Math.PI*Math.cos(Math.PI*r), vy=dy-4*loft*(1-2*r);
+      const size=(6+age*13)*(1+drift*.35);
+      const length=size+Math.hypot(vx,vy)*interval/duration*(1-age)*1.18;
+      this.smoke.put('cloud',px,py,length,size,.58*(1-age)**1.45,
+        friendly?0xfff5dd:0xd1b3a6,Math.atan2(vy,vx)+drift*age*2);
+    }
+    if(p.done)return;
+    const length=(16+5*Math.sin(t*77+p.id)+9*clamp(1-t/.19));
+    const nozzleX=x-c*7, nozzleY=y-s*7;
+    this.light.put('halo',nozzleX,nozzleY,31,31,.88,warm);
+    this.body.put('jet',nozzleX-c*length*.46,nozzleY-s*length*.46,length,16,1,friendly?0xffffff:0xff9878,a);
+    this.body.put(friendly?'rocket':'hostile',x,y,18,18,1,0xffffff,a);
+  }
+  private burst(b:Burst,t:number) {
+    const {x,y,hit,seed}=b, power=hit?1:.79;
+    const cy=y-(hit?15:4);
+    const hot=clamp(1-t/.24), pop=clamp(1-t/.105);
+    // Ground disturbance stays below selection rings. Hits throw hot
+    // metal much farther than misses, which kick up low, sandy dust.
+    this.ground.put('halo',x,y,60,31,.88*(1-t/1.35),0x160e0b);
+    const wave=clamp(t/.28), span=power*(14+64*(1-(1-wave)**3));
+    this.ground.put('wave',x,y,span,span*.5,.82*(1-wave),0xffde9b);
+    for(let i=0;i<4;i++) {
+      const a=i*TAU/4+seed, u=clamp(t/.65), r=(1-(1-u)**3)*(16+noise(seed+i)*14);
+      const w=8+22*u;
+      this.smoke.put('cloud',x+Math.cos(a)*r,y+Math.sin(a)*r*.45-5*u,w,w*.65,
+        (hit ? .46 : .65)*(1-u),0xc1a585,a);
+    }
+    for(let i=0;i<3;i++) {
+      const a=seed+i*TAU/3, q=noise(seed+i+5);
+      const u=clamp(t/(.68+q*.28)), r=(6+q*12)*Math.sqrt(u);
+      const size=(13+u*22)*power;
+      this.smoke.put('cloud',x+Math.cos(a)*r+10*u,cy+Math.sin(a)*r-u*(hit?37:20),
+        size,size,.8*(1-u),hit?0x574d49:0x98816d,a+u*.6);
+      const fire=clamp(1-t/(.22+.09*q)), w=power*(9+23*Math.sin(fire*Math.PI*.9));
+      this.body.put('fire',x+Math.cos(a)*(3+9*(1-fire)),cy+(Math.sin(a)*8-14)*(1-fire),
+        w,w,Math.min(1,fire*2),0xffffff,a);
+    }
+    this.light.put('halo',x,cy,100*power,80*power,hot,0xff8a27);
+    this.body.put('flash',x,cy,63*power,54*power,pop,0xfffbd5,seed);
+    this.light.put('halo',x,cy,108*power,7,pop,0xffcc72);
+    for(let i=0;i<(hit?10:6);i++) {
+      const q=noise(seed+i*31), a=(i+q)*2.4;
+      const u=clamp(t/(.28+.24*q)), speed=(23+q*31)*power;
+      const vx=Math.cos(a)*speed, vy=Math.sin(a)*speed*.68-23;
+      const px=x+vx*u, py=cy+vy*u+34*u*u;
+      this.body.put('spark',px,py,(1-u)*19+3,14*(1-u)+3,1-u*u,
+        i%3===0?0x3d3029:u<.36?0xfff5b9:0xff9a34,Math.atan2(vy+68*u,vx));
+    }
+  }
+}
