@@ -923,10 +923,15 @@ export class World extends Phaser.Scene {
         } else if (!end && !m.moving) this.coverRing(gg, m.x, m.y, this.sim.size(m), 0.45);
       }
     }
-    if (!this.covTxt) this.covTxt = this.add.text(0, 0, '', { fontFamily: '"Chakra Petch", system-ui, sans-serif', fontSize: '12px', fontStyle: '600', stroke: '#000', strokeThickness: 3 }).setOrigin(0.5, 1).setDepth(2.4e5).setResolution(DPR);
+    if (!this.covTxt) this.covTxt = this.add.text(0, 0, '', { fontFamily: '"Barlow Condensed", sans-serif', fontSize: '14px', fontStyle: '700', stroke: '#000', strokeThickness: 3 }).setOrigin(0.5, 1).setDepth(2.4e5).setResolution(DPR);
     if (label) {
       const q = toScreen(Math.floor(label.x) + 0.5, Math.floor(label.y) + 0.5);
-      this.covTxt.setVisible(true).setPosition(q.x, q.y - 22).setText(COVER_NAME[label.lvl]).setColor(COVER_CSS[label.lvl]);
+      // Keep the label over its cell without cutting off the text at the edge of the screen.
+      const view = this.cameras.main.worldView;
+      this.covTxt.setText(COVER_NAME[label.lvl]).setColor(COVER_CSS[label.lvl]);
+      const pad = this.covTxt.width / 2 + 6;
+      this.covTxt.setVisible(q.x >= view.left && q.x <= view.right)
+        .setPosition(Phaser.Math.Clamp(q.x, view.left + pad, view.right - pad), q.y - 22);
     } else this.covTxt.setVisible(false);
   }
   floatText(x: number, y: number, t: string, c: string, size = 15, dur = 1400) {

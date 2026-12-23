@@ -12,6 +12,8 @@ import { ABILITY, PING, PING_COL, type Unit } from './sim';
 import { openBehavior, closeBehavior, behaviorOpen } from './behaviorPanel';
 import { campaign, saveCampaign } from './campaign';
 
+const DISPLAY = '"Barlow Condensed", "Arial Narrow", sans-serif';
+const SIGNAL = 0xffa061, IVORY = 0xf6f3e6, GRAPHITE = 0x191d22, RULE = 0x404850;
 const FONT = '"Chakra Petch", system-ui, sans-serif';
 interface Btn { id: string; x: number; y: number; w: number; h: number; on: () => void; show: () => boolean }
 export const SAFE = { l: 0, r: 0, t: 0, b: 0 };
@@ -100,21 +102,22 @@ export class UI extends Phaser.Scene {
       this.texts[k] = this.add.text(0, 0, '', { fontFamily: FONT, fontSize: `${size}px`, color, align, fontStyle: '600' }).setResolution(this.game.renderer.type === Phaser.WEBGL ? DPR * 1.5 : 1);
       return this.texts[k];
     };
+    const heading = (key: string, size: number) => t(key, size, '#f6f3e6').setFontFamily(DISPLAY).setFontStyle('700');
     t('fps', 12, '#9ba5af'); t('sal', 12, '#ffd07a'); t('toast', 15).setOrigin(0.5);
     for (let i = 0; i < 8; i++) { t(`ob${i}`, 12); t(`pin${i}`, 13, '#0b0d0f').setOrigin(0.5); }
-    for (let i = 0; i < 3; i++) { t(`cn${i}`, 12); t(`cc${i}`, 10, '#9ba5af'); }
-    t('all', 12).setOrigin(0.5);
+    for (let i = 0; i < 3; i++) { heading(`cn${i}`, 14); t(`cc${i}`, 10, '#9ba5af'); }
+    heading('all', 16).setOrigin(0.5);
     // Plan timeline: lane names, the 0 and end times, the playhead time and an empty-plan note
     for (let i = 0; i < 3; i++) t(`tlN${i}`, 10, '#b6bfc8').setOrigin(0, 0.5);
     t('tlA', 9, '#8f99a3').setOrigin(0, 0); t('tlB', 9, '#8f99a3').setOrigin(1, 0); t('tlC', 10, '#ffc24a').setOrigin(0.5, 0); t('tlE', 11, '#b6bfc8').setOrigin(0.5);
-    t('plan', 13).setOrigin(0.5); t('exec', 13).setOrigin(0.5); t('slow', 15).setOrigin(0.5);
+    heading('plan', 16).setOrigin(0.5); heading('exec', 16).setOrigin(0.5); heading('slow', 16).setOrigin(0.5);
     t('banner', 16, '#e9ecef', 'center').setOrigin(0.5);
     t('hint', 14, '#e9ecef', 'center').setOrigin(0.5);
     // weapon preview card shown next to a hovered or pressed enemy
     t('tipT', 13); t('tipL', 10, '#9ba5af');
     for (let i = 0; i < 3; i++) { t(`tipN${i}`, 12, '#c9cfd4'); for (let j = 0; j < 3; j++) t(`tipW${i}_${j}`, 11, '#0b0d0f').setOrigin(0.5); }
 
-    t('sysT', 13); t('sysC', 14, '#b6bfc8').setOrigin(0.5); t('sysH', 11, '#b6bfc8', 'right').setOrigin(1, 0); t('sysF', 11, '#b6bfc8');
+    heading('sysT', 16); t('sysC', 14, '#b6bfc8').setOrigin(0.5); t('sysH', 11, '#b6bfc8', 'right').setOrigin(1, 0); t('sysF', 11, '#b6bfc8');
     for (let j = 0; j < 4; j++) { t(`sysQ${j}`, 10); t(`sysN${j}`, 12); t(`sysR${j}`, 11, '#b6bfc8'); t(`sysS${j}`, 11, '#b6bfc8', 'right').setOrigin(1, 0); }
     this.texts.hint.setText('Tap a card or mech to select, or All for the squad. Tap ground to move, an enemy to attack.\nDrag to draw a path. Hold a card to add or drop that mech, or slide across cards to pick several. Tap an objective to look at it.');
     if (this.world.mission === 'sandbox') this.texts.hint.setText(`Flank drill: the target locks on to one mech, marked with a red crosshair, and stays on it.\nIf it has no shot at that mech for ${LOCK_S} seconds, it turns on another one that is hitting it. ${this.world.sim.enemies.some(e => this.world.sim.hasRear(e)) ? `Hits from inside the orange arc behind it do ${REAR}x damage.` : 'Turrets take no extra damage from behind.'}`);
@@ -255,12 +258,12 @@ export class UI extends Phaser.Scene {
     Object.assign(q, { x, y, w: ww, h });
     const t0 = x + 88, t1 = x + ww - 14; this.tl = { x, y, w: ww, h, t0, t1 };
     panel(x, y, ww, h, 0.9);
-    g.fillStyle(0xffc24a); g.fillRect(x, y + 6, 3, h - 12);
+    g.fillStyle(SIGNAL); g.fillRect(x, y + 6, 3, h - 12);
     // play / hold: amber play triangle while held at a moment, pause bars while it sweeps on its own
     const bx = x + 22, bc = y + h / 2;
     if (span > 0) {
-      g.fillStyle(0x1c2126, 1); g.fillCircle(bx, bc, 13); g.lineStyle(1, w.fcHold ? 0xffc24a : 0x3a424b); g.strokeCircle(bx, bc, 13);
-      if (w.fcHold) { g.fillStyle(0xffc24a); g.fillTriangle(bx - 4, bc - 6, bx - 4, bc + 6, bx + 6, bc); }
+      g.fillStyle(0x1c2126, 1); g.fillCircle(bx, bc, 13); g.lineStyle(1, w.fcHold ? SIGNAL : 0x3a424b); g.strokeCircle(bx, bc, 13);
+      if (w.fcHold) { g.fillStyle(SIGNAL); g.fillTriangle(bx - 4, bc - 6, bx - 4, bc + 6, bx + 6, bc); }
       else { g.fillStyle(0xc9cfd4); g.fillRect(bx - 5, bc - 5, 3.5, 10); g.fillRect(bx + 1.5, bc - 5, 3.5, 10); }
     }
     if (span <= 0) {
@@ -278,8 +281,8 @@ export class UI extends Phaser.Scene {
       T[`tlN${i}`].setVisible(true).setPosition(x + 40, ly + 4).setText(f.u.name.slice(0, 7)).setColor(mine ? '#e9ecef' : '#8f99a3');
       g.fillStyle(0x23292f, 1); g.fillRect(t0, ly + 1, t1 - t0, 6);
       g.fillStyle(0xd8f6ff, 0.28 * al); g.fillRect(t0, ly, tx(f.end) - t0, 8);
-      g.fillStyle(0xd8f6ff, 0.7 * al); g.fillRect(t0, ly, Math.min(tx(f.end), px) - t0, 8);
-      g.fillStyle(0xd8f6ff, 0.9 * al); g.fillRect(tx(f.end) - 1, ly - 2, 2, 12);
+      g.fillStyle(SIGNAL, al); g.fillRect(t0, ly, Math.min(tx(f.end), px) - t0, 8);
+      g.fillStyle(IVORY, al); g.fillRect(tx(f.end) - 1, ly - 2, 2, 12);
       for (const m of f.marks) {
         if (m.k === 'engage') { g.fillStyle(0xff7a4a, al); g.fillRect(tx(m.t) - 1.5, ly - 2, 3, 12); }
         else if (m.k === 'ability') { g.fillStyle(0x7fdcff, al); g.fillCircle(tx(m.t), ly + 4, 4); }
@@ -295,8 +298,8 @@ export class UI extends Phaser.Scene {
     T.tlA.setVisible(!near(t0)).setPosition(t0, ay + 1).setText('0s');
     T.tlB.setVisible(!near(t1)).setPosition(t1, ay + 1).setText(`${span < 10 ? span.toFixed(1) : Math.round(span)}s`);
     // playhead
-    g.fillStyle(0xffc24a, 1); g.fillRect(px - 1, y + 4, 2, ay - y - 2);
-    g.fillTriangle(px - 5, y + 2, px + 5, y + 2, px, y + 8);
+    g.fillStyle(SIGNAL, 1); g.fillRect(px - 1, y + 4, 2, ay - y - 2);
+    g.fillStyle(IVORY); g.fillCircle(px, y + 5, 3);
     if (this.scrub) { g.lineStyle(2, 0xffc24a, 0.5); g.strokeCircle(px, ay - 4, 9); }
     T.tlC.setVisible(true).setPosition(Phaser.Math.Clamp(px, t0 + 10, t1 - 10), ay).setText(`${tc.toFixed(1)}s`);
     return y + h + 6;
@@ -394,7 +397,10 @@ export class UI extends Phaser.Scene {
   frame(_t: number, dms: number) {
     const w = this.world, sim = w.sim; if (!sim) return;
     const g = this.g, T = this.texts; g.clear();
-    const panel = (x: number, y: number, ww: number, h: number, a = 0.84) => { g.fillStyle(0x0f1215, a); g.fillRoundedRect(x, y, ww, h, 6); g.lineStyle(1, 0x2f363d, 1); g.strokeRoundedRect(x, y, ww, h, 6); };
+    const panel = (x: number, y: number, ww: number, h: number, a = 0.9) => {
+      g.fillStyle(GRAPHITE, a); g.fillRect(x, y, ww, h);
+      g.lineStyle(1, RULE); g.strokeRect(x, y, ww, h);
+    };
     // the HUD clears as soon as the mission is decided; the end screen waits for the outro
     const end = sim.result;
     // paused banner
@@ -416,7 +422,7 @@ export class UI extends Phaser.Scene {
     this.objLines = rows;
     const objW = 240, ox = 14 + SAFE.l, oy = 14 + SAFE.t, oh = 10 + rows.length * 18 + 16;
     panel(ox, oy, objW, oh);
-    g.fillStyle(0xff5a36); g.fillRect(ox, oy + 8, 3, oh - 16);
+    g.fillStyle(SIGNAL); g.fillRect(ox, oy, 3, oh);
     for (let i = 0; i < 8; i++) {
       const tx = T[`ob${i}`], k = rows[i]; tx.setVisible(k !== undefined && !end);
       if (k === undefined || end) continue;
@@ -460,7 +466,7 @@ export class UI extends Phaser.Scene {
     T.slow.setVisible(!end).setText(w.speed < 1 ? '½×' : '1×').setColor(w.speed < 1 ? '#7fdcff' : '#eef1f4');
     if (!end) {
       panel(pl.x, pl.y, pl.w + ex.w, pl.h, 0.9);
-      const on = w.paused ? pl : ex; g.fillStyle(w.paused ? 0xffc24a : 0x8fe388); g.fillRoundedRect(on.x + 3, on.y + 3, on.w - 6, on.h - 6, 5);
+      const on = w.paused ? pl : ex; g.fillStyle(w.paused ? SIGNAL : IVORY); g.fillRect(on.x + 3, on.y + 3, on.w - 6, on.h - 6);
       panel(sb.x, sb.y, sb.w, sb.h, 0.9);
       if (w.speed < 1) { g.lineStyle(2, 0x7fdcff); g.strokeRoundedRect(sb.x, sb.y, sb.w, sb.h, 6); }
     }
@@ -472,9 +478,9 @@ export class UI extends Phaser.Scene {
       T[`cn${i}`].setVisible(vis); T[`cc${i}`].setVisible(vis);
       if (!vis || !u) continue;
       panel(cb.x, cb.y, cb.w, cb.h, u.alive ? 0.86 : 0.5);
-      if (w.selected.includes(u) && u.alive) { g.lineStyle(2, 0x8fe388); g.strokeRoundedRect(cb.x, cb.y, cb.w, cb.h, 6); }
+      if (w.selected.includes(u) && u.alive) { g.fillStyle(SIGNAL); g.fillRect(cb.x, cb.y, 3, cb.h); }
       const k = Math.min(1, (cb.h - 10) / 35), tx = cb.x + 7 + 24 * k + 6, bw = cb.x + cb.w - 6 - tx;
-      T[`cn${i}`].setPosition(tx, cb.y + 3).setText(u.name).setAlpha(u.alive ? 1 : 0.5);
+      T[`cn${i}`].setPosition(tx, cb.y + 1).setText(u.name.toUpperCase()).setAlpha(u.alive ? 1 : 0.5);
       // a lost weapon replaces the class line: "AC OFF" (what used to sit in the weapon strip)
       const offW = u.weapons.filter(wp => wp.off || wp.rest).map(wp => `${wp.short ?? SH[wp.name] ?? wp.name.slice(0, 3)} OFF`).join(' ');
       T[`cc${i}`].setPosition(tx, cb.y + 17).setText(!u.alive ? 'Destroyed' : u.shutdown > 0 ? `Shutdown ${Math.ceil(u.shutdown)}s` : u.hot ? 'Overheating' : u.held ? 'Paused' : offW || (w.sim.sticking(u) && w.sim.atPost(u) ? 'In cover' : u.cls)).setColor(!u.alive ? '#ff5a36' : u.held ? '#ffc24a' : offW ? '#ff7a5a' : '#9ba5af');
@@ -512,11 +518,11 @@ export class UI extends Phaser.Scene {
       }
     }
     const ab = this.btn('allbtn');
-    T.all.setVisible(!end).setText('All').setPosition(ab.x + ab.w / 2, ab.y + ab.h / 2 + 8);
+    T.all.setVisible(!end).setText('ALL').setPosition(ab.x + ab.w / 2, ab.y + ab.h / 2 + 8);
     if (!end) {
       const allSel = sim.player.filter(u => u.alive).every(u => w.selected.includes(u));
       panel(ab.x, ab.y, ab.w, ab.h, 0.86);
-      if (allSel) { g.lineStyle(2, 0x8fe388); g.strokeRoundedRect(ab.x, ab.y, ab.w, ab.h, 6); }
+      if (allSel) { g.fillStyle(SIGNAL); g.fillRect(ab.x, ab.y, 3, ab.h); }
       g.fillStyle(0xc9cfd4); for (let k = 0; k < 3; k++) g.fillCircle(ab.x + ab.w / 2 - 9 + k * 9, ab.y + ab.h / 2 - 7, 2.5);
     }
     // command bar
@@ -525,15 +531,15 @@ export class UI extends Phaser.Scene {
       if (c === 'pause') {
         // shows Resume (amber, play triangle) while every selected mech is held
         const res = this.allHeld();
-        g.fillStyle(res ? 0x2a2312 : 0x15181b, 0.88); g.fillRoundedRect(b.x, b.y, b.w, b.h, 10);
-        g.lineStyle(res ? 2 : 1, res ? 0xffc24a : 0x3a424b); g.strokeRoundedRect(b.x, b.y, b.w, b.h, 10);
+        g.fillStyle(res ? 0x2a2312 : GRAPHITE, 0.88); g.fillRoundedRect(b.x, b.y, b.w, b.h, 2);
+        g.lineStyle(res ? 2 : 1, res ? 0xffc24a : RULE); g.strokeRoundedRect(b.x, b.y, b.w, b.h, 2);
         if (res) playIcon(g, b.x + b.w / 2, b.y + b.h / 2, 0xffc24a); else icon(g, c, b.x + b.w / 2, b.y + b.h / 2, 0xc9cfd4);
         continue;
       }
       const on = this.mode === c;
-      g.fillStyle(on ? 0x2a1b17 : 0x15181b, 0.88); g.fillRoundedRect(b.x, b.y, b.w, b.h, 10);
-      g.lineStyle(on ? 2 : 1, on ? (c === 'move' ? 0x8fe388 : 0xff5a36) : 0x3a424b); g.strokeRoundedRect(b.x, b.y, b.w, b.h, 10);
-      icon(g, c, b.x + b.w / 2, b.y + b.h / 2, on ? 0xffffff : 0xc9cfd4);
+      g.fillStyle(on ? SIGNAL : GRAPHITE, 0.88); g.fillRoundedRect(b.x, b.y, b.w, b.h, 2);
+      g.lineStyle(on ? 2 : 1, on ? SIGNAL : RULE); g.strokeRoundedRect(b.x, b.y, b.w, b.h, 2);
+      icon(g, c, b.x + b.w / 2, b.y + b.h / 2, on ? GRAPHITE : IVORY);
     }
     // ability buttons: same size as the commands. Using one flashes the button; while it runs it shows a draining
     // cyan bar and the seconds left, then it refills from the bottom with the recharge countdown
@@ -544,7 +550,7 @@ export class UI extends Phaser.Scene {
       if (!q.show() || !u?.ability) { q.w = 0; S.setVisible(false); continue; }
       const A = ABILITY[u.ability], ready = sim.canUse(u), armed = this.mode === 'ability' && this.abUnit === u;
       const live = u.over > 0 || !!u.jump, fl = this.abFlash[i] / 0.7;
-      g.fillStyle(armed ? 0x1d3a2a : 0x101c24, 0.9); g.fillRoundedRect(q.x, q.y, q.w, q.h, 10);
+      g.fillStyle(armed ? 0x493425 : GRAPHITE, 0.9); g.fillRoundedRect(q.x, q.y, q.w, q.h, 2);
       if (live) {
         const f = u.over > 0 ? u.over / 6 : 1;
         g.fillStyle(0x2a7fa8, 0.9); g.fillRect(q.x + 3, q.y + q.h - 3 - (q.h - 6) * f, q.w - 6, (q.h - 6) * f);
@@ -552,10 +558,10 @@ export class UI extends Phaser.Scene {
         const f = Math.max(0, 1 - u.abT / A.cd); g.fillStyle(0x2c3a46, 1); g.fillRect(q.x + 3, q.y + q.h - 3 - (q.h - 6) * f, q.w - 6, (q.h - 6) * f);
       }
       if (fl > 0) {
-        g.fillStyle(0xe9f7ff, fl * 0.85); g.fillRoundedRect(q.x, q.y, q.w, q.h, 10);
+        g.fillStyle(0xe9f7ff, fl * 0.85); g.fillRoundedRect(q.x, q.y, q.w, q.h, 2);
         g.lineStyle(3, 0x7fdcff, fl); g.strokeRoundedRect(q.x - (1 - fl) * 12, q.y - (1 - fl) * 12, q.w + (1 - fl) * 24, q.h + (1 - fl) * 24, 14);
       }
-      g.lineStyle(armed || live || ready ? 2 : 1, armed ? 0x8fe388 : ready || live ? 0x7fdcff : 0x3a424b); g.strokeRoundedRect(q.x, q.y, q.w, q.h, 10);
+      g.lineStyle(armed || live ? 2 : 1, armed ? SIGNAL : live ? 0x7fdcff : RULE); g.strokeRoundedRect(q.x, q.y, q.w, q.h, 2);
       const sub = live && u.over > 0 ? `${Math.ceil(u.over)}s` : !ready && !live && u.abT > 0 ? `${Math.ceil(u.abT)}s` : '';
       abIcon(g, u.ability, q.x + q.w / 2, q.y + q.h / 2 - (sub ? 5 : 0), ready || live ? 0xe9f7ff : 0x6a737c);
       S.setVisible(!!sub).setText(sub).setColor(live ? '#e9f7ff' : '#8f99a3').setPosition(q.x + q.w / 2, q.y + q.h - 10);
@@ -567,13 +573,13 @@ export class UI extends Phaser.Scene {
       if (!q.show()) { q.w = 0; S.setVisible(false); }
       else {
         const ready = sim.canPing(), armed = this.mode === 'ping', fl = this.pingFlash / 0.7;
-        g.fillStyle(armed ? 0x1d3a2a : 0x0f1f1b, 0.9); g.fillRoundedRect(q.x, q.y, q.w, q.h, 10);
+        g.fillStyle(armed ? 0x493425 : GRAPHITE, 0.9); g.fillRoundedRect(q.x, q.y, q.w, q.h, 2);
         if (!ready && pg.left > 0) { const f = Math.max(0, 1 - pg.cd / PING.cd); g.fillStyle(0x24413a, 1); g.fillRect(q.x + 3, q.y + q.h - 3 - (q.h - 6) * f, q.w - 6, (q.h - 6) * f); }
-        if (fl > 0) { g.fillStyle(0xe9fff8, fl * 0.85); g.fillRoundedRect(q.x, q.y, q.w, q.h, 10); g.lineStyle(3, PING_COL, fl); g.strokeRoundedRect(q.x - (1 - fl) * 12, q.y - (1 - fl) * 12, q.w + (1 - fl) * 24, q.h + (1 - fl) * 24, 14); }
-        g.lineStyle(armed || ready ? 2 : 1, armed ? 0x8fe388 : ready ? PING_COL : 0x3a424b); g.strokeRoundedRect(q.x, q.y, q.w, q.h, 10);
+        if (fl > 0) { g.fillStyle(0xe9fff8, fl * 0.85); g.fillRoundedRect(q.x, q.y, q.w, q.h, 2); g.lineStyle(3, PING_COL, fl); g.strokeRoundedRect(q.x - (1 - fl) * 12, q.y - (1 - fl) * 12, q.w + (1 - fl) * 24, q.h + (1 - fl) * 24, 14); }
+        g.lineStyle(armed ? 2 : 1, armed ? SIGNAL : RULE); g.strokeRoundedRect(q.x, q.y, q.w, q.h, 2);
         const sub = !ready && pg.left > 0 ? `${Math.ceil(pg.cd)}s` : pg.left <= 0 ? 'EMPTY' : '';
         pingIcon(g, q.x + q.w / 2, q.y + q.h / 2 - 6, ready ? 0xe9fff8 : 0x6a737c);
-        for (let k = 0; k < PING.charges; k++) { const cx = q.x + q.w / 2 + (k - (PING.charges - 1) / 2) * 9, cy = q.y + q.h - 9; if (sub) break; g.fillStyle(k < pg.left ? PING_COL : 0x3a424b, 1); g.fillRect(cx - 3, cy - 2, 6, 4); }
+        for (let k = 0; k < PING.charges; k++) { const cx = q.x + q.w / 2 + (k - (PING.charges - 1) / 2) * 9, cy = q.y + q.h - 9; if (sub) break; g.fillStyle(k < pg.left ? PING_COL : RULE, 1); g.fillRect(cx - 3, cy - 2, 6, 4); }
         S.setVisible(!!sub).setText(sub).setColor('#8f99a3').setPosition(q.x + q.w / 2, q.y + q.h - 10);
       }
     }
@@ -587,8 +593,8 @@ export class UI extends Phaser.Scene {
       // the row button: three readout lines, lit while the readout is open
       const sb = this.btn('sys'), sp = this.btn('sysp'); sp.w = 0;
       if (sb.show() && sb.w > 0) {
-        g.fillStyle(this.sysOpen ? 0x1d2a33 : 0x15181b, 0.88); g.fillRoundedRect(sb.x, sb.y, sb.w, sb.h, 10);
-        g.lineStyle(this.sysOpen ? 2 : 1, this.sysOpen ? 0x7fdcff : 0x3a424b); g.strokeRoundedRect(sb.x, sb.y, sb.w, sb.h, 10);
+        g.fillStyle(this.sysOpen ? 0x1d2a33 : GRAPHITE, 0.88); g.fillRoundedRect(sb.x, sb.y, sb.w, sb.h, 2);
+        g.lineStyle(this.sysOpen ? 2 : 1, this.sysOpen ? 0x7fdcff : RULE); g.strokeRoundedRect(sb.x, sb.y, sb.w, sb.h, 2);
         const cx = sb.x + sb.w / 2, cy = sb.y + sb.h / 2, col = this.sysOpen ? 0xe9f7ff : 0xc9cfd4;
         for (let k = -1; k <= 1; k++) { g.fillStyle(col); g.fillCircle(cx - 8, cy + k * 7, 2); g.fillRect(cx - 4, cy + k * 7 - 1.25, 13, 2.5); }
       }

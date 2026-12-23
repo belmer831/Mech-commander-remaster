@@ -56,6 +56,18 @@ const assert = require('node:assert/strict');
       const w=window.game.scene.getScene('world');
       return w.paused && !w.sim.time && w.fcHold && w.fcClock>0 && w.fcClock < w.fcSpan && w.fc[0].u===w.sim.player[1];
     }));
+    // A stationary unit shares the timeline cursor, but has no elapsed movement.
+    const lanes = await page.locator('.track span').evaluateAll(els =>
+      els.map(el => parseFloat(getComputedStyle(el,'::after').width)));
+    assert(lanes[0]===0 && lanes[1]>0 && lanes[2]===0);
+    assert.equal(await page.locator('[data-cmd=card1]').getAttribute('aria-pressed'),'true');
+    await cmd('sys');
+    await page.waitForSelector('.shade.bottom section');
+    assert(await page.locator('.track').nth(1).evaluate(el => {
+      const r = el.getBoundingClientRect();
+      return !!document.elementFromPoint(r.x + r.width/2,r.y + r.height/2)?.closest('.shade');
+    }), 'the systems sheet must cover the playhead');
+    await cmd('close');
     await shot('plan');
     await cmd('stop');
     assert.equal(await page.evaluate(()=>window.game.scene.getScene('world').sim.player[1].order),'idle');
