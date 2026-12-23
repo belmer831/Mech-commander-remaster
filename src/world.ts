@@ -369,7 +369,8 @@ export class World extends Phaser.Scene {
   // a tap (or move order) on a waypoint of a selected mech's own route turns that route into a patrol loop:
   // from the tapped point through the rest of the route and back again, until it gets another order
   patrolTap(sx: number, sy: number) {
-    if (this.tut?.coach) return false; // patrols aren't part of the basics, and a double tap would start one
+    // guided training: a tap on the coach's marker is always the coached move, even where it lands on a waypoint
+    if (this.onCoachMark(sx, sy)) return false;
     const sel = this.live(), wp = this.toWorldPx(sx, sy), r = 26 / this.zoom;
     let hit = -1, hn = 0, bd = r;
     for (const m of sel) this.sim.routePts(m).forEach((p, i, a) => { const q = toScreen(p.x, p.y), d = Math.hypot(q.x - wp.x, q.y - wp.y); if (d < bd) { bd = d; hit = i; hn = a.length; } });
@@ -381,12 +382,14 @@ export class World extends Phaser.Scene {
     this.patrolSet(sel.find(m => m.loop)!.loop!);
     return true;
   }
-  // in Plan, tapping the one selected mech again makes where it stands a patrol point of its route
+  // tapping the one selected mech again (Plan or Execute) makes where it stands a patrol point of its route.
+  // Works in every level; in guided training only a tap the coach isn't asking for (its marker is elsewhere).
   patrolSelf(sx: number, sy: number) {
     const sel = this.live(), m = sel[0];
-    if (!this.paused || this.tut?.coach || this.ui.mode !== 'move' || sel.length !== 1 || this.unitAt(sx, sy) !== m || !this.sim.loopHere(m)) return false;
-    this.planned.add(m); this.patrolSet(m.loop!); return true;
+    if (this.ui.mode !== 'move' || sel.length !== 1 || this.coach?.at === m || this.onCoachMark(sx, sy) || this.unitAt(sx, sy) !== m || !this.sim.loopHere(m)) return false;
+    if (this.paused) this.planned.add(m); this.patrolSet(m.loop!); return true;
   }
+  onCoachMark(sx: number, sy: number) { const at = this.coach?.at; if (!at) return false; const g = this.pickWorld(sx, sy); return Math.hypot(at.x - g.x, at.y - g.y) < 1.6; }
   patrolSet(L: { x: number; y: number }[]) {
     for (const p of L) this.mark(p.x, p.y, 0x8fe388);
     this.ui.toast(`Patrol: ${L.length === 2 ? 'back and forth between 2 points' : `looping ${L.length} points`}`);
