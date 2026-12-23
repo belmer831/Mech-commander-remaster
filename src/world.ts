@@ -1341,6 +1341,7 @@ export class World extends Phaser.Scene {
         // shield beside the bar: cover against the enemy that matters most right now. Green heavy, yellow light,
         // green with a white rim when fully hidden from it, red outline when that enemy has a clear shot past its cover
         const px = s.x + w / 2 + 8, py = y + 1;
+        if (this.coach?.shield === u) { const r = 14 + 3 * Math.sin(this.time.now / 180); tg.lineStyle(5, 0x000000, 0.45); tg.strokeCircle(px, py, r); tg.lineStyle(3, 0xffc24a, 1); tg.strokeCircle(px, py, r); }
         tg.fillStyle(0x000000, 0.65); tg.fillRect(px - 6, py - 6, 12, 13);
         if (cs.flank) { tg.lineStyle(1.5, 0xff5a36, 1); tg.strokeTriangle(px - 4, py - 4, px + 4, py - 4, px, py + 5); tg.lineBetween(px - 4, py - 4, px + 4, py - 4); }
         else {
