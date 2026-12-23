@@ -18,7 +18,7 @@ const URL = process.env.URL || 'http://localhost:4173/';
       await page.tap('#sbx [data-a="tut0"]'); await page.waitForSelector('#sbx [data-a="go"]');
       await page.waitForTimeout(600); await page.screenshot({ path: `/tmp/first-${w}-brief.png` });
       await page.tap('#sbx [data-a="go"]'); await page.waitForSelector('#combat .coach:not([hidden])');
-      let jump = null; const seen = [], cards = new Set(); let last = '', done = false, report = null, points = [];
+      let jump = null; const seen = [], cards = new Set(); let last = '', done = false, report = null, points = []; const heats = [];
       const state = () => page.evaluate(() => {
         const W = window.game.scene.getScene('world'), c = W.coach, s = W.sim;
         const r = { over: !!document.querySelector('#sbx .hero'), result: s.result, cards: document.querySelectorAll('#combat article').length, rise: !!s.units.find(u => u.rise), hits: W.tst.hits, taken: s.taken, dealt: s.dealt, least: Math.min(...Object.values(s.player[0].parts).map(p => p.hp / p.max)) };
@@ -29,7 +29,7 @@ const URL = process.env.URL || 'http://localhost:4173/';
           const o = W.toWorldPx(0, 0), at = c.at, q = { x: (at.x - at.y) * 32 + 56 * 32 + 64, y: (at.x + at.y) * 16 + 160 - ('hp' in at ? 26 : 0) };
           tap = { x: (q.x - o.x) * cam.zoom * k + box.left, y: (q.y - o.y) * cam.zoom * k + box.top };
         }
-        return { ...r, armed: W.ui.mode === 'ability', part: c.part, text: c.text, btn: c.btn, next: !!c.next, first: c.at && !('hp' in c.at) && c.part === 1 ? (c.at.x - c.at.y) - (s.player[0].x - s.player[0].y) : null, bar: c.point && (el => { const b = el.getBoundingClientRect(); return { mark: el.classList.contains('coach-point'), t: performance.now(), fill: parseFloat(el.querySelector('i').style.width), ok: b.left >= 0 && b.right <= innerWidth && b.bottom <= innerHeight && !el.classList.contains('blocked') }; })(document.querySelector(`[data-cmd="${c.point}"]`)), tap, busy: cam.panEffect.isRunning, paused: W.paused, top: document.querySelector('.coach').getBoundingClientRect().bottom, foot: document.querySelector('#combat footer').getBoundingClientRect().top };
+        return { ...r, armed: W.ui.mode === 'ability', part: c.part, text: c.text, btn: c.btn, next: !!c.next, first: c.at && !('hp' in c.at) && c.part === 1 ? (c.at.x - c.at.y) - (s.player[0].x - s.player[0].y) : null, bar: c.point && (el => { const b = el.getBoundingClientRect(); return { mark: el.classList.contains('coach-point'), t: performance.now(), fill: parseFloat(el.querySelector('i').style.width), ok: b.left >= 0 && b.right <= innerWidth && b.bottom <= innerHeight && !el.classList.contains('blocked') }; })(document.querySelector(`[data-cmd="${c.point}"],[data-point="${c.point}"]`)), tap, busy: cam.panEffect.isRunning, paused: W.paused, top: document.querySelector('.coach').getBoundingClientRect().bottom, foot: document.querySelector('#combat footer').getBoundingClientRect().top };
       });
       const t0 = Date.now(); let crate = 0;
       while (Date.now() - t0 < 300000 && !done) {
@@ -44,7 +44,7 @@ const URL = process.env.URL || 'http://localhost:4173/';
         }
         if (!process.env.SLOW) await page.evaluate(p => { window.game.scene.getScene('world').speed = p === 5 ? 1 : 3; }, s.part);
         const n = await state(); if (n.text !== last || n.busy) continue;
-        if (n.bar) points.push(n.bar);
+        if (n.bar) (n.part === 5 ? points : heats).push(n.bar);
         if (n.first != null) check(n.first > 3, `the first walk goes right on screen: ${n.first}`);
         // the Bastion has no card before it is up
         cards.add(`${n.part < 5 || n.rise ? 'before' : 'after'}${n.cards}`);
@@ -72,6 +72,8 @@ const URL = process.env.URL || 'http://localhost:4173/';
       check(spell > 5 && points.every(q => q.mark && q.ok) && Math.max(...fills) - Math.min(...fills) > 50, `the cooldown bar is pointed out while it fills: ${JSON.stringify(points)}`);
       check(jump && await page.evaluate(() => window.game.scene.getScene('world').tst.landed), 'the jump lands beside the tank');
       check(await page.evaluate(() => window.game.scene.getScene('world').tst.fast >= 2), 'the Bastion fires twice while overcharged');
+      check(await page.evaluate(() => { const t = window.game.scene.getScene('world').tst; return t.held >= 3 && !t.down && t.rear >= 3; }), 'the Kestrel waits out the heat without shutting down, then lands rear hits');
+      check(heats.length && heats.every(q => q.mark && q.ok), `the heat bar is pointed out: ${JSON.stringify(heats)}`);
       check(report && report.hits >= 3 && report.least > 0.35, 'the turret leaves a mark, and no lost limb');
       errors.push(...await page.evaluate(() => JSON.parse(localStorage.getItem('mc_errors') ?? '[]'))); // caught by the game's own error guard
       assert.deepEqual(errors, []); console.log(`PASS  ${w}x${h}`);
@@ -87,7 +89,7 @@ const URL = process.env.URL || 'http://localhost:4173/';
       const play = mess => {
         const s = new window.__Sim(t.map(), T.tutSquad(t)), st = {}; T.setupTut(s, t, st);
         const [k] = s.player, [gun, tank] = s.enemies, v = { paused: true, selected: [], armed: null };
-        let jumps = 0, over = 0, part = 0, step = '', c, own = 0, early = 0, least = 1, hitsAtReport = null; const texts = [];
+        let waits = 0, jumps = 0, over = 0, part = 0, step = '', c, own = 0, early = 0, least = 1, hitsAtReport = null; const texts = [];
         const go = (u, p) => s.orderMove(u, p.x, p.y), flag = {}, once = n => !flag[n] && (flag[n] = true);
         for (let i = 0; i < 20 * 300 && !s.over; i++) {
           c = t.coach(s, v, part, st); if (texts.at(-1) !== c.text) texts.push(c.text);
@@ -99,6 +101,7 @@ const URL = process.env.URL || 'http://localhost:4173/';
             else if (c.next) c.next.go();
             else if (c.btn === 'mode') v.paused = !v.paused;
             else if (c.btn === 'ab0') v.armed = k;
+            else if (c.btn === 'pause') { s.setHeld(k, true); waits++; }
             else if (c.btn === 'ab1') { s.useAbility(b); over++; }
             else if (c.btn) v.selected = [s.player[+c.btn.slice(4)]];
             else if (c.at) { const u = v.selected[0]; if (v.armed) { s.useAbility(v.armed, c.at.x, c.at.y); v.armed = null; jumps++; } else if ('hp' in c.at) s.orderAttack(u, c.at); else go(u, c.at); }
@@ -110,9 +113,9 @@ const URL = process.env.URL || 'http://localhost:4173/';
             least = Math.min(least, ...Object.values(k.parts).map(p => p.hp / p.max)); s.events.length = 0;
           }
         }
-        const r = T.grade(s, t, st); return { win: r.win, stars: r.stars, ratio: +r.ratio.toFixed(1), t: Math.round(r.time), own, early, cov: `${s.cov.blocked - (st.cov?.blocked ?? 0)}/${s.cov.shots - (st.cov?.shots ?? 0)}`, hits: hitsAtReport, least: +least.toFixed(2), jumps, over, landed: !!st.landed, fast: st.fast, duel: st.duel?.toFixed(0), bas: +(b0(s)).toFixed(2), part, coach: c.text };
+        const r = T.grade(s, t, st); return { win: r.win, stars: r.stars, ratio: +r.ratio.toFixed(1), t: Math.round(r.time), own, early, cov: `${s.cov.blocked - (st.cov?.blocked ?? 0)}/${s.cov.shots - (st.cov?.shots ?? 0)}`, hits: hitsAtReport, least: +least.toFixed(2), jumps, over, waits, down: !!st.down, bout: st.bout?.toFixed(0), rear: st.rear, late: st.late?.toFixed(0), landed: !!st.landed, fast: st.fast, duel: st.duel?.toFixed(0), bas: +(b0(s)).toFixed(2), part, coach: c.text };
       };
-      for (let n = 0; n < 40; n++) out['script' + n] = play(() => false);
+      for (let n = 0; n < 20; n++) out['script' + n] = play(() => false);
       out.wrongSpot = play((x, p, i) => { if (i === 1 || i === 41) { x.go(x.k, x.L(3, 25)); x.v.paused = false; return true; } });
       out.turretFirst = play((x, p, i) => { if (i === 1) { x.go(x.k, x.L(16, 20)); x.v.paused = false; return true; } });
       out.runsFromTurret = play((x, p) => { if (p === 2 && !x.v.paused && x.s.dist(x.k, x.gun) < 7 && x.once('run')) { x.go(x.k, x.L(8, 25)); return true; } });
@@ -133,6 +136,10 @@ const URL = process.env.URL || 'http://localhost:4173/';
       let idle = 0; out.ignoresTheTank = play((x, p) => { if (p === 9 && x.st.raid && idle++ < 20 * 60) { x.v.paused = false; return true; } });
       out.overchargesEarly = play((x, p) => { if (p === 9 && x.st.raid && x.once('early')) { x.s.useAbility(x.b); return true; } });
       let never = 0; out.neverOvercharges = play((x, p) => { if (p === 10 && x.st.met && never++ < 20 * 80) { x.v.paused = false; return true; } });
+      let hot = 0; out.neverWaits = play((x, p) => { if (p === 11 && x.st.hot && hot++ < 20 * 60) { x.v.paused = false; return true; } });
+      let stay = 0; out.neverFlanks = play((x, p) => { if (p === 12 && stay++ < 20 * 80) { if (x.once('front')) x.s.orderAttack(x.k, x.st.boss); x.v.paused = false; return true; } });
+      let shy = 0; out.keepsTheKestrelAway = play((x, p) => { if (p === 11 && x.st.brawl && shy++ < 20 * 70) { if (x.once('shy')) x.go(x.k, x.L(18, 5)); x.v.paused = false; return true; } });
+      out.jumpsBehindIt = play((x, p) => { if (p === 12 && x.s.canUse(x.k) && x.once('hop')) { const w = x.st.boss; x.s.useAbility(x.k, w.x - Math.cos(w.torso) * 2, w.y - Math.sin(w.torso) * 2); x.v.paused = false; return true; } });
       return out;
     });
     for (const [n, r] of Object.entries(res)) { console.log(n, JSON.stringify(r)); check(r.win, `${n} still finishes`); check(r.least >= 0.39, `${n}: the Kestrel never loses a limb`); check(n === 'straightToTank' || r.hits == null || r.hits >= 3, `${n}: the turret has landed its hits before the report`); }

@@ -1157,10 +1157,11 @@ export class World extends Phaser.Scene {
       for (let k = 0; k < 64; k += 2) { const a0 = k / 64 * Math.PI * 2, a1 = (k + 1) / 64 * Math.PI * 2; gg.lineBetween(c.x + Math.cos(a0) * R * 45.25, c.y + Math.sin(a0) * R * 22.63, c.x + Math.cos(a1) * R * 45.25, c.y + Math.sin(a1) * R * 22.63); }
     }
     // enemy mechs' rear arcs (hits from there do extra damage): an outline behind each one in view, shown in Plan and in the sandbox
-    if (this.paused || this.mission === 'sandbox' || this.tut?.rearArcs) for (const e of this.sim.enemies) {
+    if (this.paused || this.mission === 'sandbox' || this.tut?.rearArcs || this.coach?.rear) for (const e of this.sim.enemies) {
       if (!e.alive || e.kind !== 'mech' || !this.seen(e)) continue;
       const ex = e.px + (e.x - e.px) * a, ey = e.py + (e.y - e.py) * a, back = e.torso + Math.PI, half = Math.PI - REAR_ARC, R = 1.6;
       const pt = (ang: number, r: number) => toScreen(ex + Math.cos(ang) * r, ey + Math.sin(ang) * r);
+      if (this.coach?.rear) { gg.fillStyle(0xffb050, 0.16 + 0.12 * Math.sin(this.time.now / 200)); gg.beginPath(); const c0 = pt(back, 0); gg.moveTo(c0.x, c0.y); for (let k = 0; k <= 12; k++) { const q = pt(back - half + 2 * half * k / 12, R); gg.lineTo(q.x, q.y); } gg.closePath(); gg.fillPath(); }
       gg.lineStyle(2, 0xffb050, 0.85); gg.beginPath();
       for (let k = 0; k <= 12; k++) { const q = pt(back - half + 2 * half * k / 12, R); if (k) gg.lineTo(q.x, q.y); else gg.moveTo(q.x, q.y); }
       gg.strokePath();

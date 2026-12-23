@@ -264,7 +264,7 @@ export class Portrait {
       const guns = plan ? '' : u.weapons.map((wp,j)=>
         `<button data-cmd="gun-${i}-${j}" class="${wp.kind}"><i></i>${icon('blocked')}<b>${wp.short ?? wp.name.slice(0,3)}</b><em></em></button>`).join('');
       return `<article>${button('card'+i, u.name, `<div class="identity">${svg}<span>${u.name}<small></small></span><b></b></div>
-        <div class="armor"><i></i></div><div class="heat"><i></i></div>`)}
+        <div class="armor"><i></i></div><div class="heat" data-point="heat-${i}"><i></i></div>`)}
         ${plan?'':`<div class="guns">${guns}<div class="cooling"><i></i><b></b></div></div>`}
         ${plan?'<div class="track"><div></div><i></i></div>':''}</article>`;
     }).join('');
@@ -374,7 +374,7 @@ export class Portrait {
     const rank = (u: Unit) => u.shutdown > 0 ? 1 : 0;
     setHTML(this.find('.alerts'), sim.player.filter(u=>u.alive && !u.held && (u.hot || u.shutdown>0)).sort((a,b)=>rank(a)-rank(b)).map(u=>
       u.shutdown>0 ? `<div class="down"><strong>${u.name} shut down</strong><span>Back in ${Math.ceil(u.shutdown)}s</span></div>`
-        : `<div><strong>${u.name} overheating</strong><span>${w.tut?.coach ? 'Shuts down at 100%' : 'Select it, tap Wait to cool'}</span></div>`).join(''));
+        : `<div><strong>${u.name} overheating</strong><span>${w.tut?.coach && !w.coach?.heat ? 'Shuts down at 100%' : 'Select it, tap Wait to cool'}</span></div>`).join(''));
     const fire = this.control('fire'), armed = ui.mode === 'fire';
     fire.setAttribute('aria-pressed', String(armed));
     fire.toggleAttribute('disabled', !w.selected.some(u=>u.alive));
@@ -397,11 +397,12 @@ export class Portrait {
     coach.hidden = !c;
     this.root.classList.toggle('basics',!!w.tut?.coach);
     this.root.classList.toggle('powers',!!c?.powers);
+    this.root.classList.toggle('waits',!!c?.heat);
     if (c) setHTML(coach,`<small>PART ${c.part} OF ${c.parts} · ${c.title}</small><p>${c.text}</p>${c.report ? this.report(c.report) : ''}${c.next ? button('coachnext',c.next.label) : ''}`);
     for (const el of this.root.querySelectorAll<HTMLElement>('.coach-tap')) if (el.dataset.cmd !== c?.btn) el.classList.remove('coach-tap');
     if (c?.btn) this.control(c.btn).classList.add('coach-tap');
-    for (const el of this.root.querySelectorAll<HTMLElement>('.coach-point')) if (el.dataset.cmd !== c?.point) el.classList.remove('coach-point');
-    if (c?.point) this.root.querySelector(`[data-cmd="${c.point}"]`)?.classList.add('coach-point');
+    for (const el of this.root.querySelectorAll<HTMLElement>('.coach-point')) if ((el.dataset.cmd ?? el.dataset.point) !== c?.point) el.classList.remove('coach-point');
+    if (c?.point) this.root.querySelector(`[data-cmd="${c.point}"],[data-point="${c.point}"]`)?.classList.add('coach-point');
     setText(this.find('.notice'),ui.dragCast || armed || c ? '' : prompt || (ui.toastT>0 ? ui.texts.toast.text : ui.hintT>0 ? ui.texts.hint.text : ''));
     if (this.panel) this.sheet();
   }
