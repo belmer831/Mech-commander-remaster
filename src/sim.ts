@@ -725,6 +725,38 @@ export class Sim {
       }
     }
   }
+  // Dry run of an attack order for the Plan preview: the walk `u` would make from `from` to fight t, following engageMove (the
+  // same firing spot, the same detour into cover) with everyone else standing still. fresh = a new order; otherwise it carries
+  // on from the route it is on. Returns the corners of the walk, empty when it would fight from where it stands, and the spot
+  // it first heads for (squadmates keep clear of that one). `u` itself is left exactly as it was.
+  attackRoute(u: Unit, from: { x: number; y: number }, t: Unit, face: number, fresh: boolean, post: Unit['post'], secs: number) {
+    from = { x: from.x, y: from.y };
+    const was = { ...u }, pts: { x: number; y: number }[] = []; let goal: { x: number; y: number } | null = null;
+    const corner = () => { const l = pts[pts.length - 1] ?? from; if (this.dist(l, u) > 0.05) pts.push({ x: u.x, y: u.y }); };
+    try {
+      Object.assign(u, { x: from.x, y: from.y, face, order: 'attack', target: t, fire: null, post, path: fresh ? [] : [...u.path] });
+      if (fresh) { u.mv = ''; u.auto = false; u.kt = undefined; u.lostT = 0; }
+      if (fresh || !u.path.length) u.repath = 0;
+      for (let i = 0; i < secs / DT; i++) {
+        const route = u.path; this.engageMove(u, t);
+        if (u.path !== route) corner(); // changed its mind: the walk turns here
+        if (!u.path.length) {
+          if (u.post || u.repath === 1) break; // it has looked, and stays
+          u.repath = 0; continue;
+        }
+        goal ??= u.path[u.path.length - 1];
+        // legs and torso as in a real step: it keeps its guns on t while it walks, and turns before it strides off
+        u.watch = u.kind === 'mech' ? Math.atan2(t.y - u.y, t.x - u.x) : null;
+        const n = u.path.length; this.walk(u);
+        if (u.path.length !== n) corner();
+      }
+      corner();
+    } finally {
+      for (const k of Object.keys(u)) if (!(k in was)) delete (u as unknown as Record<string, unknown>)[k];
+      Object.assign(u, was);
+    }
+    return { pts, goal };
+  }
   // movement while attacking a unit, per the profile: close to the standoff distance, back off if rushed (max range), use cover
   engageMove(u: Unit, t: Unit) {
     const b = u.beh!, r = this.effRange(u), d = this.dist(u, t), want = this.standoff(u);

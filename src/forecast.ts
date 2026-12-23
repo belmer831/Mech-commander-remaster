@@ -10,14 +10,26 @@ type P = { x: number; y: number };
 export interface Seg { ax: number; ay: number; bx: number; by: number; t0: number; t1: number; arc?: boolean }
 // moments worth marking on the route: first enemy in range, an ability going off, reaching a waypoint, the end of the plan
 export interface Mark { t: number; x: number; y: number; k: 'engage' | 'ability' | 'way' | 'end' }
-export interface Forecast { u: Unit; segs: Seg[]; marks: Mark[]; end: number }
+// the walk an attack order calls for, from where it starts to where the mech will fire from (step: index in the queue, -1 for the order under way)
+export interface Walk { step: number; path: P[] }
+export interface Forecast { u: Unit; segs: Seg[]; marks: Mark[]; end: number; walks: Walk[] }
 
 // forecasts stop this far ahead: past that the battle will have moved on anyway
 export const HORIZON = 45;
 const SAMPLE = 0.2;
 
-export function forecast(sim: Sim, u: Unit): Forecast {
-  const segs: Seg[] = [], marks: Mark[] = [];
+// every living player mech's forecast. Mechs choose their firing spots one after another and leave each other's alone, so
+// while the rest are worked out, a mech with an attack order counts as heading for the spot it picked.
+export function forecastAll(sim: Sim): Forecast[] {
+  const us = sim.player.filter(u => u.alive), was = us.map(u => u.path);
+  try {
+    return us.map(u => { const claim: P[] = [], f = forecast(sim, u, claim); if (u.order === 'attack' && u.target?.alive) u.path = claim; return f; });
+  } finally { us.forEach((u, i) => { u.path = was[i]; }); }
+}
+
+// claim: filled with the spot its attack order under way heads for
+export function forecast(sim: Sim, u: Unit, claim: P[] = []): Forecast {
+  const segs: Seg[] = [], marks: Mark[] = [], walks: Walk[] = [];
   const legs = u.parts ? (u.parts.ll.hp > 0 ? 0.5 : 0) + (u.parts.rl.hp > 0 ? 0.5 : 0) : 1;
   const spd = Math.max(0.05, (u.pace ? Math.min(u.speed, u.pace) : u.speed) * (0.35 + 0.65 * legs));
   const threats = sim.knownThreats();
@@ -58,7 +70,19 @@ export function forecast(sim: Sim, u: Unit): Forecast {
   const inReach = (th: Threat, x: number, y: number, r: number) =>
     Math.hypot(th.x - x, th.y - y) <= r && (u.weapons.some(w => w.kind === 'missile' && !w.off) || sim.los(x, y, th.x, th.y, 2, sim.size(u), sim.size(th.u)));
   // walk toward an enemy until it is within the mech's engage distance with a clear shot
-  const closeOn = (tu: Unit, stay: boolean) => {
+  const closeOn = (tu: Unit, stay: boolean, step: number) => {
+    const from = at, n = segs.length;
+    approach(tu, stay, step < 0);
+    const path = [from]; for (const s of segs.slice(n)) if (Math.hypot(s.bx - s.ax, s.by - s.ay) > 1e-6) path.push({ x: s.bx, y: s.by });
+    if (Math.hypot(at.x - from.x, at.y - from.y) > 0.3) walks.push({ step, path });
+  };
+  const approach = (tu: Unit, stay: boolean, now: boolean) => {
+    // in view: exactly what the mech would do. (A queued attack is a new order; the one under way may already have a route.)
+    if (u.beh && sim.teamSees(u.team, tu)) {
+      const r = sim.attackRoute(u, at, tu, face, !now, now ? u.post : stay ? { x: at.x, y: at.y } : null, HORIZON - t);
+      if (now && r.goal) claim.push(r.goal);
+      walk(r.pts); return;
+    }
     const th = threats.find(h => h.u === tu); const tx = th?.x ?? tu.x, ty = th?.y ?? tu.y;
     const tgt: Threat = th ?? { u: tu, x: tx, y: ty, reach: tu.maxRange, now: false };
     const want = u.beh ? sim.standoff(u) : u.engage;
@@ -91,12 +115,12 @@ export function forecast(sim: Sim, u: Unit): Forecast {
   // the order under way now
   if (u.jump) { const j = u.jump, k = Math.min(1, j.t / j.dur); at = { x: j.sx + (j.tx - j.sx) * k, y: j.sy + (j.ty - j.sy) * k }; jump(j.tx, j.ty, Math.max(0, j.dur - j.t)); }
   else if (u.path.length && (u.order === 'move' || u.order === 'attackmove')) walk(u.path, undefined, [...(u.wps ?? []), ...(u.dest ? [u.dest] : [])]);
-  else if (u.order === 'attack' && u.target?.alive) closeOn(u.target, sim.sticking(u));
+  else if (u.order === 'attack' && u.target?.alive) closeOn(u.target, sim.sticking(u), -1);
   // then everything queued behind it
-  for (const st of u.queue ?? []) {
+  for (const [i, st] of (u.queue ?? []).entries()) {
     if (t >= HORIZON) break;
     if (st.k === 'move') { const pth = findPath(sim.map, at.x, at.y, st.x, st.y); walk(pth, undefined, pth.slice(-1)); }
-    else if (st.k === 'attack') { if (st.t.alive) closeOn(st.t, sim.sticks(u) && sim.hasCover(at, sim.size(u))); }
+    else if (st.k === 'attack') { if (st.t.alive) closeOn(st.t, sim.sticks(u) && sim.hasCover(at, sim.size(u)), i); }
     else ability(st.x, st.y);
   }
   const end = Math.min(t, HORIZON);
@@ -116,7 +140,7 @@ export function forecast(sim: Sim, u: Unit): Forecast {
     }
   }
   marks.sort((a, b) => a.t - b.t);
-  return { u, segs, marks, end };
+  return { u, segs, marks, end, walks };
 }
 
 function posOnSeg(s: Seg, t: number): P {
