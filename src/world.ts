@@ -641,6 +641,7 @@ export class World extends Phaser.Scene {
     // the outro has to play out, so a decided mission can't sit in Plan
     if (this.sim.result && this.paused) this.setPaused(false);
     this.updateCoach();
+    if (this.paused) this.sim.spread(); // orders just changed may have freed or taken a spot
     if (!this.paused && !this.briefing) {
       this.acc += dt * this.speed * BASE_SPEED * this.slow;
       while (this.acc >= DT) { this.sim.step(); if (this.tut?.track && !this.sim.result) this.tut.track(this.sim, this.tst); this.acc -= DT; this.handleEvents(); }
@@ -1143,6 +1144,10 @@ export class World extends Phaser.Scene {
           gg.fillStyle(c, 0.95); gg.fillTriangle(hx + Math.cos(ta) * 5, hy + Math.sin(ta) * 2.5, hx + Math.cos(ta + 2.3) * 4, hy + Math.sin(ta + 2.3) * 2, hx + Math.cos(ta - 2.3) * 4, hy + Math.sin(ta - 2.3) * 2);
         }
       }
+    }
+    // Plan: where the rest of the squad is headed, so a spot that is already spoken for shows
+    if (this.paused) for (const u of this.sim.player) if (u.alive && u.dest && u.path.length && !this.live().includes(u)) {
+      const q = toScreen(u.dest.x, u.dest.y); gg.lineStyle(2, u.order === 'attackmove' ? 0xff7a4a : 0x8fe388, 0.5); gg.strokeEllipse(q.x, q.y, 22, 11);
     }
     // guided training: a pulsing ring under what to tap (its arrow is drawn on top of everything, below)
     if (this.coach?.at) {
