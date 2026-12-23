@@ -5,6 +5,7 @@ import Phaser from 'phaser';
 import { DPR, UIS, World, saveStore, missionStore } from './world';
 import { showMissionReport, showReport, hideReport } from './sandboxReport';
 import { showTutReport, nextTut, retryFrom } from './tutorials';
+import { showBreakdown, unitIcon } from './damageReport';
 import { REAR } from './sim';
 import { toScreen } from './iso';
 import { ABILITY, PING, PING_COL, type Unit } from './sim';
@@ -703,7 +704,7 @@ export class UI extends Phaser.Scene {
     if (sbEnd && !this.report && w.paid) {
       if (w.tut && w.tres) {
         const nx = nextTut(w.tut.id);
-        this.report = showTutReport(w.tres, w.tut, { again: () => this.restart(), leave: () => this.toHangar(), retry: !w.tres.win && w.tst.mark ? () => { retryFrom(w.tut!.id, w.tst); this.restart(); } : null, next: nx ? () => { missionStore.set(nx); this.restart(); } : null });
+        this.report = showTutReport(w.tres, w.tut, { again: () => this.restart(), leave: () => this.toHangar(), breakdown: w.tut.id === 'tut0' && sim.log.length ? () => showBreakdown(sim, a => unitIcon(this.textures, a)) : undefined, retry: !w.tres.win && w.tst.mark ? () => { retryFrom(w.tut!.id, w.tst); this.restart(); } : null, next: nx ? () => { missionStore.set(nx); this.restart(); } : null });
       } else if (!w.tut) this.report = showReport(() => this.restart(), () => this.toHangar());
     }
     if (fin && !sbEnd && w.paid && !this.report) {

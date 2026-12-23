@@ -62,6 +62,7 @@ body #sbx .row { display:flex; align-items:center; gap:8px; font-size:12px }
 body #sbx .row .nm { flex:1 }
 body #sbx .row .v { max-width:52%; text-align:right }
 #sbx .ok { color:#a5dca3 } #sbx .no { color:#ff9484 }
+body #sbx button.dig { border-color:#7fdcff; background:#284552; color:#c4ecfb; font-size:14px; font-weight:700 }
 body #sbx .acts { position:sticky; bottom:-16px; z-index:1; background:#111b20; padding:10px 0 14px; gap:5px; margin:-4px 0 -12px }
 body #sbx button { font-size:13px; min-height:44px; background:#1c2a30; border-color:#394e58; border-radius:5px }
 body #sbx .acts button { flex:1; padding:0 5px }
@@ -85,3 +86,53 @@ body #sbx .tot { grid-template-columns:1fr 1fr }
 
 
 body #beh .pnl.cus { background:none }
+
+/* the damage breakdown, over the end screen (damageReport.ts) */
+#dmg { position:fixed; inset:0; z-index:2; background:#111b20; color:#ecf3f3; font:600 14px/1.35 system-ui,sans-serif; font-variant-numeric:tabular-nums;
+  padding:max(6px,env(safe-area-inset-top)) max(14px,env(safe-area-inset-right)) 0 max(14px,env(safe-area-inset-left)); display:flex; justify-content:center }
+#dmg .in { width:100%; max-width:640px; min-height:0; display:flex; flex-direction:column }
+#dmg header { display:flex; align-items:center; gap:2px; margin-left:-12px }
+#dmg header button { width:44px; padding:0; border:0; background:none }
+body #dmg h2 { flex:1; margin:0; font-size:19px; font-weight:800; letter-spacing:-.02em }
+#dmg header span { font-size:12px; color:#abbdc1 }
+#dmg header b { margin-left:4px; font-size:19px; font-weight:800; color:#90d8f4 }
+#dmg button { display:inline-flex; align-items:center; justify-content:center; touch-action:manipulation }
+#dmg button:disabled { opacity:.4 }
+#dmg button:focus-visible { outline:2px solid #f6c471; outline-offset:1px }
+#dmg i.d,#dmg i.t { display:inline-block; width:10px; height:10px; border-radius:2px; background:#4aa3d8 }
+#dmg i.t { background:#e0705c }
+#dmg .key { display:flex; justify-content:space-between; font-size:13px; padding:4px 0 }
+#dmg .key span { display:flex; align-items:center; gap:6px }
+#dmg .key .x { color:#abbdc1; font-weight:500 }
+#dmg .graph { flex:none; height:clamp(150px,31vh,300px); cursor:pointer; touch-action:pan-y; user-select:none; -webkit-user-select:none }
+#dmg .graph svg { display:block }
+#dmg .graph .band { fill:#243a44 }
+#dmg .graph .d { fill:#28566f } #dmg .graph .d.on { fill:#4aa3d8 }
+#dmg .graph .t { fill:#7a4139 } #dmg .graph .t.on { fill:#e0705c }
+#dmg .graph .zero { stroke:#7d959e }
+#dmg .graph text { fill:#abbdc1; font-size:12px; font-weight:500 }
+#dmg .kill,#dmg .key path { fill:none; stroke:#f6c471; stroke-width:2; stroke-linecap:round }
+#dmg .kill.own { stroke:#ff9a86 }
+#dmg .when { display:flex; align-items:center; gap:6px; padding:8px 0 }
+#dmg .when>div { flex:1; min-width:0 }
+#dmg .when b { display:block; white-space:nowrap; font-size:clamp(15px,4.6vw,18px); line-height:1.2; font-weight:800; letter-spacing:-.02em; color:#f6c471 }
+#dmg small { display:block; font-size:12px; font-weight:500; color:#abbdc1 }
+#dmg .when button { padding:0 11px } #dmg .when .sq { width:44px; padding:0 }
+#dmg .when [aria-pressed=true] { border-color:#7fdcff; background:#284552; color:#c4ecfb }
+#dmg .lists { flex:1; min-height:0; overflow-y:auto; overscroll-behavior:contain; -webkit-overflow-scrolling:touch; display:flex; flex-direction:column; gap:8px; padding-bottom:max(16px,env(safe-area-inset-bottom)) }
+#dmg section,#dmg .lists p { flex:none; margin:0; background:#172328; border-radius:8px; padding:11px 13px 5px }
+#dmg .lists p { padding-bottom:12px; font-weight:500 }
+#dmg h3 { display:flex; align-items:center; gap:8px; margin:0 0 6px; font-size:16px; font-weight:700 }
+#dmg h3 b { margin-left:auto; font-size:21px; font-weight:800 }
+#dmg table { width:100%; border-collapse:collapse; table-layout:fixed }
+#dmg th,#dmg td { padding:7px 0; text-align:left; vertical-align:middle; font-weight:700; border-top:1px solid #2d3f47; overflow-wrap:anywhere }
+#dmg thead th { white-space:nowrap; width:32%; padding:0 0 5px; border:0; font-size:12px; font-weight:500; color:#abbdc1 }
+#dmg thead th:first-child { width:46% } #dmg thead th:last-child { width:22% }
+#dmg td { padding-left:6px } #dmg thead th+th { padding-left:6px }
+#dmg th:last-child,#dmg td:last-child { text-align:right }
+#dmg td:last-child { font-size:19px; font-weight:800 }
+#dmg th div { display:flex; align-items:center; gap:10px }
+#dmg .pic { flex:none; width:38px; height:38px; border-radius:5px; background:#0f171b; display:flex; align-items:center; justify-content:center }
+#dmg .pic img { width:100%; height:100% }
+#dmg .flame { width:16px; height:20px; border-radius:50%/70% 70% 30% 30%; background:#f6a23c }
+@media(max-width:350px){ #dmg .when button { padding:0 8px; font-size:12px } #dmg .when .sq { width:40px } #dmg .pic { width:32px; height:32px } #dmg th div { gap:7px } #dmg header span { font-size:11px } }
