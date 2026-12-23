@@ -1,4 +1,4 @@
-// A single shared offscreen pass. Phaser still owns depth sorting, masks, camera,
+// A shared offscreen renderer. Phaser still owns depth sorting, masks, camera,
 // lighting effects and input. No second canvas is mounted over the battlefield.
 type Clip = [offset: number, frames: number, bones: number[]];
 type Layout = { vertices: number; indices: number; names: string[]; parents: number[]; clips: Record<string, Clip> };
@@ -44,8 +44,7 @@ void main() {
   pixel=vec4(mix(rgb,albedo*1.36+vec3(.32,.10,0.),glow),1.);
 }`;
 
-// Expand only the resolved silhouette. A rim on each part would ink the
-// panel seams and swallow the small gaps between pistons at phone scale.
+// Resolve the mesh at gameplay scale before Phaser draws its HUD and shadows.
 const screenVertex = `#version 300 es
 out vec2 st;
 void main() {
@@ -56,18 +55,40 @@ const outlineFragment = `#version 300 es
 precision highp float;
 in vec2 st;
 uniform sampler2D silhouette;
+uniform highp sampler2D depthMap;
 uniform float radius;
 out vec4 pixel;
 float coverage(vec2 d) {
   vec2 a=d*radius;
   return max(texture(silhouette,st+a).a,texture(silhouette,st-a).a);
 }
+// Orthographic z goes from clip space to [0,1] at .04 per model unit.
+// Measure only the recessed side. Subtract the local slope so oblique
+// armor faces don't acquire stripes, and exclude the clear background.
+float ledge(float z,vec2 axis) {
+  vec2 d=axis*(.62*radius);
+  float a=texture(depthMap,st+d).r;
+  float b=texture(depthMap,st-d).r;
+  float slope=max(a,b)<1. ? max(0.,max(a,b)-z) : 0.;
+  return (z-min(a,b)-slope)*25.;
+}
 void main() {
   vec4 body=texture(silhouette,st);
   float edge=max(max(coverage(vec2(1.,0.)),coverage(vec2(0.,1.))),
                  max(coverage(vec2(.7071)),coverage(vec2(.7071,-.7071))));
-  // MSAA has already premultiplied the edge colors. Black contributes alpha only.
-  pixel=vec4(body.rgb,mix(body.a,max(body.a,edge),.94));
+  float z=texture(depthMap,st).r;
+  float jump=max(ledge(z,vec2(1.,0.)),ledge(z,vec2(0.,1.)));
+  float ink=z<1. ? .53*smoothstep(.21,.43,jump) : 0.;
+
+  // Invert the vertex projection to test height above the floor. Only
+  // extend the lower contour under grounded geometry, never a raised boot.
+  vec2 above=st+vec2(0.,1.52*radius);
+  float dz=texture(depthMap,above).r;
+  float projected=((2.*above.y-1.)*72.+32.)/12.5;
+  float height=.8660254*projected-12.5*(dz-.5);
+  float contact=(1.-smoothstep(.065,.20,abs(height)))*texture(silhouette,above).a;
+  // Resolved colors are premultiplied. Black outside contributes alpha only.
+  pixel=vec4(body.rgb*(1.-ink),max(body.a,max(.94*edge,contact)));
 }`;
 
 function link(gl:WebGL2RenderingContext,vertex:string,fragment:string) {
@@ -84,7 +105,10 @@ function link(gl:WebGL2RenderingContext,vertex:string,fragment:string) {
 }
 
 export class HunterRenderer {
-  private maskWidth=0;
+  private target:WebGLFramebuffer;
+  private color:WebGLTexture;
+  private depth:WebGLTexture;
+  private targetSize=0;
   private mesh:WebGLProgram;
   private outline:WebGLProgram;
   private radius:WebGLUniformLocation;
@@ -109,11 +133,20 @@ export class HunterRenderer {
     gl.useProgram(this.outline);
     gl.uniform1i(gl.getUniformLocation(this.outline,'silhouette'),1);
     this.radius=gl.getUniformLocation(this.outline,'radius')!;
-    gl.activeTexture(gl.TEXTURE1);
-    gl.bindTexture(gl.TEXTURE_2D,gl.createTexture());
-    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
-    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+    gl.uniform1i(gl.getUniformLocation(this.outline,'depthMap'),2);
+    this.target=gl.createFramebuffer()!;
+    const attachment=(unit:number,filter:number)=>{
+      const tex=gl.createTexture()!;
+      gl.activeTexture(unit);
+      gl.bindTexture(gl.TEXTURE_2D,tex);
+      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,filter);
+      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,filter);
+      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+      return tex;
+    };
+    this.color=attachment(gl.TEXTURE1,gl.LINEAR);
+    this.depth=attachment(gl.TEXTURE2,gl.NEAREST);
     gl.activeTexture(gl.TEXTURE0);
     gl.useProgram(program);
     this.uniform=gl.getUniformLocation(program,'pose[0]')!;
@@ -131,32 +164,46 @@ export class HunterRenderer {
     gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
     gl.generateMipmap(gl.TEXTURE_2D); gl.enable(gl.DEPTH_TEST);
   }
+  private beginTarget(size:number) {
+    const gl=this.gl;
+    gl.bindFramebuffer(gl.FRAMEBUFFER,this.target);
+    if(this.targetSize!==size) {
+      gl.activeTexture(gl.TEXTURE1);
+      gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,size,size,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,this.color,0);
+      gl.activeTexture(gl.TEXTURE2);
+      gl.texImage2D(gl.TEXTURE_2D,0,gl.DEPTH_COMPONENT16,size,size,0,gl.DEPTH_COMPONENT,gl.UNSIGNED_SHORT,null);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.DEPTH_ATTACHMENT,gl.TEXTURE_2D,this.depth,0);
+      gl.activeTexture(gl.TEXTURE0);
+      if(gl.checkFramebufferStatus(gl.FRAMEBUFFER)!==gl.FRAMEBUFFER_COMPLETE) {
+        gl.bindFramebuffer(gl.FRAMEBUFFER,null);
+        return false;
+      }
+      this.targetSize=size;
+    }
+    return true;
+  }
   draw(m:Float32Array, texture:Phaser.Textures.CanvasTexture, radius:number) {
     const gl=this.gl;
     if (gl.isContextLost()) return false;
-    if (this.canvas.width!==texture.canvas.width) {
-      this.canvas.width=this.canvas.height=texture.canvas.width;
-      gl.viewport(0,0,this.canvas.width,this.canvas.height);
-    }
-    if (radius && this.maskWidth!==this.canvas.width) {
-      this.maskWidth=this.canvas.width;
-      gl.activeTexture(gl.TEXTURE1);
-      gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,this.maskWidth,this.maskWidth,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
-      gl.activeTexture(gl.TEXTURE0);
-    }
+    const size=texture.canvas.width;
+    if (this.canvas.width!==size) this.canvas.width=this.canvas.height=size;
+    // A 2x color/depth target preserves the small shapes as the color
+    // texture resolves to the 256px sprite. The bay draws directly as before.
+    const outlined=radius>0 && this.beginTarget(size*2);
+    gl.viewport(0,0,outlined?size*2:size,outlined?size*2:size);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     gl.uniformMatrix4fv(this.uniform,false,m);
     gl.drawElements(gl.TRIANGLES,this.layout.indices,gl.UNSIGNED_SHORT,0);
-    if (radius) {
-      gl.activeTexture(gl.TEXTURE1);
-      gl.copyTexSubImage2D(gl.TEXTURE_2D,0,0,0,0,0,this.maskWidth,this.maskWidth);
+    if (outlined) {
+      gl.bindFramebuffer(gl.FRAMEBUFFER,null);
+      gl.viewport(0,0,size,size);
       gl.disable(gl.DEPTH_TEST);
       gl.useProgram(this.outline);
       gl.uniform1f(this.radius,radius);
       gl.drawArrays(gl.TRIANGLES,0,3);
       gl.useProgram(this.mesh);
       gl.enable(gl.DEPTH_TEST);
-      gl.activeTexture(gl.TEXTURE0);
     }
     texture.context.globalCompositeOperation='copy';
     texture.context.drawImage(this.canvas,0,0);
