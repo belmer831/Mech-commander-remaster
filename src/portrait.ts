@@ -396,6 +396,7 @@ export class Portrait {
     const c = w.coach, coach = this.find('.coach');
     coach.hidden = !c;
     this.root.classList.toggle('basics',!!w.tut?.coach);
+    this.root.classList.toggle('powers',!!c?.powers);
     if (c) setHTML(coach,`<small>PART ${c.part} OF ${c.parts} · ${c.title}</small><p>${c.text}</p>${c.report ? this.report(c.report) : ''}${c.next ? button('coachnext',c.next.label) : ''}`);
     for (const el of this.root.querySelectorAll<HTMLElement>('.coach-tap')) if (el.dataset.cmd !== c?.btn) el.classList.remove('coach-tap');
     if (c?.btn) this.control(c.btn).classList.add('coach-tap');

@@ -201,7 +201,7 @@ export class World extends Phaser.Scene {
   // guided training: keep the instruction up to date; a new part can stop time and turn the camera to what it is about
   updateCoach() {
     if (!this.tut?.coach || this.briefing || this.sim.result) { this.coach = null; return; }
-    const was: number = this.tst.part ?? 0, c = this.tut.coach(this.sim, { paused: this.paused, selected: this.live() }, was, this.tst);
+    const was: number = this.tst.part ?? 0, c = this.tut.coach(this.sim, { paused: this.paused, selected: this.live(), armed: this.ui?.mode === 'ability' ? this.ui.abUnit : null }, was, this.tst);
     this.coach = c;
     if (c.part === was && (c.step ?? '') === (this.tst.step ?? '')) {
       // a turn of the camera waits until the panel shows its new text, so it can centre on the map left clear below it
@@ -396,7 +396,13 @@ export class World extends Phaser.Scene {
     else { this.groupMove(w.x, w.y, [], true); this.mark(w.x, w.y, 0xff7a4a); }
   }
   // where a finger is aiming: on touch the aim point sits a little above the fingertip so the preview isn't hidden under it
-  aimPoint(p: Phaser.Input.Pointer) { return this.pickWorld(p.x, p.y - (p.wasTouch ? 56 * DPR : 0)); }
+  // (guided training: with the finger or the aim point on the coach's marker, it aims at the marker)
+  aimPoint(p: Phaser.Input.Pointer) {
+    const a = this.pickWorld(p.x, p.y - (p.wasTouch ? 56 * DPR : 0)), at = this.coach?.at;
+    if (!at) return a;
+    const under = this.coachSnap(this.pickWorld(p.x, p.y)), above = this.coachSnap(a);
+    return under.x === at.x && under.y === at.y ? under : above;
+  }
   // sprites for a unit; also called for units that join mid-mission (dropship reinforcements)
   addView(u: Unit) {
     const team = u.team;
@@ -1280,7 +1286,7 @@ export class World extends Phaser.Scene {
     if (au?.ability) {
       const R = ABILITY[au.ability].range, c = toScreen(au.x, au.y);
       gg.lineStyle(2, 0x7fdcff, 0.6); gg.strokeEllipse(c.x, c.y, R * 2 * 45.25, R * 2 * 22.63);
-      const aim = this.ui.aim;
+      const aim = this.ui.aim ?? this.coach?.at; // guided training shows what the marked spot would do
       if (aim) {
         const t = this.sim.abilityTarget(au, aim.x, aim.y), q = toScreen(t.x, t.y), col = t.ok ? 0x7fdcff : 0xff5a36;
         if (au.ability === 'jump') {
