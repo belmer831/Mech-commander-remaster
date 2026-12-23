@@ -63,6 +63,14 @@ function arena(W: number, H: number, seed: number) {
     line(x0: number, y0: number, x1: number, y1: number, hh: 1 | 2) {
       for (let x = Math.min(x0, x1); x <= Math.max(x0, x1); x++) for (let y = Math.min(y0, y1); y <= Math.max(y0, y1); y++) B.wall(x, y, hh);
     },
+    // an opening in the ring on its left side, rows y0 to y1, with a walled-in lane outside it for enemies to drive in from
+    gate(y0: number, y1: number, len: number) {
+      for (let y = y0; y <= y1; y++) {
+        blocked[at(-1, y)] = height[at(-1, y)] = 0; rocks.splice(rocks.findIndex(q => q.x === X0 - 1 && q.y === y + Y0), 1);
+        for (let x = -1 - len; x < 2; x++) ground[at(x, y)] = T.Dirt;
+      }
+      for (let x = -2 - len; x < -1; x++) for (let y = y0 - 1; y <= y1 + 1; y++) if (x === -2 - len || y < y0 || y > y1) { blocked[at(x, y)] = 1; height[at(x, y)] = 2; rocks.push({ x: x + X0, y: y + Y0 }); }
+    },
     bld(x: number, y: number, bw: number, bd: number, bh = 30, kind: Building['kind'] = 'block', hp = 30 + bh * 2) {
       for (let yy = y; yy < y + bd; yy++) for (let xx = x; xx < x + bw; xx++) { blocked[at(xx, yy)] = 1; height[at(xx, yy)] = 3; }
       buildings.push({ x: x + X0, y: y + Y0, w: bw, d: bd, h: bh, kind, hp, maxHp: hp, alive: true, seed: buildings.length, banner: false });
@@ -112,8 +120,6 @@ const shelter = (s: Sim, e: Unit) => {
 };
 // a mech standing still with something between it and this enemy that hides at least its legs and torso, wherever that is
 const covered = (s: Sim, u: Unit, e: Unit) => !u.path.length && (s.coverInfo(u, e.x, e.y)?.parts.length ?? 0) >= 3;
-// an enemy in First contact can hold out (Unit.guard) until its lesson has been seen. This is it sitting at that limit.
-const atFloor = (e: Unit) => !!e.guard && (e.parts ? e.parts.t.hp <= e.guard * e.parts.t.max + 0.01 : e.hp <= e.guard * e.maxHp + 0.01);
 // a spot behind a mech, going by where its torso points: inside its rear arc and in laser range
 const behind = (s: Sim, e: Unit) => { const f = nearestFree(s.map, e.x - Math.cos(e.torso) * 3, e.y - Math.sin(e.torso) * 3); return f ? { x: f.x + 0.5, y: f.y + 0.5 } : { x: e.x, y: e.y }; };
 // where a jump at this unit should land: the free tile next to it that is nearest the jumper, close enough for the landing to hurt it
@@ -131,41 +137,47 @@ const standOff = (e: Unit, b: Unit) => { if (dist(e, b) < 5) e.path = []; };
 // the armor the squad has left (a lost mech has none)
 const squadHp = (s: Sim) => s.player.reduce((a, u) => a + (u.alive ? u.hp : 0), 0);
 // First contact's last fight, with nobody holding the player's hand: some time to get ready, a wave, and then whatever salvage
-// is left. All of it comes from one place the player is told about: from across the wall, round its left end. So there is a
-// front to set up against, with sandbags facing it, and enemies that are busy with one mech have their back to the other.
+// is left. All of it drives in through one opening the player is told about, tanks first, and the mechs only once those are
+// dead. So there is a front to set up against, with sandbags facing it at a safe distance, and enemies that are busy with one mech have their back to the other.
 // It works on group names and not on remembered units, so it can start from a saved checkpoint.
 const PREP_S = 45;
-const WALL_END = L(1.8, 9.5);
+const GATE = L(-0.5, 9.5);
+// quiet between the last tank and the mechs
+const BREATHER_S = 6;
 function finale(s: Sim, st: TutState) {
-  const wave = grp(s, 'wave'), [, , , , , , W, Z] = s.objectives;
+  const [, , , , , , W, Z] = s.objectives;
   if (!st.mark) {
     // no more training wheels: parts can be lost now. The squad is patched up first, so that earlier mistakes don't decide this.
     for (const u of s.player) {
       u.guard = undefined; u.abT = 0; u.heat = u.shutdown = 0; u.hot = false; u.sink = CHASSIS[u.name as Chassis].sink;
       if (u.alive) { for (const l of LOCS) { const q = u.parts![l]; q.hp = Math.max(q.hp, q.max * 0.8); } u.hp = LOCS.reduce((a, l) => a + u.parts![l].hp, 0); }
     }
-    W.x = WALL_END.x; W.y = WALL_END.y;
+    W.x = GATE.x; W.y = GATE.y;
     st.base = squadHp(s); st.mark = { sim: s.save(), base: st.base } satisfies Checkpoint;
   }
-  if (!wave.length) {
+  const add = (type: Spawn['type'], i: number, o: Partial<Unit>, k: number, tough?: number) => {
+    const u = s.spawn({ type, x: GATE.x - 6.5 + i * 2, y: GATE.y, group: 'wave', tough });
+    Object.assign(u, { active: true, hunts: true, ...o }); for (const w of u.weapons) w.dmg = Math.max(1, Math.round(w.dmg * k));
+  };
+  if (!st.t0) {
     if (!st.ready) return;
     st.eta = (st.eta ?? PREP_S) - DT;
     if (st.eta > 0) return;
-    // two tanks now, and two mechs a little later, all from the corner behind the wall: the slow Bastion's side of it decides
-    const slow = s.player.slice().reverse().find(u => u.alive)!, y = slow.y > Y0 + 9.5 ? 1.5 : 25.5;
-    const add = (type: Spawn['type'], p: [number, number], i: number, o: Partial<Unit>, k: number, tough?: number) => {
-      const f = nearestFree(s.map, X0 + p[0] + i * 1.4, Y0 + p[1])!, u = s.spawn({ type, x: f.x + 0.5, y: f.y + 0.5, group: 'wave', tough });
-      Object.assign(u, { active: true, hunts: true, ...o }); for (const w of u.weapons) w.dmg = Math.max(1, Math.round(w.dmg * k));
-    };
-    add('tank', [1.5, y], 0, { name: 'Tank', hp: 100, maxHp: 100 }, 0.34); add('tank', [1.5, y], 1, { name: 'Tank', hp: 100, maxHp: 100 }, 0.34);
-    add('Raider', [4.5, y], 0, { speed: 0 }, 0.34, 0.55); add('Jackal', [4.5, y], 1, { speed: 0 }, 0.34, 0.7);
-    W.active = true; st.t0 = s.time; return;
+    for (const i of [0, 1]) add('tank', i, { name: 'Tank', hp: 100, maxHp: 100 }, 0.34);
+    W.active = true; st.t0 = s.time;
   }
-  const up = wave.filter(e => e.alive);
+  const up = grp(s, 'wave').filter(e => e.alive);
   for (const e of up) if (e.kind === 'mech' && e.target && s.lof(e, e.x, e.y, e.target)) standOff(e, e.target);
-  if (up.length) {
-    if (!st.second && (s.time - st.t0 > 25 || !up.some(e => e.kind === 'tank'))) { st.second = s.time; for (const e of up) if (e.kind === 'mech') e.speed = CHASSIS[e.name as 'Raider' | 'Jackal'].speed; }
-    return;
+  // the objective is kept here and not by the sim, which would call it done when the tanks are dead
+  if (!W.done) {
+    W.need = 4; W.prog = grp(s, 'wave').length - up.length; if (up[0]) { W.x = up[0].x; W.y = up[0].y; } else { W.x = GATE.x; W.y = GATE.y; }
+    if (up.length) return;
+    st.clear ??= s.time;
+    if (!st.second) {
+      if (s.time - st.clear < BREATHER_S) return;
+      st.second = s.time; add('Raider', 0, {}, 0.34, 0.55); add('Jackal', 1, {}, 0.34, 0.7); return;
+    }
+    W.done = true; s.events.push({ e: 'obj', o: W });
   }
   Z.active = true; if (s.crates[0]) { Z.x = s.crates[0].x; Z.y = s.crates[0].y; }
   if (!Z.done && (st.finish || !s.crates.length)) { Z.done = true; Z.prog = Z.need; s.events.push({ e: 'obj', o: Z }); }
@@ -197,7 +209,7 @@ export const TUTS: Record<TutId, TutDef> = {
       B.pad(8, 25, 2.6); // the wall drops to sandbags in two places: a Light mech there has cover, and a line of fire to the other side
       for (const x of FIRST_LOW) B.wall(x, 9, 1);
       B.line(3, 9, 18, 9, 2);
-      B.line(4, 14, 6, 14, 1); B.wall(16, 22, 1); B.wall(3, 22, 1); B.bld(1, 1, 2, 2, 34);
+      B.line(7, 13, 7, 15, 1); B.gate(8, 10, 7); B.wall(16, 22, 1); B.wall(3, 22, 1); B.bld(1, 1, 2, 2, 34);
       B.line(14, 4, 14, 6, 1);
       return B.done({
         start: [8, 25],
@@ -209,7 +221,7 @@ export const TUTS: Record<TutId, TutDef> = {
           { id: 'C', name: 'Stop the light tanks', kind: 'kill', x: FIRST.left[0], y: FIRST.left[1], grp: 'light' },
           { id: 'P', name: 'Defend the Bastion', kind: 'kill', x: FIRST.hatch[0], y: FIRST.hatch[1], grp: 'raid' },
           { id: 'W', name: 'Destroy the Warlord', kind: 'kill', x: FIRST.hatch[0], y: FIRST.hatch[1], grp: 'boss' },
-          { id: 'A', name: 'Survive the attack wave', kind: 'kill', x: FIRST.hatch[0], y: FIRST.hatch[1], grp: 'wave' },
+          { id: 'A', name: 'Survive the attack wave', kind: 'destroy', x: FIRST.hatch[0], y: FIRST.hatch[1] },
           { id: 'Z', name: 'Collect what is left', kind: 'destroy', x: FIRST.hatch[0], y: FIRST.hatch[1] },
         ],
         extra: { noDrop: true, hatch: L(...FIRST.hatch) },
@@ -218,16 +230,18 @@ export const TUTS: Record<TutId, TutDef> = {
     setup(s, st) {
       const k = s.player[0], [gun, tank] = s.enemies;
       for (const o of s.objectives.slice(1)) o.active = false;
-      // the first fight always leaves a mark and never a lost limb: the turret holds out until it has landed three hits
+      // the first fight always leaves a mark and never a lost limb: the turret has the armor to land a few hits before it falls.
+      // (No enemy in this level is ever held alive for its lesson: a hit that does nothing looks like a bug. They have the armor
+      // to last through it at a normal pace, and the level moves on if they fall sooner.)
       k.guard = 0.4; st.hits = 0;
       k.sink = 32; // heat is a later lesson: no overheat warning in the middle of this one, torso damage or not
-      gun.name = 'Gun turret'; gun.hp = gun.maxHp = 90; gun.guard = 0.15;
-      s.onHurt = (u, _n, _x, _y, from) => { if (u === k && from === 'enemy' && ++st.hits >= 3) gun.guard = undefined; };
+      gun.name = 'Gun turret'; gun.hp = gun.maxHp = 110;
+      s.onHurt = (u, _n, _x, _y, from) => { if (u === k && from === 'enemy' && u.alive) st.hits++; };
       // dug in behind the wall. It takes the Bastion, or a Kestrel that trades shots with it through one of the low spots
       tank.name = 'Heavy tank'; tank.cls = 'Heavy'; tank.speed = 0; tank.hp = tank.maxHp = 130;
     },
-    ratio: 3,
-    lesson: { name: 'Minimize losses', target: 'Lose less than 35% of the squad\'s armor to the attack wave', tip: 'Before the wave comes, put the Kestrel behind the barricade and give the Bastion room to fire. When it does, take on one enemy at a time.' },
+    ratio: 3.5,
+    lesson: { name: 'Minimize losses', target: 'Lose less than 35% of the squad\'s armor to the attack wave', tip: 'Before the wave comes, put the Kestrel behind the sandbags that face the opening and give the Bastion room to fire. When it does, take on one enemy at a time.' },
     track(s, st) {
       // what there is to pick up grows with every enemy that shows up
       st.salvageMax = s.salvage + s.crates.reduce((a, c) => a + c.v, 0) + s.enemies.reduce((a, e) => a + (e.alive ? s.wreckValue(e) : 0), 0);
@@ -241,56 +255,45 @@ export const TUTS: Record<TutId, TutDef> = {
       if (!o[1].active && s.teamSees('player', tank)) o[1].active = true;
       // a player who gets the tank without the Bastion has found another way to do it. The Bastion comes up all the same.
       if (!tank.alive && !st.called) { st.solo = (st.solo ?? 0) + DT; if (st.solo > 1.5) { st.called = true; s.raise(squadOf(BASTION), L(...FIRST.hatch).x, L(...FIRST.hatch).y); } }
-      // Whatever the player is doing instead of the lesson, nobody stays unkillable for long.
-      st.floor ??= {};
-      for (const e of s.enemies) if (e.alive && atFloor(e)) {
-        const t = st.floor[e.id] = (st.floor[e.id] ?? 0) + DT;
-        if (t > (e === st.boss ? 25 : 10)) st.free = e;
-      }
-      if (st.free && st.free !== st.one) st.free.guard = undefined;
       // the salvage objective: done once the wreck's crate has been picked up
       if (!tank.alive) o[2].active = true;
       if (!o[2].done && !tank.alive && !s.crates.includes(st.prize)) { o[2].done = true; o[2].prog = o[2].need; s.events.push({ e: 'obj', o: o[2] }); }
       if (!o[2].done || !s.player[1] || gun.alive) return;
-      // cover: each light tank waits out of sight until its turn, and holds out until the barricade has stopped two of its shots
-      // (or until it has fired a dozen and a half, should the fight wander off somewhere the barricade is no use)
+      // cover: each light tank waits out of sight until its turn
       const at = (e: Unit) => covered(s, k, e) || (!k.path.length && dist(k, shelter(s, e)) < 0.9);
       const light = (p: [number, number], name: string) => {
         const e = s.spawn({ type: 'tank', ...L(...p), group: 'light' });
-        Object.assign(e, { name, hp: 80, maxHp: 80, guard: 0.2, speed: 0, active: true });
+        Object.assign(e, { name, hp: 150, maxHp: 150, speed: 0, active: true });
         e.weapons[0].dmg = 7; return e;
       };
       if (!st.one) { st.one = light(FIRST.east, 'Light tank'); st.cov = { ...s.cov }; o[3].active = true; }
-      const one: Unit = st.one, stopped = s.cov.blocked - st.cov.blocked, shots = s.cov.shots - st.cov.shots;
+      const one: Unit = st.one, stopped = s.cov.blocked - st.cov.blocked;
       if (at(one)) st.took = true;
       st.wait1 = (st.wait1 ?? 0) + DT;
-      const enough = stopped >= 2 || shots >= 18 || st.free === one;
-      if (!st.two && (at(one) || enough || st.wait1 > 15)) {
+      if (!st.two && (at(one) || !one.alive || stopped >= 2 || st.wait1 > 15)) {
         one.speed = 1.5;
         const hid = ([FIRST.west, [1.5, 1.5], [1.5, 13], [20.5, 14]] as [number, number][]).find(p => s.player.every(u => dist(u, L(...p)) > s.sight(u) + 0.5));
         st.two = light(hid ?? FIRST.west, 'Light tank');
       }
       const two: Unit | undefined = st.two; if (!two) return;
-      if (one.alive) { if (enough) one.guard = undefined; st.first = stopped; st.shots1 = shots; return; }
+      if (one.alive) { st.first = stopped; return; }
       st.lull = (st.lull ?? 0) + DT; if (st.lull > 1.5) two.speed = 2;
       if (s.events.some(ev => ev.e === 'fire' && ev.u === two)) st.flanked = true;
-      if (at(two) && st.flanked && st.turned == null) st.turned = stopped;
-      if ((st.turned != null && stopped >= st.turned + 2) || shots - st.shots1 >= 18) two.guard = undefined;
+      if (at(two) && st.flanked) st.turned = true;
       if (two.alive) return;
       // powers: a tank gets to the Bastion with the wall between it and the Kestrel, then an enemy mech comes for it too
       const b = s.player[1];
       if (!st.tank) {
         st.covEnd = { ...s.cov }; o[4].active = true;
         for (const u of s.player) { u.abT = 0; u.guard = 0.4; }
-        const t: Unit = st.tank = s.spawn({ type: 'tank', ...L(...FIRST.south), group: 'raid' }), m: Unit = st.mech = s.spawn({ type: 'Raider', ...L(...FIRST.corner), group: 'raid', tough: 0.35 });
-        Object.assign(t, { name: 'Tank', hp: 90, maxHp: 90, guard: 0.45, speed: 0 }); t.weapons[0].dmg = 3;
-        Object.assign(m, { name: 'Raider', guard: 0.45, speed: 0 }); for (const w of m.weapons) w.dmg = Math.ceil(w.dmg * 0.3);
+        const t: Unit = st.tank = s.spawn({ type: 'tank', ...L(...FIRST.south), group: 'raid' }), m: Unit = st.mech = s.spawn({ type: 'Raider', ...L(...FIRST.corner), group: 'raid', tough: 0.6 });
+        Object.assign(t, { name: 'Tank', hp: 170, maxHp: 170, speed: 0 }); t.weapons[0].dmg = 3;
+        Object.assign(m, { name: 'Raider', speed: 0 }); for (const w of m.weapons) w.dmg = Math.ceil(w.dmg * 0.3);
         // with one arm gone it would back off to missile range and stay there, just out of the Bastion's sight: it comes close and stays in the fight
         m.weapons = m.weapons.filter(w => w.kind !== 'missile'); m.retreated = true; m.maxRange = 7; m.engage = 5;
       }
       const t: Unit = st.tank, m: Unit = st.mech;
       for (const ev of s.events) {
-        if (ev.e === 'fire' && ev.u === t) st.shells = (st.shells ?? 0) + 1;
         if (ev.e === 'land' && ev.u === k && t.alive && dist(k, t) < 2) st.landed = true;
         if (ev.e === 'ability' && ev.u === b && st.met) st.charged = true;
         if (ev.e === 'fire' && ev.u === b && b.over > 0) st.fast = (st.fast ?? 0) + 1;
@@ -300,8 +303,6 @@ export const TUTS: Record<TutId, TutDef> = {
         // it drives where the lesson needs it (its own AI would go for the nearest mech), stops there and opens up on the Bastion
         if (!st.drive && st.wait > 1) { st.drive = true; t.speed = 2.4; t.active = true; t.path = findPath(s.map, t.x, t.y, L(...FIRST.raid).x, L(...FIRST.raid).y); t.order = 'move'; }
         if (st.drive && !st.raid) { t.repath = 9; if (!t.path.length) { t.speed = 0; st.raid = true; st.land = beside(s, t, k); } }
-        // it holds out for the landing, or for a Kestrel that gets a clear shot at it some other way
-        if (st.landed || (st.shells ?? 0) >= 18 || (!k.jump && dist(k, t) < 7 && s.lof(k, k.x, k.y, t) && (k.abT > 0 || k.target === t))) t.guard = undefined;
         return;
       }
       st.lull2 = (st.lull2 ?? 0) + DT;
@@ -309,16 +310,13 @@ export const TUTS: Record<TutId, TutDef> = {
       // it is after the Bastion (its own AI could pick the Kestrel instead)
       if (m.speed && m.alive) { m.retreatT = 9; if (m.target !== b) s.orderAttack(m, b); standOff(m, b); }
       if (!st.met && s.teamSees('player', m) && (dist(b, m) < 9 || s.events.some(ev => ev.e === 'fire' && ev.u === m))) st.met = true;
-      if (st.met) st.duel = (st.duel ?? 0) + DT;
-      // it holds out until the Bastion has fired twice overcharged (or half a minute, for a player who won't)
-      if (st.fast >= 2 || st.duel > 30) m.guard = undefined;
       if (m.alive) return;
       // the Warlord: heat first, then its back. It comes from the first of these corners nobody is watching.
       if (!st.boss) {
         o[5].active = true;
         const from = ([[13, 25], [4, 25.5], [20.5, 25.5], [1.5, 12]] as [number, number][]).map(p => L(...p));
-        const w: Unit = st.boss = s.spawn({ type: 'Warlord', ...(from.find(p => s.player.every(u => dist(u, p) > s.sight(u) + 0.5)) ?? from[0]), group: 'boss', tough: 0.5 });
-        Object.assign(w, { guard: 0.55, speed: 0, active: true }); for (const g of w.weapons) g.dmg = Math.ceil(g.dmg * 0.2);
+        const w: Unit = st.boss = s.spawn({ type: 'Warlord', ...(from.find(p => s.player.every(u => dist(u, p) > s.sight(u) + 0.5)) ?? from[0]), group: 'boss', tough: 1 });
+        Object.assign(w, { speed: 0, active: true }); for (const g of w.weapons) g.dmg = Math.ceil(g.dmg * 0.2);
         w.torso = w.ptorso = w.face = w.pface = Math.atan2(b.y - w.y, b.x - w.x);
         k.sink = CHASSIS.Kestrel.sink; // heat counts from here on
       }
@@ -335,23 +333,21 @@ export const TUTS: Record<TutId, TutDef> = {
         if (ev.e === 'restart' && ev.u === k) st.cooled = true;
       }
       if (st.brawl) st.bout = (st.bout ?? 0) + DT;
-      if (k.shutdown > 0) st.down = true;
+      if (k.shutdown > 0 && !st.cooled) st.down = true;
       if (k.hot && !st.hot) { st.hot = true; st.held = 0; }
       if (st.hot && k.held) st.held += DT;
       // cooled off: long enough to read about it, and well below the warning (or, for a player who never gets there, move on)
       if ((st.hot && !k.hot && k.heat <= 30 && (st.held >= 3 || !k.held)) || st.bout > 45) st.cooled = true;
-      if (st.cooled) st.late = (st.late ?? 0) + DT;
-      if ((st.cooled && st.rear >= 3) || st.late > 30) w.guard = undefined;
     },
     lessonVal(s, st) { const p = Math.max(0, pct(st.base - squadHp(s), st.base)); return { v: st.base ? `${p}% lost` : 'not reached', ok: !!st.base && p < 35 }; },
     resume(st, mark) { Object.assign(st, { prep: true, base: mark.base, mark }); },
     coach(s, v, part, st) {
       if (st.prep) {
-        const own = { part: 13, parts: 13, title: 'On your own', powers: true, heat: true, free: true }, wave = grp(s, 'wave'), left = s.crates.length;
+        const own = { part: 13, parts: 13, title: 'On your own', powers: true, heat: true, free: true }, left = s.crates.length;
         const lead = s.player[0].alive ? s.player[0] : s.player[1], mid = s.player.every(u => u.alive) ? { x: (s.player[0].x + s.player[1].x) / 2, y: (s.player[0].y + s.player[1].y) / 2 } : lead;
-        if (!st.ready) return { ...own, step: 'brief', pin: 'A', pause: true, look: WALL_END, text: `An attack wave is coming, and you are on your own. All of it will come round the left end of the wall, at the A. Your mechs are patched up, and you have ${PREP_S} seconds to pick your ground${left ? ' and grab salvage' : ''}. Keep your losses low.`, next: { label: 'Got it', go: () => { st.ready = true; } } };
-        if (!wave.length) return { ...own, step: st.eta <= 0 ? 'go' : 'ready', pin: 'A', look: { x: (mid.x + WALL_END.x) / 2, y: (mid.y + WALL_END.y) / 2 }, run: st.eta <= 0, clock: st.eta ?? PREP_S, text: v.paused ? 'Plan for as long as you like: the clock only runs in Execute.' : 'Get into position, facing the A.', next: { label: 'Bring them on', go: () => { st.eta = 0; } } };
-        if (wave.some(e => e.alive)) return { ...own, step: st.second ? 'second' : 'wave', text: s.time - st.t0 < 5 ? 'Here they come: tanks first.' : st.second && s.time - st.second < 5 ? 'Two mechs, coming the same way!' : '' };
+        if (!st.ready) return { ...own, step: 'brief', pin: 'A', pause: true, look: GATE, text: `An attack wave is coming, and you are on your own. All of it will drive in through the opening on the left, at the A, tanks first. Your mechs are patched up, and you have ${PREP_S} seconds to pick your ground${left ? ' and grab salvage' : ''}. Keep your losses low.`, next: { label: 'Got it', go: () => { st.ready = true; } } };
+        if (!st.t0) return { ...own, step: st.eta <= 0 ? 'go' : 'ready', pin: 'A', look: { x: (mid.x + GATE.x) / 2, y: (mid.y + GATE.y) / 2 }, run: st.eta <= 0, clock: st.eta ?? PREP_S, text: v.paused ? 'Plan for as long as you like: the clock only runs in Execute.' : 'Get into position, facing the A.', next: { label: 'Bring them on', go: () => { st.eta = 0; } } };
+        if (!s.objectives[6].done) return { ...own, step: st.second ? 'second' : st.clear ? 'lull' : 'wave', text: st.second ? s.time - st.second < 5 ? 'Here they are: two mechs.' : '' : st.clear ? 'Tanks down. Two mechs are next, by the same way in.' : s.time - st.t0 < 5 ? 'Here they come: tanks first.' : '' };
         return { ...own, step: 'mop', text: !left ? 'You held.' : `You held. ${left === 1 ? 'One wreck still has' : `${left} wrecks still have`} salvage: collect it, or finish here.`, next: { label: 'Finish', go: () => { st.finish = true; } } };
       }
       const k = s.player[0], b: Unit | undefined = s.player[1], [gun, tank] = s.enemies, A = L(...FIRST.a), W = L(...FIRST.wall), H = L(...FIRST.hatch);
@@ -403,7 +399,7 @@ export const TUTS: Record<TutId, TutDef> = {
         if (!s.teamSees('player', gun)) return C(t, { ...order(k, A, 'The turret is out of sight. ', 'Tap the marker to send the Kestrel back where it can see the turret.'), ...now });
         return C(t, { ...order(k, gun, 'A gun turret, dead ahead. ', 'A gun turret, dead ahead. Tap it to make it the target.'), ...now });
       }
-      if (part === 3) return C('Damage report', { text: 'You won, but the turret hit back. Every part has its own armor.', report: k, pause: true, look: k, next: { label: 'Got it', go: () => { st.checked = true; } } });
+      if (part === 3) return C('Damage report', { text: `${st.hits ? 'You won, but the turret hit back.' : 'You won without a scratch.'} Every part has its own armor.`, report: k, pause: true, look: k, next: { label: 'Got it', go: () => { st.checked = true; } } });
       if (part === 4) {
         const t = 'Too big for one mech';
         if (s.teamSees('player', tank) && (there(k, W) || !k.path.length || k.loop || tank.hp < tank.maxHp)) st.seen = true;
