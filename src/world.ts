@@ -44,7 +44,7 @@ export let UIS = calcUIS();
 export let DPR = RES * UIS;
 export function updateScale() { UIS = calcUIS(); DPR = RES * UIS; }
 // zoom is fixed: one tuned distance for every screen (tweak here)
-export const ZOOM = 0.9;
+export const ZOOM = 0.99;
 // game clock at the 1x setting (Brent: the old 1x felt too fast; the new 1x is the old 0.75x and ½x is half of that)
 export const BASE_SPEED = 0.75;
 const MOVE_PX = 10;
@@ -1027,7 +1027,7 @@ export class World extends Phaser.Scene {
       const face = lerpAng(u.pface, u.face, a), torso = lerpAng(u.ptorso, u.torso, a);
       const fi = dirIndex(face), ti = dirIndex(torso);
       const age = v.dieAt === undefined ? 1e9 : this.fxNow - v.dieAt;
-      const hunter = v.hunter?.battle(this.sim, u, this.briefing ? 0 : sec*this.slow, face, torso, age/1000);
+      const hunter = v.hunter?.battle(this.sim, u, this.briefing ? 0 : sec*this.slow, face, torso, age/1000, this.zoom*UIS);
       let bob = 0;
       if (u.kind === 'mech') {
         // lost limbs stay visible: charred stumps on the sprite, and a thin smoke trail from a mech that has lost one
@@ -1059,7 +1059,7 @@ export class World extends Phaser.Scene {
       }
       // coming up through the hatch: below ground to start with, and hidden by the ground in front of the opening
       if (u.rise || v.pit) lift = this.riseLift(v, s);
-      v.shadow.setVisible(!u.rise || u.team === 'enemy');
+      v.shadow.setVisible((!u.rise || u.team === 'enemy') && (!hunter || !u.alive || !!u.jump));
       v.shadow.setPosition(s.x, s.y + 2).setScale((u.kind === 'tank' ? 1.5 : 1.3) * this.scaleOf(u) * (1 - Math.max(0, lift) / 300));
       v.low.setPosition(s.x, s.y - lift).setDepth(s.y + (lift > 0 ? 60 : 0));
       v.high.setPosition(s.x, s.y - bob - lift).setDepth(s.y + 0.5 + (lift > 0 ? 60 : 0));
@@ -1133,6 +1133,9 @@ export class World extends Phaser.Scene {
     // ground overlays: selection, path, markers
     const gg = this.ground; gg.clear();
     this.drawHatch(gg);
+    // Paint contacts under the existing selection ring and path overlays.
+    for (const v of this.views) if (v.hunter && !v.shadow.visible && !v.u.rise)
+      v.hunter.groundShadow(gg);
     // overcharged mechs: a pulsing ring on the ground under them for as long as it runs
     for (const u of this.sim.player) {
       if (!u.alive || u.over <= 0) continue;

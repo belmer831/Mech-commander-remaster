@@ -13,3 +13,13 @@ Mobile-first isometric real-time mech squad tactics. Phase 0 and 1 of the featur
 - `src/art.ts`: placeholder art drawn in code (iso prisms, 16 facings). Replace with real pixel art.
 - `src/world.ts`: rendering, interpolation, touch gestures (tap, drag path, long-press menu, pinch, pan).
 - `src/ui.ts`: HUD (objective, unit card, pause and slow buttons, radial menu, end screen).
+
+## Reviewing mech art at gameplay scale
+
+Use the live battlefield camera for the first review of each model, paint scheme and animation. Start in portrait at 393 × 852 CSS pixels, default UI size and normal play speed. Keep the HUD visible and the full viewport at its displayed size. The camera uses `ZOOM` in `src/world.ts` and scales with the screen. Check a physical phone for timing and frame rate when available.
+
+- Walk across pavement and grass. Check the silhouette against both surfaces, planted feet, lifted feet and the selection ring.
+- Turn through a full revolution and aim independently while moving. Watch weapon fire from the front, rear and both sides. Check the barrel kick, recovery, projectile origins and launcher clearance under the health bar.
+- Pause in Plan and resume. Confirm the pose holds, then check a hit and damaged movement. Use the hangar or a close-up afterward to diagnose details.
+
+Hunter D1 uses `src/hunter.ts` for pose and ground contact and `src/hunterRenderer.ts` for the mesh and outline. The battlefield adjustments leave the source animation clips intact.
