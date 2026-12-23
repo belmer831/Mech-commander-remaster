@@ -1,5 +1,6 @@
 import { guard } from './guard';
 import Phaser from 'phaser';
+import { MissileFX } from './missiles';
 import { Hunter } from './hunter';
 import { makeArt, buildingKey, siteKey, wallKey, mechKey, SPR_CX, SPR_CY, SPR } from './art';
 import { toScreen, toWorld, dirIndex, angDiff, lerpAng, TW, TH, MAP_PX_W, MAP_PX_H } from './iso';
@@ -77,6 +78,7 @@ export class World extends Phaser.Scene {
   sim!: Sim; mission: Mid = 'dustline';
   // training: the vignette, its tracker's scratch state, its grade once over, and whether its brief is still up (the battle waits)
   tut: TutDef | null = null; coach: Coach | null = null; tst: TutState = {}; tres: TutResult | null = null; briefing = false; rearT = new Map<number, number>(); limbAt = new Map<number, Partial<Record<Loc, number>>>(); views: View[] = []; blds: Bld[] = []; props: PropV[] = []; projViews = new Map<number, Phaser.GameObjects.Image>();
+  missiles!: MissileFX;
   crateViews = new Map<number, Phaser.GameObjects.Image>();
   fireViews = new Map<object, { lit: boolean; imgs: { img: Phaser.GameObjects.Image; s: number; ph: number }[] }>();
   smokeViews: { sm: Sim['smokes'][number]; imgs: Phaser.GameObjects.Image[]; gone: boolean }[] = [];
@@ -157,6 +159,7 @@ export class World extends Phaser.Scene {
     };
     this.ground = this.add.graphics().setDepth(-60);
     this.fog = this.make.graphics({}, false); this.fogRT = this.add.renderTexture(0, 0, Math.ceil(MAP_PX_W / 2), Math.ceil(MAP_PX_H / 2)).setOrigin(0).setScale(2).setDepth(-40); this.fog.setScale(0.5); this.fogV = -1;
+    this.missiles = new MissileFX(this);
     this.fx = this.add.graphics().setDepth(1e5);
     this.top = this.add.graphics().setDepth(2e5);
     this.selected = this.tut?.coach ? [] : this.sim.player.slice();
@@ -689,6 +692,10 @@ export class World extends Phaser.Scene {
         const u = ev.u;
         firing = this.views.find(v => v.u === u);
         firing?.hunter?.fire(ev.w.kind);
+        if (ev.w.kind === 'missile') {
+          this.missiles.startVolley(u.id);
+          continue; // light each tube on actual ejection, after the rack has tilted
+        }
         const offset = firing?.hunter?.muzzle(ev.w.kind), pos = toScreen(u.x, u.y);
         const s = offset ? { x: pos.x+offset.x, y: pos.y+offset.y } : this.muzzle(u);
         this.flash(s.x, s.y, ev.w.kind === 'energy' ? 0x9fe8ff : 0xffe08a, 0.5);
@@ -697,7 +704,7 @@ export class World extends Phaser.Scene {
         if (ev.hit) { const s = toScreen(ev.x2, ev.y2); this.sparks(s.x, s.y - 16, 0x9fe8ff, 4); }
       } else if (ev.e === 'impact') {
         const s = toScreen(ev.x, ev.y);
-        if (ev.kind === 'missile') { this.flash(s.x, s.y - 4, 0xff9a40, 1.3); this.puffs(s.x, s.y, 2, 0x777066); this.knockProps(ev.x, ev.y, 0.8); }
+        if (ev.kind === 'missile') { this.missiles.impact(s.x, s.y, ev.hit, this.sim.time); this.knockProps(ev.x, ev.y, 0.8); }
         else this.sparks(s.x, s.y - (ev.hit ? 16 : 0), ev.hit ? 0xffd07a : 0xaaa08a, ev.hit ? 5 : 3);
       } else if (ev.e === 'death') {
         const s = toScreen(ev.u.x, ev.u.y), v = this.views.find(q => q.u === ev.u);
@@ -1115,11 +1122,21 @@ export class World extends Phaser.Scene {
     const live = new Set<number>();
     for (const p of this.sim.projs) {
       if (p.delay > 0) continue;
+      if (p.kind === 'missile') {
+        if (p.t>0 && !this.missiles.has(p)) {
+          const src=this.views.find(v=>v.u.id===p.src);
+          const offset=src?.hunter?.muzzle('missile',this.missiles.nextPort(src.u.id));
+          const start=offset && src ? {x:src.high.x+offset.x,y:src.high.y+offset.y}
+            : src ? this.muzzle(src.u) : toScreen(p.sx,p.sy);
+          this.missiles.launch(p,start,this.sim.time);
+        }
+        continue;
+      }
       live.add(p.id);
       let img = this.projViews.get(p.id);
-      if (!img) { img = this.add.image(0, 0, p.kind === 'missile' ? 'missile' : 'tracer'); this.projViews.set(p.id, img); }
-      const x = p.px + (p.x - p.px) * a, y = p.py + (p.y - p.py) * a, z = p.pz + (p.z - p.pz) * a;
-      const s = toScreen(x, y), lift = p.kind === 'missile' ? 22 + z * 32 : 22;
+      if (!img) { img = this.add.image(0, 0, 'tracer'); this.projViews.set(p.id, img); }
+      const x = p.px + (p.x - p.px) * a, y = p.py + (p.y - p.py) * a;
+      const s = toScreen(x, y), lift = 22;
       // Follow the weapon socket at launch, then converge on the simulated path.
       const mount = p.team === 'player' && p.t < .25 ? this.views.find(v => v.u.id === p.src)?.hunter?.muzzle(p.kind) : undefined;
       if (mount) {
@@ -1129,11 +1146,8 @@ export class World extends Phaser.Scene {
       img.setPosition(s.x, s.y - lift).setDepth(s.y + 40);
       const e = toScreen(p.tx, p.ty), st = toScreen(p.sx, p.sy);
       img.setRotation(Math.atan2(e.y - st.y, e.x - st.x));
-      if (p.kind === 'missile' && Math.random() < 0.5 && sec > 0) {
-        const t = this.add.image(s.x, s.y - lift, 'puff').setTint(0xbbb5a8).setAlpha(0.5).setScale(0.3).setDepth(s.y + 39);
-        this.tweens.add({ targets: t, alpha: 0, scale: 0.8, duration: 500, onComplete: () => t.destroy() });
-      }
     }
+    this.missiles.draw(this.sim.time+this.acc);
     for (const [id, img] of this.projViews) if (!live.has(id)) { img.destroy(); this.projViews.delete(id); }
 
     // ground overlays: selection, path, markers
