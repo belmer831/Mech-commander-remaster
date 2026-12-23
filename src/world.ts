@@ -9,7 +9,7 @@ import { recordRun } from './sandboxReport';
 import { TUTS, isTut, tutSquad, setupTut, grade, recordTut, showBrief, hideBrief, type Coach, type TutDef, type TutId, type TutState, type TutResult } from './tutorials';
 import { campaign, finishMission, maxArmor, type RosterMech } from './campaign';
 import { LOCS, type Loc } from './sim';
-import { forecast, posAt, type Forecast } from './forecast';
+import { forecastAll, posAt, type Forecast } from './forecast';
 
 const SAVE_KEY = 'mech-proto-mission-v1';
 // which mission the squad is on (set by the hangar when it deploys; a resumed mission reads it back)
@@ -340,7 +340,7 @@ export class World extends Phaser.Scene {
     const sel = this.live(); if (!sel.length) return;
     const mode = this.ui.mode; this.ui.mode = 'move';
     // in Plan, the attack joins each mech's queue after what it already has planned (a reticle marks the enemy)
-    if (u && u.team === 'enemy' && this.paused) { for (const m of sel) { if (this.planned.has(m)) this.sim.plan(m, { k: 'attack', t: u }); else { m.queue = []; this.sim.orderAttack(m, u); } this.planned.add(m); } this.sim.setPace(sel); u.active = true; this.mark(u.x, u.y, 0xff5a36); return; }
+    if (u && u.team === 'enemy' && this.paused) { for (const m of sel) { if (this.planned.has(m)) this.sim.plan(m, { k: 'attack', t: u }); else { m.queue = []; this.sim.orderAttack(m, u); } this.planned.add(m); } this.sim.setPace(sel); this.fcT = 0; u.active = true; this.mark(u.x, u.y, 0xff5a36); return; }
     if (u && u.team === 'enemy') { for (const m of sel) { m.queue = []; this.sim.orderAttack(m, u); } this.sim.setPace(sel); u.active = true; this.mark(u.x, u.y, 0xff5a36); return; }
     if (mode === 'fire') {
       const bl = this.buildingAtScreen(sx, sy);
@@ -455,11 +455,11 @@ export class World extends Phaser.Scene {
       // the forecast only changes when orders do; re-check a few times a second (every frame until there is a plan, so the first order shows at once)
       if ((this.fcT -= dt) <= 0 || !this.fc.length) {
         this.fcT = 0.25;
-        const key = this.sim.player.filter(u => u.alive).map(u => [u.id, u.order, u.path.length, u.dest?.x, u.dest?.y, u.target?.id, u.jump?.tx, (u.queue ?? []).map(q => q.k === 'attack' ? 'a' + q.t.id : `${q.k}${q.x.toFixed(1)},${q.y.toFixed(1)}`).join(';')].join('|')).join('/');
+        const key = this.sim.player.filter(u => u.alive).map(u => [u.id, u.order, JSON.stringify(u.beh), u.path.length, u.dest?.x, u.dest?.y, u.target?.id, u.jump?.tx, (u.queue ?? []).map(q => q.k === 'attack' ? 'a' + q.t.id : `${q.k}${q.x.toFixed(1)},${q.y.toFixed(1)}`).join(';')].join('|')).join('/');
         if (key !== this.fcKey) {
           // a scrubbed timeline stays at the moment being looked at while orders change; otherwise the loop restarts
           this.fcKey = key; if (!this.fcHold) this.fcClock = 0;
-          this.fc = this.sim.player.filter(u => u.alive).map(u => forecast(this.sim, u)).filter(f => f.end > 0.3);
+          this.fc = forecastAll(this.sim).filter(f => f.end > 0.3);
         }
       }
       const span = this.fcSpan = Math.max(0, ...this.fc.map(f => f.end));
@@ -517,12 +517,30 @@ export class World extends Phaser.Scene {
     } else if (this.fcKey) { this.fcKey = ''; this.fc = []; this.fcHold = false; this.fcSpan = 0; }
     for (let i = used; i < this.fcTxt.length; i++) this.fcTxt[i].setVisible(false);
   }
+  // in Plan: the walk to its firing spot that an attack order calls for (step: place in the queue, -1 for the order under
+  // way), or undefined when the mech will fire from where it already is
+  attackWalk(u: Unit, step: number) { return this.paused ? this.fc.find(f => f.u === u)?.walks.find(w => w.step === step)?.path : undefined; }
+  attackEnd(u: Unit, step: number) { const w = this.attackWalk(u, step); return w && w[w.length - 1]; }
+  // that walk, drawn like any other route: green dots along it and a green ring where the mech will stand to fire
+  drawAttackWalk(gg: Phaser.GameObjects.Graphics, path: { x: number; y: number }[], sel: boolean) {
+    if (sel) {
+      gg.fillStyle(0x8fe388, 0.8);
+      let left = 0.5;
+      for (let i = 1; i < path.length; i++) {
+        const p = path[i - 1], n = path[i], d = Math.hypot(n.x - p.x, n.y - p.y); let k = left;
+        for (; k <= d; k += 0.5) { const q = toScreen(p.x + (n.x - p.x) * k / d, p.y + (n.y - p.y) * k / d); gg.fillRect(q.x - 1.5, q.y - 1, 3, 2); }
+        left = k - d;
+      }
+    }
+    const e = path[path.length - 1], q = toScreen(e.x, e.y);
+    gg.lineStyle(2, 0x8fe388, sel ? 1 : 0.5); gg.strokeEllipse(q.x, q.y, 22, 11);
+  }
   // where a mech ends up after its current order and everything queued behind it
   planEnd(u: Unit) {
-    let at: { x: number; y: number } = u.jump ? { x: u.jump.tx, y: u.jump.ty } : u.dest ?? (u.order === 'attack' && u.target?.alive ? u.target : u);
-    for (const st of u.queue ?? []) {
+    let at: { x: number; y: number } = u.jump ? { x: u.jump.tx, y: u.jump.ty } : u.dest ?? this.attackEnd(u, -1) ?? u;
+    for (const [i, st] of (u.queue ?? []).entries()) {
       if (st.k === 'move') at = st;
-      else if (st.k === 'attack') { if (st.t.alive) at = st.t; }
+      else if (st.k === 'attack') at = this.attackEnd(u, i) ?? at;
       else if (u.ability === 'jump') { const t = this.sim.abilityTarget({ ...u, x: at.x, y: at.y } as Unit, st.x, st.y); at = { x: t.x, y: t.y }; }
     }
     return { x: at.x, y: at.y };
@@ -1021,7 +1039,8 @@ export class World extends Phaser.Scene {
       gg.lineStyle(2, 0x8fe388, 0.9); gg.strokeEllipse(s.x, s.y, 72 * this.scaleOf(u), 34 * this.scaleOf(u));
       let prev = { x: u.x, y: u.y };
       gg.fillStyle(u.order === 'attackmove' ? 0xff7a4a : 0x8fe388, 0.8);
-      for (const wp of u.path) {
+      // (an attack's route in Plan is worked out by the forecast and drawn below: u.path only catches up once the battle runs)
+      for (const wp of this.paused && u.order === 'attack' && u.target ? [] : u.path) {
         const d = Math.hypot(wp.x - prev.x, wp.y - prev.y), n = Math.floor(d / 0.5);
         for (let k = 1; k <= n; k++) { const q = toScreen(prev.x + (wp.x - prev.x) * k / n, prev.y + (wp.y - prev.y) * k / n); gg.fillRect(q.x - 1.5, q.y - 1, 3, 2); }
         prev = wp;
@@ -1067,29 +1086,32 @@ export class World extends Phaser.Scene {
       gg.strokePath();
       for (const sd of [-1, 1]) { const q0 = pt(back + sd * half, 0.6), q1 = pt(back + sd * half, R); gg.lineStyle(1.5, 0xffb050, 0.6); gg.lineBetween(q0.x, q0.y, q1.x, q1.y); }
     }
-    // Plan mode queues: dashed legs from where each order ends to the next step. Walks get a green ring, abilities a blue
-    // one (jump jets show the landing spot), attacks a spinning red reticle on the ground under the enemy.
+    // Plan mode queues: walks get a dashed leg from where the order before ends and a green ring, abilities a blue ring (jump
+    // jets show the landing spot), attacks a spinning red reticle on the ground
+    // under the enemy with no line to it, plus the walk to the firing spot if there is one.
     const reticled = new Set<Unit>(), dash = (p0: { x: number; y: number }, p1: { x: number; y: number }, c: number) => {
       gg.lineStyle(2, c, 0.75); for (let k = 0; k < 16; k += 2) gg.lineBetween(p0.x + (p1.x - p0.x) * k / 16, p0.y + (p1.y - p0.y) * k / 16, p0.x + (p1.x - p0.x) * (k + 1) / 16, p0.y + (p1.y - p0.y) * (k + 1) / 16);
     };
     for (const u of this.sim.player) if (u.alive && u.jump) this.jumpArc(gg, { x: u.jump.sx, y: u.jump.sy }, { x: u.jump.tx, y: u.jump.ty }, 0x7fdcff, this.paused ? 1 : 0.6);
     for (const u of this.sim.player) {
-      if (!u.alive || !u.queue?.length) continue;
-      const sel = this.live().includes(u);
-      let at: { x: number; y: number } = u.jump ? { x: u.jump.tx, y: u.jump.ty } : u.dest ?? (u.order === 'attack' && u.target?.alive ? u.target : u);
-      for (const st of u.queue) {
+      if (!u.alive) continue;
+      const sel = this.live().includes(u), now = this.attackWalk(u, -1);
+      if (now) this.drawAttackWalk(gg, now, sel);
+      if (!u.queue?.length) continue;
+      let at: { x: number; y: number } = u.jump ? { x: u.jump.tx, y: u.jump.ty } : u.dest ?? this.attackEnd(u, -1) ?? u;
+      for (const [i, st] of u.queue.entries()) {
         const p0 = toScreen(at.x, at.y);
         if (st.k === 'attack') {
           const t = st.t; if (!t.alive) continue;
           const q1 = toScreen(t.px + (t.x - t.px) * a, t.py + (t.y - t.py) * a);
-          if (sel) dash(p0, q1, 0xff5a36);
           if (!reticled.has(t)) {
             reticled.add(t); const spin = this.time.now / 900;
             gg.lineStyle(2.5, 0xff5a36, 0.95); gg.strokeEllipse(q1.x, q1.y, 60, 30);
             for (let k = 0; k < 4; k++) { const an = spin + k * Math.PI / 2, c = Math.cos(an), sn = Math.sin(an); gg.lineBetween(q1.x + c * 22, q1.y + sn * 11, q1.x + c * 40, q1.y + sn * 20); }
             gg.fillStyle(0xff5a36, 0.9); gg.fillEllipse(q1.x, q1.y, 6, 3);
           }
-          at = t;
+          const wk = this.attackWalk(u, i);
+          if (wk) { this.drawAttackWalk(gg, wk, sel); at = wk[wk.length - 1]; }
         } else if (st.k === 'move') {
           const q1 = toScreen(st.x, st.y), c = st.atk ? 0xff7a4a : 0x8fe388;
           if (sel) dash(p0, q1, c);
@@ -1175,12 +1197,6 @@ export class World extends Phaser.Scene {
             const q1 = arcPt(0.7, wp.arc); gg.lineTo(q1.x, q1.y); gg.strokePath();
           }
         }
-      }
-      if (this.hover) {
-        const st = m.weapons.map(wp => this.sim.weaponStatus(m, wp, this.hover!)), h = toScreen(this.hover.x, this.hover.y);
-        const col = st.includes('ok') ? 0x8fe388 : st.includes('blocked') ? 0xffc24a : 0x7d878f;
-        gg.lineStyle(2, col, 0.8);
-        for (let k = 0; k < 20; k += 2) gg.lineBetween(c.x + (h.x - c.x) * k / 20, c.y + (h.y - c.y) * k / 20, c.x + (h.x - c.x) * (k + 1) / 20, c.y + (h.y - c.y) * (k + 1) / 20);
       }
     }
     // armed ability: reach ring, then a live preview of exactly what it will do at the aim point
