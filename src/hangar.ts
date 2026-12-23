@@ -3,7 +3,7 @@
 import Phaser from 'phaser';
 import { makeArt, SPR, SPR_CX, SPR_CY } from './art';
 import { DPR, UIS, UI_SIZES, uiSizePref, saveStore, missionStore } from './world';
-import { CHASSIS, LOCS, type Loc } from './sim';
+import { CHASSIS, LOCS, coolShare, type Loc } from './sim';
 import { ITEMS, HARDPOINTS, LOC_NAME, fits, rangeText, type Item } from './items';
 import {
   campaign, saveCampaign, resetCampaign, repair, REPAIR_PER_POINT, repairCost, research, unlocked, wrecked, maxArmor, loadoutTons, damage, type RosterMech,
@@ -367,13 +367,13 @@ export class Hangar extends Phaser.Scene {
     }).join('');
     // live stats for the current fit
     const ws = m.loadout.map(id => id ? ITEMS[id] : null).filter(Boolean) as Item[];
-    const dps = ws.reduce((a, i) => a + i.dmg * i.shots / i.cd, 0) * 10, heat = ws.reduce((a, i) => a + i.heat / i.cd, 0) * 10, cool = ch.sink * 10;
+    const dps = ws.reduce((a, i) => a + i.dmg * i.shots / i.cd, 0) * 10, heat = ws.reduce((a, i) => a + i.heat / i.cd, 0) * 10, share = coolShare(m.armor.t / mx.t), cool = Math.round(ch.sink * share * 10);
     const rng = ws.length ? `${Math.min(...ws.map(i => i.range))}–${Math.max(...ws.map(i => i.range))}` : '-';
     return `<div class="sheet"><div class="hd"><h2>${m.chassis}</h2><span class="dim">${ch.cls} · speed ${ch.speed}</span><span class="chip ${st.cls}" style="margin-left:0">${st.label}</span>${close}</div>
       ${wrecked(m) ? '<div class="bad" style="margin:6px 0">Wrecked: repair the torso before this mech can deploy.</div>' : ''}
       <div class="cols"><div>
         <h3>Weapons</h3>
-        <div class="stats"><div class="stat"><span class="dim">Damage / 10s</span><b>${Math.round(dps)}</b></div><div class="stat"><span class="dim">Range</span><b>${rng}</b></div><div class="stat"><span class="dim">Heat / 10s</span><b class="${heat > cool ? 'bad' : ''}">${Math.round(heat)}<span class="dim"> / ${cool} cool</span></b></div></div>
+        <div class="stats"><div class="stat"><span class="dim">Damage / 10s</span><b>${Math.round(dps)}</b></div><div class="stat"><span class="dim">Range</span><b>${rng}</b></div><div class="stat"><span class="dim">Heat / 10s</span><b class="${heat > cool ? 'bad' : ''}">${Math.round(heat)}<span class="dim"> / ${cool} cool</span></b></div></div>${share < 0.995 && !wrecked(m) ? `<div class="bad" style="margin:6px 0">Torso damage: cooling at ${Math.round(share * 100)}%. Repair the torso to restore it.</div>` : ''}
         <div class="line"><span>Tonnage</span><div class="meter"><i style="width:${Math.min(100, tons / hp.tons * 100)}%;background:${tons > hp.tons ? '#ff5a36' : '#7fdcff'}"></i></div><span class="dim">${tons} / ${hp.tons} t</span></div>
         <div style="margin-top:10px">${slots}</div>
       </div><div>

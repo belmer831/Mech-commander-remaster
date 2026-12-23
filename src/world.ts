@@ -3,7 +3,7 @@ import Phaser from 'phaser';
 import { makeArt, buildingKey, siteKey, wallKey, mechKey, SPR_CX, SPR_CY, SPR } from './art';
 import { toScreen, toWorld, dirIndex, lerpAng, TW, TH, MAP_PX_W, MAP_PX_H } from './iso';
 import { MISSIONS, type MissionId, type Building, type Prop } from './map';
-import { Sim, DT, Unit, ABILITY, REAR_ARC, PING, PING_COL, RISE } from './sim';
+import { Sim, DT, Unit, ABILITY, REAR_ARC, PING, PING_COL, RISE, coolShare } from './sim';
 import type { UI } from './ui';
 import { recordRun } from './sandboxReport';
 import { TUTS, isTut, tutSquad, setupTut, takeCheckpoint, grade, recordTut, showBrief, hideBrief, type Coach, type TutDef, type TutId, type TutState, type TutResult } from './tutorials';
@@ -777,6 +777,8 @@ export class World extends Phaser.Scene {
         const s = toScreen(ev.u.x, ev.u.y);
         this.floatText(s.x, s.y - 110, `${ev.u.name.toUpperCase()} ONLINE`, '#8fe388', 20, 1900);
         this.shock(s.x, s.y, 0xffc24a); this.puffs(s.x, s.y + 8, 6, 0xb8b4a8); this.cameras.main.shake(180, 0.007);
+      } else if (ev.e === 'cooling') {
+        if (ev.u.team === 'player') this.ui.toast(`${ev.u.name}: torso damaged, cooling down to ${Math.round(coolShare(ev.u.parts!.t.hp / ev.u.parts!.t.max) * 100)}%`);
       } else if (ev.e === 'fallback') {
         this.ui.toast(`${ev.u.name} is falling back`);
       } else if (ev.e === 'land') {
@@ -1258,7 +1260,7 @@ export class World extends Phaser.Scene {
         const st = this.ringFx.get(wp) ?? { t: wp.t, p: 0 };
         if (wp.t > st.t + 0.05) st.p = 1;
         st.t = wp.t; st.p = Math.max(0, st.p - sec * 2.2); this.ringFx.set(wp, st);
-        if (!wp.off) flare.set(arcKey(wp), Math.max(flare.get(arcKey(wp)) ?? 0, st.p));
+        if (!wp.off && !wp.rest) flare.set(arcKey(wp), Math.max(flare.get(arcKey(wp)) ?? 0, st.p));
       }
       // firing arcs: each weapon has its own, measured either side of where the legs point. Its ring is drawn faintly all
       // round, the part inside its arc as the bright outline, and two edge lines close that outline back to the mech.
@@ -1267,7 +1269,7 @@ export class World extends Phaser.Scene {
       const arcPt = (r: number, o: number) => toScreen(m.px + (m.x - m.px) * a + Math.cos(fc + o) * r, m.py + (m.y - m.py) * a + Math.sin(fc + o) * r);
       for (const wp of [...m.weapons].sort((p, q) => q.range - p.range)) {
         const key = arcKey(wp);
-        if (wp.off || seen.has(key)) continue; seen.add(key);
+        if (wp.off || wp.rest || seen.has(key)) continue; seen.add(key);
         const p = flare.get(key) ?? 0, rx = wp.range * 2 * 45.25, ry = wp.range * 2 * 22.63;
         const al = Math.min(1, (this.hover ? 0.6 : 0.35) + p * 0.6), full = wp.arc >= Math.PI - 0.01;
         // only a full-circle weapon's ring flares all round; a limited arc keeps its faint ring thin and flares its arc shape

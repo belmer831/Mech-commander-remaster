@@ -33,6 +33,8 @@ const assert = require('node:assert/strict');
     await p.waitForSelector('.guns button.blocked');
     const footer = ()=>p.locator('footer').boundingBox();
     const height=(await footer()).height;
+    // hold a weapon to read its state (a tap would switch it off)
+    const hold=async id=>{await p.locator('[data-cmd='+id+']').click({delay:550})};
     const label=async(id,value)=>p.waitForFunction(([id,value])=>{
       const b=document.querySelector('[data-cmd=gun-'+id+']');
       return b?.getAttribute('aria-label')?.endsWith(value)
@@ -46,12 +48,12 @@ const assert = require('node:assert/strict');
     assert(await gun('1-0').evaluate(el=>el.classList.contains('off')&&!el.classList.contains('blocked')));
     assert.equal(await gun('0-2').locator('i').evaluate(el=>el.style.width),'50%');
     await p.screenshot({path:'/tmp/engage-active.png',scale:'css'});
-    await cmd('gun-0-0');
+    await hold('gun-0-0');
     await p.waitForSelector('.guns .inspect');
     assert.equal(await gun('0-0').locator('em').innerText(),'Blocked');
     assert.equal((await footer()).height,height);
     assert.equal(await p.locator('article.selected').count(),3);
-    await cmd('gun-2-0');
+    await hold('gun-2-0');
     await p.waitForSelector('[data-cmd=gun-2-0].inspect');
     assert.equal(await gun('2-0').locator('em').innerText(),'Out of range');
     await p.evaluate(()=>{
@@ -90,7 +92,7 @@ const assert = require('node:assert/strict');
     const spill=()=>p.locator('.guns button:visible').evaluateAll(els=>els.filter(el=>el.scrollWidth>el.clientWidth+1).map(el=>el.textContent));
     assert.deepEqual(await spill(),[]);
     await p.screenshot({path:'/tmp/engage-small.png',scale:'css'});
-    await cmd('gun-0-2'); await p.waitForSelector('[data-cmd=gun-0-2].inspect');
+    await hold('gun-0-2'); await p.waitForSelector('[data-cmd=gun-0-2].inspect');
     assert.deepEqual(await spill(),[]);
     await cmd('stop'); await p.waitForSelector('.guns .blocked',{state:'detached'});
     await cmd('mode'); await p.waitForSelector('#combat.plan .track');
