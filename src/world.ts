@@ -227,6 +227,7 @@ export class World extends Phaser.Scene {
     }
     this.tst.part = c.part; this.tst.step = c.step ?? ''; this.tst.at = '';
     if (c.pause) this.setPaused(true); else if (c.run) this.setPaused(false);
+    if (c.select?.alive) this.selected = [c.select];
     this.tst.look = c.look ?? null; this.tst.lookT = this.time.now + 90;
   }
   // a tap near the coach's marker counts as a tap on it
@@ -342,7 +343,9 @@ export class World extends Phaser.Scene {
   }
   tap(sx: number, sy: number) {
     if (this.patrolSelf(sx, sy)) return;
-    const u = this.unitAt(sx, sy);
+    // guided training: a tap on the coach's marker is a move there, even with a mech standing right next to it
+    const at = this.coach?.at, g = this.pickWorld(sx, sy), marked = !!at && !('hp' in at) && this.live().length > 0 && Math.hypot(at.x - g.x, at.y - g.y) < 0.8;
+    const u = marked ? null : this.unitAt(sx, sy);
     if (u && u.team === 'player' && u.alive) {
       if (this.ui.mode === 'fire') this.ui.clearAim();
       this.selected = [u]; return;
