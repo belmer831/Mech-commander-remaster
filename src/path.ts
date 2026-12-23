@@ -92,3 +92,25 @@ export function findPath(m: GameMap, sx: number, sy: number, gx: number, gy: num
   }
   return out;
 }
+
+// The tile that takes the least walking to reach, from (sx, sy), of those ok() accepts. null when none can be reached.
+export function nearestTile(m: GameMap, sx: number, sy: number, ok: (x: number, y: number) => boolean) {
+  const st = nearestFree(m, sx, sy);
+  if (!st) return null;
+  const W = m.w, n = W * m.h, g = new Float32Array(n).fill(Infinity), closed = new Uint8Array(n), s = st.y * W + st.x, open = [s];
+  g[s] = 0;
+  while (open.length) {
+    let bi = 0; for (let i = 1; i < open.length; i++) if (g[open[i]] < g[open[bi]]) bi = i;
+    const c = open[bi]; open[bi] = open[open.length - 1]; open.pop();
+    if (closed[c]) continue; closed[c] = 1;
+    const cx = c % W, cy = (c / W) | 0;
+    if (!isHot(m, cx, cy) && ok(cx + 0.5, cy + 0.5)) return { x: cx + 0.5, y: cy + 0.5 };
+    for (const [dx, dy] of N8) {
+      const nx = cx + dx, ny = cy + dy;
+      if (isBlocked(m, nx, ny) || (dx && dy && (isBlocked(m, nx, cy) || isBlocked(m, cx, ny)))) continue;
+      const ni = ny * W + nx, ng = g[c] + (dx && dy ? 1.414 : 1) + (isHot(m, nx, ny) ? FIRE_COST : 0);
+      if (ng < g[ni]) { g[ni] = ng; open.push(ni); }
+    }
+  }
+  return null;
+}

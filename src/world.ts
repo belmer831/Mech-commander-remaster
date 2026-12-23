@@ -321,6 +321,13 @@ export class World extends Phaser.Scene {
       const s = toScreen(u.x, u.y), d = Math.hypot(s.x - w.x, s.y - 26 - w.y);
       if (d < bd) { bd = d; best = u; }
     }
+    // guided training: a near miss of the unit the coach points at, or a tap on its arrow, counts as that unit
+    // (it would otherwise be a move order to the ground beside it)
+    const at = this.coach?.at;
+    if (!best && at && 'hp' in at) {
+      const s = toScreen(at.x, at.y), g = toWorld(w.x, w.y);
+      if (Math.hypot(at.x - g.x, at.y - g.y) < 1.6 || (Math.abs(w.x - s.x) < r && w.y < s.y && w.y > s.y - 112)) best = this.sim.units.find(u => u === at) ?? null;
+    }
     return best;
   }
   tap(sx: number, sy: number) {

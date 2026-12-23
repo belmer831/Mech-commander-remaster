@@ -1,7 +1,7 @@
 // Fixed-tick simulation. No Phaser here, so it stays deterministic and easy to snapshot later.
 import { angDiff } from './iso';
 import type { GameMap, Building, Site, Spawn } from './map';
-import { findPath, nearestFree, clearLine, isBlocked, isHot, crossesFire, FIRE_COST } from './path';
+import { findPath, nearestFree, clearLine, isBlocked, isHot, crossesFire, nearestTile, FIRE_COST } from './path';
 import { ITEMS, HARDPOINTS } from './items';
 import type { RosterMech } from './campaign';
 import { defaultBehavior, normBeh, type Behavior, type Range } from './behavior';
@@ -499,9 +499,10 @@ export class Sim {
       else if (u.beh && u.order === 'attack' && u.target) this.engageMove(u, u.target);
       else if (u.order === 'attack' && goal) {
         const d = this.dist(u, goal);
-        // keep closing in while walls block a clear shot
-        const blind = u.target ? !this.canTarget(u, u.target, true) : !!spot && !this.los(u.x, u.y, spot.x, spot.y, 2, this.size(u));
-        if (d > u.engage || blind) { if ((u.repath -= DT) <= 0) { u.path = findPath(this.map, u.x, u.y, goal.x, goal.y); u.repath = 1; } }
+        // keep closing in while walls block a clear shot (missiles fly over them: any spot in range will do)
+        const lob = !!spot && u.weapons.some(w => w.kind === 'missile' && !w.off);
+        const blind = u.target ? !this.canTarget(u, u.target, true) : !!spot && !lob && !this.los(u.x, u.y, spot.x, spot.y, 2, this.size(u));
+        if (d > u.engage || blind) { if ((u.repath -= DT) <= 0) { const p = (lob && nearestTile(this.map, u.x, u.y, (x, y) => Math.hypot(goal.x - x, goal.y - y) <= u.engage)) || goal; u.path = findPath(this.map, u.x, u.y, p.x, p.y); u.repath = 1; } }
         else u.path = [];
       }
       hold = !!(u.order === 'attackmove' && aim) && !this.inFire(u) && this.dist(u, aim) <= (u.beh ? this.standoff(u) : u.engage);
@@ -607,6 +608,23 @@ export class Sim {
   }
   // can a working weapon hit t from where the unit stands, range included?
   canShoot(u: Unit, t: Unit) { return u.weapons.some(w => this.weaponStatus(u, w, t) === 'ok'); }
+  // the spot nearest to `from` (by walking) that has t within reach and a shot at it, so an attack order never walks further
+  // than it needs to: missiles go over a wall, so the near side of it will do. While nobody on the team sees t, missiles
+  // need a spot the mech can see it from itself. null when there is no such spot, or it is already standing on it.
+  firingSpot(u: Unit, from: { x: number; y: number }, t: Unit, at: { x: number; y: number } = t, reach = this.standoff(u), seen = this.teamSees(u.team, t)) {
+    const ws = u.weapons.filter(w => !w.off), missile = ws.some(w => w.kind === 'missile'), gun = ws.some(w => w.kind !== 'missile'), eyes = this.sight(u) - 0.5;
+    const taken = this.units.filter(o => o !== u && o.alive && o.team === u.team).map(o => o.path.length ? o.path[o.path.length - 1] : o);
+    const p = nearestTile(this.map, from.x, from.y, (x, y) => {
+      const d = Math.hypot(at.x - x, at.y - y);
+      if (d > reach || taken.some(o => Math.hypot(o.x - x, o.y - y) < 0.9)) return false; // leave a squadmate's spot to them
+      return (missile && (seen || (d <= eyes && this.los(x, y, at.x, at.y, this.eye(u)))))
+        || (gun && this.los(x, y, at.x, at.y, 2, this.size(u), this.size(t)));
+    });
+    return p && (Math.floor(p.x) !== Math.floor(from.x) || Math.floor(p.y) !== Math.floor(from.y)) ? p : null;
+  }
+  // a missile mech (nothing but missiles working) that can already hit t from here: an order to attack it calls for no walking.
+  // Guns still close in to their standoff distance, so a target can't slip out of reach with one step.
+  missilesBear(u: Unit, t: Unit) { const ws = u.weapons.filter(w => !w.off); return ws.length > 0 && ws.every(w => w.kind === 'missile' && this.weaponStatus(u, w, t) === 'ok'); }
   // ---- stick to cover ----
   // is there cover on any side of this tile for a unit of this size?
   hasCover(p: { x: number; y: number }, size: number) { return this.sides(Math.floor(p.x), Math.floor(p.y), size).some(l => l > 0); }
@@ -721,7 +739,7 @@ export class Sim {
     const blind = !this.canHitFrom(u, u.x, u.y, t);
     // walking toward the target: stop as soon as it is in reach with a clear shot
     if (u.mv === 'close' && d <= want && !blind) { u.path = []; u.mv = ''; }
-    if (u.mv === 'spot' && !u.path.length) { u.mv = ''; u.repath = 0; } // arrived: look again straight away
+    if (u.mv && !u.path.length) { u.mv = ''; u.repath = 0; } // arrived: look again straight away
     if ((u.repath -= DT) > 0) return;
     u.repath = 1;
     if (r === 'hold') {
@@ -733,10 +751,13 @@ export class Sim {
     // keep distance: whichever enemy has closed inside the range setting (not just the target), back away from it first
     const th = this.kites(u) ? this.threat(u) : null;
     if (th && this.dist(u, th) < this.kiteAt(u, want, this.dist(u, th)) && this.backOff(u, th, want)) return;
-    if (d > want + 0.3 || blind) {
+    if (blind || (d > want + 0.3 && (u.auto || t.moving || !this.missilesBear(u, t)))) {
       // approaching: duck into cover in the firing band if there is some on the way
       if (b.cover && r !== 'hold' && d <= want + 4) { const c = this.findCover(u, t, want, 5); if (c && go(c.x, c.y, 'spot')) return; }
-      go(t.x, t.y, 'close');
+      // else the nearest spot it can fire from; straight at the target only when there is none. (A mech with guns that
+      // picked the fight itself goes straight in: it may as well bring them to bear as settle behind a wall.)
+      const s = u.auto && u.weapons.some(w => !w.off && w.kind !== 'missile') ? null : this.firingSpot(u, u, t);
+      if (!s || !go(s.x, s.y, 'close')) go(t.x, t.y, 'close');
       return;
     }
     // not in cover from the target, or only light cover: look close by for better (heavy beats light)
