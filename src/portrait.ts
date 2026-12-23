@@ -399,6 +399,8 @@ export class Portrait {
     if (c) setHTML(coach,`<small>PART ${c.part} OF ${c.parts} · ${c.title}</small><p>${c.text}</p>${c.report ? this.report(c.report) : ''}${c.next ? button('coachnext',c.next.label) : ''}`);
     for (const el of this.root.querySelectorAll<HTMLElement>('.coach-tap')) if (el.dataset.cmd !== c?.btn) el.classList.remove('coach-tap');
     if (c?.btn) this.control(c.btn).classList.add('coach-tap');
+    for (const el of this.root.querySelectorAll<HTMLElement>('.coach-point')) if (el.dataset.cmd !== c?.point) el.classList.remove('coach-point');
+    if (c?.point) this.root.querySelector(`[data-cmd="${c.point}"]`)?.classList.add('coach-point');
     setText(this.find('.notice'),ui.dragCast || armed || c ? '' : prompt || (ui.toastT>0 ? ui.texts.toast.text : ui.hintT>0 ? ui.texts.hint.text : ''));
     if (this.panel) this.sheet();
   }

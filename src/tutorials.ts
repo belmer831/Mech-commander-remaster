@@ -32,8 +32,8 @@ export interface TutDef {
 }
 // one instruction on screen: which part of the lesson it belongs to, what to tap (a spot or unit on the map, or a button),
 // and, when a new part (or a new step within it) begins, whether to stop or run time and where to turn the camera.
-// next: a button in the panel itself; report: show this mech's damage
-export interface Coach { part: number; parts: number; title: string; text: string; step?: string; at?: { x: number; y: number }; btn?: string; next?: { label: string; go: () => void }; report?: Unit; pause?: boolean; run?: boolean; look?: { x: number; y: number } }
+// point: a part of the squad bar to look at, not tap; next: a button in the panel itself; report: show this mech's damage
+export interface Coach { part: number; parts: number; title: string; text: string; step?: string; at?: { x: number; y: number }; btn?: string; point?: string; next?: { label: string; go: () => void }; report?: Unit; pause?: boolean; run?: boolean; look?: { x: number; y: number } }
 export interface CoachView { paused: boolean; selected: Unit[] }
 
 // every vignette is a small walled arena in the middle of the usual 56x56 grid; layouts below use arena coordinates
@@ -86,10 +86,10 @@ const pct = (a: number, b: number) => (b > 0 ? Math.round((a / b) * 100) : 0);
 // the enemies of one group
 const grp = (s: Sim, g: string) => s.enemies.filter(e => e.group === g);
 
-// First contact, in arena coordinates: the Kestrel's first marker, the gun turret, the Kestrel's spot at the wall, the tank,
+// First contact, in arena coordinates: the Kestrel's first marker (to the right on screen: +x, -y), the gun turret, the Kestrel's spot at the wall, the tank,
 // and the hatch the Bastion comes up through. The Bastion's missiles reach the tank from the hatch, but it stands well beyond
 // its own sight (8.5 tiles): only the Kestrel can spot the tank.
-const FIRST: Record<'a' | 'turret' | 'wall' | 'tank' | 'hatch', [number, number]> = { a: [14, 23], turret: [5, 20], wall: [9.5, 10.5], tank: [10, 5], hatch: [13, 15] };
+const FIRST: Record<'a' | 'turret' | 'wall' | 'tank' | 'hatch', [number, number]> = { a: [12, 20], turret: [20, 15.5], wall: [9.5, 10.5], tank: [10, 5], hatch: [13, 15] };
 const BASTION: SquadDef = { c: 'Bastion', at: FIRST.hatch, load: [null, null, 'lrm'], hold: true };
 // ---------------------------------------------------------------------------------------------------------------
 export const TUTS: Record<TutId, TutDef> = {
@@ -104,13 +104,13 @@ export const TUTS: Record<TutId, TutDef> = {
       'Call in the Bastion and hit it over the wall.',
     ],
     hint: 'Follow the gold marker.',
-    squad: [{ c: 'Kestrel', at: [18, 25], hold: true }],
+    squad: [{ c: 'Kestrel', at: [8, 25], hold: true }],
     map: () => {
       const B = arena(22, 28, 20);
-      B.pad(18, 25, 2.6); B.line(3, 9, 16, 9, 2);
-      B.wall(4, 14, 1); B.wall(5, 14, 1); B.wall(17, 16, 1); B.wall(3, 22, 1); B.bld(1, 1, 2, 2, 34);
+      B.pad(8, 25, 2.6); B.line(3, 9, 16, 9, 2);
+      B.wall(4, 14, 1); B.wall(5, 14, 1); B.wall(16, 22, 1); B.wall(3, 22, 1); B.bld(1, 1, 2, 2, 34);
       return B.done({
-        start: [18, 25],
+        start: [8, 25],
         spawns: [{ type: 'turret', x: FIRST.turret[0], y: FIRST.turret[1], group: 'gun' }, { type: 'tank', x: FIRST.tank[0], y: FIRST.tank[1], group: 'tk' }],
         sites: [
           { id: 'G', name: 'Destroy the gun turret', kind: 'kill', x: FIRST.turret[0], y: FIRST.turret[1], grp: 'gun' },
@@ -135,7 +135,7 @@ export const TUTS: Record<TutId, TutDef> = {
     lesson: { name: 'Out of sight', target: 'The tank never gets a shot', tip: 'Keep the wall between your mechs and the tank until it is destroyed.' },
     track(s, st) {
       const [gun, tank] = s.enemies, o = s.objectives;
-      for (const ev of s.events) if (ev.e === 'fire' && ev.u === tank) st.shots = (st.shots ?? 0) + 1;
+      for (const ev of s.events) if (ev.e === 'fire' && ev.u === tank) st.shots = (st.shots ?? 0) + 1; else if (ev.e === 'fire' && ev.u === s.player[1]) st.salvo ??= s.time;
       // let the turret's wreck burn a moment before time stops for the damage report
       if (!gun.alive) st.calm = (st.calm ?? 0) + DT;
       if (!o[1].active && s.teamSees('player', tank)) o[1].active = true;
@@ -188,7 +188,10 @@ export const TUTS: Record<TutId, TutDef> = {
         // the spotter has wandered off: nobody sees the tank, so the missiles have no target
         if (!s.teamSees('player', tank)) return C(t, { ...(bound(k, W) ? { text: v.paused ? RUN : 'The Kestrel is on its way back to the wall.', btn: v.paused ? 'mode' : undefined } : order(k, W, 'Nobody can see the tank. ', 'Tap the marker to send the Kestrel back to the wall.')), ...now });
         if (!attacks(b, tank)) return C(t, { ...order(b, tank, 'The Bastion is ready. It can\'t see the tank, but the Kestrel can. ', 'Now tap the tank. The Bastion fires at what the Kestrel sees.'), ...now });
-        return C(t, { ...(v.paused ? { text: `Missiles fly over walls, at anything a squadmate can see. ${RUN}`, btn: 'mode' } : { text: 'The Kestrel keeps the tank in sight while the Bastion fires over the wall.' }), ...now });
+        return C(t, { ...(v.paused ? { text: `Missiles fly over walls, at anything a squadmate can see. ${RUN}`, btn: 'mode' } : s.time > st.salvo + 1.5
+          // the first salvo has landed: while the next one loads, point out the bar that shows it
+          ? { text: 'See the pink bar on the Bastion\'s card? It fills as the missiles reload. When it is full, they fire again.', point: 'gun-1-0' }
+          : { text: 'The Kestrel keeps the tank in sight while the Bastion fires over the wall.' }), ...now });
       }
       const c = s.crates[0];
       return C('Payoff', { text: `Tank destroyed. ${Math.round(s.dealt)} damage dealt for ${Math.round(s.taken)} taken${s.taken > 0 ? `, a ratio of ${(s.dealt / s.taken).toFixed(1)}` : ''}. Send a mech round the wall to collect the salvage.`, at: c, look: c });
