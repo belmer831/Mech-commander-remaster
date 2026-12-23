@@ -30,7 +30,7 @@ const URL = process.env.URL || 'http://localhost:4173/';
         return { ...r, part: c.part, text: c.text, btn: c.btn, next: !!c.next, first: c.at && !('hp' in c.at) && c.part === 1 ? (c.at.x - c.at.y) - (s.player[0].x - s.player[0].y) : null, bar: c.point && (el => { const b = el.getBoundingClientRect(); return { mark: el.classList.contains('coach-point'), t: performance.now(), fill: parseFloat(el.querySelector('i').style.width), ok: b.left >= 0 && b.right <= innerWidth && b.bottom <= innerHeight && !el.classList.contains('blocked') }; })(document.querySelector(`[data-cmd="${c.point}"]`)), tap, busy: cam.panEffect.isRunning, paused: W.paused, top: document.querySelector('.coach').getBoundingClientRect().bottom, foot: document.querySelector('#combat footer').getBoundingClientRect().top };
       });
       const t0 = Date.now(); let crate = 0;
-      while (Date.now() - t0 < 200000 && !done) {
+      while (Date.now() - t0 < 400000 && !done) {
         await page.waitForTimeout(150);
         const s = await state();
         if (s.over) { done = true; break; }
@@ -100,7 +100,7 @@ const URL = process.env.URL || 'http://localhost:4173/';
             least = Math.min(least, ...Object.values(k.parts).map(p => p.hp / p.max)); s.events.length = 0;
           }
         }
-        const r = T.grade(s, t, st); return { win: r.win, stars: r.stars, ratio: +r.ratio.toFixed(1), t: Math.round(r.time), own, early, hits: hitsAtReport, least: +least.toFixed(2), part, coach: c.text };
+        const r = T.grade(s, t, st); return { win: r.win, stars: r.stars, ratio: +r.ratio.toFixed(1), t: Math.round(r.time), own, early, cov: `${s.cov.blocked - (st.cov?.blocked ?? 0)}/${s.cov.shots - (st.cov?.shots ?? 0)}`, hits: hitsAtReport, least: +least.toFixed(2), part, coach: c.text };
       };
       for (let n = 0; n < 12; n++) out['script' + n] = play(() => false);
       out.wrongSpot = play((x, p, i) => { if (i === 1 || i === 41) { x.go(x.k, x.L(3, 25)); x.v.paused = false; return true; } });
@@ -110,6 +110,10 @@ const URL = process.env.URL || 'http://localhost:4173/';
       out.sitsByTurret = play((x, p, i) => { if (p === 2 && !x.v.paused && x.once('sit')) { x.go(x.k, x.L(20, 17)); return true; } });
       out.chargesTank = play((x, p) => { if (p === 4 && !x.v.paused && x.once('charge')) { x.s.orderAttack(x.k, x.tank); return true; } });
       out.standsOnHatch = play((x, p) => { if (p === 5 && !x.b && x.once('hatch')) { x.go(x.k, x.L(13, 15)); return true; } });
+      out.bastionFetches = play((x, p) => { if (p === 6) { x.v.paused = false; const c = x.s.crates[0]; if (c && !x.b.path.length) x.go(x.b, c); return true; } });
+      let lazy = 0; out.staysInTheOpen = play((x, p) => { if (p === 7 && lazy < 20 * 40) { lazy++; if (x.once('open')) x.go(x.k, x.L(18, 6)); x.v.paused = false; return true; } });
+      let slow = 0; out.ignoresTheFlanker = play((x, p) => { if (p === 8 && slow < 20 * 25) { slow++; x.v.paused = false; return true; } });
+      out.leavesCover = play((x, p) => { if (p === 7 && !x.v.paused && x.s.dist(x.k, x.L(13.5, 5.5)) < 0.5 && x.once('leave')) { x.go(x.k, x.L(6, 3)); return true; } });
       out.spotterLeaves = play((x, p) => { if (p === 5 && x.b && !x.v.paused && x.once('left')) { x.go(x.k, x.L(9.5, 24)); return true; } });
       out.bastionAway = play((x, p) => { if (p === 5 && x.b && x.once('away')) { x.go(x.b, x.L(18, 25)); return true; } });
       return out;
