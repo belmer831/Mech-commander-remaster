@@ -5,6 +5,20 @@
 const { chromium } = require('playwright');
 const assert = require('node:assert/strict');
 const URL = process.env.URL || 'http://localhost:4173/';
+// fights the attack wave well: both on one enemy at a time, minding the heat, getting behind mechs that are busy, and overcharging
+const fighter = () => {
+  const nearest = window.__nearest = (s, u, es) => es.slice().sort((a, b) => s.dist(a, u) - s.dist(b, u))[0];
+  window.__steady = s => {
+    const [k, b] = s.player, seen = s.enemies.filter(e => e.alive && s.teamSees('player', e)), lead = b.alive ? b : k, t = nearest(s, lead, seen);
+    if (k.alive && k.hot) s.setHeld(k, true); else if (k.held && k.heat < 35) s.setHeld(k, false);
+    if (!t) return;
+    if (b.alive) { if (b.target !== t) s.orderAttack(b, t); if (s.dist(b, t) < 11 && s.canUse(b)) s.useAbility(b); }
+    if (!k.alive || k.held || s.dist(k, t) > 14) return;
+    const x = t.x - Math.cos(t.torso) * 3, y = t.y - Math.sin(t.torso) * 3;
+    if (t.parts && t.target === b && !s.fromRear(t, k.x, k.y) && s.dist(k, { x, y }) > 1.5) { if (!k.path.length || k.order !== 'move') s.orderMove(k, x, y); }
+    else if (k.target !== t) s.orderAttack(k, t);
+  };
+};
 (async () => {
   const browser = await chromium.launch();
   try {
@@ -14,15 +28,15 @@ const URL = process.env.URL || 'http://localhost:4173/';
       const own = await chromium.launch(); try {
       const page = await own.newPage({ viewport: { width: w, height: h }, deviceScaleFactor: process.env.SHOTS ? 2 : 1, hasTouch: true, isMobile: true });
       const errors = []; page.on('pageerror', e => errors.push(e.message));
-      await page.goto(URL); await page.tap('[data-a="training"]');
+      await page.addInitScript(fighter); await page.goto(URL); await page.tap('[data-a="training"]');
       await page.tap('#sbx [data-a="tut0"]'); await page.waitForSelector('#sbx [data-a="go"]');
       await page.waitForTimeout(600); await page.screenshot({ path: `/tmp/first-${w}-brief.png` });
       await page.tap('#sbx [data-a="go"]'); await page.waitForSelector('#combat .coach:not([hidden])');
       // one phone plays it Brent's way (2026-12-23): the Bastion fetches the salvage, then goes to the barricade before the Kestrel
-      const brent = w === (+process.env.BRENT || 375); let picked = ''; let jump = null; const seen = [], cards = new Set(); let last = '', done = false, report = null, points = []; const heats = [];
+      const brent = w === (+process.env.BRENT || 375); let picked = ''; let jump = null, kept = null, retried = false, shown = false; const seen = [], cards = new Set(); let last = '', done = false, report = null, points = []; const heats = [];
       const state = () => page.evaluate(() => {
         const W = window.game.scene.getScene('world'), c = W.coach, s = W.sim;
-        const r = { over: !!document.querySelector('#sbx .hero'), result: s.result, cards: document.querySelectorAll('#combat article').length, rise: !!s.units.find(u => u.rise), hits: W.tst.hits, taken: s.taken, dealt: s.dealt, least: Math.min(...Object.values(s.player[0].parts).map(p => p.hp / p.max)) };
+        const r = { part: c?.part, text: c?.text, wave: s.enemies.some(e => e.group === 'wave' && e.alive), over: !!document.querySelector('#sbx .hero'), result: s.result, cards: document.querySelectorAll('#combat article').length, rise: !!s.units.find(u => u.rise), hits: W.tst.hits, taken: s.taken, dealt: s.dealt, least: Math.min(...Object.values(s.player[0].parts).map(p => p.hp / p.max)) };
         if (!c) return r;
         const cam = W.cameras.main, box = document.querySelector('canvas').getBoundingClientRect(), k = box.width / cam.width;
         const px = at => {
@@ -35,14 +49,24 @@ const URL = process.env.URL || 'http://localhost:4173/';
       while (Date.now() - t0 < 300000 && !done) {
         await page.waitForTimeout(150);
         const s = await state();
+        if (s.part === 13) kept ??= await page.evaluate(() => { const { landed, fast, held, down, rear } = window.game.scene.getScene('world').tst; return { landed, fast, held, down, rear }; });
+        // the wave: one phone loses it the first time, and takes the offer to fight it again from just before it
+        if (s.over && brent && !retried) {
+          retried = true; await page.waitForTimeout(400); await page.screenshot({ path: `/tmp/first-${w}-lost.png` }); await page.tap('#sbx [data-a="retry"]');
+          await page.waitForFunction(() => window.game.scene.getScene('world').coach?.step === 'brief', null, { timeout: 10000 }); last = ''; continue;
+        }
         if (s.over) { done = true; break; }
+        if (s.wave && !s.result) {
+          if (!shown && !s.text) { shown = true; check(await page.locator('#combat .coach').isHidden(), 'no panel in the way during the wave'); await page.screenshot({ path: `/tmp/first-${w}-wave.png` }); }
+          await page.evaluate(lose => { const W = window.game.scene.getScene('world'); if (lose) W.sim.finish('lose'); else window.__steady(W.sim); }, brent && !retried && shown);
+        }
         if (!s.text || s.result) continue;
         if (s.text !== last) {
           await page.waitForTimeout(700); last = s.text; seen.push(`${s.part}: ${s.text}`);
           await page.screenshot({ path: `/tmp/first-${w}-${String(seen.length).padStart(2, '0')}.png` });
           if (s.rise && process.env.SHOTS) for (let i = 0; i < 9; i++) { await page.waitForTimeout(400); await page.screenshot({ path: `/tmp/first-${w}-rise${i}.png` }); }
         }
-        if (!process.env.SLOW) await page.evaluate(p => { window.game.scene.getScene('world').speed = p === 5 ? 1 : 3; }, s.part);
+        if (!process.env.SLOW) await page.evaluate(p => { window.game.scene.getScene('world').speed = p === 5 || p === 11 ? 1 : 3; }, s.part);
         const n = await state(); if (n.text !== last || n.busy) continue;
         if (n.bar) (n.part === 5 ? points : heats).push(n.bar);
         if (n.first != null) check(n.first > 3, `the first walk goes right on screen: ${n.first}`);
@@ -74,9 +98,10 @@ const URL = process.env.URL || 'http://localhost:4173/';
       assert.deepEqual([...cards].sort(), ['after2', 'before1'], 'the Bastion joins the squad only once it is up');
       const spell = points.length ? (points.at(-1).t - points[0].t) / 1000 : 0, fills = points.map(q => q.fill); console.log(`  ${w}: cooldown bar pointed out for ${spell.toFixed(1)}s, fill ${fills.join(' ')}`);
       check(spell > 5 && points.every(q => q.mark && q.ok) && Math.max(...fills) - Math.min(...fills) > 50, `the cooldown bar is pointed out while it fills: ${JSON.stringify(points)}`);
-      check(jump && await page.evaluate(() => window.game.scene.getScene('world').tst.landed), 'the jump lands beside the tank');
-      check(await page.evaluate(() => window.game.scene.getScene('world').tst.fast >= 2), 'the Bastion fires twice while overcharged');
-      check(await page.evaluate(() => { const t = window.game.scene.getScene('world').tst; return t.held >= 3 && !t.down && t.rear >= 3; }), 'the Kestrel waits out the heat without shutting down, then lands rear hits');
+      check(retried === brent, 'a lost wave can be fought again');
+      check(jump && kept?.landed, 'the jump lands beside the tank');
+      check(kept.fast >= 2, 'the Bastion fires twice while overcharged');
+      check(kept.held >= 3 && !kept.down && kept.rear >= 3, 'the Kestrel waits out the heat without shutting down, then lands rear hits');
       check(heats.length && heats.every(q => q.mark && q.ok), `the heat bar is pointed out: ${JSON.stringify(heats)}`);
       check(report && report.hits >= 3 && report.least > 0.35, 'the turret leaves a mark, and no lost limb');
       errors.push(...await page.evaluate(() => JSON.parse(localStorage.getItem('mc_errors') ?? '[]'))); // caught by the game's own error guard
@@ -86,9 +111,16 @@ const URL = process.env.URL || 'http://localhost:4173/';
     // players who go off script, played straight on the sim: the coach has to lead back to the finish every time
     const page = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
     const errors = []; page.on('pageerror', e => errors.push(e.message));
-    await page.goto(URL); await page.waitForFunction(() => window.__Sim);
+    await page.addInitScript(fighter); await page.goto(URL + (process.env.WAVES ? '?waves' : '')); await page.waitForFunction(() => window.__Sim);
     const res = await page.evaluate(() => {
       const T = window.__tut, t = T.TUTS.tut0, out = {}, L = (x, y) => ({ x: x + 10, y: y + 14 });
+      // ways to fight the attack wave, where the coach says nothing: one call every half second
+      const nearest = window.__nearest;
+      const FIGHT = {
+        steady: window.__steady,
+        idle() {},
+        reckless(s) { for (const u of s.player) if (u.alive && !u.target?.alive) { const t = nearest(s, u, s.enemies.filter(e => e.alive)); if (t) s.orderAttack(u, t); } },
+      };
       const b0 = s => s.player[1] ? Math.min(...Object.values(s.player[1].parts).map(p => p.hp / p.max)) : 1;
       const play = mess => {
         const s = new window.__Sim(t.map(), T.tutSquad(t)), st = {}; T.setupTut(s, t, st);
@@ -96,13 +128,17 @@ const URL = process.env.URL || 'http://localhost:4173/';
         let pinName = ''; let waits = 0, jumps = 0, over = 0, part = 0, step = '', c, own = 0, early = 0, least = 1, hitsAtReport = null; const texts = [];
         const pins = new Map(); let pinned = 0; // the longest any enemy has sat on its armor floor, taking hits that do nothing
         const go = (u, p) => s.orderMove(u, p.x, p.y), flag = {}, once = n => !flag[n] && (flag[n] = true);
-        for (let i = 0; i < 20 * 300 && !s.over; i++) {
+        for (let i = 0; i < 20 * 420 && !s.over; i++) {
           c = t.coach(s, v, part, st); if (texts.at(-1) !== c.text) texts.push(c.text);
           if (c.part !== part || (c.step ?? '') !== step) { part = c.part; step = c.step ?? ''; if (c.select) v.selected = [c.select]; if (c.pause) v.paused = true; else if (c.run) v.paused = false; }
           if (part === 3) hitsAtReport ??= st.hits;
           const b = s.player[1];
           if (!mess({ s, st, k, b, gun, tank, v, L, go, once }, part, i) && i % 10 === 0 && !s.result) {
-            if (part === 6) { v.paused = false; if (c.at && !k.path.length) go(k, c.at); }
+            if (part === 13) {
+              v.paused = false; const m = s.player.filter(u => u.alive)[0];
+              if (s.objectives[7].active) { v.selected = [m]; if (!m.path.length && s.crates[0]) go(m, nearest(s, m, s.crates)); } else if (c.next) c.next.go();
+              if (s.enemies.some(e => e.group === 'wave' && e.alive)) FIGHT.steady(s);
+            } else if (part === 6) { v.paused = false; if (c.at && !k.path.length) go(k, c.at); }
             else if (c.next) c.next.go();
             else if (c.btn === 'mode') v.paused = !v.paused;
             else if (c.btn === 'ab0') v.armed = k;
@@ -116,11 +152,21 @@ const URL = process.env.URL || 'http://localhost:4173/';
             for (const e of s.enemies) if (e.alive && e.guard && (e.parts ? e.parts.t.hp <= e.guard * e.parts.t.max + 0.01 : e.hp <= e.guard * e.maxHp + 0.01)) { const n = (pins.get(e) ?? 0) + 0.05; pins.set(e, n); if (n > pinned) { pinned = n; pinName = e.name; } }
             if (b && tank.alive && Math.hypot(b.x - tank.x, b.y - tank.y) <= s.sight(b)) own++;
             if (part < 5) early += s.events.filter(q => q.e === 'fire' && q.u.name === 'Bastion').length;
-            least = Math.min(least, ...Object.values(k.parts).map(p => p.hp / p.max)); s.events.length = 0;
+            if (part < 13) least = Math.min(least, ...Object.values(k.parts).map(p => p.hp / p.max)); s.events.length = 0;
           }
         }
-        const r = T.grade(s, t, st); return { win: r.win, stars: r.stars, ratio: +r.ratio.toFixed(1), t: Math.round(r.time), own, early, cov: `${s.cov.blocked - (st.cov?.blocked ?? 0)}/${s.cov.shots - (st.cov?.shots ?? 0)}`, hits: hitsAtReport, least: +least.toFixed(2), pinned: Math.round(pinned), pinName, jumps, over, waits, down: !!st.down, bout: st.bout?.toFixed(0), rear: st.rear, late: st.late?.toFixed(0), landed: !!st.landed, fast: st.fast, duel: st.duel?.toFixed(0), bas: +(b0(s)).toFixed(2), part, coach: c.text };
+        const r = T.grade(s, t, st); return { win: r.win, stars: r.stars, ratio: +r.ratio.toFixed(1), t: Math.round(r.time), own, early, cov: `${s.cov.blocked - (st.cov?.blocked ?? 0)}/${s.cov.shots - (st.cov?.shots ?? 0)}`, hits: hitsAtReport, least: +least.toFixed(2), pinned: Math.round(pinned), pinName, jumps, over, waits, down: !!st.down, bout: st.bout?.toFixed(0), rear: st.rear, late: st.late?.toFixed(0), lost: r.lesson.v, sal: `${r.salvage}/${r.salvageMax}`, landed: !!st.landed, fast: st.fast, duel: st.duel?.toFixed(0), bas: +(b0(s)).toFixed(2), part, coach: c.text };
       };
+      // the wave on its own, from the checkpoint a lost fight goes back to
+      const waves = {}; { const s = new window.__Sim(t.map(), T.tutSquad(t)), st = {}; T.setupTut(s, t, st); window.__mark = null; play((x, p) => { window.__mark ??= x.st.mark; return p === 13 && (x.s.finish('lose'), true); }); }
+      for (const [n, f] of Object.entries(FIGHT)) { waves[n] = []; for (let i = 0; i < 20; i++) {
+        const s = new window.__Sim(t.map(), T.tutSquad(t)), st = {}; T.setupTut(s, t, st); T.retryFrom('tut0', { mark: window.__mark }); T.takeCheckpoint(s, t, st);
+        const d0 = s.dealt, t0 = s.taken, at = s.time; st.ready = true;
+        st.eta = 0;
+        for (let j = 0; j < 20 * 240 && !s.over; j++) { if (j % 10 === 0 && !s.result) f(s); s.step(); t.track(s, st); s.events.length = 0; if (s.objectives[6].done) st.finish = true; }
+        const g = T.grade(s, t, st); waves[n].push({ r: s.result, lost: g.lesson.v, up: s.player.filter(u => u.alive).length, dealt: Math.round(s.dealt - d0), taken: Math.round(s.taken - t0), all: +g.ratio.toFixed(1), t: Math.round(s.time - at) });
+      } }
+      if (new URLSearchParams(location.search).has('waves')) return { waves };
       for (let n = 0; n < 20; n++) out['script' + n] = play(() => false);
       out.wrongSpot = play((x, p, i) => { if (i === 1 || i === 41) { x.go(x.k, x.L(3, 25)); x.v.paused = false; return true; } });
       out.turretFirst = play((x, p, i) => { if (i === 1) { x.go(x.k, x.L(16, 20)); x.v.paused = false; return true; } });
@@ -166,10 +212,16 @@ const URL = process.env.URL || 'http://localhost:4173/';
         for (const u of [x.k, x.b]) if (u && !u.rise && u.target !== e) x.s.orderAttack(u, e);
         x.v.paused = false; return i % 200 !== 0 || p !== 4;
       });
-      return out;
+      return { ...out, waves };
     });
-    for (const [n, r] of Object.entries(res)) { console.log(n, JSON.stringify(r)); check(r.win, `${n} still finishes`); check(n === 'straightToTank' || r.pinned <= 41, `${n}: no enemy stays unkillable (${r.pinName}, ${r.pinned}s)`); check(r.least >= 0.39, `${n}: the Kestrel never loses a limb`); check(n === 'straightToTank' || r.hits == null || r.hits >= 3, `${n}: the turret has landed its hits before the report`); }
-    for (const [n, r] of Object.entries(res)) if (n.startsWith('script')) { check(r.stars.every(Boolean), `${n} earns three stars`); assert.deepEqual([r.own, r.early], [0, 0], 'the Bastion never sees the tank itself, and never fires before its part'); }
+    for (const [n, w] of Object.entries(res.waves ?? {})) console.log(n, w.map(q => `${q.r}/${q.up} ${q.lost} ${q.dealt}:${q.taken} ${q.all}x ${q.t}s`).join(' | '));
+    if (process.env.WAVES) return;
+    const { waves, ...runs } = res;
+    for (const [n, r] of Object.entries(runs)) { console.log(n, JSON.stringify(r)); check(r.win, `${n} still finishes`); check(n === 'straightToTank' || r.pinned <= 41, `${n}: no enemy stays unkillable (${r.pinName}, ${r.pinned}s)`); check(r.least >= 0.39, `${n}: the Kestrel never loses a limb`); check(n === 'straightToTank' || r.hits == null || r.hits >= 3, `${n}: the turret has landed its hits before the report`); }
+    // the wave is a real fight, so luck can cost a star now and then
+    let gold = 0; for (const [n, r] of Object.entries(res)) if (n.startsWith('script')) { if (r.stars.every(Boolean)) gold++; check(r.sal === '370/370', `${n} can collect every wreck's salvage: ${r.sal}`); assert.deepEqual([r.own, r.early], [0, 0], 'the Bastion never sees the tank itself, and never fires before its part'); }
+    check(gold >= 17, `good play earns three stars nearly every time: ${gold} of 20`);
+    const lost = n => res.waves[n].reduce((a, q) => a + parseInt(q.lost), 0) / 20; check(lost('steady') < 32 && lost('idle') > 60, `the wave tells good play from none: ${lost('steady')}% lost against ${lost('idle')}%`);
     // without the Kestrel looking, the Bastion on the hatch has nothing to shoot at, and it sees nothing until it is up
     const alone = await page.evaluate(() => {
       const T = window.__tut, t = T.TUTS.tut0, s = new window.__Sim(t.map(), T.tutSquad(t)), st = {}; T.setupTut(s, t, st); const [k] = s.player;
