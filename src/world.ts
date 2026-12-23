@@ -110,6 +110,7 @@ export class World extends Phaser.Scene {
       if (this.briefing) showBrief(this.tut, () => { this.briefing = false; this.ui?.showHint(); }, () => this.ui?.toHangar());
       this.events.once('shutdown', hideBrief);
     } else this.briefing = false;
+    this.limbAt.clear(); this.rearT.clear();
     this.views = []; this.projViews.clear(); this.smokeViews = []; this.fireViews.clear(); this.crateViews.clear(); this.beams = []; this.markers = []; this.acc = 0;
     // every level opens in Plan: nothing moves until the player taps Execute. The clock hasn't run yet, so light up what the squad sees now
     sim.updateVision();

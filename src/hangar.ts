@@ -7,7 +7,7 @@ import { DPR, UIS, UI_SIZES, uiSizePref, saveStore, missionStore } from './world
 import { CHASSIS, LOCS, coolShare, type Loc } from './sim';
 import { ITEMS, HARDPOINTS, LOC_NAME, fits, rangeText, type Item } from './items';
 import {
-  campaign, saveCampaign, resetCampaign, repair, REPAIR_PER_POINT, repairCost, research, unlocked, wrecked, maxArmor, loadoutTons, damage, type RosterMech,
+  campaign, saveCampaign, resetCampaign, serviceArms, PATCH_FRACTION, repair, REPAIR_PER_POINT, repairCost, research, unlocked, wrecked, maxArmor, loadoutTons, damage, type RosterMech,
 } from './campaign';
 import { defaultBehavior, presetName, profileLabel, PRESETS } from './behavior';
 import { openBehavior, closeBehavior } from './behaviorPanel';
@@ -30,6 +30,7 @@ export class Hangar extends Phaser.Scene {
   create() {
     // a mission interrupted mid-fight picks straight back up
     if (saveStore.get()) { this.scene.start('world'); this.scene.launch('ui'); return; }
+    const patched = serviceArms();
     makeArt(this);
     this.W = this.scale.width / DPR; this.H = this.scale.height / DPR;
     this.tall = this.H > this.W; this.page = Math.min(Hangar.lastPage, 2);
@@ -59,7 +60,17 @@ export class Hangar extends Phaser.Scene {
     this.events.once('shutdown', () => { this.scale.off('resize', this.onResize, this); this.hud?.remove(); closeBehavior(); });
     this.makeHud();
     const last = campaign().last;
-    if (last) { this.flash(last.result === 'win' ? `Mission complete. +${last.credits} credits, +${last.salvage} salvage.` : last.result === 'retreat' ? `The squad pulled out. No pay, +${last.salvage} salvage kept.` : `The squad was driven off. +${last.credits} credits, +${last.salvage} salvage.`); campaign().last = null; saveCampaign(); }
+    const notices: string[] = [];
+    if (last) {
+      const result = last.result === 'win' ? 'Mission complete' : 'Squad driven off';
+      notices.push(last.result === 'retreat'
+        ? `Retreated. No pay, +${last.salvage} salvage kept.`
+        : `${result}. +${last.credits} credits, +${last.salvage} salvage.`);
+      campaign().last = null;
+      saveCampaign();
+    }
+    if (patched) notices.push(`Arms patched to ${Math.round(PATCH_FRACTION * 100)}% at no charge.`);
+    if (notices.length) this.flash(notices.join(' '));
   }
   onResize() { this.scene.restart(); }
   goPage(n: number) {
@@ -284,7 +295,7 @@ export class Hangar extends Phaser.Scene {
     else if (a === 'slot' && this.open?.kind === 'mech') this.open.slot = this.open.slot === +v ? -1 : +v;
     else if (a === 'fit' && this.open?.kind === 'mech') { c.roster[this.open.i].loadout[this.open.slot] = v || null; this.open.slot = -1; saveCampaign(); }
     else if (a === 'learn') { if (research(v)) this.flash(`${ITEMS[v].name} researched. Fit it in any ${TYPE_NAME[ITEMS[v].type].toLowerCase()} hardpoint that is big enough.`); }
-    else if (a === 'patch') { for (const m of c.roster) if (wrecked(m)) for (const l of LOCS) m.armor[l] = Math.max(m.armor[l], Math.round(maxArmor(m)[l] * 0.3)); saveCampaign(); this.scene.restart(); return; }
+    else if (a === 'patch') { for (const m of c.roster) if (wrecked(m)) for (const l of LOCS) m.armor[l] = Math.max(m.armor[l], Math.round(maxArmor(m)[l] * PATCH_FRACTION)); saveCampaign(); this.scene.restart(); return; }
     else if (a === 'reset') { if (this.confirmReset) { this.confirmReset = false; resetCampaign(); this.open = null; this.scene.restart(); return; } this.confirmReset = true; }
     else if (a === 'training') {
       showTrainingList(id => { missionStore.set(id); this.scene.start('world'); this.scene.launch('ui'); }, () => this.renderHud());
