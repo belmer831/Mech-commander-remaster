@@ -63,7 +63,7 @@ const URL = process.env.URL || 'http://localhost:4173/';
           if (brent) { await page.tap('[data-cmd=card1]'); await page.waitForTimeout(800); const m = await state(); check(inView({ ...m, tap: m.cover }), 'barricade in view'); await page.touchscreen.tap(m.cover.x, m.cover.y); await page.tap('[data-cmd=mode]'); await page.waitForTimeout(4000); check((await state()).text.startsWith('The barricade is too low'), 'the coach says the barricade is no use to a Bastion'); continue; }
         }
         if (n.next) { const b = await page.locator('[data-cmd=coachnext]').boundingBox(); check(b.y + b.height <= n.foot + 1, `button clear of the squad bar: ${JSON.stringify([b, n.foot])}`); await page.tap('[data-cmd=coachnext]'); }
-        else if (n.btn) await page.tap(`[data-cmd="${n.btn}"]`);
+        else if (n.btn) await page.tap(`[data-cmd="${n.btn}"]`, { timeout: 5000 }).catch(async e => { if (!(await state()).result) throw e; }); // (the battle can end just before the tap, which hides the buttons)
         else if (n.tap) { if (n.armed) { jump = n; await page.screenshot({ path: `/tmp/first-${w}-jump.png` }); } check(inView(n), `marker in view for "${n.text}": ${JSON.stringify(n)}`); await page.touchscreen.tap(n.tap.x, n.tap.y); }
       }
       await page.waitForTimeout(300); await page.screenshot({ path: `/tmp/first-${w}-end.png` });
