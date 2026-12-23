@@ -6,7 +6,7 @@ import { DPR, UIS, World, saveStore, missionStore } from './world';
 import { showMissionReport, showReport, hideReport } from './sandboxReport';
 import { showTutReport, nextTut, retryFrom } from './tutorials';
 import { showBreakdown, unitIcon } from './damageReport';
-import { REAR } from './sim';
+import { REAR, LOCK_S } from './sim';
 import { toScreen } from './iso';
 import { ABILITY, PING, PING_COL, type Unit } from './sim';
 import { openBehavior, closeBehavior, behaviorOpen } from './behaviorPanel';
@@ -117,7 +117,7 @@ export class UI extends Phaser.Scene {
     t('sysT', 13); t('sysC', 14, '#b6bfc8').setOrigin(0.5); t('sysH', 11, '#b6bfc8', 'right').setOrigin(1, 0); t('sysF', 11, '#b6bfc8');
     for (let j = 0; j < 4; j++) { t(`sysQ${j}`, 10); t(`sysN${j}`, 12); t(`sysR${j}`, 11, '#b6bfc8'); t(`sysS${j}`, 11, '#b6bfc8', 'right').setOrigin(1, 0); }
     this.texts.hint.setText('Tap a card or mech to select, or All for the squad. Tap ground to move, an enemy to attack.\nDrag to draw a path. Hold a card to add or drop that mech, or slide across cards to pick several. Tap an objective to look at it.');
-    if (this.world.mission === 'sandbox') this.texts.hint.setText(`Flank drill: draw the target's fire with one mech while another gets behind it.\nHits from inside the orange arc behind it do ${REAR}x damage. Tap a waypoint of a route, or the selected mech itself, to make it a patrol loop.`);
+    if (this.world.mission === 'sandbox') this.texts.hint.setText(`Flank drill: the target locks on to one mech, marked with a red crosshair, and stays on it.\nIf it has no shot at that mech for ${LOCK_S} seconds, it turns on another one that is hitting it. ${this.world.sim.enemies.some(e => this.world.sim.hasRear(e)) ? `Hits from inside the orange arc behind it do ${REAR}x damage.` : 'Turrets take no extra damage from behind.'}`);
     this.hintT = this.scale.height > this.scale.width && this.world.mission === 'dustline' ? 0 : 9; this.mode = 'move';
     // training: the vignette's own hint, shown once its brief is dismissed
     if (this.world.tut) { this.texts.hint.setText(this.world.tut.hint); this.hintT = this.world.briefing ? 0 : 14; }

@@ -110,6 +110,8 @@ export interface Unit {
   post?: { x: number; y: number } | null; flankBy?: number; flankT?: number; lostT?: number;
   // the enemy that last hit it, and when (the cover shield shows cover against that attacker first)
   hitBy?: number; hitT?: number;
+  // lock-on maps, enemies only: the id of the unit it is locked on to, how long it has had no shot at it, and when each unit last hit it
+  lock?: number; noShot?: number; hitAt?: Record<number, number>;
   // the short walk out of burning ground it is on (it is that walk only while path is still this one)
   flee?: { x: number; y: number }[] | null;
   target: Unit | null; aim: Unit | null; fire: { x: number; y: number; b: Building | null } | null; repath: number; moving: boolean; stride: number;
@@ -128,6 +130,9 @@ export const FACE_RELEASE = 10;
 export const OUTRO_S = 2.6;
 // how long the ground hatch takes: the doors open, the lift comes up, the mech steps clear of the lock
 export const RISE = { open: 1.4, lift: 3.4, lock: 0.7, get secs() { return this.open + this.lift + this.lock; } };
+// lock-on (Brent, 2026-12-23): an enemy stays on one target whoever comes closer. Only after this many seconds without a shot
+// at it does it turn on another unit, and only on one that has hit it within the same time. There is no warning, by design.
+export const LOCK_S = 3;
 export const REAR = 1.75, REAR_ARC = Math.PI * 2 / 3;
 export interface Proj {
   id: number; kind: WKind; team: Team;
@@ -273,6 +278,7 @@ export class Sim {
     else u = this.mech(sp.type, 'enemy', sp.x, sp.y);
     u.group = sp.group;
     if (sp.patrol) { u.patrol = sp.patrol; u.patrolI = 0; }
+    if (sp.tough && !u.parts) u.hp = u.maxHp = u.maxHp * sp.tough;
     if (sp.tough && u.parts) { for (const l of LOCS) { u.parts[l].max *= sp.tough; u.parts[l].hp = u.parts[l].max; } u.hp = u.maxHp = LOCS.reduce((a, l) => a + u.parts![l].hp, 0); }
     return u;
   }
@@ -640,7 +646,7 @@ export class Sim {
     if (aim && this.sticking(u) && !this.canShoot(u, aim)) aim = null;
     if (!aim && !spot) {
       if (eng && this.dist(u, eng) <= u.maxRange + 0.01 && this.canTarget(u, eng)) aim = eng;
-      else {
+      else if (!u.lock) {
         let best = u.maxRange + 0.01;
         for (const f of foes) { const d = this.dist(u, f); if (d < best && this.canTarget(u, f)) { best = d; aim = f; } }
       }
@@ -757,6 +763,7 @@ export class Sim {
   struck(u: Unit, src: Unit) {
     if (u.alive && src.alive && src.team !== u.team) {
       u.hitBy = src.id; u.hitT = this.time;
+      if (this.map.lockOn && u.team === 'enemy') { (u.hitAt ??= {})[src.id] = this.time; if (u.lock) return; } // being hit never turns it by itself
       // hit in its cover from a side that isn't covered: against this attacker it counts as being in the open
       if (this.atPost(u) && !this.flanker(u) && !this.coverInfo(u, src.x, src.y)?.lvl) { u.flankBy = src.id; u.flankT = this.time; }
     }
@@ -1320,6 +1327,7 @@ export class Sim {
       if (wake) { u.active = true; this.events.push({ e: 'wake', u }); }
       return;
     }
+    if (this.map.lockOn) { const t = this.lockTarget(u, foes, near); if (u.target !== t) this.orderAttack(u, t); return; }
     if (u.kind === 'tank') {
       if (u.flee && u.path === u.flee && u.path.length) return; // driving out of a fire
       if (d > 5 || (u.hunts && !this.lof(u, u.x, u.y, near))) { if ((u.repath -= DT) <= 0) { u.path = findPath(this.map, u.x, u.y, near.x, near.y); u.repath = 1.5; u.order = 'move'; } }
@@ -1340,6 +1348,7 @@ export class Sim {
       if (d < 9 && this.los(u.x, u.y, near.x, near.y, this.eye(u))) this.alertLance(u.group);
       return;
     }
+    const lock = this.map.lockOn ? this.lockTarget(u, foes, near) : null;
     if (u.retreatT > 0) { u.retreatT -= DT; return; }
     if (!u.retreated && u.hp / u.maxHp < 0.3) {
       u.retreated = true; u.retreatT = 5;
@@ -1347,6 +1356,7 @@ export class Sim {
       u.target = null; u.path = findPath(this.map, u.x, u.y, u.x + ax * k, u.y + ay * k); u.order = 'move';
       return;
     }
+    if (lock) { if (u.target !== lock) this.orderAttack(u, lock); return; }
     // focus fire on the nearest badly hurt player mech, else the nearest
     let pick: Unit | null = null;
     // score: close and already damaged targets first, sticking with the current one unless another is clearly better
@@ -1354,6 +1364,19 @@ export class Sim {
     for (const f of foes) if (this.dist(u, f) < u.maxRange + 3 && this.enemySees.has(f) && (!pick || score(f) < score(pick))) pick = f;
     pick = pick ?? near;
     if (u.target !== pick) this.orderAttack(u, pick);
+  }
+  // the target an enemy is locked on to. It starts with the nearest one it sees, and keeps it until that one is destroyed, or
+  // until it has had no shot at it (out of reach, out of sight or blocked) for LOCK_S while somebody else is hitting it
+  lockTarget(u: Unit, foes: Unit[], near: Unit): Unit {
+    const at = (f: Unit) => u.hitAt?.[f.id] ?? -99;
+    const hitter = (not?: Unit) => foes.filter(f => f !== not && this.time - at(f) < LOCK_S).sort((a, b) => at(b) - at(a))[0];
+    const cur = foes.find(f => f.id === u.lock); let t = cur;
+    if (cur) {
+      u.noShot = this.canShoot(u, cur) ? 0 : (u.noShot ?? 0) + DT;
+      if (u.noShot >= LOCK_S) t = hitter(cur) ?? cur;
+    } else t = foes.filter(f => this.enemySees.has(f)).sort((a, b) => this.dist(u, a) - this.dist(u, b))[0] ?? hitter() ?? near;
+    if (t !== cur) { u.lock = t!.id; u.noShot = 0; this.engage(u, t!); }
+    return t!;
   }
   // contact with one unit wakes its whole group (turrets wake on their own sight)
   alertLance(group: string) {
@@ -1433,7 +1456,9 @@ export class Sim {
   }
 
   // is a shot from (sx, sy) coming at this mech from behind?
-  fromRear(u: Unit, sx: number, sy: number) { return u.kind === 'mech' && Math.abs(angDiff(u.torso, Math.atan2(sy - u.y, sx - u.x))) > REAR_ARC; }
+  // (mechs, and tanks on lock-on maps: behind is always away from where its guns point. Turrets are armored all round)
+  hasRear(u: Unit) { return u.kind === 'mech' || (u.kind === 'tank' && !!this.map.lockOn); }
+  fromRear(u: Unit, sx: number, sy: number) { return this.hasRear(u) && Math.abs(angDiff(u.torso, Math.atan2(sy - u.y, sx - u.x))) > REAR_ARC; }
   // the damage ratio: what the squad deals to the enemy (weapons, jump landings, fuel tanks it sets off), and everything
   // the squad loses, whoever caused it (its own fuel blasts included)
   tally(u: Unit, n: number, from: Team, src: Unit | undefined, how: HitHow) {

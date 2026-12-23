@@ -1,7 +1,8 @@
 import { rangeText } from './items';
 import type { UI } from './ui';
 import { ABILITY, PING, OVERHEAT, type Unit, type Weapon, type Objective, type Loc } from './sim';
-import { RES, UIS } from './world';
+import { RES, UIS, drillStore } from './world';
+import { DRILL_TARGETS, type DrillTarget } from './map';
 import { toScreen } from './iso';
 
 const colors = ['#75878d', '#ff8372', '#ffca70', '#a5dca3'];
@@ -58,6 +59,7 @@ export class Portrait {
     <div class="skills targeting">${button('fire','Force fire at a building or the ground',`<span>${icon('fire')}</span>`)}</div>
     <footer>
       <div class="alerts" role="status"></div>
+      <div class="drill" role="group" aria-label="Drill target" hidden><b>TARGET</b>${DRILL_TARGETS.map(d => button('drill-' + d.id, d.name, d.name)).join('')}</div>
       <div class="squadbar"><b>SQUAD</b>
         <div class="preview">${button('play','Play or hold forecast')}<span></span></div>
         ${button('sys','Systems')}${button('allbtn','Select all')}</div>
@@ -129,6 +131,11 @@ export class Portrait {
     if (id.startsWith('sysgun-')) {
       const wp = ui.sysUnit()?.weapons[+id.slice(7)];
       if (wp && !wp.off && !this.locked()) w.sim.setRest(wp, !wp.rest);
+      return;
+    }
+    if (id.startsWith('drill-')) {
+      const t = id.slice(6) as DrillTarget;
+      if (t !== drillStore.get()) { drillStore.set(t); ui.restart(); }
       return;
     }
     const btn = ui.btns.find(b => b.id === id && b.show());
@@ -387,6 +394,9 @@ export class Portrait {
     const metrics = w.mission==='sandbox' ? `Dmg ${Math.round(sim.dealt)} · Rear ${pct(sim.rearDealt/(sim.dealt||1))} · ${clock(sim.time)}`
       : `Salvage ${sim.salvage}` + (w.tut ? `/${w.tst.salvageMax??0} · Ratio ${sim.taken?(sim.dealt/sim.taken).toFixed(1)+'×':sim.dealt?'Clean':'–'}` : '');
     setText(header.querySelector('small')!, [current && progress(current),metrics].filter(Boolean).join(' · '));
+    // the drill's target can be changed until the clock starts
+    this.find('.drill').hidden = w.mission !== 'sandbox' || sim.time > 0;
+    for (const d of DRILL_TARGETS) this.control('drill-' + d.id).setAttribute('aria-pressed', String(sim.map.spawns[0]?.type === d.id));
     setText(this.control('slow'),w.speed===1?'1×':'½×');
     setText(this.control('mode'),w.paused?'PLAN MODE':'EXECUTE MODE  Ⅱ');
     setText(this.control('pause'),ui.allHeld()?'Resume':'Wait');

@@ -27,6 +27,8 @@ export interface GameMap {
   hatch?: { x: number; y: number }; // a ground hatch reinforcements can come up through (Sim.raise)
   needDone?: number;
   limbSalvage?: boolean;
+  // enemies lock on to one target and keep it (Sim.lockTarget), and tanks take rear damage. Only the flank drill has this so far
+  lockOn?: boolean;
 }
 // enemy placements: type, position, group (a group wakes together), optional patrol route
 export interface Spawn { type: 'turret' | 'tank' | 'Raider' | 'Warlord' | 'Jackal'; x: number; y: number; group: string; patrol?: { x: number; y: number }[]; tough?: number }
@@ -193,6 +195,16 @@ export function makeSandbox(): GameMap {
   const spawns: Spawn[] = [{ type: 'Warlord', x: tx, y: ty, group: 'target', tough: 3 }];
   const sites: Site[] = [{ id: 'T', name: 'Take down the target', kind: 'kill', x: tx, y: ty, r: 1, optional: false, blds: [], need: 1, grp: 'target' }];
   return { w, h, ground, blocked, height, walls, buildings, props: [], rocks, playerStart, spawns, sites };
+}
+// the flank drill: the arena with one tough target of the chosen kind, which plays by the lock-on rules
+export type DrillTarget = 'Warlord' | 'tank' | 'turret';
+export const DRILL_TARGETS: { id: DrillTarget; name: string; tough: number }[] = [
+  { id: 'Warlord', name: 'Warlord', tough: 3 }, { id: 'tank', name: 'Tank', tough: 5 }, { id: 'turret', name: 'Turret', tough: 6 },
+];
+export function makeDrill(target: DrillTarget): GameMap {
+  const m = makeSandbox(), t = DRILL_TARGETS.find(d => d.id === target)!;
+  Object.assign(m.spawns[0], { type: t.id, tough: t.tough }); m.lockOn = true;
+  return m;
 }
 export const MISSIONS = { dustline: () => makeMap(), sandbox: makeSandbox } as const;
 export type MissionId = keyof typeof MISSIONS;
