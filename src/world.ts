@@ -1,7 +1,8 @@
 import { guard } from './guard';
 import Phaser from 'phaser';
+import { Hunter } from './hunter';
 import { makeArt, buildingKey, siteKey, wallKey, mechKey, SPR_CX, SPR_CY, SPR } from './art';
-import { toScreen, toWorld, dirIndex, lerpAng, TW, TH, MAP_PX_W, MAP_PX_H } from './iso';
+import { toScreen, toWorld, dirIndex, angDiff, lerpAng, TW, TH, MAP_PX_W, MAP_PX_H } from './iso';
 import { MISSIONS, type MissionId, type Building, type Prop } from './map';
 import { Sim, DT, Unit, ABILITY, REAR_ARC, PING, PING_COL, RISE, coolShare } from './sim';
 import type { UI } from './ui';
@@ -54,7 +55,7 @@ const COVER_NAME = ['', 'LIGHT COVER', 'HEAVY COVER', 'HIDDEN'];
 
 interface Bld { img: Phaser.GameObjects.Image; b: Building; x: number; y: number; top: number; base: number; bx: number; l: number; r: number }
 interface PropV { p: Prop; img: Phaser.GameObjects.Image; down: boolean }
-interface View { u: Unit; shadow: Phaser.GameObjects.Image; low: Phaser.GameObjects.Image; high: Phaser.GameObjects.Image; smokeT: number; dieAt?: number; pit?: Phaser.GameObjects.Graphics }
+interface View { hunter?: Hunter; u: Unit; shadow: Phaser.GameObjects.Image; low: Phaser.GameObjects.Image; high: Phaser.GameObjects.Image; smokeT: number; dieAt?: number; pit?: Phaser.GameObjects.Graphics }
 type Gesture = 'none' | 'pending' | 'pan' | 'pinch' | 'path' | 'aim';
 
 // seconds a freshly destroyed limb smokes heavily before settling to a thin wisp
@@ -76,7 +77,7 @@ export class World extends Phaser.Scene {
   ground!: Phaser.GameObjects.Graphics; fog!: Phaser.GameObjects.Graphics; fogRT!: Phaser.GameObjects.RenderTexture; fogV = -1; rocks: { img: Phaser.GameObjects.Image; x: number; y: number }[] = []; top!: Phaser.GameObjects.Graphics; fx!: Phaser.GameObjects.Graphics;
   ringFx = new WeakMap<object, { t: number; p: number }>();
   paid = false; hoverTile: { x: number; y: number } | null = null; covTxt?: Phaser.GameObjects.Text; fc: Forecast[] = []; fcKey = ''; fcT = 0; fcClock = 0; fcHold = false; fcSpan = 0; fcTxt: Phaser.GameObjects.Text[] = []; covG?: Phaser.GameObjects.Graphics; hover: Unit | null = null; hoverT = 0; resumed = false; saveT = 5; acc = 0; speed = 1; fxNow = 0; slow = 1; slowT = 0; finale = false; paused = false; alpha = 0; zoom = 1;
-  selected: Unit[] = []; beams: { x1: number; y1: number; x2: number; y2: number; t: number; c: number }[] = [];
+  selected: Unit[] = []; beams: { source?: View; x1: number; y1: number; x2: number; y2: number; t: number; c: number }[] = [];
   markers: { x: number; y: number; t: number; c: number }[] = [];
   // gesture state
   g: Gesture = 'none'; downAt = { x: 0, y: 0 }; downT = 0; startScroll = { x: 0, y: 0 };
@@ -143,6 +144,11 @@ export class World extends Phaser.Scene {
       return { p, img, down: false };
     });
     for (const u of this.sim.units) this.addView(u);
+    const previousHurt = sim.onHurt;
+    sim.onHurt = (u, n, sx, sy, from) => {
+      previousHurt?.(u, n, sx, sy, from);
+      this.views.find(v => v.u === u)?.hunter?.hit(angDiff(u.torso, Math.atan2(sy-u.y, sx-u.x)));
+    };
     this.ground = this.add.graphics().setDepth(-60);
     this.fog = this.make.graphics({}, false); this.fogRT = this.add.renderTexture(0, 0, Math.ceil(MAP_PX_W / 2), Math.ceil(MAP_PX_H / 2)).setOrigin(0).setScale(2).setDepth(-40); this.fog.setScale(0.5); this.fogV = -1;
     this.fx = this.add.graphics().setDepth(1e5);
@@ -418,7 +424,8 @@ export class World extends Phaser.Scene {
     const low = this.add.image(0, 0, lowKey).setOrigin(SPR_CX / SPR, SPR_CY / SPR);
     const high = this.add.image(0, 0, highKey).setOrigin(SPR_CX / SPR, SPR_CY / SPR);
     const k = this.scaleOf(u); low.setScale(k); high.setScale(k); shadow.setScale(shadow.scaleX * k);
-    this.views.push({ u, shadow, low, high, smokeT: 0 });
+    const hunter = u.team === 'player' && u.name === 'Warden' ? new Hunter(this, low, high) : undefined;
+    this.views.push({ u, shadow, low, high, hunter, smokeT: 0 });
   }
   // ---------- ground hatch ----------
   // how far below the ground a mech on the lift is, as a (negative) lift in px; masks its sprites to the opening on the way
@@ -670,12 +677,17 @@ export class World extends Phaser.Scene {
   saveNow() { if (this.tut) return; if (this.sim.result) saveStore.clear(); else saveStore.set(this.sim.save()); }
   handleEvents() {
     const LOC_NAME: Record<Loc, string> = { la: 'left arm', ra: 'right arm', t: 'torso', ll: 'left leg', rl: 'right leg' };
+    let firing: View | undefined;
     for (const ev of this.sim.events) {
       if (ev.e === 'fire') {
-        const u = ev.u, s = this.muzzle(u);
+        const u = ev.u;
+        firing = this.views.find(v => v.u === u);
+        firing?.hunter?.fire(ev.w.kind);
+        const offset = firing?.hunter?.muzzle(ev.w.kind), pos = toScreen(u.x, u.y);
+        const s = offset ? { x: pos.x+offset.x, y: pos.y+offset.y } : this.muzzle(u);
         this.flash(s.x, s.y, ev.w.kind === 'energy' ? 0x9fe8ff : 0xffe08a, 0.5);
       } else if (ev.e === 'beam') {
-        this.beams.push({ x1: ev.x1, y1: ev.y1, x2: ev.x2, y2: ev.y2, t: 0.14, c: ev.team === 'player' ? 0x7fdcff : 0xff6a50 });
+        this.beams.push({ source: firing?.hunter ? firing : undefined, x1: ev.x1, y1: ev.y1, x2: ev.x2, y2: ev.y2, t: 0.14, c: ev.team === 'player' ? 0x7fdcff : 0xff6a50 });
         if (ev.hit) { const s = toScreen(ev.x2, ev.y2); this.sparks(s.x, s.y - 16, 0x9fe8ff, 4); }
       } else if (ev.e === 'impact') {
         const s = toScreen(ev.x, ev.y);
@@ -698,6 +710,7 @@ export class World extends Phaser.Scene {
         if (this.selected.includes(ev.u) && this.ui.mode === 'fire') this.ui.clearAim();
         if (this.selected.includes(ev.u)) { this.selected = this.selected.filter(q => q !== ev.u); if (!this.selected.length) this.selected = this.sim.player.filter(q => q.alive); }
       } else if (ev.e === 'limb') {
+        this.views.find(v => v.u === ev.u)?.hunter?.lose(ev.loc);
         const s = toScreen(ev.u.x, ev.u.y);
         this.limbAt.set(ev.u.id, { ...this.limbAt.get(ev.u.id), [ev.loc]: this.time.now });
         this.flash(s.x, s.y - 30, 0xffb050, 1.6); this.sparks(s.x, s.y - 30, 0xffd07a, 10); this.puffs(s.x, s.y - 20, 3, 0x4a4540);
@@ -1013,11 +1026,17 @@ export class World extends Phaser.Scene {
       const s = toScreen(x, y);
       const face = lerpAng(u.pface, u.face, a), torso = lerpAng(u.ptorso, u.torso, a);
       const fi = dirIndex(face), ti = dirIndex(torso);
+      const age = v.dieAt === undefined ? 1e9 : this.fxNow - v.dieAt;
+      const hunter = v.hunter?.battle(this.sim, u, this.briefing ? 0 : sec*this.slow, face, torso, age/1000);
       let bob = 0;
       if (u.kind === 'mech') {
         // lost limbs stay visible: charred stumps on the sprite, and a thin smoke trail from a mech that has lost one
         const P = u.parts, legs = P ? (P.ll.hp <= 0 ? 1 : 0) | (P.rl.hp <= 0 ? 2 : 0) : 0, arms = P ? (P.la.hp <= 0 ? 1 : 0) | (P.ra.hp <= 0 ? 2 : 0) : 0;
-        v.low.setTexture(mechKey(this, 'legs', u.team, fi, u.alive ? legs : 0)); v.high.setTexture(mechKey(this, 'torso', u.team, ti, u.alive ? arms : 0));
+        if (!hunter) {
+          v.low.setTexture(mechKey(this, 'legs', u.team, fi, u.alive ? legs : 0));
+          v.high.setTexture(mechKey(this, 'torso', u.team, ti, u.alive ? arms : 0));
+          if (v.hunter) { v.low.setVisible(true); v.high.setScale(v.low.scaleX); }
+        }
         // smoke rises from each stump: a thicker plume for the first few seconds after the limb goes, then a thin wisp
         if (u.alive && (legs || arms) && sec > 0) for (const l of ['la', 'ra', 'll', 'rl'] as Loc[]) {
           if (P![l].hp > 0) continue;
@@ -1029,7 +1048,7 @@ export class World extends Phaser.Scene {
           const t = this.add.image(x0 + (Math.random() - 0.5) * 3, y0, 'puff').setTint(fresh ? 0x5a5550 : 0x3a3633).setAlpha(fresh ? 0.6 : 0.4).setScale(fresh ? 0.4 : 0.25).setDepth(s.y + 1);
           this.tweens.add({ targets: t, alpha: 0, y: y0 - (fresh ? 34 : 22), x: x0 + 5 + Math.random() * 4, scale: fresh ? 1.1 : 0.7, duration: fresh ? 1300 : 1000, onComplete: () => t.destroy() });
         }
-        bob = u.moving ? Math.abs(Math.sin(u.stride * 3.2)) * 3 : 0;
+        bob = !hunter && u.moving ? Math.abs(Math.sin(u.stride * 3.2)) * 3 : 0;
       } else if (u.kind === 'tank') { v.low.setTexture(`hull_${fi}`); v.high.setTexture(`tturret_${ti}`); }
       else v.high.setTexture(`tgun_${ti}`);
       // jump jets: an arc above the ground with a jet trail; the shadow stays on the ground
@@ -1046,14 +1065,13 @@ export class World extends Phaser.Scene {
       v.high.setPosition(s.x, s.y - bob - lift).setDepth(s.y + 0.5 + (lift > 0 ? 60 : 0));
       if (u.alive && u.parts) { if (u.over > 0) v.high.setTint(Math.sin(this.time.now / 90) > 0 ? 0xbfefff : 0xffffff); else v.high.clearTint(); }
       if (!u.alive) {
-        const age = v.dieAt === undefined ? 1e9 : this.fxNow - v.dieAt;
         if (u.kind === 'mech' && age < BLAST_MS) {
           // death throes: the mech shudders and flickers hot until the reactor goes
           const j = (Math.random() - 0.5) * 3.5, hot = Math.sin(age / 35) > 0;
-          v.low.setPosition(s.x + j, s.y).clearTint(); v.high.setPosition(s.x + j * 1.5, s.y - (Math.random() - 0.5) * 2).setAngle(j * 1.2).setTint(hot ? 0xffb490 : 0xffffff);
+          if (!hunter) { v.low.setPosition(s.x + j, s.y).clearTint(); v.high.setPosition(s.x + j * 1.5, s.y - (Math.random() - 0.5) * 2).setAngle(j * 1.2).setTint(hot ? 0xffb490 : 0xffffff); }
         } else {
           v.low.setTint(0x3a3633); v.high.setTint(0x2e2a28);
-          if (u.kind === 'mech') {
+          if (u.kind === 'mech' && !hunter) {
             // the torso topples onto the wreck, with a small bounce as it lands
             const e = Phaser.Math.Easing.Bounce.Out(Math.min(1, (age - BLAST_MS) / TOPPLE_MS));
             v.high.setPosition(s.x + 6 * e, s.y + 18 * e).setAngle(12 * e);
@@ -1096,6 +1114,12 @@ export class World extends Phaser.Scene {
       if (!img) { img = this.add.image(0, 0, p.kind === 'missile' ? 'missile' : 'tracer'); this.projViews.set(p.id, img); }
       const x = p.px + (p.x - p.px) * a, y = p.py + (p.y - p.py) * a, z = p.pz + (p.z - p.pz) * a;
       const s = toScreen(x, y), lift = p.kind === 'missile' ? 22 + z * 32 : 22;
+      // Follow the weapon socket at launch, then converge on the simulated path.
+      const mount = p.team === 'player' && p.t < .25 ? this.views.find(v => v.u.id === p.src)?.hunter?.muzzle(p.kind) : undefined;
+      if (mount) {
+        const blend = Math.max(0, 1 - p.t / Math.min(.25, p.dur || .25));
+        s.x += mount.x * blend; s.y += (mount.y + 22) * blend;
+      }
       img.setPosition(s.x, s.y - lift).setDepth(s.y + 40);
       const e = toScreen(p.tx, p.ty), st = toScreen(p.sx, p.sy);
       img.setRotation(Math.atan2(e.y - st.y, e.x - st.x));
@@ -1344,7 +1368,9 @@ export class World extends Phaser.Scene {
     const fx = this.fx; fx.clear();
     for (const b of this.beams) {
       b.t -= dt;
+      const mount = b.source?.hunter?.muzzle('energy');
       const s1 = toScreen(b.x1, b.y1), s2 = toScreen(b.x2, b.y2);
+      if (mount && b.source) { s1.x = b.source.high.x + mount.x; s1.y = b.source.high.y + mount.y + 44; }
       fx.lineStyle(4, b.c, 0.35 * Math.max(0, b.t / 0.14)); fx.lineBetween(s1.x, s1.y - 44, s2.x, s2.y - 22);
       fx.lineStyle(1.5, 0xffffff, Math.max(0, b.t / 0.14)); fx.lineBetween(s1.x, s1.y - 44, s2.x, s2.y - 22);
     }
@@ -1360,7 +1386,8 @@ export class World extends Phaser.Scene {
       const u = v.u; if (!u.alive || u.rise) continue;
       if (u.team === 'enemy' && ((!u.active && u.hp === u.maxHp) || !this.seen(u))) continue;
       const s = toScreen(u.px + (u.x - u.px) * a, u.py + (u.y - u.py) * a);
-      const w = 40, y = s.y - (u.kind === 'mech' ? 84 : 58);
+      // Keep the health bar clear of Hunter's elevated launcher at every heading.
+      const w = 40, y = s.y - (v.hunter ? 96 : u.kind === 'mech' ? 84 : 58);
       tg.fillStyle(0x000000, 0.6); tg.fillRect(s.x - w / 2 - 1, y - 1, w + 2, 5);
       const f = u.hp / u.maxHp;
       tg.fillStyle(u.team === 'player' ? (f > 0.35 ? 0x8fe388 : 0xffc24a) : 0xff5a36); tg.fillRect(s.x - w / 2, y, w * f, 3);
