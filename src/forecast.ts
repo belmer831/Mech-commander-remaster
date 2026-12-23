@@ -12,7 +12,26 @@ export interface Seg { ax: number; ay: number; bx: number; by: number; t0: numbe
 export interface Mark { t: number; x: number; y: number; k: 'engage' | 'ability' | 'way' | 'end' }
 // the walk an attack order calls for, from where it starts to where the mech will fire from (step: index in the queue, -1 for the order under way)
 export interface Walk { step: number; path: P[] }
-export interface Forecast { u: Unit; segs: Seg[]; marks: Mark[]; end: number; walks: Walk[] }
+export interface Forecast {
+  u: Unit; segs: Seg[]; marks: Mark[]; end: number; walks: Walk[];
+  moves: Map<number, P[]>; // queued moves, including the starting position after earlier orders
+}
+
+// Only the untraveled part of the current lap remains in u.path. Join its end
+// to the next pass through the first remaining patrol point. Never extend the
+// approach to a partial loop back to the mech's original starting position.
+export function patrolReturn(sim: Sim, u: Unit) {
+  if (!u.loop?.length || !u.dest) return [];
+  const path: P[] = [u.dest], remaining = sim.routePts(u);
+  for (const point of u.loop) {
+    const prev = path[path.length - 1], to = sim.cool(point);
+    const leg = findPath(sim.map, prev.x, prev.y, to.x, to.y);
+    if (!leg.length && sim.dist(prev, to) > 1) break;
+    path.push(...leg);
+    if (sim.dist(u, to) < .05 || remaining.some(p => sim.dist(p, to) < .05)) break;
+  }
+  return path;
+}
 
 // forecasts stop this far ahead: past that the battle will have moved on anyway
 export const HORIZON = 45;
@@ -30,6 +49,7 @@ export function forecastAll(sim: Sim): Forecast[] {
 // claim: filled with the spot its attack order under way heads for
 export function forecast(sim: Sim, u: Unit, claim: P[] = []): Forecast {
   const segs: Seg[] = [], marks: Mark[] = [], walks: Walk[] = [];
+  const moves = new Map<number, P[]>();
   const legs = u.parts ? (u.parts.ll.hp > 0 ? 0.5 : 0) + (u.parts.rl.hp > 0 ? 0.5 : 0) : 1;
   const spd = Math.max(0.05, (u.pace ? Math.min(u.speed, u.pace) : u.speed) * (0.35 + 0.65 * legs));
   const threats = sim.knownThreats();
@@ -118,10 +138,15 @@ export function forecast(sim: Sim, u: Unit, claim: P[] = []): Forecast {
   if (u.jump) { const j = u.jump, k = Math.min(1, j.t / j.dur); at = { x: j.sx + (j.tx - j.sx) * k, y: j.sy + (j.ty - j.sy) * k }; jump(j.tx, j.ty, Math.max(0, j.dur - j.t)); }
   else if (u.path.length && (u.order === 'move' || u.order === 'attackmove')) walk(u.path, undefined, [...(u.wps ?? []), ...(u.dest ? [u.dest] : [])]);
   else if (u.order === 'attack' && u.target?.alive) closeOn(u.target, sim.sticking(u), -1);
+  // Preview the return as well, so a contact first made on that leg has a time.
+  if (u.loop?.length && u.dest && t < HORIZON) {
+    const back = patrolReturn(sim, u);
+    walk(back.slice(1), undefined, u.loop);
+  }
   // then everything queued behind it
   for (const [i, st] of (u.queue ?? []).entries()) {
     if (t >= HORIZON) break;
-    if (st.k === 'move') { const pth = findPath(sim.map, at.x, at.y, st.x, st.y); walk(pth, undefined, pth.slice(-1)); }
+    if (st.k === 'move') { const pth = findPath(sim.map, at.x, at.y, st.x, st.y); moves.set(i, [at, ...pth]); walk(pth, undefined, pth.slice(-1)); }
     else if (st.k === 'attack') { if (st.t.alive) closeOn(st.t, sim.sticks(u) && sim.hasCover(at, sim.size(u)), i); }
     else ability(st.x, st.y);
   }
@@ -130,19 +155,41 @@ export function forecast(sim: Sim, u: Unit, claim: P[] = []): Forecast {
   for (let i = marks.length - 1; i >= 0; i--) if (marks[i].k === 'way' && end - marks[i].t < 0.05) marks.splice(i, 1);
   if (segs.length) marks.push({ t: end, x: at.x, y: at.y, k: 'end' });
   // the first moment a known enemy is in range of any working weapon along the way (with a clear shot for direct fire)
-  if (threats.length && segs.length) {
-    let next = 0;
-    for (const s of segs) {
-      if (s.t1 < next) continue;
-      for (let tt = Math.max(s.t0, next); tt <= s.t1 + 1e-6; tt += SAMPLE) {
-        const p = posOnSeg(s, tt);
-        if (threats.some(h => inReach(h, p.x, p.y, rng))) { marks.push({ t: tt, x: p.x, y: p.y, k: 'engage' }); next = Infinity; break; }
+  // The longest gun may be an indirect weapon inside its minimum range.
+  // Test the reach of each enabled weapon instead of borrowing another gun's range.
+  const enabled = u.weapons.filter(w => !w.off && !w.rest);
+  const contact = (p: P) => threats.some(h => {
+    const d = sim.dist(h, p);
+    // Repeated walk samples accumulate small errors right at a range boundary.
+    return enabled.some(w => d >= w.min - 1e-6 && d <= w.range + 1e-6 &&
+      (w.kind === 'missile' || sim.los(p.x, p.y, h.x, h.y, 2, sim.size(u), sim.size(h.u))));
+  });
+  if (threats.length && enabled.length && segs.length) {
+    // Walk samples are already at most SAMPLE apart. Subdivide jumps too,
+    // then refine just the first crossing to keep the marker stable at zoom.
+    let prev = 0;
+    scan: for (const s of segs) {
+      const until = Math.min(s.t1, end);
+      const samples = Math.max(1, Math.ceil((until - s.t0) / SAMPLE - 1e-6));
+      for (let i = s === segs[0] ? 0 : 1; i <= samples; i++) {
+        const now = s.t0 + (until - s.t0) * i / samples;
+        if (contact(posOnSeg(s, now))) {
+          let lo = prev, hi = now;
+          while (hi - lo > .005) {
+            const mid = (lo + hi) / 2;
+            if (contact(posOnSeg(s, mid))) hi = mid;
+            else lo = mid;
+          }
+          marks.push({ t: hi, ...posOnSeg(s, hi), k: 'engage' });
+          break scan;
+        }
+        prev = now;
       }
-      if (next === Infinity) break;
+      if (until >= end) break;
     }
   }
   marks.sort((a, b) => a.t - b.t);
-  return { u, segs, marks, end, walks };
+  return { u, segs, marks, end, walks, moves };
 }
 
 function posOnSeg(s: Seg, t: number): P {

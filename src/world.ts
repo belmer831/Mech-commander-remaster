@@ -11,7 +11,8 @@ import { recordRun } from './sandboxReport';
 import { TUTS, isTut, tutSquad, setupTut, takeCheckpoint, grade, recordTut, showBrief, hideBrief, type Coach, type TutDef, type TutId, type TutState, type TutResult } from './tutorials';
 import { campaign, finishMission, maxArmor, type RosterMech } from './campaign';
 import { LOCS, type Loc } from './sim';
-import { forecastAll, posAt, type Forecast } from './forecast';
+import { forecastAll, type Forecast } from './forecast';
+import { Routes } from './routes';
 
 const SAVE_KEY = 'mech-proto-mission-v1';
 // which mission the squad is on (set by the hangar when it deploys; a resumed mission reads it back)
@@ -83,8 +84,9 @@ export class World extends Phaser.Scene {
   fireViews = new Map<object, { lit: boolean; imgs: { img: Phaser.GameObjects.Image; s: number; ph: number }[] }>();
   smokeViews: { sm: Sim['smokes'][number]; imgs: Phaser.GameObjects.Image[]; gone: boolean }[] = [];
   ground!: Phaser.GameObjects.Graphics; fog!: Phaser.GameObjects.Graphics; fogRT!: Phaser.GameObjects.RenderTexture; fogV = -1; rocks: { img: Phaser.GameObjects.Image; x: number; y: number }[] = []; top!: Phaser.GameObjects.Graphics; fx!: Phaser.GameObjects.Graphics;
+  private routes!: Routes;
   ringFx = new WeakMap<object, { t: number; p: number }>();
-  paid = false; hoverTile: { x: number; y: number } | null = null; covTxt?: Phaser.GameObjects.Text; fc: Forecast[] = []; fcKey = ''; fcT = 0; fcClock = 0; fcHold = false; fcSpan = 0; fcTxt: Phaser.GameObjects.Text[] = []; covG?: Phaser.GameObjects.Graphics; hover: Unit | null = null; hoverT = 0; resumed = false; saveT = 5; acc = 0; speed = 1; fxNow = 0; slow = 1; slowT = 0; finale = false; paused = false; alpha = 0; zoom = 1;
+  paid = false; hoverTile: { x: number; y: number } | null = null; covTxt?: Phaser.GameObjects.Text; fc: Forecast[] = []; fcKey = ''; fcClock = 0; fcHold = false; fcSpan = 0; fcTxt: Phaser.GameObjects.Text[] = []; covG?: Phaser.GameObjects.Graphics; hover: Unit | null = null; hoverT = 0; resumed = false; saveT = 5; acc = 0; speed = 1; fxNow = 0; slow = 1; slowT = 0; finale = false; paused = false; alpha = 0; zoom = 1;
   selected: Unit[] = []; beams: { source?: View; x1: number; y1: number; x2: number; y2: number; t: number; c: number }[] = [];
   markers: { x: number; y: number; t: number; c: number }[] = [];
   // gesture state
@@ -158,6 +160,8 @@ export class World extends Phaser.Scene {
       previousHurt?.(u, n, sx, sy, from);
       this.views.find(v => v.u === u)?.hunter?.hit(angDiff(u.torso, Math.atan2(sy-u.y, sx-u.x)));
     };
+    this.routes = new Routes(this);
+    this.fcTxt = []; this.fcKey = ''; this.fc = []; this.fcSpan = this.fcClock = 0; this.fcHold = false;
     this.ground = this.add.graphics().setDepth(-60);
     this.fog = this.make.graphics({}, false); this.fogRT = this.add.renderTexture(0, 0, Math.ceil(MAP_PX_W / 2), Math.ceil(MAP_PX_H / 2)).setOrigin(0).setScale(2).setDepth(-40); this.fog.setScale(0.5); this.fogV = -1;
     this.missiles = new MissileFX(this, sim.scars);
@@ -369,7 +373,7 @@ export class World extends Phaser.Scene {
     const sel = this.live(); if (!sel.length) return;
     const mode = this.ui.mode; this.ui.mode = 'move';
     // in Plan, the attack joins each mech's queue after what it already has planned (a reticle marks the enemy)
-    if (u && u.team === 'enemy' && this.paused) { for (const m of sel) { if (this.planned.has(m)) this.sim.plan(m, { k: 'attack', t: u }); else { m.queue = []; this.sim.orderAttack(m, u); } this.planned.add(m); } this.sim.setPace(sel); this.fcT = 0; u.active = true; this.mark(u.x, u.y, 0xff5a36); return; }
+    if (u && u.team === 'enemy' && this.paused) { for (const m of sel) { if (this.planned.has(m)) this.sim.plan(m, { k: 'attack', t: u }); else { m.queue = []; this.sim.orderAttack(m, u); } this.planned.add(m); } this.sim.setPace(sel); u.active = true; this.mark(u.x, u.y, 0xff5a36); return; }
     if (u && u.team === 'enemy') { for (const m of sel) { m.queue = []; this.sim.orderAttack(m, u); } this.sim.setPace(sel); u.active = true; this.mark(u.x, u.y, 0xff5a36); return; }
     if (mode === 'fire') {
       const bl = this.buildingAtScreen(sx, sy);
@@ -536,22 +540,22 @@ export class World extends Phaser.Scene {
     gg.fillStyle(0xc9cfd4, 0.22 * al); gg.fillEllipse(q.x, q.y, 2.3 * 2 * 45.25, 2.3 * 2 * 22.63);
     gg.lineStyle(2, 0xe9ecef, 0.9 * al); gg.strokeEllipse(q.x, q.y, 2.3 * 2 * 45.25, 2.3 * 2 * 22.63);
   }
-  // Plan mode timing preview: a faint ghost pip walks each mech's planned route in real time (at normal speed), all on one
-  // shared clock, so you can see who gets where first. An orange tick marks where a known enemy first comes in range,
-  // with the seconds it takes; the route's end shows when the plan runs out. The loop restarts whenever the plan changes.
-  drawForecast(gg: Phaser.GameObjects.Graphics, dt: number) {
+  // The timeline and all ground indicators share one forecast and playhead.
+  updateForecast(dt: number) {
     const on = this.paused && !this.sim.result;
-    let used = 0;
     if (on) {
-      // the forecast only changes when orders do; re-check a few times a second (every frame until there is a plan, so the first order shows at once)
-      if ((this.fcT -= dt) <= 0 || !this.fc.length) {
-        this.fcT = 0.25;
-        const key = this.sim.player.filter(u => u.alive).map(u => [u.id, u.order, JSON.stringify(u.beh), u.path.length, u.dest?.x, u.dest?.y, u.target?.id, u.jump?.tx, (u.queue ?? []).map(q => q.k === 'attack' ? 'a' + q.t.id : `${q.k}${q.x.toFixed(1)},${q.y.toFixed(1)}`).join(';')].join('|')).join('/');
-        if (key !== this.fcKey) {
-          // a scrubbed timeline stays at the moment being looked at while orders change; otherwise the loop restarts
-          this.fcKey = key; if (!this.fcHold) this.fcClock = 0;
-          this.fc = forecastAll(this.sim).filter(f => f.end > 0.3);
-        }
+      // Check for edits before drawing. Closing a loop changes neither the
+      // order type nor the destination, but it changes the preview immediately.
+      const key = JSON.stringify(this.sim.player.filter(u => u.alive).map(u => [
+        u.id, u.order, u.beh, u.pace, u.path, u.wps, u.loop, u.dest, u.target?.id, u.jump?.tx, u.jump?.ty,
+        u.weapons.map(w => w.off ? 0 : w.rest ? 1 : 2),
+        u.queue?.map(q => q.k === 'attack' ? ['attack', q.t.id] : [q.k, q.x, q.y, q.k === 'move' && q.atk])
+      ]));
+      if (key !== this.fcKey) {
+        // Keep a scrubbed moment while editing. A playing preview restarts.
+        this.fcKey = key;
+        if (!this.fcHold) this.fcClock = 0;
+        this.fc = forecastAll(this.sim).filter(f => f.end > 0.3);
       }
       const span = this.fcSpan = Math.max(0, ...this.fc.map(f => f.end));
       if (span > 0) {
@@ -559,73 +563,13 @@ export class World extends Phaser.Scene {
         // can hold the clock at any moment (scrubbing), and then the ghosts stay put there
         if (this.fcHold) this.fcClock = Math.min(this.fcClock, span);
         else this.fcClock = (this.fcClock + dt * BASE_SPEED) % (span + 1.2);
-        const tc = Math.min(this.fcClock, span), sel = this.live();
-        const label = (x: number, y: number, txt: string, col: string) => {
-          let tx = this.fcTxt[used];
-          if (!tx) { tx = this.add.text(0, 0, '', { fontFamily: '"Chakra Petch", system-ui, sans-serif', fontSize: '11px', fontStyle: '600', stroke: '#000', strokeThickness: 3 }).setOrigin(0.5, 1).setDepth(2.4e5).setResolution(DPR); this.fcTxt.push(tx); }
-          tx.setText(txt);
-          // Use the actual label widths when several paths meet near the edge of a phone.
-          const view = this.cameras.main.worldView, pad = tx.width / 2 + 6;
-          if (this.ui.portrait && x >= view.left && x <= view.right) {
-            x = Phaser.Math.Clamp(x, view.left + pad, view.right - pad);
-          }
-          for (let i = 0; i < used; i++) {
-            const o = this.fcTxt[i];
-            if (Math.abs(o.x - x) < (o.width + tx.width) / 2 + 4 && Math.abs(o.y - y) < tx.height + 2) {
-              y = o.y - o.height - 2; i = -1;
-            }
-          }
-          used++; tx.setVisible(true).setPosition(x, y).setColor(col).setAlpha(0.9);
-        };
-        for (const f of this.fc) {
-          const mine = sel.includes(f.u), al = mine ? 1 : 0.6;
-          for (const m of f.marks) {
-            const q = toScreen(m.x, m.y), secs = m.t < 10 ? m.t.toFixed(1) : Math.round(m.t).toString();
-            if (m.k === 'engage') {
-              const hit = tc >= m.t;
-              gg.lineStyle(2, 0xff7a4a, (hit ? 0.95 : 0.7) * al); gg.strokeEllipse(q.x, q.y, 16, 8);
-              gg.fillStyle(0xff7a4a, (hit ? 0.9 : 0.5) * al); gg.fillTriangle(q.x - 5, q.y - 12, q.x + 5, q.y - 12, q.x, q.y - 5);
-              if (mine) label(q.x, q.y - 13, `${f.u.name} in range ${secs}s`, '#ffb08a');
-            } else if (m.k === 'end') {
-              gg.lineStyle(1.5, 0xd8f6ff, 0.55 * al); gg.strokeEllipse(q.x, q.y, 12, 6);
-              if (mine && !(this.ui.portrait && this.fcHold)) label(q.x, q.y - 8, `${f.u.name} ${secs}s`, '#d8f6ff');
-            }
-          }
-          // the ghost: a small hollow pip with a short fading trail behind it, lifted off the ground mid-jump
-          const p = posAt(f, tc), q = toScreen(p.x, p.y), lift = p.air * 40;
-          for (let k = 1; k <= 4; k++) {
-            const o = posAt(f, Math.max(0, tc - k * 0.25)), qo = toScreen(o.x, o.y);
-            gg.fillStyle(0xd8f6ff, 0.22 * al * (1 - k / 5)); gg.fillCircle(qo.x, qo.y - o.air * 40, 4 - k * 0.5);
-          }
-          if (lift) { gg.fillStyle(0x000000, 0.25 * al); gg.fillEllipse(q.x, q.y, 10, 5); }
-          gg.fillStyle(0xd8f6ff, 0.85 * al); gg.fillCircle(q.x, q.y - lift, 4);
-          gg.lineStyle(1.5, 0x0d1a22, 0.8 * al); gg.strokeCircle(q.x, q.y - lift, 4);
-          gg.lineStyle(1.5, 0xd8f6ff, 0.4 * al); gg.strokeEllipse(q.x, q.y, 18, 9);
-          // held on a moment from the timeline: name every ghost so the squad's positions read at a glance
-          if (this.fcHold) label(q.x, q.y - lift - 7, f.u.name, '#d8f6ff');
-        }
       }
     } else if (this.fcKey) { this.fcKey = ''; this.fc = []; this.fcHold = false; this.fcSpan = 0; }
-    for (let i = used; i < this.fcTxt.length; i++) this.fcTxt[i].setVisible(false);
   }
   // in Plan: the walk to its firing spot that an attack order calls for (step: place in the queue, -1 for the order under
   // way), or undefined when the mech will fire from where it already is
   attackWalk(u: Unit, step: number) { return this.paused ? this.fc.find(f => f.u === u)?.walks.find(w => w.step === step)?.path : undefined; }
   attackEnd(u: Unit, step: number) { const w = this.attackWalk(u, step); return w && w[w.length - 1]; }
-  // that walk, drawn like any other route: green dots along it and a green ring where the mech will stand to fire
-  drawAttackWalk(gg: Phaser.GameObjects.Graphics, path: { x: number; y: number }[], sel: boolean) {
-    if (sel) {
-      gg.fillStyle(0x8fe388, 0.8);
-      let left = 0.5;
-      for (let i = 1; i < path.length; i++) {
-        const p = path[i - 1], n = path[i], d = Math.hypot(n.x - p.x, n.y - p.y); let k = left;
-        for (; k <= d; k += 0.5) { const q = toScreen(p.x + (n.x - p.x) * k / d, p.y + (n.y - p.y) * k / d); gg.fillRect(q.x - 1.5, q.y - 1, 3, 2); }
-        left = k - d;
-      }
-    }
-    const e = path[path.length - 1], q = toScreen(e.x, e.y);
-    gg.lineStyle(2, 0x8fe388, sel ? 1 : 0.5); gg.strokeEllipse(q.x, q.y, 22, 11);
-  }
   // where a mech ends up after its current order and everything queued behind it
   planEnd(u: Unit) {
     let at: { x: number; y: number } = u.jump ? { x: u.jump.tx, y: u.jump.ty } : u.dest ?? this.attackEnd(u, -1) ?? u;
@@ -1174,34 +1118,8 @@ export class World extends Phaser.Scene {
     for (const u of this.live()) {
       const s = toScreen(u.px + (u.x - u.px) * a, u.py + (u.y - u.py) * a);
       gg.lineStyle(2, 0x8fe388, 0.9); gg.strokeEllipse(s.x, s.y, 72 * this.scaleOf(u), 34 * this.scaleOf(u));
-      let prev = { x: u.x, y: u.y };
-      gg.fillStyle(u.order === 'attackmove' ? 0xff7a4a : 0x8fe388, 0.8);
-      // (an attack's route in Plan is worked out by the forecast and drawn below: u.path only catches up once the battle runs)
-      for (const wp of this.paused && u.order === 'attack' && u.target ? [] : u.path) {
-        const d = Math.hypot(wp.x - prev.x, wp.y - prev.y), n = Math.floor(d / 0.5);
-        for (let k = 1; k <= n; k++) { const q = toScreen(prev.x + (wp.x - prev.x) * k / n, prev.y + (wp.y - prev.y) * k / n); gg.fillRect(q.x - 1.5, q.y - 1, 3, 2); }
-        prev = wp;
-      }
-      for (const wq of u.path.length ? u.wps ?? [] : []) { const q = toScreen(wq.x, wq.y); gg.lineStyle(2, u.order === 'attackmove' ? 0xff7a4a : 0x8fe388, 0.8); gg.strokeEllipse(q.x, q.y, 14, 7); gg.fillStyle(u.order === 'attackmove' ? 0xff7a4a : 0x8fe388, 0.9); gg.fillEllipse(q.x, q.y, 6, 3); }
-      if (u.dest) { const q = toScreen(u.dest.x, u.dest.y); gg.lineStyle(2, u.order === 'attackmove' ? 0xff7a4a : 0x8fe388); gg.strokeEllipse(q.x, q.y, 22, 11); }
-      // patrol: a dashed leg from the end of the lap back to where the loop starts, and turning arrows on each loop point
-      if (u.loop?.length && u.dest) {
-        const c = u.order === 'attackmove' ? 0xff7a4a : 0x8fe388, p0 = toScreen(u.dest.x, u.dest.y), p1 = toScreen(u.loop[0].x, u.loop[0].y);
-        gg.lineStyle(2, c, 0.7); for (let k = 0; k < 20; k += 2) gg.lineBetween(p0.x + (p1.x - p0.x) * k / 20, p0.y + (p1.y - p0.y) * k / 20, p0.x + (p1.x - p0.x) * (k + 1) / 20, p0.y + (p1.y - p0.y) * (k + 1) / 20);
-        const spin = this.time.now / 600;
-        for (const lp of u.loop) {
-          const q = toScreen(lp.x, lp.y); gg.lineStyle(2, c, 0.95); gg.beginPath();
-          for (let k = 0; k <= 10; k++) { const a = spin + k / 10 * Math.PI * 1.5, x = q.x + Math.cos(a) * 15, y = q.y + Math.sin(a) * 7.5; if (k) gg.lineTo(x, y); else gg.moveTo(x, y); }
-          gg.strokePath();
-          const a = spin + Math.PI * 1.5, hx = q.x + Math.cos(a) * 15, hy = q.y + Math.sin(a) * 7.5, ta = a + Math.PI / 2;
-          gg.fillStyle(c, 0.95); gg.fillTriangle(hx + Math.cos(ta) * 5, hy + Math.sin(ta) * 2.5, hx + Math.cos(ta + 2.3) * 4, hy + Math.sin(ta + 2.3) * 2, hx + Math.cos(ta - 2.3) * 4, hy + Math.sin(ta - 2.3) * 2);
-        }
-      }
     }
-    // Plan: where the rest of the squad is headed, so a spot that is already spoken for shows
-    if (this.paused) for (const u of this.sim.player) if (u.alive && u.dest && u.path.length && !this.live().includes(u)) {
-      const q = toScreen(u.dest.x, u.dest.y); gg.lineStyle(2, u.order === 'attackmove' ? 0xff7a4a : 0x8fe388, 0.5); gg.strokeEllipse(q.x, q.y, 22, 11);
-    }
+    this.updateForecast(dt);
     // guided training: a pulsing ring under what to tap (its arrow is drawn on top of everything, below)
     if (this.coach?.at) {
       const t = this.coach.at as Unit, moving = t.px !== undefined, x = moving ? t.px + (t.x - t.px) * a : t.x, y = moving ? t.py + (t.y - t.py) * a : t.y;
@@ -1228,17 +1146,13 @@ export class World extends Phaser.Scene {
       gg.strokePath();
       for (const sd of [-1, 1]) { const q0 = pt(back + sd * half, 0.6), q1 = pt(back + sd * half, R); gg.lineStyle(1.5, 0xffb050, 0.6); gg.lineBetween(q0.x, q0.y, q1.x, q1.y); }
     }
-    // Plan mode queues: walks get a dashed leg from where the order before ends and a green ring, abilities a blue ring (jump
-    // jets show the landing spot), attacks a spinning red reticle on the ground
-    // under the enemy with no line to it, plus the walk to the firing spot if there is one.
-    const reticled = new Set<Unit>(), dash = (p0: { x: number; y: number }, p1: { x: number; y: number }, c: number) => {
-      gg.lineStyle(2, c, 0.75); for (let k = 0; k < 16; k += 2) gg.lineBetween(p0.x + (p1.x - p0.x) * k / 16, p0.y + (p1.y - p0.y) * k / 16, p0.x + (p1.x - p0.x) * (k + 1) / 16, p0.y + (p1.y - p0.y) * (k + 1) / 16);
-    };
+    this.routes.draw(1 / (this.zoom * UIS));
+    // Attack reticles stay on the target. Only draw movement to the firing position.
+    const reticled = new Set<Unit>();
     for (const u of this.sim.player) if (u.alive && u.jump) this.jumpArc(gg, { x: u.jump.sx, y: u.jump.sy }, { x: u.jump.tx, y: u.jump.ty }, 0x7fdcff, this.paused ? 1 : 0.6);
     for (const u of this.sim.player) {
       if (!u.alive) continue;
-      const sel = this.live().includes(u), now = this.attackWalk(u, -1);
-      if (now) this.drawAttackWalk(gg, now, sel);
+      const sel = this.live().includes(u);
       if (!u.queue?.length) continue;
       let at: { x: number; y: number } = u.jump ? { x: u.jump.tx, y: u.jump.ty } : u.dest ?? this.attackEnd(u, -1) ?? u;
       for (const [i, st] of u.queue.entries()) {
@@ -1253,11 +1167,11 @@ export class World extends Phaser.Scene {
             gg.fillStyle(0xff5a36, 0.9); gg.fillEllipse(q1.x, q1.y, 6, 3);
           }
           const wk = this.attackWalk(u, i);
-          if (wk) { this.drawAttackWalk(gg, wk, sel); at = wk[wk.length - 1]; }
+          if (wk) at = wk[wk.length - 1];
         } else if (st.k === 'move') {
-          const q1 = toScreen(st.x, st.y), c = st.atk ? 0xff7a4a : 0x8fe388;
-          if (sel) dash(p0, q1, c);
-          gg.lineStyle(2, c, sel ? 0.9 : 0.5); gg.strokeEllipse(q1.x, q1.y, 22, 11);
+          if (!this.sim.result && (sel || this.paused) && !this.fc.find(f => f.u === u)?.moves.has(i)) {
+            this.routes.queuedMove(at, st, !!st.atk, sel);
+          }
           at = st;
         } else {
           const ab = u.ability; if (!ab) continue;
@@ -1271,7 +1185,6 @@ export class World extends Phaser.Scene {
         }
       }
     }
-    this.drawForecast(gg, dt);
     for (const m of this.markers) {
       m.t -= dt; const q = toScreen(m.x, m.y), k = 1 - m.t / 0.9;
       gg.lineStyle(2, m.c, Math.max(0, m.t)); gg.strokeEllipse(q.x, q.y, 20 + k * 40, 10 + k * 20);
@@ -1377,13 +1290,6 @@ export class World extends Phaser.Scene {
       gg.fillStyle(col, 0.1); gg.fillEllipse(q.x, q.y, rx * 2, ry * 2);
       gg.lineStyle(2, col, 0.9); gg.strokeEllipse(q.x, q.y, rx * 2, ry * 2);
       gg.lineStyle(1.5, col, 0.6); gg.lineBetween(q.x - 14, q.y, q.x + 14, q.y); gg.lineBetween(q.x, q.y - 7, q.x, q.y + 7);
-    }
-    // drawn path preview
-    if (this.g === 'path' && this.drawn.length && this.live().length) {
-      gg.lineStyle(3, 0x8fe388, 0.8); gg.beginPath();
-      const s0 = toScreen(this.live()[0].x, this.live()[0].y); gg.moveTo(s0.x, s0.y);
-      for (const d of this.drawn) { const q = toScreen(d.x, d.y); gg.lineTo(q.x, q.y); }
-      gg.strokePath();
     }
     if (!this.covG) this.covG = this.add.graphics().setDepth(1.5e5); // over walls and units, so a side is never hidden behind the obstacle that gives it
     this.covG.clear(); this.drawCoverPreviews(this.covG);
