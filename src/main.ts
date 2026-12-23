@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import { preloadHunter } from './hunterRenderer';
 import { campaign, saveCampaign } from './campaign';
 import { World, RES, UIS, updateScale, uiSizePref } from './world';
 import { UI, SAFE } from './ui';
@@ -19,6 +20,7 @@ function readSafe() {
 }
 
 async function start() {
+  preloadHunter();
   try { await Promise.race([document.fonts.load('600 16px "Chakra Petch"'), new Promise(r => setTimeout(r, 1500))]); } catch { /* fonts optional */ }
   readSafe();
   const host = document.getElementById('game')!;
