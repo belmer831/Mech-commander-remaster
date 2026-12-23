@@ -33,8 +33,8 @@ export interface TutDef {
 }
 // one instruction on screen: which part of the lesson it belongs to, what to tap (a spot or unit on the map, or a button),
 // and, when a new part (or a new step within it) begins, whether to stop or run time and where to turn the camera.
-// point: a part of the squad bar to look at, not tap; shield: ring this mech's cover shield; powers: show the selected mechs' ability buttons; heat: show the Wait button; rear: show the enemies' rear arcs while time runs too; next: a button in the panel itself; report: show this mech's damage
-export interface Coach { part: number; parts: number; title: string; text: string; step?: string; at?: { x: number; y: number }; btn?: string; point?: string; shield?: Unit; powers?: boolean; heat?: boolean; rear?: boolean; next?: { label: string; go: () => void }; report?: Unit; pause?: boolean; run?: boolean; look?: { x: number; y: number } }
+// point: a part of the squad bar to look at, not tap; shield: ring this mech's cover shield; powers: show the selected mechs' ability buttons; heat: show the Wait button; rear: show the enemies' rear arcs while time runs too; select: pick this mech when the step begins; next: a button in the panel itself; report: show this mech's damage
+export interface Coach { part: number; parts: number; title: string; text: string; step?: string; at?: { x: number; y: number }; btn?: string; point?: string; shield?: Unit; powers?: boolean; heat?: boolean; rear?: boolean; select?: Unit; next?: { label: string; go: () => void }; report?: Unit; pause?: boolean; run?: boolean; look?: { x: number; y: number } }
 // armed: the mech whose ability is waiting for a spot on the map
 export interface CoachView { paused: boolean; selected: Unit[]; armed?: Unit | null }
 
@@ -99,8 +99,14 @@ const FIRST: Record<'a' | 'turret' | 'wall' | 'tank' | 'hatch' | 'left' | 'right
   south: [21, 23.5], raid: [17.6, 11.8], corner: [1.5, 26], nearN: [15.5, 6.5], nearS: [15.5, 15.5],
   left: [13.5, 5.5], right: [15.5, 5.5], east: [20.5, 1.5], west: [1.5, 6.5],
   a: [12, 20], turret: [20, 15.5], wall: [9.5, 10.5], tank: [10, 5], hatch: [13, 15] };
-// the side of the barricade (at x = 14) that has it between the Kestrel and this tank, wherever the tank has got to
-const shelter = (e: Unit) => L(...(e.x > X0 + 14.5 ? FIRST.left : FIRST.right));
+// the side of the barricade (at x = 14) that has it between the Kestrel and this tank, wherever the tank has got to: the middle
+// of its three tiles, or the next one along if the Bastion is standing there
+const shelter = (s: Sim, e: Unit) => {
+  const [x, y] = e.x > X0 + 14.5 ? FIRST.left : FIRST.right, spots = [y, y - 1, y + 1].map(v => L(x, v));
+  return spots.find(p => s.player.slice(1).every(u => dist(u, p) > 0.95)) ?? spots[0];
+};
+// an enemy in First contact can hold out (Unit.guard) until its lesson has been seen. This is it sitting at that limit.
+const atFloor = (e: Unit) => !!e.guard && (e.parts ? e.parts.t.hp <= e.guard * e.parts.t.max + 0.01 : e.hp <= e.guard * e.maxHp + 0.01);
 // a spot behind a mech, going by where its torso points: inside its rear arc and in laser range
 const behind = (s: Sim, e: Unit) => { const f = nearestFree(s.map, e.x - Math.cos(e.torso) * 3, e.y - Math.sin(e.torso) * 3); return f ? { x: f.x + 0.5, y: f.y + 0.5 } : { x: e.x, y: e.y }; };
 // where a jump at this unit should land: the free tile next to it that is nearest the jumper, close enough for the landing to hurt it
@@ -175,13 +181,21 @@ export const TUTS: Record<TutId, TutDef> = {
       if (!gun.alive) st.calm = (st.calm ?? 0) + DT;
       if (!o[1].active && s.teamSees('player', tank)) o[1].active = true;
       if (s.player.length > 1) tank.guard = undefined;
+      // Whatever the player is doing instead of the lesson, nobody stays unkillable for long. (The heavy tank does need the
+      // Bastion, so there the coach moves on to calling it in.)
+      st.floor ??= {};
+      for (const e of s.enemies) if (e.alive && atFloor(e)) {
+        const t = st.floor[e.id] = (st.floor[e.id] ?? 0) + DT;
+        if (e === tank) { if (t > 6) st.stuck = true; } else if (t > (e === st.boss ? 40 : 20)) st.free = e;
+      }
+      if (st.free && st.free !== st.one) st.free.guard = undefined;
       // the salvage objective: done once the wreck's crate has been picked up
       if (!tank.alive) o[2].active = true;
       if (!o[2].done && s.salvage > 0) { o[2].done = true; o[2].prog = o[2].need; s.events.push({ e: 'obj', o: o[2] }); }
       if (!o[2].done) return;
       // cover: each light tank waits out of sight until its turn, and holds out until the barricade has stopped two of its shots
       // (or until it has fired a dozen and a half, should the fight wander off somewhere the barricade is no use)
-      const at = (e: Unit) => dist(k, shelter(e)) < 0.9 && !k.path.length;
+      const at = (e: Unit) => !k.path.length && (dist(k, shelter(s, e)) < 0.9 || (dist(k, L(14.5, 5.5)) < 2.2 && (s.coverInfo(k, e.x, e.y)?.parts.length ?? 0) >= 3));
       const light = (p: [number, number], name: string) => {
         const e = s.spawn({ type: 'tank', ...L(...p), group: 'light' });
         Object.assign(e, { name, hp: 80, maxHp: 80, guard: 0.2, noWreck: true, speed: 0, active: true });
@@ -189,9 +203,15 @@ export const TUTS: Record<TutId, TutDef> = {
       };
       if (!st.one) { st.one = light(FIRST.east, 'Light tank'); st.cov = { ...s.cov }; o[3].active = true; }
       const one: Unit = st.one, stopped = s.cov.blocked - st.cov.blocked, shots = s.cov.shots - st.cov.shots;
-      if (!st.two && at(one)) { one.speed = 1.5; st.two = light(FIRST.west, 'Light tank'); }
+      if (at(one)) st.took = true;
+      const enough = stopped >= 2 || shots >= 18 || st.free === one;
+      if (!st.two && (at(one) || enough)) {
+        one.speed = 1.5;
+        const hid = ([FIRST.west, [1.5, 1.5], [1.5, 13], [20.5, 14]] as [number, number][]).find(p => s.player.every(u => dist(u, L(...p)) > s.sight(u) + 0.5));
+        st.two = light(hid ?? FIRST.west, 'Light tank');
+      }
       const two: Unit | undefined = st.two; if (!two) return;
-      if (one.alive) { if (stopped >= 2 || shots >= 18) one.guard = undefined; st.first = stopped; st.shots1 = shots; return; }
+      if (one.alive) { if (enough) one.guard = undefined; st.first = stopped; st.shots1 = shots; return; }
       st.lull = (st.lull ?? 0) + DT; if (st.lull > 1.5) two.speed = 2;
       if (s.events.some(ev => ev.e === 'fire' && ev.u === two)) st.flanked = true;
       if (at(two) && st.flanked && st.turned == null) st.turned = stopped;
@@ -302,8 +322,8 @@ export const TUTS: Record<TutId, TutDef> = {
       if (part === 3) return C('Damage report', { text: 'You won, but the turret hit back. Every part has its own armor.', report: k, pause: true, look: k, next: { label: 'Got it', go: () => { st.checked = true; } } });
       if (part === 4) {
         const t = 'Too big for one mech';
-        if (!bound(k, W)) return C(t, { ...order(k, W, 'Something is behind that wall. ', 'Something is behind that wall. Tap the marker to send the Kestrel up for a look.'), pause: true, look: { x: (k.x + W.x) / 2, y: (k.y + W.y) / 2 } });
-        if (!there(k, W) || !s.teamSees('player', tank)) return C(t, v.paused ? { text: RUN, btn: 'mode' } : { text: 'Mechs stand tall enough to see over a wall. A tank can\'t see back.' });
+        if (!st.stuck && !bound(k, W)) return C(t, { ...order(k, W, 'Something is behind that wall. ', 'Something is behind that wall. Tap the marker to send the Kestrel up for a look.'), pause: true, look: { x: (k.x + W.x) / 2, y: (k.y + W.y) / 2 } });
+        if (!st.stuck && (!there(k, W) || !s.teamSees('player', tank))) return C(t, v.paused ? { text: RUN, btn: 'mode' } : { text: 'Mechs stand tall enough to see over a wall. A tank can\'t see back.' });
         return C(t, { step: 'seen', pause: true, look: { x: (tank.x + W.x) / 2, y: (tank.y + W.y) / 2 }, text: 'A heavy tank. Your lasers can\'t shoot through the wall, and its gun would tear up a Kestrel in the open. We\'re going to need more firepower.', next: { label: 'Call for reinforcements', go: () => { st.called = true; s.raise(squadOf(BASTION), H.x, H.y); } } });
       }
       if (part === 5) {
@@ -319,15 +339,18 @@ export const TUTS: Record<TutId, TutDef> = {
           : { text: 'The Kestrel keeps the tank in sight while the Bastion fires over the wall.' }), ...now });
       }
       if (part === 7) {
-        const t = 'Take cover', E = shelter(one!), now = { pause: true, look: { x: E.x + 1, y: E.y } };
-        if (!bound(k, E)) return C(t, { ...order(k, E, one!.speed ? 'Get back behind the barricade. ' : 'Engines, off to the right. Another tank is coming. ', one!.speed ? 'Your cover is on the wrong side. Tap the marker to put the barricade between you and the tank.' : 'Another tank is coming from the right. Tap the marker to put the Kestrel behind the barricade.'), ...now });
+        const t = 'Take cover', E = shelter(s, one!), now = { pause: true, select: k, look: { x: E.x + 1, y: E.y } };
+        // the Bastion was the last one in use, so it is often the one sent here
+        const big = b && dist(b.dest && b.path.length ? b.dest : b, L(14.5, 5.5)) < 2.6, low = 'The barricade is too low to hide the Bastion. Tap the marker to put the Kestrel behind it.';
+        if (!bound(k, E) && big) return C(t, { ...order(k, E, 'The barricade is too low to hide the Bastion. ', low), ...now });
+        if (!bound(k, E)) return C(t, { ...order(k, E, st.took ? 'Get back behind the barricade. ' : 'Another tank is coming. ', st.took ? 'Your cover is on the wrong side. Tap the marker to put the barricade between you and the tank.' : 'Another tank is coming from the right. Tap the marker to put the Kestrel behind the barricade.'), ...now });
         if (!there(k, E)) return C(t, { ...(v.paused ? { text: `The ring shows which sides are covered. Green is heavy cover: shots from there hit the barricade. ${RUN}`, btn: 'mode' } : { text: 'Get behind it before the tank comes into range.' }), ...now });
         return C(t, { ...(v.paused ? { text: RUN, btn: 'mode' } : { text: s.cov.blocked > st.cov.blocked ? 'That shot hit the barricade. It hides the Kestrel\'s legs and torso, so only the arms can be hit.' : 'Here it comes. In range, your mechs open fire on their own.' }), ...now });
       }
       if (part === 8) {
-        const t = 'Cover has a side', E = two ? shelter(two) : k;
-        if (!two || !st.flanked) return C(t, { text: v.paused ? RUN : `Got it. The barricade stopped ${st.first} of its shots.`, btn: v.paused ? 'mode' : undefined });
-        const now = { step: 'flank', pause: true, look: { x: (E.x + two.x) / 2, y: (E.y + two.y) / 2 } };
+        const t = 'Cover has a side', E = two ? shelter(s, two) : k;
+        if (!two || !st.flanked) return C(t, { text: v.paused ? RUN : st.first ? `Got it. The barricade stopped ${st.first} of its shots.` : 'Got it. But there may be more of them.', btn: v.paused ? 'mode' : undefined });
+        const now = { step: 'flank', pause: true, select: k, look: { x: (E.x + two.x) / 2, y: (E.y + two.y) / 2 } };
         if (!bound(k, E)) return C(t, { ...order(k, E, 'A second tank, behind you! ', 'A second tank, behind you! The Kestrel\'s shield is red: the barricade only covers one side. Tap the marker to get round it.'), shield: k, ...now });
         if (!there(k, E)) return C(t, { ...(v.paused ? { text: `Same barricade, other side. ${RUN}`, btn: 'mode' } : { text: 'Move. Out in the open, every part can be hit.' }), ...now });
         return C(t, { ...(v.paused ? { text: RUN, btn: 'mode' } : { text: 'The shield is green again. Size matters too: a barricade hides a Kestrel, but a Bastion needs a wall.' }), shield: k, ...now });
