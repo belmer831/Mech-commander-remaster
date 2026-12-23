@@ -52,8 +52,8 @@
 #combat .heat i { background:#ff985a }
 #combat .heat { position:relative }
 #combat .heat.hot i { background:#ff4a2e }
-#combat .guns { position:relative; height:17px; display:flex; gap:3px; margin-top:4px }
-#combat .guns button,#combat .dead .guns:before { position:relative; display:flex; align-items:center; justify-content:center; min-width:0; gap:1px; font-weight:700; flex:1; text-align:center; border:1px solid var(--gun); border-radius:3px; background:#0d171b; font-size:clamp(8px,2.25vw,11px); line-height:15px }
+#combat .guns { position:relative; height:23px; display:flex; gap:3px; margin-top:4px }
+#combat .guns button,#combat .dead .guns:before { position:relative; display:flex; align-items:center; justify-content:center; min-width:0; gap:1px; font-weight:700; flex:1; text-align:center; border:1px solid var(--gun); border-radius:3px; background:#0d171b; font-size:clamp(8px,2.25vw,11px); line-height:21px }
 #combat .ballistic { --gun:#efc274 }
 #combat .energy { --gun:#87cbe4 }
 #combat .missile { --gun:#e692bb }
@@ -70,6 +70,10 @@
 #combat .guns:has(.inspect) button:not(.inspect) { visibility:hidden }
 #combat .guns .off b { text-decoration:line-through }
 #combat .guns .off { border-color:#ff857a; color:#ffd7d3; background:repeating-linear-gradient(135deg,#391f24 0 4px,#99413f 4px 7px) }
+#combat .guns .rest { border:1px dashed #7b8d94; color:#8fa0a6; background:#0b1114 }
+#combat .guns .rest b { opacity:.75 }
+#combat .switch { min-width:42px; padding:4px 0; text-align:center; border-radius:4px; border:1px solid #7b8d94; color:#a9b8bd!important }
+#combat .switch.on { background:var(--mint); border-color:var(--mint); color:#112017!important }
 #combat .dead .guns button { display:none }
 #combat .dead .guns:before { content:'OFFLINE'; letter-spacing:.12em; background:#242f35; border-color:#506168 }
 #combat .alerts { position:absolute; left:8px; right:8px; bottom:calc(100% + 6px); display:grid; gap:4px; pointer-events:none }

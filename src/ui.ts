@@ -475,7 +475,7 @@ export class UI extends Phaser.Scene {
       const k = Math.min(1, (cb.h - 10) / 35), tx = cb.x + 7 + 24 * k + 6, bw = cb.x + cb.w - 6 - tx;
       T[`cn${i}`].setPosition(tx, cb.y + 3).setText(u.name).setAlpha(u.alive ? 1 : 0.5);
       // a lost weapon replaces the class line: "AC OFF" (what used to sit in the weapon strip)
-      const offW = u.weapons.filter(wp => wp.off).map(wp => `${wp.short ?? SH[wp.name] ?? wp.name.slice(0, 3)} OFF`).join(' ');
+      const offW = u.weapons.filter(wp => wp.off || wp.rest).map(wp => `${wp.short ?? SH[wp.name] ?? wp.name.slice(0, 3)} OFF`).join(' ');
       T[`cc${i}`].setPosition(tx, cb.y + 17).setText(!u.alive ? 'Destroyed' : u.shutdown > 0 ? `Shutdown ${Math.ceil(u.shutdown)}s` : u.hot ? 'Overheating' : u.held ? 'Paused' : offW || (w.sim.sticking(u) && w.sim.atPost(u) ? 'In cover' : u.cls)).setColor(!u.alive ? '#ff5a36' : u.held ? '#ffc24a' : offW ? '#ff7a5a' : '#9ba5af');
       if (u.parts) {
         const dx = cb.x + 6, dy = cb.y + (cb.h - 35 * k) / 2;
@@ -494,6 +494,7 @@ export class UI extends Phaser.Scene {
       u.weapons.slice(0, 4).forEach((wp, j) => {
         const x = tx + j * (ww + 3), y = yb + 12;
         if (wp.off) { offBar(g, x, y, ww, 5); return; }
+        if (wp.rest) { g.lineStyle(1, 0x7d878f, 0.8); g.strokeRect(x, y, ww, 5); return; }
         const rf = Math.max(0, Math.min(1, 1 - wp.t / wp.cd)), ready = rf >= 1;
         g.fillStyle(0x000000, 0.6); g.fillRect(x, y, ww, 5);
         g.fillStyle(KC[wp.kind], ready ? 1 : 0.45); g.fillRect(x, y, ww * rf, 5);
@@ -614,7 +615,7 @@ export class UI extends Phaser.Scene {
           if (wp.off) offBar(g, rx, y + 5, 40, 8);
           else { g.fillStyle(0x000000, 0.6); g.fillRect(rx, y + 7, 40, 4); g.fillStyle(rf >= 1 ? KC[wp.kind] : 0x5a646e); g.fillRect(rx, y + 7, 40 * rf, 4); }
           const st = wp.off ? 'off' : tgt ? this.world.sim.weaponStatus(u, wp, tgt) : null;
-          const [txt, col] = wp.off ? ['OFFLINE', '#ff7a5a'] : st === 'far' ? ['Out of range', '#9aa3ab'] : st === 'near' ? ['Too close', '#9aa3ab'] : st === 'blocked' ? ['No line of fire', '#ffc24a'] : wp.t > 0 ? [`Reload ${wp.t.toFixed(1)}s`, '#b6bfc8'] : st === 'ok' ? ['Firing', '#8fe388'] : ['Ready', '#8fe388'];
+          const [txt, col] = wp.off ? ['OFFLINE', '#ff7a5a'] : wp.rest ? ['Switched off', '#9aa3ab'] : st === 'far' ? ['Out of range', '#9aa3ab'] : st === 'near' ? ['Too close', '#9aa3ab'] : st === 'blocked' ? ['No line of fire', '#ffc24a'] : wp.t > 0 ? [`Reload ${wp.t.toFixed(1)}s`, '#b6bfc8'] : st === 'ok' ? ['Firing', '#8fe388'] : ['Ready', '#8fe388'];
           T[`sysS${j}`].setVisible(true).setPosition(px + pw - 10, y + 2).setText(txt).setColor(col);
         });
         const mx = u.parts ? Object.values(u.parts).reduce((a, p) => a + p.max, 0) : 0, cur = u.parts ? Object.values(u.parts).reduce((a, p) => a + Math.max(0, p.hp), 0) : 0;
@@ -680,14 +681,14 @@ export class UI extends Phaser.Scene {
         g.fillStyle(ok ? 0x8fe388 : 0xffc24a); g.fillRect(bx, by + 6, 3, bh - 12);
         T.tipL.setPosition(bx + 10, by + bh - 16).setText('Green: can fire. Amber: blocked. Grey: out of range.');
         const SH: Record<string, string> = { Autocannon: 'AC', Laser: 'LAS', 'Missile rack': 'MSL' };
-        const COLS = { ok: 0x8fe388, blocked: 0xffc24a, far: 0x4a525a, near: 0x4a525a, off: 0x2a2e33 } as const;
+        const COLS = { ok: 0x8fe388, blocked: 0xffc24a, far: 0x4a525a, near: 0x4a525a, off: 0x2a2e33, rest: 0x2a2e33 } as const;
         rows.forEach((m, i) => {
           const y = by + 28 + i * 22;
           T[`tipN${i}`].setVisible(true).setPosition(bx + 10, y + 2).setText(m.name);
           m.weapons.slice(0, 3).forEach((wp, j) => {
             const st = sim.weaponStatus(m, wp, tgt), cx = bx + 100 + j * 44;
             g.fillStyle(COLS[st]); g.fillRoundedRect(cx - 20, y + 1, 40, 17, 4);
-            T[`tipW${i}_${j}`].setVisible(true).setPosition(cx, y + 9.5).setText(`${wp.short ?? SH[wp.name] ?? wp.name.slice(0, 3)} ${wp.range}`).setColor(st === 'far' || st === 'near' || st === 'off' ? '#9ba5af' : '#0b0d0f');
+            T[`tipW${i}_${j}`].setVisible(true).setPosition(cx, y + 9.5).setText(`${wp.short ?? SH[wp.name] ?? wp.name.slice(0, 3)} ${wp.range}`).setColor(st === 'far' || st === 'near' || st === 'off' || st === 'rest' ? '#9ba5af' : '#0b0d0f');
           });
         });
       }
