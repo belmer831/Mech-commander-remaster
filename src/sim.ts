@@ -80,6 +80,9 @@ export interface Unit {
   roster: number; group: string; ability: Ability | null; abT: number; over: number; jump: { sx: number; sy: number; tx: number; ty: number; t: number; dur: number } | null;
   // player mechs: their behavior profile and what it has them doing (auto = the current attack was picked by the mech itself)
   beh: Behavior | null; auto: boolean; holdT: number; fellBack: boolean; mv: '' | 'close' | 'spot'; kt?: number; watch?: number | null; tdir?: number; // tdir: which way round it is turning to a target behind it (+1/-1, 0 = none)
+  rise?: number; // coming up out of a ground hatch: seconds until it is up and joins the squad (it isn't in the fight before that)
+  guard?: number; // training: no part of it can drop below this share of its armor
+  noWreck?: boolean; // leaves no salvage
   held?: boolean; // held: told to wait by the player: keeps its orders but neither walks nor shoots until resumed
   hot?: boolean; // heat warning on (see OVERHEAT)
   // watch: the bearing it keeps its guns on while walking // kt: when it last planned a back-off
@@ -104,6 +107,8 @@ export const FACE_RELEASE = 10;
 // once a mission is decided the battle runs on this long (sim seconds) before the end screen, so the last wreck can burn
 // and its pilot get clear; nobody takes damage or picks up salvage in that time
 export const OUTRO_S = 2.6;
+// how long the ground hatch takes: the doors open, the lift comes up, the mech steps clear of the lock
+export const RISE = { open: 1.4, lift: 3.4, lock: 0.7, get secs() { return this.open + this.lift + this.lock; } };
 export const REAR = 1.75, REAR_ARC = Math.PI * 2 / 3;
 export interface Proj {
   id: number; kind: WKind; team: Team;
@@ -132,6 +137,8 @@ export type Ev =
   | { e: 'obj'; o: Objective }
   | { e: 'salvage'; u: Unit; v: number }
   | { e: 'reinforce'; x: number; y: number }
+  | { e: 'hatch'; u: Unit } // a hatch starts opening with this mech below
+  | { e: 'risen'; u: Unit }
   | { e: 'fallback'; u: Unit }
   | { e: 'rear'; u: Unit; n: number }
   | { e: 'ping'; x: number; y: number };
@@ -195,25 +202,36 @@ export class Sim {
     else squad.forEach((r, i) => {
       if (r.armor.t <= 0) return;
       const [dx, dy] = spots[this.player.length], u = this.mech(r.chassis, 'player', p.x + dx, p.y + dy);
-      u.roster = i; u.beh = normBeh({ ...(r.beh ?? defaultBehavior(r.chassis)) });
-      u.weapons = HARDPOINTS[r.chassis].slots.flatMap((sl, k) => {
-        const id = r.loadout[k]; if (!id) return [];
-        return [IW(id, sl.loc)];
-      });
-      for (const l of LOCS) { u.parts![l].hp = Math.max(0, Math.min(u.parts![l].max, r.armor[l])); if (u.parts![l].hp <= 0) for (const w of u.weapons) if (w.loc === l) w.off = true; }
-      u.hp = LOCS.reduce((a, l) => a + u.parts![l].hp, 0);
-      u.maxRange = Math.max(1, ...u.weapons.map(w => w.range)); u.engage = Math.min(...u.weapons.map(w => w.range), 99) * 0.9;
-      if (!u.weapons.length) u.engage = 1;
+      u.roster = i; this.equip(u, r);
     });
     for (const sp of map.spawns) this.spawn(sp);
     this.objectives = map.sites.map(o => ({ ...o, done: false, prog: 0, active: o.kind !== 'extract' }));
     for (const c of map.crates ?? []) this.crates.push({ id: this.nid++, x: c.x, y: c.y, v: c.v });
   }
+  // fit a squad mech out as the hangar left it: behavior, weapons, and the armor it has left
+  private equip(u: Unit, r: RosterMech) {
+    u.beh = normBeh({ ...(r.beh ?? defaultBehavior(r.chassis)) });
+    u.weapons = HARDPOINTS[r.chassis].slots.flatMap((sl, k) => {
+      const id = r.loadout[k]; if (!id) return [];
+      return [IW(id, sl.loc)];
+    });
+    for (const l of LOCS) { u.parts![l].hp = Math.max(0, Math.min(u.parts![l].max, r.armor[l])); if (u.parts![l].hp <= 0) for (const w of u.weapons) if (w.loc === l) w.off = true; }
+    u.hp = LOCS.reduce((a, l) => a + u.parts![l].hp, 0);
+    u.maxRange = Math.max(1, ...u.weapons.map(w => w.range)); u.engage = Math.min(...u.weapons.map(w => w.range), 99) * 0.9;
+    if (!u.weapons.length) u.engage = 1;
+  }
+  // a squad mech arrives through a ground hatch at (x, y). Until it is up it can't be seen, ordered or shot, and sees nothing
+  raise(r: RosterMech, x: number, y: number) {
+    const u = this.mech(r.chassis, 'player', x, y);
+    this.equip(u, r); u.face = u.pface = u.torso = u.ptorso = -Math.PI / 2; u.rise = RISE.secs;
+    this.events.push({ e: 'hatch', u });
+    return u;
+  }
   // end the battle now (tutorials decide some results themselves)
   finish(r: 'win' | 'lose') { if (this.result) return; this.result = r; this.outro = OUTRO_S; this.endTime = this.time; }
   // salvage a wreck leaves; on limbSalvage maps each limb still attached adds to it
   wreckValue(u: Unit, best = false) {
-    const v = u.kind === 'turret' ? 10 : u.kind === 'tank' ? 30 : u.cls === 'Heavy' ? 60 : 40;
+    const v = u.noWreck ? 0 : u.kind === 'turret' ? 10 : u.kind === 'tank' ? 30 : u.cls === 'Heavy' ? 60 : 40;
     if (!this.map.limbSalvage || !u.parts) return v;
     return v + 10 * (best ? 4 : LOCS.filter(l => l !== 't' && u.parts![l].hp > 0).length);
   }
@@ -253,7 +271,7 @@ export class Sim {
     u.face = team === 'player' ? 0 : Math.PI; u.pface = u.torso = u.ptorso = u.face;
     return u;
   }
-  get player() { return this.units.filter(u => u.team === 'player'); }
+  get player() { return this.units.filter(u => u.team === 'player' && !u.rise); }
   get enemies() { return this.units.filter(u => u.team === 'enemy'); }
   dist(a: { x: number; y: number }, b: { x: number; y: number }) { return Math.hypot(a.x - b.x, a.y - b.y); }
 
@@ -428,7 +446,8 @@ export class Sim {
     if (this.pings.length || this.pips.size) this.scanPings();
     for (const u of this.units) { u.px = u.x; u.py = u.y; u.pface = u.face; u.ptorso = u.torso; }
     for (const p of this.projs) { p.px = p.x; p.py = p.y; p.pz = p.z; }
-    for (const u of this.units) if (u.alive) this.think(u);
+    for (const u of this.units) if (u.rise && (u.rise -= DT) <= 0) { u.rise = undefined; this.events.push({ e: 'risen', u }); this.updateVision(); }
+    for (const u of this.units) if (u.alive && !u.rise) this.think(u);
     this.separate();
     for (const p of this.projs) this.moveProj(p);
     this.projs = this.projs.filter(p => !p.done);
@@ -441,7 +460,7 @@ export class Sim {
   }
 
   think(u: Unit) {
-    const foes = this.units.filter(o => o.alive && o.team !== u.team);
+    const foes = this.units.filter(o => o.alive && !o.rise && o.team !== u.team);
     if (u.team === 'enemy') this.enemyAI(u, foes);
     if (!u.active) return;
     if (u.abT > 0) u.abT -= DT;
@@ -1067,7 +1086,7 @@ export class Sim {
   }
   // gently push overlapping walkers apart so a squad doesn't stack on one tile
   separate() {
-    const ms = this.units.filter(u => u.alive && u.speed > 0 && !u.jump);
+    const ms = this.units.filter(u => u.alive && u.speed > 0 && !u.jump && !u.rise);
     for (let i = 0; i < ms.length; i++) for (let j = i + 1; j < ms.length; j++) {
       const a = ms[i], b = ms[j], dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy) || 0.01, min = 0.9;
       if (d >= min) continue;
@@ -1223,7 +1242,7 @@ export class Sim {
     p.done = true;
     let hit = false, struckUnit = false;
     for (const u of this.units) {
-      if (!u.alive || u.team === p.team) continue;
+      if (!u.alive || u.rise || u.team === p.team) continue;
       if (Math.hypot(u.x - p.x, u.y - p.y) <= p.splash) {
         // missiles drop in from above: a unit hugging a wall or building on that side takes less
         const dmg = p.kind === 'missile' && (this.coverInfo(u, p.sx, p.sy)?.h ?? 0) >= 2 ? p.dmg * (1 - MISSILE_COVER) : p.dmg;
@@ -1254,6 +1273,7 @@ export class Sim {
   // the squad loses, whoever caused it (its own fuel blasts included)
   tally(u: Unit, n: number, from: Team) {
     if (!u.alive || this.result) return;
+    if (u.guard) n = Math.min(n, Math.max(0, u.hp - u.guard * u.maxHp));
     if (u.team === 'player') this.taken += Math.min(n, u.hp);
     else if (from === 'player') this.dealt += n;
   }
@@ -1276,8 +1296,8 @@ export class Sim {
       let part = u.parts[loc];
       if (part.hp <= 0) { loc = 't'; part = u.parts.t; }
       const before = part.hp;
-      part.hp = Math.max(0, part.hp - n);
-      const spill = n - (before - part.hp);
+      part.hp = Math.max(Math.min(before, (u.guard ?? 0) * part.max), part.hp - n);
+      const spill = u.guard ? 0 : n - (before - part.hp);
       if (before > 0 && part.hp === 0) {
         this.events.push({ e: 'limb', u, loc });
         for (const wp of u.weapons) if (wp.loc === loc) wp.off = true;
@@ -1287,14 +1307,14 @@ export class Sim {
       if (u.parts.t.hp <= 0) this.kill(u);
       return;
     }
-    u.hp -= n;
+    u.hp = Math.max(Math.min(u.hp, (u.guard ?? 0) * u.maxHp), u.hp - n);
     if (u.hp <= 0) this.kill(u);
   }
   kill(u: Unit) {
     u.gone = this.teamSees(u.team === 'player' ? 'enemy' : 'player', u);
     u.hp = 0; u.alive = false; u.path = []; u.moving = false; u.jump = null; this.events.push({ e: 'death', u });
     // enemy wrecks leave salvage to pick up
-    if (u.team === 'enemy') this.crates.push({ id: this.nid++, x: u.x, y: u.y, v: this.wreckValue(u) });
+    if (u.team === 'enemy' && !u.noWreck) this.crates.push({ id: this.nid++, x: u.x, y: u.y, v: this.wreckValue(u) });
   }
 
   // ---- mission: objectives, salvage, extraction ----

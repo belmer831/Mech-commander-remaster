@@ -24,6 +24,7 @@ export interface GameMap {
   // objectives (any of them, optional or not), and wrecks worth more for each limb still attached
   crates?: { x: number; y: number; v: number }[];
   noDrop?: boolean;
+  hatch?: { x: number; y: number }; // a ground hatch reinforcements can come up through (Sim.raise)
   needDone?: number;
   limbSalvage?: boolean;
 }
