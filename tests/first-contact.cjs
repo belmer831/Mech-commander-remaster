@@ -46,8 +46,8 @@ const URL = process.env.URL || 'http://localhost:4173/';
         const n = await state(); if (n.text !== last || n.busy) continue;
         if (n.bar) (n.part === 5 ? points : heats).push(n.bar);
         if (n.first != null) check(n.first > 3, `the first walk goes right on screen: ${n.first}`);
-        // the Bastion has no card before it is up
-        cards.add(`${n.part < 5 || n.rise ? 'before' : 'after'}${n.cards}`);
+        // the Bastion has no card before it is up (counted while time is stopped: running, the cards can be a frame behind)
+        if (n.paused) cards.add(`${n.part < 5 || n.rise ? 'before' : 'after'}${n.cards}`);
         if (n.part === 3) report = n;
         const inView = m => m.tap.x > 4 && m.tap.x < w - 4 && m.tap.y > m.top && m.tap.y < m.foot;
         if (n.part === 6) {
