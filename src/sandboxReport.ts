@@ -5,14 +5,18 @@ import type { Sim } from './sim';
 
 export interface Run { n: number; win: boolean; time: number; dealt: number; rear: number; taken: number; ps: number; ph: number; es: number; eh: number }
 let latest: Run | undefined;
-const KEY = 'mech-sandbox-runs', KEEP = 12;
+const KEEP = 12;
+// each kind of target keeps its own run history, so the charts compare like with like (the Warlord's is the original key)
+let target = 'Warlord';
+const key = () => target === 'Warlord' ? 'mech-sandbox-runs' : `mech-sandbox-runs-${target}`;
 
-export function loadRuns(): Run[] { try { const v = JSON.parse(localStorage.getItem(KEY) ?? '[]'); return Array.isArray(v) ? v : []; } catch { return []; } }
+export function loadRuns(): Run[] { try { const v = JSON.parse(localStorage.getItem(key()) ?? '[]'); return Array.isArray(v) ? v : []; } catch { return []; } }
 export function recordRun(s: Sim) {
+  target = s.map.spawns[0].type;
   const runs = loadRuns(), n = (runs[runs.length - 1]?.n ?? 0) + 1;
   runs.push({ n, win: s.result === 'win', time: s.endTime || s.time, dealt: s.dealt, rear: s.rearDealt, taken: s.taken, ps: s.shots.player, ph: s.hits.player, es: s.shots.enemy, eh: s.hits.enemy });
   latest = runs[runs.length-1];
-  try { localStorage.setItem(KEY, JSON.stringify(runs.slice(-KEEP))); } catch { /* storage blocked: this run only */ }
+  try { localStorage.setItem(key(), JSON.stringify(runs.slice(-KEEP))); } catch { /* storage blocked: this run only */ }
 }
 
 const pct = (a: number, b: number) => (b ? (a / b) * 100 : 0);
@@ -68,7 +72,7 @@ export function showReport(onAgain: () => void, onLeave: () => void) {
   };
   const el = document.createElement('div'); el.id = 'sbx';
   el.innerHTML = `<div class="card">
-    <div><h2>${r.win ? `Target down in ${clock(r.time)}` : `Squad destroyed at ${clock(r.time)}`}</h2><div class="sub">Run ${r.n}. Charts show your last ${runs.length} run${runs.length > 1 ? 's' : ''}, this one in amber.</div></div>
+    <div><h2>${r.win ? `${target[0].toUpperCase() + target.slice(1)} down in ${clock(r.time)}` : `Squad destroyed at ${clock(r.time)}`}</h2><div class="sub">Run ${r.n}. Charts show your last ${runs.length} run${runs.length > 1 ? 's' : ''}, this one in amber.</div></div>
     <div class="hero">
       <div class="big"><span>Damage ratio</span><b>${r.taken?ratio(r).toFixed(1)+'×':r.dealt?'Clean':'–'}</b><span>${Math.round(r.dealt)} dealt / ${Math.round(r.taken)} taken</span></div>
       <div class="sal"><span>Rear damage</span><b>${Math.round(pct(r.rear,r.dealt))}%</b><span>${Math.round(r.rear)} from behind</span></div>

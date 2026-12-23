@@ -3,7 +3,7 @@ import Phaser from 'phaser';
 import { Hunter } from './hunter';
 import { makeArt, buildingKey, siteKey, wallKey, mechKey, SPR_CX, SPR_CY, SPR } from './art';
 import { toScreen, toWorld, dirIndex, angDiff, lerpAng, TW, TH, MAP_PX_W, MAP_PX_H } from './iso';
-import { MISSIONS, type MissionId, type Building, type Prop } from './map';
+import { MISSIONS, makeDrill, DRILL_TARGETS, type DrillTarget, type MissionId, type Building, type Prop } from './map';
 import { Sim, DT, Unit, ABILITY, REAR_ARC, PING, PING_COL, RISE, coolShare } from './sim';
 import type { UI } from './ui';
 import { recordRun } from './sandboxReport';
@@ -27,6 +27,12 @@ function squadFor(id: Mid): RosterMech[] {
   const r = campaign().roster;
   return id === 'sandbox' ? r.map(m => ({ ...m, armor: { ...maxArmor(m) } })) : r;
 }
+// which target the flank drill fields (kept on the device)
+const DRILL_KEY = 'mech-drill-target';
+export const drillStore = {
+  get(): DrillTarget { try { return DRILL_TARGETS.find(d => d.id === localStorage.getItem(DRILL_KEY))?.id ?? 'Warlord'; } catch { return 'Warlord'; } },
+  set(v: DrillTarget) { try { localStorage.setItem(DRILL_KEY, v); } catch { /* storage blocked: stays on the Warlord */ } },
+};
 export const saveStore = {
   get() { try { return localStorage.getItem(SAVE_KEY); } catch { return null; } },
   set(v: string) { try { localStorage.setItem(SAVE_KEY, v); } catch { /* storage blocked: no resume */ } },
@@ -89,7 +95,7 @@ export class World extends Phaser.Scene {
     makeArt(this);
     this.mission = missionStore.get();
     this.tut = isTut(this.mission) ? TUTS[this.mission] : null; this.tst = {}; this.tres = null; this.coach = null;
-    const make = this.tut ? this.tut.map : MISSIONS[this.mission as MissionId];
+    const make = this.tut ? this.tut.map : this.mission === 'sandbox' ? () => makeDrill(drillStore.get()) : MISSIONS[this.mission as MissionId];
     let map = make();
     this.sim = new Sim(map, squadFor(this.mission)); this.paid = false;
     // pick up an interrupted mission where it left off, paused (training always starts fresh)
@@ -1198,7 +1204,7 @@ export class World extends Phaser.Scene {
     }
     // enemy mechs' rear arcs (hits from there do extra damage): an outline behind each one in view, shown in Plan and in the sandbox
     if (this.paused || this.mission === 'sandbox' || this.tut?.rearArcs || this.coach?.rear) for (const e of this.sim.enemies) {
-      if (!e.alive || e.kind !== 'mech' || !this.seen(e)) continue;
+      if (!e.alive || !this.sim.hasRear(e) || !this.seen(e)) continue;
       const ex = e.px + (e.x - e.px) * a, ey = e.py + (e.y - e.py) * a, back = e.torso + Math.PI, half = Math.PI - REAR_ARC, R = 1.6;
       const pt = (ang: number, r: number) => toScreen(ex + Math.cos(ang) * r, ey + Math.sin(ang) * r);
       if (this.coach?.rear) { gg.fillStyle(0xffb050, 0.16 + 0.12 * Math.sin(this.time.now / 200)); gg.beginPath(); const c0 = pt(back, 0); gg.moveTo(c0.x, c0.y); for (let k = 0; k <= 12; k++) { const q = pt(back - half + 2 * half * k / 12, R); gg.lineTo(q.x, q.y); } gg.closePath(); gg.fillPath(); }
@@ -1394,6 +1400,13 @@ export class World extends Phaser.Scene {
       tg.fillStyle(0x000000, 0.6); tg.fillRect(s.x - w / 2 - 1, y - 1, w + 2, 5);
       const f = u.hp / u.maxHp;
       tg.fillStyle(u.team === 'player' ? (f > 0.35 ? 0x8fe388 : 0xffc24a) : 0xff5a36); tg.fillRect(s.x - w / 2, y, w * f, 3);
+      // a small red crosshair beside the bar: an enemy in view is locked on to this mech
+      if (u.team === 'player' && this.sim.enemies.some(e => e.alive && e.active && e.lock === u.id && this.seen(e))) {
+        const px = s.x - w / 2 - 10, py = y + 1;
+        tg.fillStyle(0x000000, 0.65); tg.fillRect(px - 7, py - 7, 14, 14);
+        tg.lineStyle(1.5, 0xff5a36, 1); tg.strokeCircle(px, py, 3.5);
+        for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) tg.lineBetween(px + dx * 2, py + dy * 2, px + dx * 6, py + dy * 6);
+      }
       const cs = u.kind === 'mech' ? this.sim.coverState(u) : null;
       if (cs && (cs.lvl > 0 || u.team === 'player')) {
         // shield beside the bar: cover against the enemy that matters most right now. Green heavy, yellow light,

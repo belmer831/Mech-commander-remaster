@@ -168,3 +168,7 @@
   border-left-color:currentColor; margin-left:.65em; vertical-align:-.06em;
 }
 #combat .held[data-cmd=play]::before { margin:0 .4em 0 0 }
+#combat .drill { display:flex; align-items:center; gap:6px; padding:6px 0 0 }
+#combat .drill b { font-size:10px; letter-spacing:.12em; color:var(--muted); margin-right:4px }
+#combat .drill button { flex:1; min-height:40px }
+#combat .drill [aria-pressed=true] { border-color:var(--mint); background:#22362d; color:var(--mint) }
