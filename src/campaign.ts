@@ -10,6 +10,7 @@ export interface Campaign {
   last: null | { result: 'win' | 'lose' | 'retreat'; credits: number; salvage: number };
 }
 const KEY = 'mech-proto-campaign-v1';
+export const PATCH_FRACTION = 0.3;
 export const REPAIR_PER_POINT = 3; // credits per armor point
 export const WIN_PAY = 900, LOSS_PAY = 250;
 
@@ -31,6 +32,25 @@ export const unlocked = (id: string) => ITEMS[id].research === 0 || campaign().r
 export function damage(m: RosterMech) { const mx = maxArmor(m); return LOCS.reduce((a, l) => a + (mx[l] - m.armor[l]), 0); }
 export const repairCost = (m: RosterMech, loc?: Loc) => REPAIR_PER_POINT * (loc ? maxArmor(m)[loc] - m.armor[loc] : damage(m));
 export const wrecked = (m: RosterMech) => m.armor.t <= 0;
+// Reattach arms in the bay, including for older rosters. Use the emergency
+// patch floor so losing an arm never beats bringing it home at low health.
+// Live combat and suspended battles keep their own per-part damage.
+export function serviceArms() {
+  let changed = false;
+  for (const m of campaign().roster) {
+    if (wrecked(m)) continue;
+    for (const loc of ['la', 'ra'] as const) {
+      const floor = Math.round(maxArmor(m)[loc] * PATCH_FRACTION);
+      if (m.armor[loc] < floor) {
+        m.armor[loc] = floor;
+        changed = true;
+      }
+    }
+  }
+  if (changed) saveCampaign();
+  return changed;
+}
+
 export function repair(m: RosterMech, loc?: Loc) {
   const c = campaign(), cost = repairCost(m, loc);
   if (cost <= 0 || cost > c.credits) return false;
