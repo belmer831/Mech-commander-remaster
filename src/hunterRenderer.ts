@@ -44,7 +44,50 @@ void main() {
   pixel=vec4(mix(rgb,albedo*1.36+vec3(.32,.10,0.),glow),1.);
 }`;
 
+// Expand only the resolved silhouette. A rim on each part would ink the
+// panel seams and swallow the small gaps between pistons at phone scale.
+const screenVertex = `#version 300 es
+out vec2 st;
+void main() {
+  st=vec2((gl_VertexID << 1) & 2, gl_VertexID & 2);
+  gl_Position=vec4(st*2.-1.,0.,1.);
+}`;
+const outlineFragment = `#version 300 es
+precision highp float;
+in vec2 st;
+uniform sampler2D silhouette;
+uniform float radius;
+out vec4 pixel;
+float coverage(vec2 d) {
+  vec2 a=d*radius;
+  return max(texture(silhouette,st+a).a,texture(silhouette,st-a).a);
+}
+void main() {
+  vec4 body=texture(silhouette,st);
+  float edge=max(max(coverage(vec2(1.,0.)),coverage(vec2(0.,1.))),
+                 max(coverage(vec2(.7071)),coverage(vec2(.7071,-.7071))));
+  // MSAA has already premultiplied the edge colors. Black contributes alpha only.
+  pixel=vec4(body.rgb,mix(body.a,max(body.a,edge),.94));
+}`;
+
+function link(gl:WebGL2RenderingContext,vertex:string,fragment:string) {
+  const program = gl.createProgram()!;
+  for (const [stage,source] of [[gl.VERTEX_SHADER,vertex],[gl.FRAGMENT_SHADER,fragment]] as const) {
+    const shader = gl.createShader(stage)!;
+    gl.shaderSource(shader,source); gl.compileShader(shader);
+    if (!gl.getShaderParameter(shader,gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(shader) || 'shader');
+    gl.attachShader(program,shader); gl.deleteShader(shader);
+  }
+  gl.linkProgram(program);
+  if (!gl.getProgramParameter(program,gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program) || 'link');
+  return program;
+}
+
 export class HunterRenderer {
+  private maskWidth=0;
+  private mesh:WebGLProgram;
+  private outline:WebGLProgram;
+  private radius:WebGLUniformLocation;
   readonly canvas = document.createElement('canvas');
   private gl: WebGL2RenderingContext;
   readonly layout: Layout;
@@ -61,15 +104,17 @@ export class HunterRenderer {
     const gl = this.canvas.getContext('webgl2', { alpha:true, antialias:true, depth:true });
     if (!gl) throw new Error('WebGL 2 unavailable');
     this.gl = gl;
-    const program = gl.createProgram()!;
-    for (const [stage,source] of [[gl.VERTEX_SHADER,vertex],[gl.FRAGMENT_SHADER,fragment]] as const) {
-      const shader = gl.createShader(stage)!;
-      gl.shaderSource(shader,source); gl.compileShader(shader);
-      if (!gl.getShaderParameter(shader,gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(shader) || 'shader');
-      gl.attachShader(program,shader); gl.deleteShader(shader);
-    }
-    gl.linkProgram(program);
-    if (!gl.getProgramParameter(program,gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program) || 'link');
+    const program=this.mesh=link(gl,vertex,fragment);
+    this.outline=link(gl,screenVertex,outlineFragment);
+    gl.useProgram(this.outline);
+    gl.uniform1i(gl.getUniformLocation(this.outline,'silhouette'),1);
+    this.radius=gl.getUniformLocation(this.outline,'radius')!;
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D,gl.createTexture());
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+    gl.activeTexture(gl.TEXTURE0);
     gl.useProgram(program);
     this.uniform=gl.getUniformLocation(program,'pose[0]')!;
     gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());
@@ -86,16 +131,33 @@ export class HunterRenderer {
     gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
     gl.generateMipmap(gl.TEXTURE_2D); gl.enable(gl.DEPTH_TEST);
   }
-  draw(m:Float32Array, texture:Phaser.Textures.CanvasTexture) {
+  draw(m:Float32Array, texture:Phaser.Textures.CanvasTexture, radius:number) {
     const gl=this.gl;
     if (gl.isContextLost()) return false;
     if (this.canvas.width!==texture.canvas.width) {
       this.canvas.width=this.canvas.height=texture.canvas.width;
       gl.viewport(0,0,this.canvas.width,this.canvas.height);
     }
+    if (radius && this.maskWidth!==this.canvas.width) {
+      this.maskWidth=this.canvas.width;
+      gl.activeTexture(gl.TEXTURE1);
+      gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,this.maskWidth,this.maskWidth,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
+      gl.activeTexture(gl.TEXTURE0);
+    }
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     gl.uniformMatrix4fv(this.uniform,false,m);
     gl.drawElements(gl.TRIANGLES,this.layout.indices,gl.UNSIGNED_SHORT,0);
+    if (radius) {
+      gl.activeTexture(gl.TEXTURE1);
+      gl.copyTexSubImage2D(gl.TEXTURE_2D,0,0,0,0,0,this.maskWidth,this.maskWidth);
+      gl.disable(gl.DEPTH_TEST);
+      gl.useProgram(this.outline);
+      gl.uniform1f(this.radius,radius);
+      gl.drawArrays(gl.TRIANGLES,0,3);
+      gl.useProgram(this.mesh);
+      gl.enable(gl.DEPTH_TEST);
+      gl.activeTexture(gl.TEXTURE0);
+    }
     texture.context.globalCompositeOperation='copy';
     texture.context.drawImage(this.canvas,0,0);
     texture.refresh();

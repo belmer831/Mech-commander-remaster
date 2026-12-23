@@ -37,6 +37,45 @@ class Rig {
       const x=m[p], z=m[p+2]; m[p]=x*c-z*s; m[p+2]=x*s+z*c;
     }
   }
+  // Local pitch, preserving joint position and the lengths of both links.
+  pitch(j:number,angle:number) {
+    const c=Math.cos(angle), s=Math.sin(angle), m=this.local;
+    for(let i=j*12+3;i<j*12+6;i++) {
+      const y=m[i], z=m[i+3];
+      m[i]=y*c-z*s; m[i+3]=y*s+z*c;
+    }
+  }
+  step(weight:number) {
+    const id=this.model.id, m=this.local;
+    // Carry the existing weight transfer through to the shoulders.
+    const p=id.Pelvis*12, t=id.Torso_Yaw*12;
+    m[t+9]+=weight*m[p+9]*.65;
+    m[t+10]+=weight*(m[p+10]-2.77)*.95;
+    // Use the sampled ankle heights so reverse, pivots and limps keep
+    // their distinct timing. Only bend the swinging leg, not the support.
+    this.compose();
+    const lift=(hip:number,knee:number,ankle:number)=>{
+      const f=clamp((this.world[ankle*16+13]-.38)/.32)*weight;
+      if(!f)return;
+      this.pitch(hip,.15*f);
+      this.pitch(knee,-.25*f);
+      this.pitch(ankle,.10*f);
+    };
+    lift(id.L_Hip,id.L_Knee,id.L_Ankle);
+    lift(id.R_Hip,id.R_Knee,id.R_Ankle);
+  }
+  cannon(frame:number) {
+    const id=this.model.id;
+    this.clip('Autocannon',frame);
+    // The approved barrel travels .28 model units. Drive the rest of
+    // the assembly from that curve so the kick follows the same shot.
+    const barrel=id.Barrel*12+11;
+    const k=(this.model.samples[barrel]/4096-this.local[barrel])/.28;
+    this.local[barrel]-=.16*k;
+    this.pitch(id.R_Shoulder,-.205*k);
+    this.pitch(id.R_Weapon_Hardpoint,.335*k);
+    this.pitch(id.Torso_Yaw,.035*k);
+  }
   hide(j:number) { this.local.fill(0,j*12,j*12+9); }
   compose() {
     const a=this.world, b=this.local;
@@ -55,9 +94,10 @@ class Rig {
   }
   muzzle(kind:WKind) {
     const m=this.world, id=this.model.id;
-    const i=(kind==='missile'?id.Dorsal_Launcher_Tilt:kind==='energy'?id.L_A2_Laser_Module:id.R_Autocannon_Module)*16;
-    const height=kind==='missile'?.30:0, reach=kind==='missile'?1.89:kind==='energy'?.68:2.2;
-    const at=(k:number)=>m[i+12+k]+height*m[i+4+k]+reach*m[i+8+k];
+    const i=(kind==='missile'?id.Dorsal_Launcher_Tilt:kind==='energy'?id.L_A2_Laser_Module:id.Barrel)*16;
+    const height=kind==='missile'?.30:0, reach=kind==='missile'?1.89:kind==='energy'?.68:.38;
+    const lateral=kind==='ballistic'?.302:0;
+    const at=(k:number)=>m[i+12+k]+lateral*m[i+k]+height*m[i+4+k]+reach*m[i+8+k];
     const x=at(0),y=at(1),z=at(2);
     return {x:(x+z)*Math.SQRT1_2*12.5,y:-(.8660254*y+.35355339*(x-z))*12.5};
   }
@@ -83,6 +123,7 @@ export class Hunter {
   private hitAt=-100;
   private hitClip='Hit_Front';
   private cached=false;
+  private radius=0;
   constructor(private scene:Phaser.Scene, private low:Phaser.GameObjects.Image,
     private high:Phaser.GameObjects.Image, private bay=false) {
     preloadHunter();
@@ -103,6 +144,23 @@ export class Hunter {
     this.hitClip='Hit_'+['Front','Right','Rear','Left'][(Math.round(bearing/(PI/2))+4)%4];
     this.hitAt=this.elapsed;
   }
+  groundShadow(g:Phaser.GameObjects.Graphics) {
+    if (!this.rig || !this.cached || this.high.texture!==this.texture) return;
+    const {x,y}=this.high;
+    // Soft body shadow under the chassis, then two denser contact patches
+    // projected onto the ground from the live soles. Fade as each foot rises.
+    g.fillStyle(0x05070b,.18).fillEllipse(x,y+2,69,31);
+    g.fillStyle(0x05070b,.26).fillEllipse(x,y+2,60,26);
+    const m=this.rig.world,id=this.rig.model.id;
+    for(const ankle of [id.L_Ankle,id.R_Ankle]) {
+      const i=16*ankle;
+      const a=m[i+12]+.2*m[i+8], b=m[i+14]+.2*m[i+10];
+      const px=x+(a+b)*8.8388, py=y+(b-a)*4.4194+1;
+      const contact=1-.8*clamp((m[i+13]-.37)/.47);
+      g.fillStyle(0x000000,.30*contact).fillEllipse(px,py,30,15);
+      g.fillStyle(0x000000,.54*contact).fillEllipse(px,py,24,12);
+    }
+  }
   private paint(dt:number,pose:(rig:Rig)=>void) {
     this.elapsed+=dt;
     const model=renderer();
@@ -116,7 +174,7 @@ export class Hunter {
         this.texture=tex; tex.setFilter(Phaser.Textures.FilterMode.LINEAR);
       }
       this.rig.reset(); pose(this.rig); this.rig.compose();
-      if (!model.draw(this.rig.world,this.texture)) return false;
+      if (!model.draw(this.rig.world,this.texture,this.radius)) return false;
       this.next=this.elapsed+1/(this.bay?19:27)-.002;
       this.cached=true;
     }
@@ -136,7 +194,10 @@ export class Hunter {
       if(!slots[1])rig.hide(id.L_A2_Laser_Module);
     });
   }
-  battle(sim:Sim,u:Unit,dt:number,face:number,torso:number,deathAge:number) {
+  battle(sim:Sim,u:Unit,dt:number,face:number,torso:number,deathAge:number,screenScale:number) {
+    // One CSS pixel, independent of backing resolution and UI size.
+    const radius=1/(SPR*screenScale);
+    if(radius!==this.radius) { this.radius=radius; this.next=-1; }
     const delta=angDiff(this.lastFace??face,face);
     this.lastFace=face;
     if (u.moving!==this.inMotion) { this.change=this.elapsed; this.inMotion=u.moving; this.turn=0; }
@@ -170,9 +231,11 @@ export class Hunter {
         const phase=(u.stride/1.65)%1;
         rig.clip(gait,phase*(gait==='Patrol'?48:60));
         if(age<.22 && !hurt) rig.clip('Start',35+age*154,1-age/.22);
+        rig.step(clamp(age/.2));
       } else if(Math.abs(this.turn)>.002) {
         const frame=1+(Math.abs(this.turn)/(PI/2)%1)*52;
         rig.clip(this.turn>0?'Pivot_Right':'Pivot_Left',frame);
+        rig.step(.72);
         // Remove the baked net yaw. The simulation supplies actual heading.
         const i=id.Pelvis*12;
         base-=Math.atan2(rig.local[i+2],rig.local[i]);
@@ -181,7 +244,7 @@ export class Hunter {
       } else rig.clip('Ready',(now*24)%48);
       rig.yaw(0,base);
       if(u.alive && !this.cold && now-this.hitAt<20/24)
-        rig.clip(this.hitClip,(now-this.hitAt)*24,.7,id.Torso_Yaw);
+        rig.clip(this.hitClip,(now-this.hitAt)*24,1,id.Torso_Yaw);
       // The authored pivot anticipates its turn. The live aiming angle
       // already includes lead, so remove the authored yaw while tracking.
       const t=id.Torso_Yaw*12;
@@ -189,8 +252,13 @@ export class Hunter {
       rig.yaw(id.Torso_Yaw,angDiff(face,torso)-lead);
       if(u.alive&&!this.cold) {
         const ac=(now-this.shot.ballistic)*24,laser=(now-this.shot.energy)*24;
-        if(ac<17) rig.clip('Autocannon',ac+3);
-        if(laser<32) rig.clip('Laser',laser+5);
+        // Reach peak recoil quickly, hold it across a render tick, then
+        // let the original damped return play out before the next shot.
+        if(ac<14) rig.cannon(ac<2 ? 3+ac*1.65 : 6.3+(ac-2)*.89);
+        if(laser<28) {
+          rig.clip('Laser',laser+5);
+          rig.pitch(id.L_Weapon_Hardpoint,.06*clamp(1-laser/10));
+        }
         if(this.rack>0) {
           const since=now-this.shot.missile;
           // Hold the loaded launcher until the first actual discharge.
