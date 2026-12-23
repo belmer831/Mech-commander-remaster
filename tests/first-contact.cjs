@@ -136,6 +136,8 @@ const URL = process.env.URL || 'http://localhost:4173/';
       let idle = 0; out.ignoresTheTank = play((x, p) => { if (p === 9 && x.st.raid && idle++ < 20 * 60) { x.v.paused = false; return true; } });
       out.overchargesEarly = play((x, p) => { if (p === 9 && x.st.raid && x.once('early')) { x.s.useAbility(x.b); return true; } });
       let never = 0; out.neverOvercharges = play((x, p) => { if (p === 10 && x.st.met && never++ < 20 * 80) { x.v.paused = false; return true; } });
+      // the enemy mech right at the Bastion's feet, under its missiles' minimum range: the coach gets it out of there
+      out.crowded = play((x, p) => { const m = x.st.mech; if (p === 10 && x.st.fast >= 2 && m.alive && x.once('crowd')) { x.s.setHeld(x.k, true); m.x = m.px = x.b.x + 2; m.y = m.py = x.b.y; m.speed = 0.001; } return false; });
       let hot = 0; out.neverWaits = play((x, p) => { if (p === 11 && x.st.hot && hot++ < 20 * 60) { x.v.paused = false; return true; } });
       let stay = 0; out.neverFlanks = play((x, p) => { if (p === 12 && stay++ < 20 * 80) { if (x.once('front')) x.s.orderAttack(x.k, x.st.boss); x.v.paused = false; return true; } });
       let shy = 0; out.keepsTheKestrelAway = play((x, p) => { if (p === 11 && x.st.brawl && shy++ < 20 * 70) { if (x.once('shy')) x.go(x.k, x.L(18, 5)); x.v.paused = false; return true; } });

@@ -7,13 +7,14 @@ export interface Item {
   kind: WKind; range: number; cd: number; dmg: number; shots: number; heat: number;
   arc: number; // firing arc: degrees either side of where the legs point that this weapon can swing onto (the whole arc is twice this);
   // narrow for big, long-range or precision guns. Brent (2026-12-22): whole arcs of about 30 to 90 degrees, premium precision ~15
+  min: number; // can't hit anything closer than this (0 = no minimum): the Bastion's big missile racks lob their salvo too high to land at its feet
   research: number; // salvage to unlock; 0 = available from the start
   blurb: string;
 }
 // Heat (2026-12-22, Brent: heat should matter more): set so a stock player mech firing everything without a break reaches the
 // limit in 10 to 15 seconds and shuts down (OVERHEAT in src/sim.ts). Cooling per second is `sink` in CHASSIS (src/sim.ts).
-const it = (id: string, name: string, short: string, type: SlotType, size: 1 | 2 | 3, tons: number, range: number, cd: number, dmg: number, shots: number, heat: number, arc: number, research: number, blurb: string): Item =>
-  ({ id, name, short, type, size, tons, kind: type === 'B' ? 'ballistic' : type === 'E' ? 'energy' : 'missile', range, cd, dmg, shots, heat, arc, research, blurb });
+const it = (id: string, name: string, short: string, type: SlotType, size: 1 | 2 | 3, tons: number, range: number, cd: number, dmg: number, shots: number, heat: number, arc: number, research: number, blurb: string, min = 0): Item =>
+  ({ id, name, short, type, size, tons, kind: type === 'B' ? 'ballistic' : type === 'E' ? 'energy' : 'missile', range, cd, dmg, shots, heat, arc, min, research, blurb });
 
 export const ITEMS: Record<string, Item> = Object.fromEntries([
   it('lac', 'Light autocannon', 'LAC', 'B', 1, 4, 6.5, 0.5, 4, 1, 3, 45, 0, 'Fast, light and cool. Chips away all day.'),
@@ -23,9 +24,12 @@ export const ITEMS: Record<string, Item> = Object.fromEntries([
   it('las', 'Laser', 'LAS', 'E', 2, 4, 6, 2.2, 15, 1, 20, 30, 0, 'Instant hit, no ammo, runs hot.'),
   it('llas', 'Large laser', 'LLS', 'E', 3, 7, 8, 3.2, 26, 1, 36, 7.5, 150, 'Long reach and a big hit. Very hot.'),
   it('srm4', 'Missile rack', 'SRM4', 'M', 2, 5, 9, 4.5, 6, 4, 12, 35, 0, 'Arcs over walls onto anything the squad can see.'),
-  it('srm6', 'Missile rack 6', 'SRM6', 'M', 3, 8, 9, 4.5, 6, 6, 16, 25, 0, 'A bigger salvo for heavy hardpoints.'),
-  it('lrm', 'Long-range missiles', 'LRM', 'M', 3, 9, 13, 6, 5, 8, 14, 15, 180, 'Shell targets from far beyond their reach.'),
+  it('srm6', 'Missile rack 6', 'SRM6', 'M', 3, 8, 9, 4.5, 6, 6, 16, 25, 0, 'A bigger salvo for heavy hardpoints. Too close and it flies overhead.', 2.5),
+  it('lrm', 'Long-range missiles', 'LRM', 'M', 3, 9, 13, 6, 5, 8, 14, 15, 180, 'Shell targets from far beyond their reach. No use against anything close.', 4),
 ].map(i => [i.id, i]));
+
+// a weapon's reach as shown to the player: "4–13" when it has a minimum
+export const rangeText = (w: { range: number; min?: number }) => w.min ? `${w.min}–${w.range}` : `${w.range}`;
 
 export interface Slot { loc: Loc; type: SlotType; size: 1 | 2 | 3 }
 // player chassis: hardpoints and how many tons of weapons they carry

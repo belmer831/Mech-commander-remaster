@@ -112,6 +112,9 @@ const beside = (s: Sim, e: Unit, u: Unit) => {
   }
   return out.sort((a, b) => dist(a, u) - dist(b, u))[0] ?? { x: e.x, y: e.y };
 };
+// an enemy mech that has lost its gun walks right up to its target. These two stop 5 tiles short, or they would end up at the
+// Bastion's feet, where its missiles can't touch them
+const standOff = (e: Unit, b: Unit) => { if (dist(e, b) < 5) e.path = []; };
 const BASTION: SquadDef = { c: 'Bastion', at: FIRST.hatch, load: [null, null, 'lrm'], hold: true };
 // ---------------------------------------------------------------------------------------------------------------
 export const TUTS: Record<TutId, TutDef> = {
@@ -223,6 +226,8 @@ export const TUTS: Record<TutId, TutDef> = {
       }
       st.lull2 = (st.lull2 ?? 0) + DT;
       if (st.lull2 > 1.5 && !m.speed) { m.speed = 1.9; m.active = true; b.abT = 0; }
+      // it is after the Bastion (its own AI could pick the Kestrel instead)
+      if (m.speed && m.alive) { m.retreatT = 9; if (m.target !== b) s.orderAttack(m, b); standOff(m, b); }
       if (!st.met && s.teamSees('player', m) && (dist(b, m) < 9 || s.events.some(ev => ev.e === 'fire' && ev.u === m))) st.met = true;
       if (st.met) st.duel = (st.duel ?? 0) + DT;
       // it holds out until the Bastion has fired twice overcharged (or half a minute, for a player who won't)
@@ -242,7 +247,7 @@ export const TUTS: Record<TutId, TutDef> = {
       st.lull3 = (st.lull3 ?? 0) + DT;
       if (st.lull3 > 1.5) {
         // it is after the Bastion and nobody else (its own AI would turn on whoever is nearest), so its back stays open
-        w.speed = CHASSIS.Warlord.speed; w.retreatT = 9; if (w.target !== b) s.orderAttack(w, b);
+        w.speed = CHASSIS.Warlord.speed; w.retreatT = 9; if (w.target !== b) s.orderAttack(w, b); standOff(w, b);
       }
       for (const ev of s.events) {
         if (ev.e === 'fire' && ev.u === w && s.teamSees('player', w)) st.brawl = true;
@@ -350,6 +355,8 @@ export const TUTS: Record<TutId, TutDef> = {
           const o = order(b, b, 'An enemy mech, coming for the Bastion! ', '');
           return C(t, { ...(o.text ? o : { text: 'An enemy mech! The Bastion hits hard but reloads slowly. Tap the blue button to overcharge it.', btn: 'ab1' }), ...now });
         }
+        // it got in under the Bastion's missiles: a Bastion holding its spot won't step back unless it is told to
+        if (b.over <= 0 && s.tooClose(b, dist(b, E))) return C(t, { ...(attacks(b, E) ? v.paused ? { text: RUN, btn: 'mode' } : { text: 'The Bastion is backing off to where its missiles can hit.' } : order(b, E, 'Too close! The Bastion\'s missiles can\'t hit anything at its feet. ', 'Tap the enemy, and the Bastion steps back to where its missiles can hit it.')), ...now });
         if (v.paused) return C(t, { text: `Overcharged: for 6 seconds it reloads twice as fast, at half the heat. ${RUN}`, btn: 'mode', ...now });
         return C(t, { ...(b.over > 0 ? { text: 'Watch the pink bar now. It fills twice as fast.', point: 'gun-1-0' } : { text: 'Powers take a while to recharge, so save them for the moment that counts.' }), ...now });
       }
@@ -449,7 +456,7 @@ export const TUTS: Record<TutId, TutDef> = {
     track(s, st) {
       const b = s.player[0]; if (!b?.alive) return;
       const lrm = b.weapons.find(w => w.short === 'LRM');
-      if (lrm && !lrm.off && s.enemies.some(e => e.alive && dist(e, b) <= lrm.range)) st.rt = (st.rt ?? 0) + DT * (b.over > 0 ? 2 : 1);
+      if (lrm && !lrm.off && s.enemies.some(e => e.alive && dist(e, b) <= lrm.range && dist(e, b) >= lrm.min)) st.rt = (st.rt ?? 0) + DT * (b.over > 0 ? 2 : 1);
       for (const ev of s.events) if (ev.e === 'fire' && ev.u === b && ev.w.short === 'LRM') st.lrm = (st.lrm ?? 0) + 1;
     },
     lessonVal(_s, st) {
