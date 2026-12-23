@@ -66,6 +66,11 @@ export const MISSILE_COVER = 0.25;
 // arc: radians either side of where the legs point that the weapon can be brought to bear (Math.PI = all round)
 export interface Weapon { short?: string; name: string; kind: WKind; range: number; min: number; arc: number; cd: number; t: number; rate?: number; dmg: number; shots: number; heat: number; loc: Loc; off: boolean; rest?: boolean } // rate: how fast this reload fills (see RELOAD)
 export interface Part { hp: number; max: number }
+// the after action report's record: damage added up per second, attacker, target and how it landed, and every unit lost
+export type HitHow = 'behind' | 'cover' | 'open' | 'jump' | 'blast' | 'fire';
+export interface Actor { name: string; kind: Kind | 'fuel'; team: Team; cls: string }
+export interface HitLog { s: number; by: Actor; to: Actor; how: HitHow; n: number }
+export interface LossLog { s: number; name: string; team: Team }
 export interface Unit {
   id: number; kind: Kind; team: Team; name: string;
   x: number; y: number; px: number; py: number;
@@ -210,6 +215,8 @@ export class Sim {
   taken = 0; shots = { player: 0, enemy: 0 }; hits = { player: 0, enemy: 0 };
   // enemy direct-fire shells aimed at the squad, and how many of them struck cover instead (tutorial: cover)
   cov = { shots: 0, blocked: 0 };
+  // what made up dealt and taken, and who fell when (see damageReport)
+  log: HitLog[] = []; losses: LossLog[] = [];
   // called for every weapon hit after rear damage is applied (tutorials use it to attribute damage)
   onHurt?: (u: Unit, n: number, sx: number, sy: number, from: Team) => void;
   constructor(public map: GameMap, squad?: RosterMech[]) {
@@ -605,7 +612,7 @@ export class Sim {
       this.reload(u);
       if (k >= 1) {
         u.jump = null; this.settle(u); this.events.push({ e: 'land', u });
-        for (const f of this.units) if (f.alive && f.team !== u.team && Math.hypot(f.x - u.x, f.y - u.y) < 1.4) { this.tally(f, 12, u.team); this.damage(f, 12); }
+        for (const f of this.units) if (f.alive && f.team !== u.team && Math.hypot(f.x - u.x, f.y - u.y) < 1.4) { this.tally(f, 12, u.team, u, 'jump'); this.damage(f, 12); }
       }
       return;
     }
@@ -1366,7 +1373,7 @@ export class Sim {
       if (blocked) { ex = cov!.x + 0.5; ey = cov!.y + 0.5; }
       this.events.push({ e: 'beam', x1: u.x, y1: u.y, x2: ex, y2: ey, hit, team: u.team });
       this.shots[u.team]++; if (hit && unit) this.hits[u.team]++;
-      if (hit && unit) { this.hurt(unit, w.dmg, u.x, u.y, u.team, loc); this.struck(unit, u); }
+      if (hit && unit) { this.hurt(unit, w.dmg, u.x, u.y, u.team, loc, u); this.struck(unit, u); }
       else this.hitBuilding(ex, ey, w.dmg, u.team);
       return;
     }
@@ -1404,7 +1411,7 @@ export class Sim {
       if (Math.hypot(u.x - p.x, u.y - p.y) <= p.splash) {
         // missiles drop in from above: a unit hugging a wall or building on that side takes less
         const dmg = p.kind === 'missile' && (this.coverInfo(u, p.sx, p.sy)?.h ?? 0) >= 2 ? p.dmg * (1 - MISSILE_COVER) : p.dmg;
-        this.hurt(u, dmg, p.sx, p.sy, p.team, u.id === p.tgt ? p.loc : undefined); const s = p.src != null ? this.units.find(o => o.id === p.src) : null; if (s) this.struck(u, s); hit = true; struckUnit = true; if (p.kind !== 'missile') break; }
+        const s = p.src != null ? this.units.find(o => o.id === p.src) : undefined; this.hurt(u, dmg, p.sx, p.sy, p.team, u.id === p.tgt ? p.loc : undefined, s); if (s) this.struck(u, s); hit = true; struckUnit = true; if (p.kind !== 'missile') break; }
     }
     this.shots[p.team]++; if (struckUnit) this.hits[p.team]++;
     if (this.hitBuilding(p.x, p.y, p.dmg, p.team)) hit = true;
@@ -1429,18 +1436,30 @@ export class Sim {
   fromRear(u: Unit, sx: number, sy: number) { return u.kind === 'mech' && Math.abs(angDiff(u.torso, Math.atan2(sy - u.y, sx - u.x))) > REAR_ARC; }
   // the damage ratio: what the squad deals to the enemy (weapons, jump landings, fuel tanks it sets off), and everything
   // the squad loses, whoever caused it (its own fuel blasts included)
-  tally(u: Unit, n: number, from: Team) {
+  tally(u: Unit, n: number, from: Team, src: Unit | undefined, how: HitHow) {
     if (!u.alive || this.result) return;
     if (u.guard) n = Math.min(n, Math.max(0, u.hp - u.guard * u.maxHp));
-    if (u.team === 'player') this.taken += Math.min(n, u.hp);
+    if (u.team === 'player') { n = Math.min(n, u.hp); this.taken += n; }
     else if (from === 'player') this.dealt += n;
+    else return;
+    if (n > 0) this.note(u, n, from, src, how);
+  }
+  // one line per second for each attacker, target and way of being hit, so the record stays small in a saved mission
+  private note(u: Unit, n: number, from: Team, src: Unit | undefined, how: HitHow) {
+    const s = Math.floor(this.time), who = (o: Unit): Actor => ({ name: o.name, kind: o.kind, team: o.team, cls: o.cls });
+    const by: Actor = src ? who(src) : { name: how === 'fire' ? 'Fuel fire' : how === 'blast' ? 'Fuel blast' : from === 'player' ? 'Your squad' : 'Enemy', kind: 'fuel', team: from, cls: '' };
+    for (let i = this.log.length - 1; i >= 0 && this.log[i].s === s; i--) {
+      const h = this.log[i];
+      if (h.how === how && h.by.name === by.name && h.by.team === by.team && h.to.name === u.name && h.to.team === u.team) { h.n += n; return; }
+    }
+    this.log.push({ s, by, to: who(u), how, n });
   }
   // a weapon hit: extra damage from behind, and a tally of what the squad deals
-  hurt(u: Unit, n: number, sx: number, sy: number, from: Team, loc?: Loc) {
+  hurt(u: Unit, n: number, sx: number, sy: number, from: Team, loc?: Loc, src?: Unit) {
     if (!u.alive || this.result) return;
     const rear = this.fromRear(u, sx, sy);
     if (rear) { n *= REAR; this.events.push({ e: 'rear', u, n }); }
-    this.tally(u, n, from); if (rear && from === 'player' && u.team === 'enemy') this.rearDealt += n;
+    this.tally(u, n, from, src, rear ? 'behind' : this.coverInfo(u, sx, sy)?.lvl ? 'cover' : 'open'); if (rear && from === 'player' && u.team === 'enemy') this.rearDealt += n;
     this.onHurt?.(u, n, sx, sy, from);
     this.damage(u, n, loc);
   }
@@ -1473,6 +1492,7 @@ export class Sim {
   kill(u: Unit) {
     u.gone = this.teamSees(u.team === 'player' ? 'enemy' : 'player', u);
     u.hp = 0; u.alive = false; u.path = []; u.moving = false; u.jump = null; this.events.push({ e: 'death', u });
+    this.losses.push({ s: this.time, name: u.name, team: u.team });
     // enemy wrecks leave salvage to pick up
     if (u.team === 'enemy' && !u.noWreck) this.crates.push({ id: this.nid++, x: u.x, y: u.y, v: this.wreckValue(u) });
   }
@@ -1525,7 +1545,7 @@ export class Sim {
   // fuel tanks go up in a fireball that hurts anything close, including other tanks and buildings
   explode(x: number, y: number, rad: number, dmg: number, from: Team) {
     this.events.push({ e: 'blast', x, y, rad });
-    for (const u of this.units) if (u.alive && Math.hypot(u.x - x, u.y - y) < rad) { this.tally(u, dmg, from); this.damage(u, dmg); }
+    for (const u of this.units) if (u.alive && Math.hypot(u.x - x, u.y - y) < rad) { this.tally(u, dmg, from, undefined, 'blast'); this.damage(u, dmg); }
     for (const b of this.map.buildings) {
       if (!b.alive) continue;
       const cx = b.x + b.w / 2, cy = b.y + b.d / 2;
@@ -1569,7 +1589,7 @@ export class Sim {
     if (out) { this.fires = this.fires.filter(f => f.t > 0); this.heatMap(); }
     for (const u of this.units) {
       const from = u.alive && !u.jump && !this.result ? lit.get(Math.floor(u.y) * this.map.w + Math.floor(u.x)) : undefined;
-      if (from) { this.tally(u, FIRE.dps * DT, from); this.damage(u, FIRE.dps * DT, Math.random() < 0.5 ? 'll' : 'rl'); }
+      if (from) { this.tally(u, FIRE.dps * DT, from, undefined, 'fire'); this.damage(u, FIRE.dps * DT, Math.random() < 0.5 ? 'll' : 'rl'); }
     }
   }
   // the nearest open tile to p that isn't burning (p itself when it is fine)
@@ -1612,7 +1632,7 @@ export class Sim {
   save() {
     const ref = (u: Unit | null) => u ? u.id : null;
     return JSON.stringify({
-      v: 1, time: this.time, nid: this.nid, tick: this.tick, salvage: this.salvage, reinforced: this.reinforced, dealt: this.dealt, rearDealt: this.rearDealt, taken: this.taken, shots: this.shots, hits: this.hits,
+      v: 1, time: this.time, nid: this.nid, tick: this.tick, salvage: this.salvage, reinforced: this.reinforced, dealt: this.dealt, rearDealt: this.rearDealt, taken: this.taken, log: this.log, losses: this.losses, shots: this.shots, hits: this.hits,
       units: this.units.map(u => ({ ...u, target: ref(u.target), aim: ref(u.aim), queue: (u.queue ?? []).map(s => s.k === 'attack' ? { k: 'attack', t: s.t.id } : s), fire: u.fire ? { x: u.fire.x, y: u.fire.y, b: u.fire.b ? this.map.buildings.indexOf(u.fire.b) : -1 } : null })),
       blds: this.map.buildings.map(b => [b.hp, b.alive ? 1 : 0]),
       explored: Array.from(this.explored.reduce<number[]>((a, v, i) => (v && a.push(i), a), [])),
@@ -1623,7 +1643,7 @@ export class Sim {
   load(json: string) {
     const d = JSON.parse(json);
     if (d.v !== 1 || d.units.length < 3 || d.blds.length !== this.map.buildings.length || d.objectives.length !== this.objectives.length) return false;
-    Object.assign(this, { time: d.time, nid: d.nid, tick: d.tick, salvage: d.salvage, reinforced: d.reinforced, smokes: d.smokes, crates: d.crates, dealt: d.dealt ?? 0, rearDealt: d.rearDealt ?? 0, taken: d.taken ?? 0, shots: d.shots ?? { player: 0, enemy: 0 }, hits: d.hits ?? { player: 0, enemy: 0 } });
+    Object.assign(this, { time: d.time, nid: d.nid, tick: d.tick, salvage: d.salvage, reinforced: d.reinforced, smokes: d.smokes, crates: d.crates, dealt: d.dealt ?? 0, rearDealt: d.rearDealt ?? 0, taken: d.taken ?? 0, log: d.log ?? [], losses: d.losses ?? [], shots: d.shots ?? { player: 0, enemy: 0 }, hits: d.hits ?? { player: 0, enemy: 0 } });
     this.fires = d.fires ?? []; this.heatMap();
     this.ping = d.ping ?? { left: PING.charges, cd: 0 }; this.pings = d.pings ?? []; this.pips = new Map(d.pips ?? []);
     d.blds.forEach(([hp, alive]: number[], i: number) => {

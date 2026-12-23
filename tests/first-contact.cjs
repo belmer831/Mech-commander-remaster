@@ -91,6 +91,29 @@ const fighter = () => {
         else if (n.tap) { if (n.armed) { jump = n; await page.screenshot({ path: `/tmp/first-${w}-jump.png` }); } check(inView(n), `marker in view for "${n.text}": ${JSON.stringify(n)}`); await page.touchscreen.tap(n.tap.x, n.tap.y); }
       }
       await page.waitForTimeout(300); await page.screenshot({ path: `/tmp/first-${w}-end.png` });
+      // the end screen's damage breakdown: the bars and tables hold exactly the damage of the score, on a lost-and-retried run too
+      if (done) {
+        const sheet = () => page.evaluate(() => {
+          const S = window.game.scene.getScene('world').sim, n = e => +e.textContent.replace(/,/g, ''), L = document.querySelector('#dmg .lists'), all = s => [...document.querySelectorAll(s)];
+          const r = document.querySelector('#dmg').getBoundingClientRect(), pic = all('#dmg .pic img').every(i => i.naturalWidth > 0);
+          return { score: [Math.round(S.taken), Math.round(S.dealt)], heads: all('#dmg h3 b').map(n), rows: all('#dmg section').map(q => [...q.querySelectorAll('td:last-child')].map(n)), text: L.innerText, when: document.querySelector('#dmg .when b').textContent,
+            pic, wide: all('#dmg *').filter(e => e.getBoundingClientRect().right > r.right + 1).length, bars: document.querySelectorAll('#dmg .graph rect').length, room: L.clientHeight, tall: document.querySelector('#dmg .graph').clientHeight };
+        }), sum = l => l.reduce((x, y) => x + y, 0);
+        await page.tap('#sbx [data-b="breakdown"]'); await page.waitForSelector('#dmg .graph svg'); await page.waitForTimeout(200);
+        const first = await sheet(); await page.screenshot({ path: `/tmp/first-${w}-damage.png` });
+        check(first.heads.length && first.rows.every((l, i) => sum(l) === first.heads[i]) && first.pic, `the bar's table adds up, with pictures: ${JSON.stringify(first)}`);
+        const box = await page.locator('#dmg .graph').boundingBox(); let bars = [0, 0];
+        await page.touchscreen.tap(box.x + 2, box.y + 40); const start = await sheet(); check(start.when.startsWith('0:00') && start.when !== first.when, `tapping the chart picks that bar: ${start.when}`);
+        for (;;) {
+          for (const [t, v] of await page.evaluate(() => [...document.querySelectorAll('#dmg h3')].map(h => [h.textContent.includes('took') ? 0 : 1, +h.querySelector('b').textContent.replace(/,/g, '')]))) bars[t] += v;
+          if (await page.locator('#dmg [data-d="next"]').isDisabled()) break; await page.tap('#dmg [data-d="next"]');
+        }
+        await page.tap('#dmg [data-d="all"]'); const whole = await sheet(); await page.screenshot({ path: `/tmp/first-${w}-damage-all.png` });
+        assert.deepEqual(whole.heads, whole.score, 'the whole fight is the score'); check(bars.every((v, i) => Math.abs(v - whole.score[i]) <= 12), `the bars add up to the score: ${bars} for ${whole.score}`);
+        check(!first.wide && !whole.wide && whole.room > 120 && first.tall >= 150, `it fits the screen: ${first.wide} ${whole.wide} ${whole.room}`);
+        await page.tap('#dmg [data-d="back"]'); check(await page.locator('#dmg').count() === 0 && await page.locator('#sbx .hero').count() === 1, 'back to the end screen');
+        console.log(`  ${w}: damage breakdown ${first.when}: ${first.text.replace(/\s+/g, ' ')}\n  whole: ${whole.text.replace(/\s+/g, ' ')}`);
+      }
       if (!done) console.log(`${w}: stuck`, await page.evaluate(() => { const { sim: s, tst: t, paused } = window.game.scene.getScene('world'); return JSON.stringify({ paused, time: s.time, fast: t.fast, duel: t.duel, units: s.units.filter(u => u.alive).map(u => [u.name, u.x, u.y, u.order, u.guard, u.hp, s.teamSees('player', u), u.weapons.map(w => w.off)]) }); }));
       const r = await page.evaluate(() => { const W = window.game.scene.getScene('world'); return W.tres && { win: W.tres.win, stars: W.tres.stars, taken: W.tres.taken, dealt: W.tres.dealt, sal: W.tres.salvage, max: W.tres.salvageMax, t: W.tres.time }; });
       console.log(`${w}x${h}\n  ` + seen.join('\n  ') + `\n  ${JSON.stringify(r)} cards ${[...cards]} at the report: ${JSON.stringify(report && { hits: report.hits, taken: report.taken, least: report.least })}`);

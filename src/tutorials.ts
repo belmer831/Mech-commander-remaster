@@ -931,7 +931,7 @@ export function showBrief(t: TutDef, onGo: () => void, onLeave: () => void) {
 export function hideBrief() { document.getElementById('sbx')?.remove(); }
 
 // after the fight: damage ratio first, salvage second, then the lesson and the rest
-export function showTutReport(r: TutResult, t: TutDef, acts: { again: () => void; retry?: (() => void) | null; next: (() => void) | null; leave: () => void }) {
+export function showTutReport(r: TutResult, t: TutDef, acts: { again: () => void; retry?: (() => void) | null; next: (() => void) | null; leave: () => void; breakdown?: () => void }) {
   const el = host(), n = r.stars.filter(Boolean).length;
   const tips: string[] = [];
   if (!r.win) tips.push('Finish the objective to earn any stars.');
@@ -946,6 +946,7 @@ export function showTutReport(r: TutResult, t: TutDef, acts: { again: () => void
       <div class="big"><span>Damage ratio</span><b>${fmtRatio(r)}</b><span>${Math.round(r.dealt)} dealt / ${Math.round(r.taken)} taken · target ${t.ratio.toFixed(1)}x</span></div>
       <div class="sal"><span>Salvage recovered</span><b>${r.salvage} / ${r.salvageMax}</b><div class="meter"><i style="width:${pct(r.salvage, r.salvageMax)}%"></i></div></div>
     </div>
+    ${acts.breakdown ? '<button class="dig" data-b="breakdown">Break it down</button>' : ''}
     <div class="rows">
       <div class="row">${ok(r.stars[0])}<span class="nm">Complete</span><span class="v">${r.win ? 'objective done' : 'squad lost'}</span></div>
       <div class="row">${ok(r.stars[1])}<span class="nm">${esc(t.lesson.name)}: ${esc(t.lesson.target)}</span><span class="v">${esc(r.lesson.v)}</span></div>
@@ -955,6 +956,8 @@ export function showTutReport(r: TutResult, t: TutDef, acts: { again: () => void
     <div class="acts"><button data-a="leave">Back to hangar</button><button data-a="again">Run it again</button>${acts.retry ? '<button class="go" data-a="retry">Retry fight</button>' : acts.next ? '<button class="go" data-a="next">Next vignette</button>' : ''}</div>
   </div>`;
   on(el, { again: acts.again, leave: acts.leave, ...(acts.retry ? { retry: acts.retry } : {}), ...(acts.next ? { next: acts.next } : {}) });
+  // opens on top of this sheet, which stays as it is underneath
+  el.querySelector('[data-b="breakdown"]')?.addEventListener('click', () => acts.breakdown?.());
   return true;
 }
 
