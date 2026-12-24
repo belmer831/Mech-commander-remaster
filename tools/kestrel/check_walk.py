@@ -57,3 +57,38 @@ for clip in ("Patrol", "Reverse", "Limp_Left", "Limp_Right", "Start", "Stop"):
         assert np.ptp(stance, axis=0).max() < .004, (clip, side, "stance slide")
         assert bottom.max() > .14, (clip, side, "lift")
     print(clip, "OK")
+
+
+# Test the impact poses in the same coordinates used by the sprite shader.
+# Include the whole mesh so a detached weapon cannot disappear off the edge
+# when viewed from a different heading.
+jump = transforms("Jump")
+land = transforms("Land")
+wreck = transforms("Collapse")
+for bone in names:
+    assert np.max(np.abs(jump[bone][-1] - land[bone][0])) < .001, (bone, "touchdown")
+assert np.ptp(land["Pelvis"][:, 1, 3]) > .95
+for side in ("L", "R"):
+    ankle = side + "_Ankle"
+    assert np.ptp(land[ankle][:, :3, 3], axis=0).max() < .004, (side, "skid")
+    loss = transforms("Loss_Left" if side == "L" else "Loss_Right")
+    gun = loss[side+"_Laser"][:, :3, 3]
+    assert abs(gun[-1, 0] - gun[0, 0]) > 1.9 and gun[-1, 1] < .35
+    assert gun[29, 1] > gun[25, 1], (side, "rebound")
+spread = wreck["L_Ankle"][:, 0, 3] - wreck["R_Ankle"][:, 0, 3]
+assert spread[-1] > 2.3 * spread[0], "wreck stance"
+for clip in ("Jump", "Land", "Loss_Left", "Loss_Right", "Collapse"):
+    world = transforms(clip)
+    for i, bone in enumerate(names):
+        verts = vertices[vertices[:, 9] == i, :6].copy().view("<i2") / 4096
+        if not len(verts):
+            continue
+        poses = world[bone][:, :3, :]
+        xyz = verts @ poses[:, :, :3].transpose(0, 2, 1) + poses[:, None, :, 3]
+        y = xyz[:, :, 1]
+        radius = np.hypot(xyz[:, :, 0], xyz[:, :, 2])
+        assert y.min() >= -.004, (clip, bone, "below ground")
+        assert np.max(radius)*12.5 < 71, (clip, bone, "side clipping")
+        assert np.max(.5*radius - .8660254*y)*12.5 < 39, (clip, bone, "bottom clipping")
+        assert np.max(.5*radius + .8660254*y)*12.5 < 103, (clip, bone, "top clipping")
+    print(clip, "OK")

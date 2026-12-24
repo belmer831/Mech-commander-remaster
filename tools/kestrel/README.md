@@ -40,3 +40,9 @@ The pose check opens the saved scene and compares every joint's local transform 
 The game drives the walk phase with interpolated distance. One full cycle advances 1.31 tiles. Both feet share the load briefly before the trailing leg lifts. The torso rises once per step, with about 0.204 units of total vertical travel. Both lasers follow it vertically and stay parallel to the ground throughout the walk. The GLB patrol runs at normal gameplay cadence. The Blender timeline retains the 48 source samples per cycle for slower inspection at 24 fps.
 
 The walk check reconstructs world transforms for both sides, then measures gun pitch, torso travel, relative muzzle height, sole clearance, loop continuity and stance slip. Run it after changing animation, leg geometry, projection or chassis scale.
+
+## Jump and damage
+
+The simulation owns jump range, duration and damage. The game adds the flight arc, exhaust and dust to the local Jump and Land poses. The dotted targeting arc uses the same height curve. The standalone GLB contains the rig motion with a representative flight duration. Preview Jump followed by Land.
+
+Each detached arm plays its own Loss clip from the point of separation, then fades after the bounce. The collapse uses a separate trajectory for each remaining arm. Test both losses during a turn and make sure a destroyed arm stays absent in the wreck. The walk check also tests touchdown continuity, landing foot contact, debris clearance and the wreck silhouette at all headings.

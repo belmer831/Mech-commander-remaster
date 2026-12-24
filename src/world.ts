@@ -1,7 +1,7 @@
 import { guard } from './guard';
 import Phaser from 'phaser';
 import { MissileFX } from './missiles';
-import { Hunter } from './hunter';
+import { Hunter, jumpHeight, jumpPhase } from './hunter';
 import { makeArt, buildingKey, siteKey, wallKey, mechKey, SPR_CX, SPR_CY, SPR } from './art';
 import { toScreen, toWorld, dirIndex, angDiff, lerpAng, TW, TH, MAP_PX_W, MAP_PX_H } from './iso';
 import { MISSIONS, makeDrill, DRILL_TARGETS, type DrillTarget, type MissionId, type Building, type Prop } from './map';
@@ -524,7 +524,7 @@ export class World extends Phaser.Scene {
   jumpArc(gg: Phaser.GameObjects.Graphics, a: { x: number; y: number }, b: { x: number; y: number }, col: number, al = 1) {
     const c = toScreen(a.x, a.y), q = toScreen(b.x, b.y), d = Math.hypot(b.x - a.x, b.y - a.y), hgt = 40 + (0.6 + d * 0.08) * 30;
     for (let k = 1; k < 24; k += 2) {
-      const f = k / 24, x = c.x + (q.x - c.x) * f, y = c.y + (q.y - c.y) * f - Math.sin(Math.PI * f) * hgt;
+      const f = k / 24, x = c.x + (q.x - c.x) * f, y = c.y + (q.y - c.y) * f - jumpHeight(f) * hgt;
       gg.fillStyle(col, 0.9 * al); gg.fillCircle(x, y, 2.2);
     }
     gg.lineStyle(2, col, al); gg.strokeEllipse(q.x, q.y, 46, 23);
@@ -813,7 +813,15 @@ export class World extends Phaser.Scene {
         this.ui.toast(`${ev.u.name} is falling back`);
       } else if (ev.e === 'land') {
         const s = toScreen(ev.u.x, ev.u.y);
-        this.puffs(s.x, s.y, 7, 0x8a8174); this.sparks(s.x, s.y, 0xffd07a, 6); this.cameras.main.shake(160, 0.005);
+        // A low dust skirt expands from the planted feet at impact.
+        for (let j=0;j<12;j++) {
+          const theta=j*Math.PI/6, x=Math.cos(theta), y=Math.sin(theta)*.5;
+          const dust=this.add.image(s.x+x*11,s.y+y*11,'puff').setDepth(s.y+Math.sign(y))
+            .setTint(0xb7a487).setAlpha(.67).setScale(.42);
+          this.tweens.add({targets:dust,x:s.x+x*45,y:s.y+y*45-3,alpha:0,scale:1.5,
+            ease:'Quad.Out',duration:370,onComplete:()=>dust.destroy()});
+        }
+        this.puffs(s.x, s.y, 4, 0x8a8174); this.sparks(s.x, s.y, 0xffd07a, 6); this.cameras.main.shake(160, 0.005);
       } else if (ev.e === 'wake' && ev.u.team === 'enemy') {
         this.mark(ev.u.x, ev.u.y, 0xff5a36);
       }
@@ -1072,7 +1080,8 @@ export class World extends Phaser.Scene {
       let lift = 0;
       v.jets?.clear();
       if (u.jump) {
-        const k = Math.min(1, (u.jump.t + DT * a) / u.jump.dur); lift = Math.sin(Math.PI * k) * (40 + u.jump.dur * 30);
+        const k = jumpPhase(u.jump, a);
+        lift = jumpHeight(k) * (40 + u.jump.dur * 30);
         if (hunter && v.hunter) {
           const jets = v.jets ??= this.add.graphics();
           v.hunter.jumpJets(jets.setDepth(s.y + 59), s.x, s.y - lift, k);
