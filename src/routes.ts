@@ -5,6 +5,7 @@ import type { Unit } from './sim';
 import type { World } from './world';
 import { HORIZON, patrolReturn, posAt, type Forecast } from './forecast';
 import { toScreen } from './iso';
+import { onPlane, planeArc, polar, slope } from './ground';
 import { findPath } from './path';
 
 type Point = { x: number; y: number };
@@ -31,14 +32,17 @@ export class Routes {
     this.tags = w.add.graphics().setDepth(239999);
   }
 
+  // Let the footprints scale with the map, bounded for small and large zooms.
+  private get size() { return Math.max(.85*this.k, Math.min(1.2*this.k, 1.1)); }
+
   private arrow(x: number, y: number, dx: number, dy: number, color: number) {
-    const k = this.k, g = this.lines;
-    g.lineStyle(1.15*k, color, .88);
-    g.beginPath();
-    g.moveTo(x - (2*dx + 3*dy)*k, y - (2*dy - 3*dx)*k);
-    g.lineTo(x + 2.5*dx*k, y + 2.5*dy*k);
-    g.lineTo(x - (2*dx - 3*dy)*k, y - (2*dy + 3*dx)*k);
-    g.strokePath();
+    const g = this.lines, r = this.size, c = {x,y};
+    const heading = Math.atan2(dy/slope,dx);
+    const a = polar(c,4.7*r,heading + 2.23);
+    const b = polar(c,4.7*r,heading - 2.23);
+    const tip = polar(c,3*r,heading);
+    g.lineStyle(1.1*this.k,color,.90);
+    g.beginPath(); g.moveTo(a.x,a.y); g.lineTo(tip.x,tip.y); g.lineTo(b.x,b.y); g.strokePath();
   }
 
   // A continuous route, with a dashed return or queued leg. Drop only collinear
@@ -90,35 +94,56 @@ export class Routes {
   }
 
   private waypoint(p: Point, c: number) {
-    const {x,y} = project(p), g = this.marks, k = this.k;
-    g.fillStyle(ink,.62); g.fillCircle(x,y,2.8*k);
-    g.lineStyle(k,c,.86); g.strokeCircle(x,y,2.6*k);
+    const {x,y} = project(p), g = this.marks, d = 9*this.size;
+    g.fillStyle(ink,.64); g.fillEllipse(x,y,d,d*slope);
+    g.lineStyle(this.k,c,.95); g.strokeEllipse(x,y,d,d*slope);
   }
 
-  private stop(q: Point, c: number, selected: boolean, joined = false) {
-    const {x,y} = q, g = this.marks, k = this.k * (selected ? 1 : .8);
-    const a = selected ? .92 : .48;
-    g.fillStyle(ink,.57*a); g.fillRect(x-4*k,y-4*k,8*k,8*k);
-    g.lineStyle(1.2*k,c,a); g.strokeRect(x-4*k,y-4*k,8*k,8*k);
-    if (joined) this.diamond(q, 2.6*k, true);
+  // A tile-aligned square with open edges. Each corner follows both map axes.
+  private stop(q: Point, c: number, selected: boolean) {
+    const g = this.marks, r = 10*this.size*(selected ? 1 : .8);
+    const alpha = selected ? .97 : .53;
+    const corners = [0,1,2,3].map(i => polar(q,r,i*Math.PI/2));
+    g.fillStyle(ink,.35*alpha);
+    g.fillPoints(corners,true);
+    for (const [width,color,a] of [[2.7,ink,.43],[1.25,c,alpha]]) {
+      g.lineStyle(width*this.k,color,a);
+      corners.forEach((v,i) => {
+        const prev = corners[(i+3)%4], next = corners[(i+1)%4];
+        g.beginPath();
+        g.moveTo(v.x+.34*(prev.x-v.x),v.y+.34*(prev.y-v.y));
+        g.lineTo(v.x,v.y);
+        g.lineTo(v.x+.34*(next.x-v.x),v.y+.34*(next.y-v.y));
+        g.strokePath();
+      });
+    }
   }
 
-  private diamond(q: Point, r: number, filled: boolean) {
-    const {x,y} = q, g = this.marks;
-    g.beginPath();
-    g.moveTo(x,y-r); g.lineTo(x+r,y); g.lineTo(x,y+r); g.lineTo(x-r,y);
-    g.closePath();
-    g.fillStyle(filled ? range : ink, filled ? .86 : .62); g.fillPath();
-    g.lineStyle(1.25*this.k,range,.96); g.strokePath();
+  private crossing(q: Point, f: Forecast, t: number, joined: boolean) {
+    // Entry can fall on a stationary turn or exactly on a corner. Use the
+    // incoming travel direction, or the first moving leg for contact at t=0.
+    const moving = (s: Forecast['segs'][number]) => s.ax !== s.bx || s.ay !== s.by;
+    const leg = f.segs.find(s => s.t1 >= t && moving(s)) ?? f.segs.find(moving);
+    if (!leg) return;
+    const a = toScreen(leg.ax,leg.ay), b = toScreen(leg.bx,leg.by);
+    const normal = Math.atan2((b.y-a.y)/slope,b.x-a.x) + Math.PI/2;
+    const r = (joined ? 5.2 : 8)*this.size, g = this.marks;
+    const l = polar(q,-r,normal), h = polar(q,r,normal);
+    g.lineStyle(3.4*this.k,ink,.58); g.lineBetween(l.x,l.y,h.x,h.y);
+    g.lineStyle(1.7*this.k,range,.99); g.lineBetween(l.x,l.y,h.x,h.y);
+    if (this.w.fcClock >= t) {
+      g.fillStyle(range); g.fillEllipse(q.x,q.y,6*this.size,6*this.size*slope);
+    }
   }
 
   private loopMark(p: Point) {
-    const {x,y} = project(p), g = this.marks, k = this.k;
-    g.fillStyle(ink,.56); g.fillCircle(x,y,6*k);
-    g.lineStyle(1.2*k,patrol,.94);
-    g.beginPath(); g.arc(x,y,5*k,.15*Math.PI,1.95*Math.PI); g.strokePath();
-    g.fillStyle(patrol,.96);
-    g.fillTriangle(x+2*k,y-2*k,x+5.6*k,y+.4*k,x+7*k,y-3.7*k);
+    const c = project(p), g = this.marks, r = 8.4*this.size;
+    g.fillStyle(ink,.49); g.fillEllipse(c.x,c.y,2*r,2*r*slope);
+    g.lineStyle(1.25*this.k,patrol,.98);
+    planeArc(g,c,r,.04*Math.PI,1.69*Math.PI);
+    const a = onPlane(c,.39*r,-1.34*r), b = onPlane(c,.13*r,-.45*r);
+    const tip = onPlane(c,.99*r,-.51*r);
+    g.fillStyle(patrol); g.fillTriangle(a.x,a.y,b.x,b.y,tip.x,tip.y);
   }
 
   // Pool text objects. Alternate sides when flags share a short final leg.
@@ -257,26 +282,27 @@ export class Routes {
       this.loopMark(loop);
       if (inspect) this.label(project(loop),name+(u.loop!.length === 2 ? '↔ PATROL' : 'PATROL'),patrol,true);
     } else if (!loop && target) {
-      this.stop(target,c,selected,!!joined);
+      this.stop(target,c,selected);
       if (inspect && arrival) {
         const text = (joined ? 'IN RANGE + STOP ' : 'STOP ') + time(arrival.t);
         this.label(target,name+text,joined ? range : c,true);
       }
     }
-    if (selected && entry && contact && !joined) {
-      this.diamond(entry,5*k,w.fcClock >= contact.t);
-      if (inspect) this.label(entry,name+'IN RANGE '+time(contact.t),range);
+    if (selected && entry && contact && f) {
+      this.crossing(joined ? target! : entry, f, contact.t, !!joined);
+      if (inspect && !joined) this.label(entry,name+'IN RANGE '+time(contact.t),range);
     }
     if(!f) return;
     const p=posAt(f,Math.min(w.fcClock,f.end)),q=project(p),g=this.marks;
     const y = q.y - p.air*40, alpha = selected ? .96 : .5;
     if (p.air) { g.fillStyle(ink,.35); g.fillEllipse(q.x,q.y,8*k,4*k); }
     if (target && arrival && w.fcClock >= arrival.t) {
-      if (!joined) { g.fillStyle(c,alpha); g.fillRect(q.x-2*k,y-2*k,4*k,4*k); }
+      if (!joined) { g.fillStyle(c,alpha); g.fillEllipse(q.x,y,6*this.size,6*this.size*slope); }
       return;
     }
-    g.fillStyle(ink,.58*alpha); g.fillCircle(q.x,y,3.65*k);
-    g.fillStyle(chalk,alpha); g.fillCircle(q.x,y,2.55*k);
+    const d = 7*this.size;
+    g.fillStyle(ink,.63*alpha); g.fillEllipse(q.x,y,d+2*k,d*slope+2*k);
+    g.fillStyle(chalk,alpha); g.fillEllipse(q.x,y,d,d*slope);
     if (inspect && multi && w.fcClock < f.end) this.label({x:q.x,y},u.name,chalk);
   }
 

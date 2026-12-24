@@ -13,6 +13,7 @@ import { campaign, finishMission, maxArmor, type RosterMech } from './campaign';
 import { LOCS, type Loc } from './sim';
 import { forecastAll, type Forecast } from './forecast';
 import { Routes } from './routes';
+import { GroundGuides } from './ground';
 
 const SAVE_KEY = 'mech-proto-mission-v1';
 // which mission the squad is on (set by the hangar when it deploys; a resumed mission reads it back)
@@ -85,7 +86,7 @@ export class World extends Phaser.Scene {
   smokeViews: { sm: Sim['smokes'][number]; imgs: Phaser.GameObjects.Image[]; gone: boolean }[] = [];
   ground!: Phaser.GameObjects.Graphics; fog!: Phaser.GameObjects.Graphics; fogRT!: Phaser.GameObjects.RenderTexture; fogV = -1; rocks: { img: Phaser.GameObjects.Image; x: number; y: number }[] = []; top!: Phaser.GameObjects.Graphics; fx!: Phaser.GameObjects.Graphics;
   private routes!: Routes;
-  ringFx = new WeakMap<object, { t: number; p: number }>();
+  private guides = new GroundGuides();
   paid = false; hoverTile: { x: number; y: number } | null = null; covTxt?: Phaser.GameObjects.Text; fc: Forecast[] = []; fcKey = ''; fcClock = 0; fcHold = false; fcSpan = 0; fcTxt: Phaser.GameObjects.Text[] = []; covG?: Phaser.GameObjects.Graphics; hover: Unit | null = null; hoverT = 0; resumed = false; saveT = 5; acc = 0; speed = 1; fxNow = 0; slow = 1; slowT = 0; finale = false; paused = false; alpha = 0; zoom = 1;
   selected: Unit[] = []; beams: { source?: View; x1: number; y1: number; x2: number; y2: number; t: number; c: number }[] = [];
   markers: { x: number; y: number; t: number; c: number }[] = [];
@@ -1115,10 +1116,6 @@ export class World extends Phaser.Scene {
       gg.lineStyle(2, 0xffc24a, 0.9); gg.strokeEllipse(s.x, s.y, 84 * k, 40 * k);
       gg.fillStyle(0xffc24a, 0.95); gg.fillRect(s.x + 44 * k, s.y - 8, 4, 14); gg.fillRect(s.x + 51 * k, s.y - 8, 4, 14);
     }
-    for (const u of this.live()) {
-      const s = toScreen(u.px + (u.x - u.px) * a, u.py + (u.y - u.py) * a);
-      gg.lineStyle(2, 0x8fe388, 0.9); gg.strokeEllipse(s.x, s.y, 72 * this.scaleOf(u), 34 * this.scaleOf(u));
-    }
     this.updateForecast(dt);
     // guided training: a pulsing ring under what to tap (its arrow is drawn on top of everything, below)
     if (this.coach?.at) {
@@ -1208,59 +1205,12 @@ export class World extends Phaser.Scene {
         gg.strokePath();
       }
     }
-    // weapon reach for the selected mechs: one ring per weapon range, coloured like the card pips; brighter while an enemy is previewed
+    // The same interpolated hull bearing drives the selection index and weapon limits.
     if (this.hoverT > 0) { this.hoverT -= dt; if (this.hoverT <= 0) this.hover = null; }
     if (this.hover && (!this.hover.alive || !this.seen(this.hover))) this.hover = null;
-    const KC = { ballistic: 0xffd07a, energy: 0x7fdcff, missile: 0xff7ab8 } as const;
-    for (const m of this.live()) {
-      const c = toScreen(m.px + (m.x - m.px) * a, m.py + (m.y - m.py) * a), seen = new Set<string>();
-      // a ring flares and swells for a moment when one of its weapons fires (a weapon fired when its reload timer jumps back up)
-      // keyed like the arcs below, so a shot flares only its own weapon's arc, not every ring of that range
-      const flare = new Map<string, number>(), arcKey = (wp: { range: number; min: number; arc: number; kind: string }) => `${wp.min}|${wp.range}|${wp.arc.toFixed(3)}|${wp.kind}`;
-      for (const wp of m.weapons) {
-        const st = this.ringFx.get(wp) ?? { t: wp.t, p: 0 };
-        if (wp.t > st.t + 0.05) st.p = 1;
-        st.t = wp.t; st.p = Math.max(0, st.p - sec * 2.2); this.ringFx.set(wp, st);
-        if (!wp.off && !wp.rest) flare.set(arcKey(wp), Math.max(flare.get(arcKey(wp)) ?? 0, st.p));
-      }
-      // firing arcs: each weapon has its own, measured either side of where the legs point. Its ring is drawn faintly all
-      // round, the part inside its arc as the bright outline, and two edge lines close that outline back to the mech.
-      // A weapon with a minimum range is a band instead: the outline closes along the minimum, leaving the dead zone round the mech empty.
-      const fc = lerpAng(m.pface, m.face, a);
-      const arcPt = (r: number, o: number) => toScreen(m.px + (m.x - m.px) * a + Math.cos(fc + o) * r, m.py + (m.y - m.py) * a + Math.sin(fc + o) * r);
-      for (const wp of [...m.weapons].sort((p, q) => q.range - p.range)) {
-        const key = arcKey(wp);
-        if (wp.off || wp.rest || seen.has(key)) continue; seen.add(key);
-        const p = flare.get(key) ?? 0, rx = wp.range * 2 * 45.25, ry = wp.range * 2 * 22.63;
-        const al = Math.min(1, (this.hover ? 0.6 : 0.35) + p * 0.6), full = wp.arc >= Math.PI - 0.01;
-        // only a full-circle weapon's ring flares all round; a limited arc keeps its faint ring thin and flares its arc shape
-        gg.lineStyle(full ? 1.5 + p * 3 : 1.5, KC[wp.kind], full ? al : (this.hover ? 0.6 : 0.35) * 0.3); gg.strokeEllipse(c.x, c.y, rx, ry);
-        if (wp.min) { gg.lineStyle(1.5, KC[wp.kind], full ? al : (this.hover ? 0.6 : 0.35) * 0.3); gg.strokeEllipse(c.x, c.y, wp.min * 2 * 45.25, wp.min * 2 * 22.63); }
-        const inner = wp.min || 0.7; // where the edge lines start
-        if (!full) {
-          gg.lineStyle(2 + p * 3, KC[wp.kind], Math.min(1, al + 0.25)); gg.beginPath();
-          for (let k = 0; k <= 32; k++) { const q = arcPt(wp.range, -wp.arc + 2 * wp.arc * k / 32); if (k) gg.lineTo(q.x, q.y); else gg.moveTo(q.x, q.y); }
-          gg.strokePath();
-          if (wp.min) {
-            gg.beginPath();
-            for (let k = 0; k <= 16; k++) { const q = arcPt(wp.min, -wp.arc + 2 * wp.arc * k / 16); if (k) gg.lineTo(q.x, q.y); else gg.moveTo(q.x, q.y); }
-            gg.strokePath();
-          }
-          gg.lineStyle(1.5, KC[wp.kind], al * 0.75);
-          for (const o of [-wp.arc, wp.arc]) { const q0 = arcPt(inner, o), q1 = arcPt(wp.range, o); gg.lineBetween(q0.x, q0.y, q1.x, q1.y); }
-        }
-        // the swell after a shot: a copy of the same shape that grows and fades (the whole ring, or the arc wedge)
-        if (p > 0) {
-          const k = 1 + (1 - p) * 0.08; gg.lineStyle(2, KC[wp.kind], p * 0.7);
-          if (full) gg.strokeEllipse(c.x, c.y, rx * k, ry * k);
-          else {
-            const r = wp.range * k; gg.beginPath();
-            const q0 = arcPt(inner, -wp.arc); gg.moveTo(q0.x, q0.y);
-            for (let j = 0; j <= 32; j++) { const q = arcPt(r, -wp.arc + 2 * wp.arc * j / 32); gg.lineTo(q.x, q.y); }
-            const q1 = arcPt(inner, wp.arc); gg.lineTo(q1.x, q1.y); gg.strokePath();
-          }
-        }
-      }
+    const focused = this.live();
+    for (const u of focused) {
+      this.guides.draw(gg,u,this.scaleOf(u),a,sec,1 / (this.zoom * UIS),!!this.hover,focused.length > 1);
     }
     // armed ability: reach ring, then a live preview of exactly what it will do at the aim point
     // in Plan, aim from where the mech will be once its queued orders are done

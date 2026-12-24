@@ -1,0 +1,91 @@
+// Run with node tests/ground-guides.mjs. Check real draw calls at several
+// bearings and zooms against the same tile coordinates used by combat.
+import assert from 'node:assert/strict';
+import { runnerImport } from 'vite';
+
+const load = async name => (await runnerImport('./src/' + name + '.ts', { configFile: false })).module;
+const { GroundGuides } = await load('ground');
+const { Routes } = await load('routes');
+const { toScreen, toWorld } = await load('iso');
+const close = (a, b) => assert.ok(Math.abs(a-b) < 1e-6, a + ' != ' + b);
+const distance = (p,q) => Math.hypot(p.x-q.x, p.y-q.y);
+
+function capture() {
+  let line, path;
+  const paths = [], ticks = [], triangles = [], ellipses = [];
+  return {
+    paths, ticks, triangles, ellipses,
+    setDepth() { return this; },
+    lineStyle(width, color, alpha) { line = { width, color, alpha }; },
+    beginPath() { path = []; },
+    moveTo(x,y) { path.push(toWorld(x,y)); },
+    lineTo(x,y) { path.push(toWorld(x,y)); },
+    strokePath() { paths.push({ ...line, path }); },
+    lineBetween(x,y,u,v) { ticks.push([toWorld(x,y),toWorld(u,v)]); },
+    fillStyle() {}, strokeTriangle() {}, fillEllipse() {}, fillPoints() {},
+    fillTriangle(x,y) { triangles.push(toWorld(x,y)); },
+    strokeEllipse(x,y,w,h) { ellipses.push([w,h]); },
+  };
+}
+
+const origin = {x:13,y:22};
+const gun = {kind:'missile', min:2.5, range:9, arc:25*Math.PI/180, t:0};
+const guides = new GroundGuides();
+function render(face, weapons, px=1, inspect=false) {
+  const g = capture();
+  const u = {...origin, px:origin.x, py:origin.y, face, pface:face, weapons};
+  guides.draw(g,u,1,1,.3,px,inspect,false);
+  return g;
+}
+
+for (const face of [0,Math.PI/4,-Math.PI/2,2.97]) {
+  const base = render(face,[]);
+  const tip = base.triangles[0];
+  close(Math.atan2(tip.y-origin.y,tip.x-origin.x),face);
+  for (const px of [.5,1,1.8]) {
+    const g = render(face,[gun,{...gun},{...gun,off:true,range:11},{...gun,rest:true,min:0}],px);
+    assert.equal(g.paths.length, base.paths.length + 2);
+    assert.equal(g.ticks.length,4);
+    for (const [i,r] of [gun.range,gun.min].entries()) {
+      const { path, width } = g.paths[i];
+      close(width/px,1);
+      for (const p of path) close(distance(p,origin),r);
+      for (const sign of [-1,1]) {
+        const p = sign < 0 ? path[0] : path.at(-1);
+        close(p.x-origin.x, r*Math.cos(face+sign*gun.arc));
+        close(p.y-origin.y, r*Math.sin(face+sign*gun.arc));
+      }
+    }
+    const inspected = render(face,[gun],px,true);
+    assert.equal(inspected.ticks.length,6);
+    for (const tick of inspected.ticks) {
+      for (const p of tick) assert.ok(distance(origin,p) >= gun.min-1e-6);
+    }
+  }
+}
+const full = render(0,[{...gun,arc:Math.PI,min:0}]);
+assert.equal(full.ticks.length,0);
+close(distance(full.paths[0].path[0],full.paths[0].path.at(-1)),0);
+const before = render(0,[gun]).paths[0];
+gun.t = 3;
+const fired = render(0,[gun]).paths[0];
+assert.ok(fired.alpha > before.alpha);
+assert.deepEqual(fired.path,before.path);
+assert.equal(render(0,[gun]).paths[0].alpha,before.alpha);
+
+const g = capture();
+const route = new Routes({add:{graphics:()=>g},fcClock:0});
+route.waypoint(origin,0xffffff);
+close(g.ellipses[0][0],2*g.ellipses[0][1]);
+const q = toScreen(origin.x,origin.y);
+route.stop(q,0xffffff,true);
+for (const {path:[a,b,c]} of g.paths) {
+  close((a.x-b.x)*(c.x-b.x)+(a.y-b.y)*(c.y-b.y),0);
+  close((a.x-b.x)*(a.y-b.y),0);
+}
+for (const [dx,dy] of [[1,0],[0,-1],[2,3],[-4,2]]) {
+  route.crossing(q,{segs:[{ax:0,ay:0,bx:dx,by:dy,t1:1}]},.5,false);
+  const [a,b] = g.ticks.at(-1);
+  close((b.x-a.x)*dx+(b.y-a.y)*dy,0);
+}
+console.log('PASS  World-aligned stops, waypoints, range ticks, hull facing, weapon limits, duplicate guns and firing feedback');
