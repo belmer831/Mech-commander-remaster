@@ -119,29 +119,33 @@ const { chromium } = require('playwright');
   });
   rec('Missile: full damage in the open and over a barricade, 25% less against a wall', mis.open === 10 && mis.bar === 10 && Math.abs(mis.wall - 7.5) < 1e-6, JSON.stringify(mis));
 
-  // the compass: hover a tile next to a wall with a Medium selected; the ring shows and the label reads HEAVY COVER
+  // A wall beside a Medium has one green line. The same wall only protects the legs of a Heavy.
   const ui = await p.evaluate(async () => {
     const W = window.game.scene.getScene('world'), S = W.sim, m = S.map, { x, y } = window.__spot;
     for (const [dx, dy] of [[1, 0], [1, 1], [1, -1]]) m.height[(y + dy) * m.w + x + dx] = 2;
     m.height[(y + 1) * m.w + x] = 1;
     const med = S.player.find(u => u.cls === 'Medium'); W.selected = [med];
+    W.setPaused(true); W.planned.clear(); W.hover = null; W.ui.mode = 'move';
     W.hoverTile = { x: x + 0.5, y: y + 0.5 };
-    const q = window.__iso ? null : null;
+    window.__rails = () => {
+      const v = W.covG, colors = [], style = v.lineStyle;
+      v.lineStyle = function (w,c,a) { colors.push(c); return style.call(this,w,c,a); };
+      try { W.drawCoverPreviews(v); } finally { v.lineStyle = style; }
+      return { green: colors.includes(0x94e6bf), amber: colors.includes(0xffcf7e), open: colors.includes(0xffad92) };
+    };
     W.cameras.main.centerOn(...(() => { const v = W.views.find(o => o.u === med); const dx = (x - med.x), dy = (y - med.y); return [v.low.x + (dx - dy) * 32, v.low.y + (dx + dy) * 16]; })());
     await new Promise(r => setTimeout(r, 300));
-    const lab = W.covTxt && W.covTxt.visible ? W.covTxt.text : '';
-    const sides = S.sides(x, y, 2);
-    return { lab, sides };
+    return { ...window.__rails(), sides: S.sides(x,y,2) };
   });
-  rec('Move preview labels a wall-side tile HEAVY COVER for a Medium', ui.lab === 'HEAVY COVER', `"${ui.lab}" sides ${ui.sides.join('')}`);
+  rec('Move preview shows protected and exposed directions', ui.green && ui.open, JSON.stringify(ui));
   await p.screenshot({ path: '/tmp/cover-preview.png' });
   const ui2 = await p.evaluate(async () => {
     const W = window.game.scene.getScene('world'), S = W.sim, { x, y } = window.__spot;
     W.selected = [S.player.find(u => u.cls === 'Heavy') || S.player[0]];
     await new Promise(r => setTimeout(r, 200));
-    return { lab: W.covTxt.visible ? W.covTxt.text : '', cls: W.selected[0].cls };
+    return { ...window.__rails(), cls: W.selected[0].cls };
   });
-  rec('Same tile reads LIGHT COVER for a Heavy', ui2.lab === 'LIGHT COVER' || ui2.cls !== 'Heavy', `"${ui2.lab}" (${ui2.cls})`);
+  rec('Same tile has a light rail for a Heavy', ui2.amber || ui2.cls !== 'Heavy', JSON.stringify(ui2));
   await p.screenshot({ path: '/tmp/cover-preview-heavy.png' });
 
   // the combat shield: a Medium behind the wall from an awake enemy reads heavy; with the enemy round the side, flanked

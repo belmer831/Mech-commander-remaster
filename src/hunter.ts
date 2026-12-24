@@ -167,19 +167,22 @@ export class Hunter {
   groundShadow(g:Phaser.GameObjects.Graphics) {
     if (!this.rig || !this.cached || this.high.texture!==this.texture) return;
     const {x,y}=this.high;
-    // Soft body shadow under the chassis, then two denser contact patches
-    // projected onto the ground from the live soles. Fade as each foot rises.
-    const k=this.asset==='kestrel/k02' ? .85 : 1;
-    g.fillStyle(0x05070b,.18).fillEllipse(x,y+2,69*k,31*k);
-    g.fillStyle(0x05070b,.26).fillEllipse(x,y+2,60*k,26*k);
+    // Feather each boot separately in the live ankle frame. No fixed pool
+    // under the body. Raised soles leave less contact on the ground.
+    const scout=this.asset==='kestrel/k02', k=scout ? .85 : 1;
     const m=this.rig.world,id=this.rig.model.id;
-    for(const ankle of [id.L_Ankle,id.R_Ankle]) {
+    for (const ankle of [id.L_Ankle,id.R_Ankle]) {
       const i=16*ankle;
-      const a=m[i+12]+.2*m[i+8], b=m[i+14]+.2*m[i+10];
-      const px=x+(a+b)*8.8388*k, py=y+(b-a)*4.4194*k+1;
-      const contact=1-.8*clamp((m[i+13]-.37)/.47);
-      g.fillStyle(0x000000,.30*contact).fillEllipse(px,py,30*k,15*k);
-      g.fillStyle(0x000000,.54*contact).fillEllipse(px,py,24*k,12*k);
+      const contact=1-.94*clamp((m[i+13]-(scout ? .30 : .37))/.47);
+      for (const [pad,opacity] of [[.29,.08],[.15,.16],[.02,.31]]) {
+        const half=(scout ? .38 : .55)+pad, heel=(scout ? -.75 : -.66)-pad, toe=(scout ? 1.14 : 1.07)+pad;
+        const corners=[[-half,heel],[half,heel],[half,toe-.23],[half-.2,toe],[-half+.2,toe],[-half,toe-.23]];
+        const pts=corners.map(([side,fwd])=>{
+          const a=m[i+12]+side*m[i]+fwd*m[i+8], b=m[i+14]+side*m[i+2]+fwd*m[i+10];
+          return {x:x+(a+b)*8.8388*k, y:y+(b-a)*4.4194*k+1};
+        });
+        g.fillStyle(0x070d11,opacity*contact).fillPoints(pts,true);
+      }
     }
   }
   jumpJets(g:Phaser.GameObjects.Graphics,x:number,y:number,phase:number) {

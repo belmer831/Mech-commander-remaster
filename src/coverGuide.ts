@@ -1,0 +1,117 @@
+import type Phaser from 'phaser';
+import type { Sim, Unit, CoverLvl } from './sim';
+import { toScreen } from './iso';
+import { planeArc, polar } from './ground';
+
+type Point = { x: number; y: number };
+type Graphics = Phaser.GameObjects.Graphics;
+type Sector = { start: number; end: number; level: CoverLvl };
+type Bearing = { angle: number; level: CoverLvl; live: boolean; missile: boolean };
+type Shot = { source: Point; time: number; missile: boolean };
+const tau = Math.PI*2, rotate = Math.PI/4, ink = 0x142126;
+const colors = [0xff886f,0xffcf7e,0x94e6bf,0x94e6bf];
+
+// One 90-degree sector per shared edge. Preserve a fully dashed
+// outline for a chassis too tall to benefit from a low barricade.
+export function coverSectors(sim: Sim, p: Point, size: number): Sector[] {
+  const x=Math.floor(p.x), y=Math.floor(p.y);
+  if (sim.solid(x,y)) return [];
+  const sides=sim.sides(x,y,size);
+  if (!sides.some(Boolean)) {
+    return size===3 && sim.sides(x,y,1).some(Boolean) ? [{start:0,end:tau,level:0}] : [];
+  }
+  return sides.map((level,i)=>({start:i*tau/4-rotate,end:(i+1)*tau/4-rotate,level}));
+}
+
+const rails = (level: CoverLvl) => level===3 ? 2 : level ? 1 : 0;
+
+function perimeter(g: Graphics, c: Point, sectors: Sector[], r: number, px: number, opacity: number) {
+  for (const s of sectors) {
+    const start=s.start+rotate, end=s.end+rotate;
+    if (!s.level) {
+      // Keep the unprotected perimeter porous and visually subordinate.
+      const n=Math.max(1,Math.round((end-start)*r/(10*px)));
+      g.lineStyle(1.25*px,0xffad92,.72*opacity);
+      for (let i=0; i<n; i++) {
+        const a=polar(c,r,start+(i+.3)*(end-start)/n);
+        const b=polar(c,r,start+(i+.7)*(end-start)/n);
+        g.lineBetween(a.x,a.y,b.x,b.y);
+      }
+      continue;
+    }
+    // Leg cover gets a thin amber stroke, torso cover a stronger mint
+    // stroke. Only a complete direct-fire block gets a second stroke.
+    const gap=.033, width=s.level===2 ? 2.45 : 1.7;
+    for (let i=0; i<rails(s.level); i++) {
+      const radius=r+i*5*px;
+      g.lineStyle((width+1.8)*px,ink,.67*opacity);
+      planeArc(g,c,radius,start+gap,end-gap);
+      g.lineStyle(width*px,colors[s.level],opacity);
+      planeArc(g,c,radius,start+gap,end-gap);
+    }
+  }
+}
+
+function arrow(g: Graphics, c: Point, b: Bearing, r: number, px: number, opacity: number) {
+  const angle=b.angle+rotate;
+  const color=b.missile ? 0xff9ebd : colors[b.level];
+  // A protected shot meets the obstacle. An exposed one passes the dashed edge.
+  const tip=r+(b.level && !b.missile ? rails(b.level)*5+1 : -5)*px;
+  for (let i=0;i<(b.live ? 2 : 1);i++) {
+    const at=tip+i*8*px;
+    const p=polar(c,at,angle), l=polar(c,at+9*px,angle-6.5*px/(at+9*px));
+    const h=polar(c,at+9*px,angle+6.5*px/(at+9*px));
+    for (const [width,tint,a] of [[3.7,ink,.72],[b.live ? 2 : 1.4,color,b.live ? 1 : .92]]) {
+      g.lineStyle(width*px,tint,a*opacity); g.beginPath();
+      g.moveTo(l.x,l.y); g.lineTo(p.x,p.y); g.lineTo(h.x,h.y); g.strokePath();
+    }
+  }
+}
+
+export class CoverGuide {
+  private recent = new WeakMap<Unit,Map<number,Shot>>();
+
+  // Record the firing position, never track an unseen enemy after the shot.
+  fired(sim: Sim, from: Unit, target: Unit | null, missile: boolean) {
+    if (!target || target.team !== 'player' || from.team !== 'enemy' || !sim.teamSees('player',from)) return;
+    const shots=this.recent.get(target) ?? new Map<number,Shot>();
+    shots.set(from.id,{source:{x:from.x,y:from.y}, time:sim.time, missile});
+    this.recent.set(target,shots);
+  }
+
+  draw(g: Graphics, sim: Sim, u: Unit, pos: Point, px: number, hullRadius: number,
+       selected: boolean, preview=false): boolean {
+    const opacity=preview ? .66 : 1;
+    const shots=!preview ? this.recent.get(u) : undefined;
+    shots?.forEach((s,id)=>{ if (sim.time-s.time>1.15) shots.delete(id); });
+    if (!selected && !shots?.size) return false;
+    const size=sim.size(u);
+    const sectors=coverSectors(sim,pos,size);
+    if (!sectors.length && !shots?.size) return false;
+    const c=toScreen(pos.x,pos.y);
+    const r=hullRadius+11*px;
+    perimeter(g,c,sectors,r,px,opacity);
+    const bearings: Bearing[]=[];
+    const add = (source: Point, live: boolean, missile: boolean) => {
+      const angle=Math.atan2(source.y-pos.y,source.x-pos.x);
+      const level=sim.coverInfo(pos,source.x,source.y,size)?.lvl ?? 0;
+      if (!bearings.some(b=>b.level===level && b.missile===missile && Math.cos(angle-b.angle)>.974)) {
+        bearings.push({angle,level,live,missile});
+      }
+    };
+    shots?.forEach(s=>add(s.source,true,s.missile));
+    // A single chevron is potential fire at this position, never a lock.
+    // Limit it to visible direct-fire weapons in reach. A shooter blocked
+    // elsewhere on the map doesn't create an exposed-flank warning here.
+    if (selected && sectors.length) for (const enemy of sim.enemies) {
+      if (!enemy.alive || !sim.teamSees('player',enemy) || shots?.has(enemy.id)) continue;
+      const d=sim.dist(pos,enemy);
+      if (!enemy.weapons.some(w=>!w.off && !w.rest && w.kind!=='missile' && d<=w.range && d>=w.min)) continue;
+      const local=sim.coverInfo(pos,enemy.x,enemy.y,size);
+      if (local?.lvl!==3 && !sim.los(enemy.x,enemy.y,pos.x,pos.y,2,sim.size(enemy),size)) continue;
+      add(enemy,false,false);
+    }
+    for (const b of bearings) arrow(g,c,b,r,px,opacity);
+    return sectors.length>0;
+  }
+}
