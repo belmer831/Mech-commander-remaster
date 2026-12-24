@@ -31,7 +31,12 @@ for i,name in enumerate(ns):
  if prim:node['mesh']=len(meshes);meshes.append(dict(name=name,primitives=prim))
  nodes.append(node)
 for name,(off,count,joints) in l['clips'].items():
- samplers=[];channels=[];times=attr(np.arange(count)/24)
+ # At normal speed the simulation advances at 0.75x wall time.
+ # Give the review GLB the same cadence as an unobstructed straight walk.
+ speed={'Patrol':1, 'Reverse':.8, 'Limp_Left':.675, 'Limp_Right':.675}.get(name)
+ duration=l['cycleTiles']/(2.7*.75*speed) if speed else (count-1)/24
+ duration={'Jump':1.06,'Land':.56,'Loss_Left':.74,'Loss_Right':.74,'Collapse':1.35}.get(name,duration)
+ samplers=[];channels=[];times=attr(np.linspace(0,duration,count))
  frames=key[off:off+count*len(joints)*12].reshape(count,len(joints),4,3)
  for j,bone in enumerate(joints):
   r=Rotation.from_matrix(frames[:,j,:3,:].transpose(0,2,1)).as_quat()

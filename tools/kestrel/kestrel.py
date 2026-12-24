@@ -82,7 +82,9 @@ def label(b,x,y,z,side,scale=1):
 # Cockpit and spine
 box(pel,'Crosshead',(0,-.2,3.69),(1.55,.67,.58),gun,.10)
 pin(pel,'Swing bearing',(0,-.20,3.99),.46,.26,steel,2)
-pin(pel,'Yaw coupling',(0,-.20,4.16),.47,.14,blk,2)
+pin(pel,'Yaw coupling',(0,-.20,4.23),.377,.375,blk,2)
+pin(pel,'Collar',(0,-.20,4.386),.43,.118,steel,2)
+pin(pel,'Turntable',(0,-.2,4.532),.426,.23,gun,2)
 box(pel,'Hip guard',(0,.128,3.7),(.83,.22,.49),ol,.06)
 box(pel,'Tow eye',(0,.25,3.73),(.34,.045,.11),gold,.012)
 shell(body,'Keel',0,[(-1.52,4.88,1.12,.87,.16),(.53,4.72,1.16,.9,.13),(1.87,4.7,.65,.43,.08)],gun,.04)
@@ -115,36 +117,54 @@ for s,side in [(1,'R'),(-1,'L')]:
   def ring(y):
    w,l,h=widths(y);return [(s*(w+d),y,z) for d,z in [(0,l),(.016,l),(.016,h),(0,h)]]
   loft(body,'Flash', [ring(a),ring(c)],gold)
- # Jump packs remain on torso
- x=s*1.395
- pin(body,'Yoke',(s*.81,-.32,5.32),.34,.62,gun)
- pin(body,'Gimbal',(s*.9,-.32,5.32),.375,.12,steel)
- shell(body,'Jump engine',x,[(-1.79,5.385,.83,.81,.125),(-1.37,5.41,.93,.96,.14),(-.69,5.41,.93,.96,.14)],ol,.034)
- shell(body,'Intake cowling',x,[(-.72,5.41,.984,1.045,.132),(.805,5.41,.984,1.045,.132),(1.035,5.355,.897,.857,.115)],iv,.025)
- # broad slanted recognition stripe wraps over both nacelles
+ # High-mounted intakes. The front face leans forward at its lower lip.
+ # The engine and exhaust stay on the torso when a laser is removed.
+ x=s*1.627
+ pin(body,'Yoke',(s*.91,-.32,5.63),.266,.77,gun)
+ pin(body,'Gimbal',(s*.922,-.32,5.63),.305,.144,steel)
+ pin(body,'Isolation ring',(s*1.047,-.32,5.63),.29,.109,blk)
+ shell(body,'Jump engine',x,[(-1.766,5.727,.696,.677,.11),(-1.45,5.845,.825,.96,.132),(-.63,5.864,.876,1,.115)],ol,.022)
+ # Sweep an octagonal cross section, narrowing the chin and sloping the roof.
+ def scoop(y,z,w,h,b,rake):
+  return [(x+a,y-d*rake,z+d) for a,d in [
+   (-w/2+b,h/2),(w/2-b,h/2),(w/2,h/2-b),(w/2,-h/2+b),
+   (w/2-b,-h/2),(-w/2+b,-h/2),(-w/2,-h/2+b),(-w/2,h/2-b)]]
+ loft(body,'Intake cowling',[scoop(*station) for station in [
+  (-1.069,5.918,.806,.884,.14,0),(-.838,5.901,.924,1.104,.115,0),
+  (.52,5.888,.924,1.13,.115,.22),(.886,5.811,.924,.968,.099,.368),
+  (1.025,5.777,.852,.834,.073,.368)]],iv,.017)
+ # Recess the dark throat between the long side cheeks.
+ loft(body,'Intake gasket',[scoop(1.013,5.777,.765,.742,.056,.368),scoop(1.074,5.777,.778,.748,.056,.368)],ol,.013)
+ loft(body,'Intake cavity',[scoop(1.07,5.777,.652,.563,.041,.368),scoop(1.092,5.777,.652,.563,.041,.368)],dark,.006)
+ for j in [-1,0,1]:
+  box(body,'Inlet vane',(x,1.125-j*.061,5.774+j*.166),(.607,.094,.056),steel,.009,(.46,0,0))
+ # Service stripe follows the bevel on the tail, leaving a clean ivory crown.
  for dx in [-1,1]:
-  xx=x+dx*.495
-  loft(body,'Squadron slash',[[(xx+d*dx,y,z) for d,y in [(0,l),(.012,l),(.012,l+.38),(0,l+.38)]] for l,z in [(-.684,5.022),(-.206,5.805)]],gold)
- box(body,'Crown band',(x,-.017,5.938),(.736,.38,.012),gold,.002)
- for d in [-1,1]:
-  box(body,'Band return',(x+d*.429,-.017,5.870),(.188,.38,.014),gold,.001,(0,d*.785,0))
- box(body,'Intake gasket',(x,1.047,5.37),(.673,.085,.582),ol,.02)
- box(body,'Intake cavity',(x,1.10,5.37),(.529,.049,.431),dark,.009)
- for j in [-1,0,1]:box(body,'Inlet vane',(x,1.138,5.355+j*.132),(.506,.086,.056),steel,.011,(.3,0,0))
- label(body,x+s*.501,.48,5.414,s,.94)
- box(body,'Tail grille',(x,-1.81,5.43),(.64,.105,.52),blk,.025)
- for i in range(3):box(body,'Exhaust guide',(x,-1.88,5.29+i*.135),(.56,.095,.065),steel,.012)
- box(body,'ID lamp',(x,-1.88,5.04),(.369,.06,.087),red,.014)
- for j in range(4):box(body,'Pack sink',(x+s*.48,-1.305+j*.139,5.42),(.048,.069,.435),blk,.012,(-.27,0,0))
- tube(body,'Jet bell',(x,-1.225,5.04),(x,-1.225,4.47),.304,gun,12,.024,.376)
- pin(body,'Nozzle lip',(x,-1.225,4.488),.391,.139,steel,2)
- pin(body,'Nozzle bore',(x,-1.225,4.414),.295,.043,dark,2)
- pin(body,'Turbine',(x,-1.225,4.387),.189,.04,och,2)
+  xx=x+dx*.463
+  loft(body,'Swept panel',[[(xx+d*dx,y,z) for d,y in [(0,-.835),(.01,-.835),(.01,l),(0,l)]] for l,z in [(-.25,5.469),(-.695,6.323)]],gold)
+ box(body,'Pack spine',(x,-.20,6.456),(.545,1.213,.026),sand,.006)
+ box(body,'Access lid',(x,-.20,6.472),(.485,1.145,.021),iv,.005)
+ label(body,x+s*.468,.155,5.896,s,1.155)
+ # A framed access panel follows the angle of the intake.
+ loft(body,'Cheek reveal',[[(x+dx*s,y,z) for dx,y in [(.46,.438),(.476,.438),(.476,.855),(.46,.855)]] if z<6 else
+    [(x+dx*s,y,z) for dx,y in [(.46,.438),(.476,.438),(.476,.717),(.46,.717)]] for z in (5.702,6.129)],steel,.005)
+ loft(body,'Cheek panel',[[(x+dx*s,y,z) for dx,y in [(.473,.478),(.48,.478),(.48,y1),(.473,y1)]] for z,y1 in [(5.721,.817),(6.082,.699)]],iv,.002)
+ box(body,'Tail grille',(x,-1.779,5.758),(.531,.095,.441),blk,.024)
+ for i in range(3):box(body,'Exhaust guide',(x,-1.834,5.637+i*.118),(.485,.072,.059),steel,.01)
+ box(body,'ID lamp',(x,-1.808,5.464),(.307,.064,.064),red,.01)
+ for j in range(3):box(body,'Pack sink',(x+s*.425,-1.407+j*.117,5.823),(.045,.064,.468),blk,.01,(-.27,0,0))
+ tube(body,'Jet bell',(x,-1.225,5.45),(x,-1.225,4.997),.271,gun,12,.019,.325)
+ pin(body,'Nozzle lip',(x,-1.225,5.003),.334,.113,steel,2)
+ pin(body,'Nozzle bore',(x,-1.225,4.938),.275,.04,dark,2)
+ pin(body,'Turbine',(x,-1.225,4.918),.161,.036,och,2)
+ bone(side+'_Jet',body,(x,-1.225,4.899))
+ x=s*1.495
+ bar(body,'Suspension lug',(s*1.6,.055,5.542),(x,.18,4.853),.295,.333,ol,.039)
  # Independent energy hardpoint
  sh=bone(side+'_Shoulder',body,(x,.18,4.98));hp=bone(side+'_Weapon_Hardpoint',sh,(x,.18,4.455))
  pin(sh,'Traverse pin',(x,.18,4.82),.237,.551,gun)
  pin(sh,'Pin cover',(x+s*.284,.18,4.82),.16,.053,rod)
- bar(sh,'Swing fork',(x,.18,4.89),(x,.368,4.39),.39,.356,ol,.045)
+ bar(sh,'Swing fork',(x,.18,4.89),(x,.809,4.312),.346,.332,gun,.045)
  pin(hp,'Trunnion',(x,.34,4.54),.207,.61,steel)
  mod=bone(side+'_Laser',hp,(x,.2,4.36))
  shell(mod,'Emitter sleeve',x,[(-.76,4.344,.5,.492,.072),(-.58,4.355,.631,.611,.08),(.832,4.35,.62,.556,.078)],ol,.024)
@@ -160,7 +180,7 @@ for s,side in [(1,'R'),(-1,'L')]:
  bone(side+'_Muzzle',mod,(x,2.28,4.356))
  # Broad thigh armor over a narrow knee link; twin rails on the long shank.
  x=s*.964
- A=V((x,-.20,3.69));B=V((x,.778,2.645));H=V((x,-.756,1.992));D=V((x,0,.30))
+ A=V((x,-.20,3.95));B=V((x,.674,2.913));H=V((x,-.495,2.205));D=V((x,.604,.225))
  hip=bone(side+'_Hip',pel,A);kn=bone(side+'_Knee',hip,B);hk=bone(side+'_Hock',kn,H);ft=bone(side+'_Ankle',hk,D)
  def joint(b,c,r,width):
   pin(b,'Journal',c,r,width,blk)
@@ -187,37 +207,99 @@ for s,side in [(1,'R'),(-1,'L')]:
  tube(kn,'Actuator',P,P.lerp(Q,.59),.101,gun)
  tube(kn,'Ram',P.lerp(Q,.56),Q,.064,rod)
  tube(kn,'Seal',P.lerp(Q,.54),P.lerp(Q,.61),.12,sand)
- joint(hk,H,.269,.474)
+ joint(hk,H,.297,.531)
  bar(hk,'Landing strut',H,D,.352,.31,gun,.038)
- fair(hk,'Greave',H,D,[(.103,.514,.461),(.28,.543,.49),(.80,.397,.397),(.91,.35,.302)],iv,.02,.06)
- fair(hk,'Shin collar',H,D,[(.117,.54,.498),(.254,.566,.527)],ol,.016,.063)
- fair(hk,'Boot guard',H,D,[(.845,.421,.428),(.992,.421,.349)],ol,.016,.033)
+ fair(hk,'Greave',H,D,[(.103,.514,.461),(.28,.526,.477),(.80,.323,.32),(.91,.303,.298)],iv,.02,.06)
+ fair(hk,'Shin collar',H,D,[(.117,.529,.498),(.254,.55,.513)],ol,.016,.063)
+ fair(hk,'Boot guard',H,D,[(.845,.391,.381),(.992,.383,.328)],ol,.016,.033)
  P=H+V((0,-.197,-.076));Q=D+V((0,-.196,0))
  tube(hk,'Damper',P,P.lerp(Q,.54),.12,gun);tube(hk,'Plunger',P.lerp(Q,.53),Q,.077,rod)
  tube(hk,'Dust shield',P.lerp(Q,.501),P.lerp(Q,.55),.138,steel)
  joint(ft,D,.213,.514)
- box(ft,'Foot bridge',(x,0,.182),(.683,.551,.245),gun,.037)
- shell(ft,'Heel spur',x,[(-.754,.095,.333,.168,.045),(-.35,.165,.491,.311,.06),(-.12,.165,.48,.247,.041)],ol,.018)
+ # The compact stance foot used .454 as its ankle datum.
+ # Preserve all offsets relative to the pin when the shin changes.
+ origin=D.y-.454
+ box(ft,'Foot bridge',(x,origin,.182),(.683,.551,.245),gun,.037)
+ shell(ft,'Heel spur',x,[(origin-.754,.095,.333,.168,.045),(origin-.35,.165,.491,.311,.06),(origin-.12,.165,.48,.247,.041)],ol,.018)
  for j in (-1,1):
   xx=x+j*.221
-  shell(ft,'Talon',xx,[(.036,.175,.322,.265,.046),(.485,.185,.31,.346,.044),(.925,.114,.247,.211,.031),(1.139,.078,.218,.118,.022)],sand,.014)
-  box(ft,'Traction pad',(xx,.645,.045),(.251,.864,.09),blk,.019)
-  box(ft,'Toe tip',(xx,1.016,.136),(.25,.224,.096),ol,.015,(-.27,0,0))
- box(ft,'Heel pad',(x,-.43,.044),(.312,.573,.08),blk,.01)
+  shell(ft,'Talon',xx,[(origin+.036,.175,.322,.265,.046),(origin+.414,.185,.31,.346,.044),(origin+.925,.114,.232,.184,.031),(origin+1.22,.067,.17,.104,.022)],sand,.014)
+  box(ft,'Traction pad',(xx,origin+.645,.045),(.251,.864,.09),blk,.019)
+  box(ft,'Toe tip',(xx,origin+1.016,.136),(.215,.219,.086),ol,.015,(-.29,0,0))
+ box(ft,'Heel pad',(x,origin-.43,.044),(.312,.573,.08),blk,.01)
  box(pel,'Carrier',(s*.556,-.549,3.69),(.396,.151,.421),ol,.033)
  box(pel,'Service stripe',(s*.556,-.631,3.69),(.242,.025,.076),gold,.006)
- box(body,'Top hardpoint',(s*1.397,-.495,5.942),(.44,.205,.029),sand,.008)
- for d in [-1,1]:pin(body,'Latch',(s*1.397+d*.131,-.495,5.964),.04,.022,gun,2,6)
  for t in [.68,.722]:
   fair(hk,'Field tally',H,D,[(t,.464,.447),(t+.021,.46,.446)],ol,.003,.06)
  for d in [-1,1]:pin(hk,'Shin fastener',H.lerp(D,.364)+V((d*.259,.062,0)),.051,.034,steel,0,6)
 box(pel,'Lumbar armor',(0,-.55,3.71),(.701,.204,.504),sand,.036)
 for i in range(3):box(pel,'Servo vents',(0,-.66,3.62+i*.092),(.46,.04,.049),gun,.008)
+# Work from the same neutral dimensions for both linked sides.
+# Build the leg in its sagittal plane, then cant the entire linkage outward.
+# The ankle counter-rotates so the sole is flat. Apply the design ratios to
+# the rigid meshes and joint origins together, never to animated node scales.
+span = .806
+depth = .793
+height = .779
+cuff = .833
+tarsus = .679
+cant = .136
+hip_x = .94
+splay = {}
+for tag,sign in [('R',1),('L',-1)]:
+ for end in ['Hip','Knee','Hock','Ankle']:
+  splay[tag+'_'+end] = M.Rotation(-sign*cant,3,'Y')
+top = M.Diagonal((span,depth,height))
+waist = M.Diagonal((hip_x/.964,.91,.98))
+# Preserve the shoulder clearances and tuck in the fore/aft sections of the
+# engine packs. Cockpit beak and barrels project past the intakes.
+def upper(n):
+ return n==body or n.endswith(('_Shoulder','_Weapon_Hardpoint','_Laser','_Muzzle','_Jet'))
+def newJoint(n,p):
+ if n==root:return p
+ if n==pel:return V((0,-.2,A.z))
+ if upper(n):
+  v=V((0,-.2,A.z+.849))+top@(p-rest[body])
+  if n.endswith(('_Weapon_Hardpoint','_Laser','_Muzzle')):
+   v.y+=.304
+   v.z-=.072
+  return v
+ s=1 if n.startswith('R_') else -1
+ return V((s*hip_x,A.y,A.z))+splay[n]@V((s*.195 if n.endswith('_Knee') else 0,p.y-A.y,p.z-A.z))
+positions={n:newJoint(n,v) for n,v in rest.items()}
+# The restored feet have traction pads below the ankle center. Set the pelvis
+# height from the finished sole, accounting for cant and toe thickness.
+foot_scale = V((.839,1.094,.861))
+sole_height = positions['R_Ankle'].z + foot_scale.z * min(
+ v.co.z for ob,b,_ in pieces if b=='R_Ankle' for v in ob.data.vertices)
+for n,p in positions.items():
+ if n!=root:p.z-=sole_height
+for ob,b,material in pieces:
+ if b==pel: transform=waist
+ elif b.endswith('_Laser'):transform=top@M.Diagonal((.885,1,.853))
+ elif upper(b):transform=top
+ elif b.endswith('_Ankle'):
+  transform=M.Rotation((-.044 if b.startswith('R') else .044),3,'Z')@M.Diagonal(foot_scale)
+ else:
+  v=B-A if b.endswith('_Hip') else H-B if b.endswith('_Knee') else D-H
+  t=tarsus if b.endswith('_Hock') else cuff
+  # Slim the cross section without changing the distance between bearings.
+  basis=V((0,v.y,v.z)).normalized().to_track_quat('Z','X').to_matrix()
+  # Offset the knee laterally between parallel bearings. Rotation about
+  # the pivot axis preserves this offset for every phase of the stride.
+  flare=M.Identity(3)
+  dx=(.195 if b.endswith('_Hip') else -.195 if b.endswith('_Knee') else 0)
+  for j in (1,2):flare[0][j]=dx*(1 if b.startswith('R') else -1)*v[j]/v.length_squared
+  transform=splay[b]@flare@basis@M.Diagonal((t,t,1.0))@basis.transposed()
+ ob.data.transform(transform.to_4x4());ob.data.update()
+for i,n in enumerate(names):
+ objs[n].location=positions[n]-(positions[names[pars[i]]] if pars[i]>=0 else V())
+bpy.context.view_layer.update()
 print('PARTS',len(pieces),len(names),flush=True)
 def camlight():
  S.world=bpy.data.worlds.new('Studio');S.world.use_nodes=True;S.world.node_tree.nodes['Background'].inputs[0].default_value=(.48,.55,.69,1)
  S.world.node_tree.nodes['Background'].inputs[1].default_value=.68
- S.render.engine='CYCLES';S.cycles.samples=26;S.cycles.use_denoising=False;S.render.film_transparent=True
+ S.render.engine='CYCLES';S.cycles.samples=int(os.getenv('SAMPLES','26'));S.cycles.use_denoising=False;S.render.film_transparent=True
  S.render.resolution_x=850;S.render.resolution_y=850;S.render.resolution_percentage=100
  S.view_settings.view_transform='AgX';S.view_settings.look='AgX - Medium High Contrast'
  for p,power,c in [((-4,4,10),1050,(1,.9,.76)),((5,-5,8),1150,(.74,.84,1)),((6,6,5),375,(1,.94,.88))]:
@@ -231,6 +313,6 @@ def shoot(name,loc):
   S.render.filepath=os.path.abspath(name+'.png');bpy.ops.render.render(write_still=True)
 shoot(None,(-8,9,6.94))
 if os.getenv('VIEWS'):
- for n,loc in [('iso',(-8,9,6.94)),('front',(0,10,0)),('side',(-10,0,0)),('rear',(0,-10,0)),('aft',(9,-8,6.94))]:
-  shoot(n,loc)
+ for n,loc in [('study',(-7,11,4.1)),('iso',(-8,9,6.94)),('front',(0,10,0)),('side',(-10,0,0)),('rear',(0,-10,0)),('aft',(9,-8,6.94))]:
+  if os.getenv('VIEWS')=='1' or n in os.getenv('VIEWS').split(','):shoot(n,loc)
 exec(compile((folder/'animate.py').read_text(),'animate.py','exec'))
