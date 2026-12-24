@@ -20,6 +20,7 @@ const SIZE_NAME = ['', 'S', 'M', 'L'];
 
 export class Hangar extends Phaser.Scene {
   private hunter?: Hunter;
+  private kestrel?: Hunter;
   static lastPage = 0;
   W = 0; H = 0; HH = 0; floorY = 0; S = 4; bayX: number[] = []; bayW = 100; tall = false; page = 0;
   live!: Phaser.GameObjects.Graphics; crew: Crew[] = []; crane = { x: 100, v: 26, carry: 0 };
@@ -141,7 +142,7 @@ export class Hangar extends Phaser.Scene {
         this.crew.push({ x: gx, y, a: x0 + 3, b: x1 - 3, v: 5 + Math.random() * 6, c: 0xffb050, weld: 0 });
       }
     }
-    this.hunter = undefined;
+    this.hunter = undefined; this.kestrel = undefined;
     // the squad, huge; wrecked mechs slump dark in their bay
     campaign().roster.forEach((m, i) => {
       const bx = this.bayX[i], d = [3, 2, 1][i], k = this.S, wr = wrecked(m);
@@ -149,6 +150,7 @@ export class Hangar extends Phaser.Scene {
       const low = this.add.image(bx, F, `legs_player_${d}`).setOrigin(SPR_CX / SPR, SPR_CY / SPR).setScale(k * (m.chassis === 'Kestrel' ? 0.85 : m.chassis === 'Bastion' ? 1.1 : 1)).setDepth(-1);
       const high = this.add.image(bx, F, `torso_player_${d}`).setOrigin(SPR_CX / SPR, SPR_CY / SPR).setScale(low.scale).setDepth(-0.5);
       if (m.chassis === 'Warden') this.hunter = new Hunter(this, low, high, true);
+      if (m.chassis === 'Kestrel') this.kestrel = new Hunter(this, low, high, true, 'kestrel/k02');
       if (wr) { low.setTint(0x4a4644); high.setTint(0x3a3634).setAngle(8); }
       else if (damage(m) > 0) high.setTint(0xd8c8b8);
     });
@@ -168,6 +170,10 @@ export class Hangar extends Phaser.Scene {
     if (this.hunter && (!this.tall || this.page === 0 || this.drag)) {
       const m = campaign().roster.find(m => m.chassis === 'Warden');
       if (m) this.hunter.hangar(dt, m.armor, m.loadout);
+    }
+    if (this.kestrel && (!this.tall || this.page === 1 || this.drag)) {
+      const m = campaign().roster.find(m => m.chassis === 'Kestrel');
+      if (m) this.kestrel.hangar(dt, m.armor, m.loadout);
     }
     // crane trolley runs the rail, carrying a part on a long cable
     const cr = this.crane; cr.x += cr.v * dt; if (cr.x < 40 || cr.x > this.bayW * 3 - 40) cr.v *= -1;

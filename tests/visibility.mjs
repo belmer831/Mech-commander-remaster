@@ -1,0 +1,55 @@
+// node tests/visibility.mjs
+import assert from 'node:assert/strict';
+import { runnerImport } from 'vite';
+const load = async name => (await runnerImport('./src/'+name+'.ts',{configFile:false})).module;
+const {Sim}=await load('sim');
+const {makeDrill}=await load('map');
+const {detection,exposedAt}=await load('visibility');
+const s=new Sim(makeDrill('Warlord'));
+const [warden,kestrel,bastion]=s.player, enemy=s.enemies[0];
+const place=(unit,x,y)=>Object.assign(unit,{x,y,px:x,py:y});
+place(enemy,26.5,19.5);
+enemy.active=true;
+place(warden,24.5,23.5);
+place(kestrel,29.5,23.5);
+place(bastion,27.5,27.5);
+s.updateVision();
+assert.equal(s.lockTarget(enemy,s.player,warden),warden);
+assert.deepEqual(detection(s,warden),{seen:true,locked:true});
+assert.deepEqual(detection(s,kestrel),{seen:false,locked:false});
+assert.deepEqual(detection(s,bastion),{seen:true,locked:false});
+const goal={x:26.5,y:23.5};
+assert.equal(exposedAt(s,goal),true);
+assert.equal(exposedAt(s,kestrel),false);
+assert.equal(exposedAt(s,{x:26.5,y:22.5}),false);
+s.orderMove(kestrel,goal.x,goal.y);
+for (let i=0;i<120 && kestrel.path.length;i++) s.step();
+s.updateVision();
+assert.equal(detection(s,kestrel).seen,true);
+assert.equal(s.coverInfo(kestrel,enemy.x,enemy.y).lvl,3);
+
+// An unknown observer can spot a live mech without revealing its position
+// to the plan preview. A remembered enemy must not become a live sensor.
+s.units=[kestrel,enemy];
+s.map.reveal=false; s.map.height.fill(0); s.smokes=[];
+place(kestrel,10.5,10.5); place(enemy,16.5,10.5);
+enemy.lock=kestrel.id;
+s.updateVision();
+assert.ok(s.known.has(enemy.id));
+s.smokes.push({x:enemy.x,y:enemy.y,r:1,t:2});
+s.updateVision();
+assert.equal(s.teamSees('player',enemy),false);
+assert.deepEqual(detection(s,kestrel),{seen:true,locked:false});
+assert.equal(exposedAt(s,{x:11.5,y:10.5}),false);
+s.smokes.length=0;
+s.map.height[10*s.map.w+11]=2;
+enemy.kind='tank'; s.updateVision();
+assert.deepEqual(detection(s,kestrel),{seen:false,locked:true});
+assert.equal(exposedAt(s,kestrel),false);
+enemy.kind='mech'; s.updateVision();
+assert.equal(exposedAt(s,kestrel),true);
+s.map.height[10*s.map.w+11]=3; s.updateVision();
+assert.deepEqual(detection(s,kestrel),{seen:false,locked:false});
+enemy.alive=false; s.updateVision();
+assert.equal(exposedAt(s,goal),false);
+console.log('PASS  live sight, lock, forecast, arrival, smoke, visibility, obstacle height and fog');

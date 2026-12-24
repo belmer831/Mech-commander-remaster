@@ -1240,6 +1240,10 @@ export class Sim {
     let acc = 0; for (let i = 0; i < 5; i++) { acc += HIT_ODDS[i]; if (roll < acc) return order[i]; }
     return 't';
   }
+  // Shared by real enemy spotting and the visible-observers-only plan preview.
+  enemyCanSee(e: Unit, p: {x:number;y:number}) {
+    return this.dist(e,p) <= this.sight(e)+1 && this.los(e.x,e.y,p.x,p.y,this.eye(e));
+  }
   updateVision() {
     const { w, h } = this.map, vis = this.vis;
     // a map with reveal set (the sandbox) has no fog: the squad sees the whole field
@@ -1258,7 +1262,7 @@ export class Sim {
       if (!e.alive) continue;
       // the fog is per tile; an enemy peeking round a corner counts as seen if a mech has a direct line to it
       for (const p of this.player) if (p.alive && this.dist(e, p) <= this.sight(p) && this.los(p.x, p.y, e.x, e.y, this.eye(p))) { this.playerSees.add(e); break; }
-      for (const p of this.player) if (p.alive && this.dist(e, p) <= this.sight(e) + 1 && this.los(e.x, e.y, p.x, p.y, this.eye(e))) this.enemySees.add(p);
+      for (const p of this.player) if (p.alive && this.enemyCanSee(e,p)) this.enemySees.add(p);
     }
     // remember where enemies were seen; forget a remembered spot once the squad can see it is empty
     for (const e of this.enemies) {

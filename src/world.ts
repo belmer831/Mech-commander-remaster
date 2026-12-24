@@ -15,6 +15,7 @@ import { forecastAll, type Forecast } from './forecast';
 import { Routes } from './routes';
 import { GroundGuides } from './ground';
 import { CoverGuide } from './coverGuide';
+import { detection, drawEye, exposedAt } from './visibility';
 
 const SAVE_KEY = 'mech-proto-mission-v1';
 // which mission the squad is on (set by the hangar when it deploys; a resumed mission reads it back)
@@ -61,7 +62,7 @@ const MOVE_PX = 10;
 
 interface Bld { img: Phaser.GameObjects.Image; b: Building; x: number; y: number; top: number; base: number; bx: number; l: number; r: number }
 interface PropV { p: Prop; img: Phaser.GameObjects.Image; down: boolean }
-interface View { hunter?: Hunter; u: Unit; shadow: Phaser.GameObjects.Image; low: Phaser.GameObjects.Image; high: Phaser.GameObjects.Image; smokeT: number; dieAt?: number; pit?: Phaser.GameObjects.Graphics }
+interface View { hunter?: Hunter; jets?: Phaser.GameObjects.Graphics; u: Unit; shadow: Phaser.GameObjects.Image; low: Phaser.GameObjects.Image; high: Phaser.GameObjects.Image; smokeT: number; dieAt?: number; pit?: Phaser.GameObjects.Graphics }
 type Gesture = 'none' | 'pending' | 'pan' | 'pinch' | 'path' | 'aim';
 
 // seconds a freshly destroyed limb smokes heavily before settling to a thin wisp
@@ -86,7 +87,7 @@ export class World extends Phaser.Scene {
   private guides = new GroundGuides();
   private coverGuide = new CoverGuide();
   paid = false; hoverTile: { x: number; y: number } | null = null; fc: Forecast[] = []; fcKey = ''; fcClock = 0; fcHold = false; fcSpan = 0; fcTxt: Phaser.GameObjects.Text[] = []; covG?: Phaser.GameObjects.Graphics; hover: Unit | null = null; hoverT = 0; resumed = false; saveT = 5; acc = 0; speed = 1; fxNow = 0; slow = 1; slowT = 0; finale = false; paused = false; alpha = 0; zoom = 1;
-  selected: Unit[] = []; beams: { source?: View; x1: number; y1: number; x2: number; y2: number; t: number; c: number }[] = [];
+  selected: Unit[] = []; beams: { source?: View; arm: number; x1: number; y1: number; x2: number; y2: number; t: number; c: number }[] = [];
   markers: { x: number; y: number; t: number; c: number }[] = [];
   // gesture state
   g: Gesture = 'none'; downAt = { x: 0, y: 0 }; downT = 0; startScroll = { x: 0, y: 0 };
@@ -437,7 +438,9 @@ export class World extends Phaser.Scene {
     const low = this.add.image(0, 0, lowKey).setOrigin(SPR_CX / SPR, SPR_CY / SPR);
     const high = this.add.image(0, 0, highKey).setOrigin(SPR_CX / SPR, SPR_CY / SPR);
     const k = this.scaleOf(u); low.setScale(k); high.setScale(k); shadow.setScale(shadow.scaleX * k);
-    const hunter = u.team === 'player' && u.name === 'Warden' ? new Hunter(this, low, high) : undefined;
+    const hunter = u.team !== 'player' ? undefined
+      : u.name === 'Warden' ? new Hunter(this, low, high)
+      : u.name === 'Kestrel' ? new Hunter(this, low, high, false, 'kestrel/k02') : undefined;
     this.views.push({ u, shadow, low, high, hunter, smokeT: 0 });
   }
   // ---------- ground hatch ----------
@@ -630,22 +633,23 @@ export class World extends Phaser.Scene {
   saveNow() { if (this.tut) return; if (this.sim.result) saveStore.clear(); else saveStore.set(this.sim.save()); }
   handleEvents() {
     const LOC_NAME: Record<Loc, string> = { la: 'left arm', ra: 'right arm', t: 'torso', ll: 'left leg', rl: 'right leg' };
-    let firing: View | undefined;
+    let firing: View | undefined, arm = 0;
     for (const ev of this.sim.events) {
       if (ev.e === 'fire') {
         const u = ev.u;
         this.coverGuide.fired(this.sim,u,ev.target,ev.w.kind === 'missile');
         firing = this.views.find(v => v.u === u);
-        firing?.hunter?.fire(ev.w.kind);
+        arm = ev.w.loc === 'ra' ? 1 : 0;
+        firing?.hunter?.fire(ev.w.kind, arm);
         if (ev.w.kind === 'missile') {
           this.missiles.startVolley(u.id);
           continue; // light each tube on actual ejection, after the rack has tilted
         }
-        const offset = firing?.hunter?.muzzle(ev.w.kind), pos = toScreen(u.x, u.y);
+        const offset = firing?.hunter?.muzzle(ev.w.kind, arm), pos = toScreen(u.x, u.y);
         const s = offset ? { x: pos.x+offset.x, y: pos.y+offset.y } : this.muzzle(u);
         this.flash(s.x, s.y, ev.w.kind === 'energy' ? 0x9fe8ff : 0xffe08a, 0.5);
       } else if (ev.e === 'beam') {
-        this.beams.push({ source: firing?.hunter ? firing : undefined, x1: ev.x1, y1: ev.y1, x2: ev.x2, y2: ev.y2, t: 0.14, c: ev.team === 'player' ? 0x7fdcff : 0xff6a50 });
+        this.beams.push({ arm, source: firing?.hunter ? firing : undefined, x1: ev.x1, y1: ev.y1, x2: ev.x2, y2: ev.y2, t: 0.14, c: ev.team === 'player' ? 0x7fdcff : 0xff6a50 });
         if (ev.hit) { const s = toScreen(ev.x2, ev.y2); this.sparks(s.x, s.y - 16, 0x9fe8ff, 4); }
       } else if (ev.e === 'impact') {
         const s = toScreen(ev.x, ev.y);
@@ -845,6 +849,12 @@ export class World extends Phaser.Scene {
       const goal=cursor ?? end;
       const preview=!!goal && !sameTile(u,goal) &&
         this.coverGuide.draw(g,this.sim,u,goal,px,radius,true,true);
+      // A future sighting belongs to the actual stop or active drag. Passive
+      // mouse movement should not leave an eye floating over open ground.
+      if (goal && (dragging || end) && !sameTile(u,goal) && exposedAt(this.sim,goal)) {
+        const q=toScreen(goal.x,goal.y);
+        drawEye(g,q.x,q.y-14*px,px,true);
+      }
       // Incoming fire always belongs to the live position.
       if (this.coverGuide.draw(g,this.sim,u,u,px,radius,
           this.coach?.shield===u || (selected && !preview))) covered.add(u);
@@ -963,7 +973,7 @@ export class World extends Phaser.Scene {
       const face = lerpAng(u.pface, u.face, a), torso = lerpAng(u.ptorso, u.torso, a);
       const fi = dirIndex(face), ti = dirIndex(torso);
       const age = v.dieAt === undefined ? 1e9 : this.fxNow - v.dieAt;
-      const hunter = v.hunter?.battle(this.sim, u, this.briefing ? 0 : sec*this.slow, face, torso, age/1000, this.zoom*UIS);
+      const hunter = v.hunter?.battle(this.sim, u, this.briefing ? 0 : sec*this.slow, face, torso, age/1000, this.zoom*UIS*this.scaleOf(u));
       let bob = 0;
       if (u.kind === 'mech') {
         // lost limbs stay visible: charred stumps on the sprite, and a thin smoke trail from a mech that has lost one
@@ -989,9 +999,13 @@ export class World extends Phaser.Scene {
       else v.high.setTexture(`tgun_${ti}`);
       // jump jets: an arc above the ground with a jet trail; the shadow stays on the ground
       let lift = 0;
+      v.jets?.clear();
       if (u.jump) {
         const k = Math.min(1, (u.jump.t + DT * a) / u.jump.dur); lift = Math.sin(Math.PI * k) * (40 + u.jump.dur * 30);
-        if (sec > 0 && Math.random() < 0.7) { const t = this.add.image(s.x + (Math.random() - 0.5) * 10, s.y - lift + 4, 'puff').setTint(0xffb050).setScale(0.5).setDepth(s.y - 1).setBlendMode(Phaser.BlendModes.ADD); this.tweens.add({ targets: t, alpha: 0, y: t.y + 14, scale: 1.1, duration: 300, onComplete: () => t.destroy() }); }
+        if (hunter && v.hunter) {
+          const jets = v.jets ??= this.add.graphics();
+          v.hunter.jumpJets(jets.setDepth(s.y + 59), s.x, s.y - lift, k);
+        } else if (sec > 0 && Math.random() < 0.7) { const t = this.add.image(s.x + (Math.random() - 0.5) * 10, s.y - lift + 4, 'puff').setTint(0xffb050).setScale(0.5).setDepth(s.y - 1).setBlendMode(Phaser.BlendModes.ADD); this.tweens.add({ targets: t, alpha: 0, y: t.y + 14, scale: 1.1, duration: 300, onComplete: () => t.destroy() }); }
       }
       // coming up through the hatch: below ground to start with, and hidden by the ground in front of the opening
       if (u.rise || v.pit) lift = this.riseLift(v, s);
@@ -1230,7 +1244,7 @@ export class World extends Phaser.Scene {
     const fx = this.fx; fx.clear();
     for (const b of this.beams) {
       b.t -= dt;
-      const mount = b.source?.hunter?.muzzle('energy');
+      const mount = b.source?.hunter?.muzzle('energy', b.arm);
       const s1 = toScreen(b.x1, b.y1), s2 = toScreen(b.x2, b.y2);
       if (mount && b.source) { s1.x = b.source.high.x + mount.x; s1.y = b.source.high.y + mount.y + 44; }
       fx.lineStyle(4, b.c, 0.35 * Math.max(0, b.t / 0.14)); fx.lineBetween(s1.x, s1.y - 44, s2.x, s2.y - 22);
@@ -1249,16 +1263,26 @@ export class World extends Phaser.Scene {
       if (u.team === 'enemy' && ((!u.active && u.hp === u.maxHp) || !this.seen(u))) continue;
       const s = toScreen(u.px + (u.x - u.px) * a, u.py + (u.y - u.py) * a);
       // Keep the health bar clear of Hunter's elevated launcher at every heading.
-      const w = 40, y = s.y - (v.hunter ? 96 : u.kind === 'mech' ? 84 : 58);
+      const w = 40, y = s.y - (v.hunter && u.name === 'Warden' ? 96 : u.kind === 'mech' ? 84 : 58);
       tg.fillStyle(0x000000, 0.6); tg.fillRect(s.x - w / 2 - 1, y - 1, w + 2, 5);
       const f = u.hp / u.maxHp;
       tg.fillStyle(u.team === 'player' ? (f > 0.35 ? 0x8fe388 : 0xffc24a) : 0xff5a36); tg.fillRect(s.x - w / 2, y, w * f, 3);
-      // a small red crosshair beside the bar: an enemy in view is locked on to this mech
-      if (u.team === 'player' && this.sim.enemies.some(e => e.alive && e.active && e.lock === u.id && this.seen(e))) {
-        const px = s.x - w / 2 - 10, py = y + 1;
-        tg.fillStyle(0x000000, 0.65); tg.fillRect(px - 7, py - 7, 14, 14);
-        tg.lineStyle(1.5, 0xff5a36, 1); tg.strokeCircle(px, py, 3.5);
-        for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) tg.lineBetween(px + dx * 2, py + dy * 2, px + dx * 6, py + dy * 6);
+      // Sight and target commitment are independent. A lock can persist
+      // after breaking sight. Only a visible observer can disclose a lock.
+      if (u.team==='player') {
+        const {seen,locked}=detection(this.sim,u);
+        const k=1/(this.zoom*UIS), cy=y+1.5;
+        if (seen) drawEye(tg,s.x+w/2+12*k,cy,k);
+        if (locked) {
+          const cx=s.x-w/2-10*k;
+          for (const [width,col,alpha] of [[3.4,0x151c1c,.8],[1.5,0xff6747,1]]) {
+            tg.lineStyle(width*k,col,alpha);
+            tg.strokeCircle(cx,cy,4.25*k);
+            for (const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1]]) {
+              tg.lineBetween(cx+dx*2.6*k,cy+dy*2.6*k,cx+dx*7*k,cy+dy*7*k);
+            }
+          }
+        }
       }
       // An enemy's compact shield stays beside its health. Friendly cover
       // and fire directions are shown at the position they describe.
