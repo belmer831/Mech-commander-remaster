@@ -62,6 +62,7 @@ export const coverLvl = (parts: Loc[]): CoverLvl => parts.length === 0 ? 0 : par
 export interface CoverInfo { x: number; y: number; h: number; parts: Loc[]; lvl: CoverLvl }
 // missiles drop in from above: against a unit hugging a wall or building they lose this share of their damage
 export const MISSILE_COVER = 0.25;
+export const COVER_REACH = 0.8; // tile sample radius shared with the cover preview
 // min: closest it can hit (0 = point blank)
 // arc: radians either side of where the legs point that the weapon can be brought to bear (Math.PI = all round)
 export interface Weapon { short?: string; name: string; kind: WKind; range: number; min: number; arc: number; cd: number; t: number; rate?: number; dmg: number; shots: number; heat: number; loc: Loc; off: boolean; rest?: boolean } // rate: how fast this reload fills (see RELOAD)
@@ -143,7 +144,7 @@ export interface Proj {
   tgt?: number; loc?: Loc;
 }
 export type Ev =
-  | { e: 'fire'; u: Unit; w: Weapon }
+  | { e: 'fire'; u: Unit; w: Weapon; target: Unit | null }
   | { e: 'beam'; x1: number; y1: number; x2: number; y2: number; hit: boolean; team: Team }
   | { e: 'impact'; x: number; y: number; hit: boolean; kind: WKind }
   | { e: 'death'; u: Unit }
@@ -1190,7 +1191,7 @@ export class Sim {
   // a building or rock right beside the target, on the shooter's side, gives cover
   coverFrom(t: { x: number; y: number }, sx: number, sy: number) {
     const d = Math.hypot(sx - t.x, sy - t.y) || 1;
-    const cx = Math.floor(t.x + (sx - t.x) / d * 0.8), cy = Math.floor(t.y + (sy - t.y) / d * 0.8);
+    const cx = Math.floor(t.x + (sx - t.x) / d * COVER_REACH), cy = Math.floor(t.y + (sy - t.y) / d * COVER_REACH);
     if ((cx !== Math.floor(t.x) || cy !== Math.floor(t.y)) && this.solid(cx, cy)) return { x: cx, y: cy };
     return null;
   }
@@ -1386,7 +1387,7 @@ export class Sim {
   }
 
   fire(u: Unit, w: Weapon, txx: number, tyy: number, unit: Unit | null) {
-    this.events.push({ e: 'fire', u, w });
+    this.events.push({ e: 'fire', u, w, target: unit });
     const t = { x: txx, y: tyy };
     const d = this.dist(u, t);
     if (w.kind === 'energy') {

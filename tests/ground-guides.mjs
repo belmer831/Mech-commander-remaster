@@ -45,7 +45,15 @@ for (const face of [0,Math.PI/4,-Math.PI/2,2.97]) {
   for (const px of [.5,1,1.8]) {
     const g = render(face,[gun,{...gun},{...gun,off:true,range:11},{...gun,rest:true,min:0}],px);
     assert.equal(g.paths.length, base.paths.length + 2);
-    assert.equal(g.ticks.length,4);
+    assert.equal(g.ticks.length,6);
+    const edges = g.ticks.filter(([a,b]) => distance(a,b) > 2);
+    assert.equal(edges.length,2);
+    for (const [a,b] of edges) {
+      close(distance(a,origin),gun.min);
+      close(distance(b,origin),gun.range);
+      close(distance(a,b),gun.range-gun.min);
+    }
+    assert.equal(render(face,[{...gun,min:0}],px).ticks.length,2);
     for (const [i,r] of [gun.range,gun.min].entries()) {
       const { path, width } = g.paths[i];
       close(width/px,1);

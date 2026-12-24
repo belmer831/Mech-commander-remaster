@@ -415,6 +415,29 @@ export function wallKey(scene: Phaser.Scene, h: 1 | 2, v: number) {
   return key;
 }
 
+// Two small contact patches follow the same facing and stance as sprite feet.
+// Keep them on a separate ground texture when the mech jumps.
+export function footShadow(scene: Phaser.Scene, i: number) {
+  const key = 'feet_' + i;
+  if (!scene.textures.exists(key)) {
+    const angle = i * Math.PI * 2 / DIRS, old = K;
+    K = 1.45;
+    gen(scene, key, 96, 72, g => {
+      for (const side of [-7,7]) {
+        for (const [pad,opacity] of [[3,.09],[1.5,.17],[.4,.29]]) {
+          const hw = 4.5 + pad;
+          const points = [...box(-7-pad,12+pad,side-hw,side+hw)];
+          points.splice(2,0,{x:21+pad,y:side});
+          g.fillStyle(0x091012,opacity);
+          g.fillPoints(proj(points,angle).map(p => ({x:p.x+48,y:p.y+36})),true);
+        }
+      }
+    });
+    K = old;
+  }
+  return key;
+}
+
 // a mech's legs or torso facing direction i. lost: bit 1 = left limb destroyed, bit 2 = right (legs for 'legs', arms for 'torso').
 // An intact mech uses the plain key; a damaged one gets a variant drawn the first time it is needed, with the lost limb
 // as a short charred stump so the damage stays visible on the map.

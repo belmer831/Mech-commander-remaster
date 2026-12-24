@@ -2,7 +2,7 @@ import { guard } from './guard';
 import Phaser from 'phaser';
 import { MissileFX } from './missiles';
 import { Hunter } from './hunter';
-import { makeArt, buildingKey, siteKey, wallKey, mechKey, SPR_CX, SPR_CY, SPR } from './art';
+import { footShadow, makeArt, buildingKey, siteKey, wallKey, mechKey, SPR_CX, SPR_CY, SPR } from './art';
 import { toScreen, toWorld, dirIndex, angDiff, lerpAng, TW, TH, MAP_PX_W, MAP_PX_H } from './iso';
 import { MISSIONS, makeDrill, DRILL_TARGETS, type DrillTarget, type MissionId, type Building, type Prop } from './map';
 import { Sim, DT, Unit, ABILITY, REAR_ARC, PING, PING_COL, RISE, coolShare } from './sim';
@@ -14,6 +14,7 @@ import { LOCS, type Loc } from './sim';
 import { forecastAll, type Forecast } from './forecast';
 import { Routes } from './routes';
 import { GroundGuides } from './ground';
+import { CoverGuide } from './coverGuide';
 
 const SAVE_KEY = 'mech-proto-mission-v1';
 // which mission the squad is on (set by the hangar when it deploys; a resumed mission reads it back)
@@ -57,10 +58,6 @@ export const ZOOM = 0.99;
 // game clock at the 1x setting (Brent: the old 1x felt too fast; the new 1x is the old 0.75x and ½x is half of that)
 export const BASE_SPEED = 0.75;
 const MOVE_PX = 10;
-// cover levels: none, light, heavy, hidden
-const COVER_COL = [0x7d878f, 0xffd24a, 0x8fe388, 0x8fe388];
-const COVER_CSS = ['#9ba5af', '#ffd24a', '#8fe388', '#c8ffc0'];
-const COVER_NAME = ['', 'LIGHT COVER', 'HEAVY COVER', 'HIDDEN'];
 
 interface Bld { img: Phaser.GameObjects.Image; b: Building; x: number; y: number; top: number; base: number; bx: number; l: number; r: number }
 interface PropV { p: Prop; img: Phaser.GameObjects.Image; down: boolean }
@@ -87,7 +84,8 @@ export class World extends Phaser.Scene {
   ground!: Phaser.GameObjects.Graphics; fog!: Phaser.GameObjects.Graphics; fogRT!: Phaser.GameObjects.RenderTexture; fogV = -1; rocks: { img: Phaser.GameObjects.Image; x: number; y: number }[] = []; top!: Phaser.GameObjects.Graphics; fx!: Phaser.GameObjects.Graphics;
   private routes!: Routes;
   private guides = new GroundGuides();
-  paid = false; hoverTile: { x: number; y: number } | null = null; covTxt?: Phaser.GameObjects.Text; fc: Forecast[] = []; fcKey = ''; fcClock = 0; fcHold = false; fcSpan = 0; fcTxt: Phaser.GameObjects.Text[] = []; covG?: Phaser.GameObjects.Graphics; hover: Unit | null = null; hoverT = 0; resumed = false; saveT = 5; acc = 0; speed = 1; fxNow = 0; slow = 1; slowT = 0; finale = false; paused = false; alpha = 0; zoom = 1;
+  private coverGuide = new CoverGuide();
+  paid = false; hoverTile: { x: number; y: number } | null = null; fc: Forecast[] = []; fcKey = ''; fcClock = 0; fcHold = false; fcSpan = 0; fcTxt: Phaser.GameObjects.Text[] = []; covG?: Phaser.GameObjects.Graphics; hover: Unit | null = null; hoverT = 0; resumed = false; saveT = 5; acc = 0; speed = 1; fxNow = 0; slow = 1; slowT = 0; finale = false; paused = false; alpha = 0; zoom = 1;
   selected: Unit[] = []; beams: { source?: View; x1: number; y1: number; x2: number; y2: number; t: number; c: number }[] = [];
   markers: { x: number; y: number; t: number; c: number }[] = [];
   // gesture state
@@ -636,6 +634,7 @@ export class World extends Phaser.Scene {
     for (const ev of this.sim.events) {
       if (ev.e === 'fire') {
         const u = ev.u;
+        this.coverGuide.fired(this.sim,u,ev.target,ev.w.kind === 'missile');
         firing = this.views.find(v => v.u === u);
         firing?.hunter?.fire(ev.w.kind);
         if (ev.w.kind === 'missile') {
@@ -829,50 +828,30 @@ export class World extends Phaser.Scene {
     for (const bl of this.blds) this.tintBld(bl);
     for (const r of this.rocks) { const st = this.tileState(r.x, r.y); r.img.setTint(st === 2 ? 0xffffff : st === 1 ? 0x9a9a9a : 0x4a4a4a); }
   }
-  // Cover compass: a ring on the ground round a tile, each side lit by the cover an obstacle there gives a unit of this size
-  // (green heavy, yellow light, white-rimmed green hidden). A label names the best of it. Returns that best level.
-  coverRing(gg: Phaser.GameObjects.Graphics, x: number, y: number, size: number, al = 1) {
-    const tx = Math.floor(x), ty = Math.floor(y), cx = tx + 0.5, cy = ty + 0.5, lv = this.sim.sides(tx, ty, size);
-    if (this.sim.solid(tx, ty) || !lv.some(l => l > 0)) return 0;
-    const pt = (a: number, r: number) => toScreen(cx + Math.cos(a) * r, cy + Math.sin(a) * r);
-    gg.lineStyle(2, 0xffffff, 0.35 * al); gg.beginPath();
-    for (let k = 0; k <= 32; k++) { const q = pt(Math.PI * 2 * k / 32, 0.55); if (k) gg.lineTo(q.x, q.y); else gg.moveTo(q.x, q.y); }
-    gg.strokePath();
-    lv.forEach((l, i) => {
-      if (!l) return;
-      const a0 = i * Math.PI / 4 - Math.PI / 8 + 0.06, a1 = a0 + Math.PI / 4 - 0.12;
-      gg.lineStyle(l === 3 ? 10 : 8, l === 3 ? 0xffffff : 0x000000, (l === 3 ? 0.9 : 0.5) * al); gg.beginPath(); for (let k = 0; k <= 8; k++) { const q = pt(a0 + (a1 - a0) * k / 8, 0.55); if (k) gg.lineTo(q.x, q.y); else gg.moveTo(q.x, q.y); } gg.strokePath();
-      gg.lineStyle(6, COVER_COL[l], al); gg.beginPath();
-      for (let k = 0; k <= 8; k++) { const q = pt(a0 + (a1 - a0) * k / 8, 0.55); if (k) gg.lineTo(q.x, q.y); else gg.moveTo(q.x, q.y); }
-      gg.strokePath();
-    });
-    return Math.max(...lv);
-  }
-  // where the selected mechs are headed (or, while a route is being drawn, where the finger is; with a mouse, the tile
-  // under the pointer): the cover compass for the lead mech's size, with a label. A selected mech standing still gets a
-  // fainter ring on its own tile, so you can see which sides it's covered from.
-  drawCoverPreviews(gg: Phaser.GameObjects.Graphics) {
-    const sel = this.live(), lead = sel[0];
-    let label: { x: number; y: number; lvl: number } | null = null;
-    if (lead) {
-      const size = this.sim.size(lead);
-      let at: { x: number; y: number } | null = null;
-      if (this.g === 'path' && this.drawn.length) at = this.drawn[this.drawn.length - 1];
-      else if (this.hoverTile && this.ui.mode === 'move' && !this.hover) at = this.hoverTile;
-      if (at) { const l = this.coverRing(gg, at.x, at.y, size); if (l) label = { x: at.x, y: at.y, lvl: l }; }
-      for (const m of sel) {
-        const end = this.paused && this.planned.has(m) ? this.planEnd(m) : m.path.length && m.dest ? m.dest : null;
-        if (end && (!at || Math.floor(end.x) !== Math.floor(at.x) || Math.floor(end.y) !== Math.floor(at.y))) {
-          const l = this.coverRing(gg, end.x, end.y, this.sim.size(m), 0.85);
-          if (l && !label) label = { x: end.x, y: end.y, lvl: l };
-        } else if (!end && !m.moving) this.coverRing(gg, m.x, m.y, this.sim.size(m), 0.45);
+  drawCoverPreviews(g: Phaser.GameObjects.Graphics) {
+    const sel = this.live(), lead = sel[0], px = 1/(this.zoom*UIS);
+    const aim = this.g === 'path' && this.drawn.length ? this.drawn[this.drawn.length-1]
+      : this.ui.mode === 'move' && !this.hover ? this.hoverTile : null;
+    const preview = (u: Unit, p: {x:number;y:number}, alpha: number) =>
+      this.coverGuide.draw(g,this.sim,u,p,px,0,true,alpha);
+    // The cursor is a tile preview. A committed order uses its exact position.
+    const sameTile = (p: {x:number;y:number}) => aim &&
+      Math.floor(aim.x)===Math.floor(p.x) && Math.floor(aim.y)===Math.floor(p.y);
+    let cursor = lead && aim && !sameTile(lead);
+    for (const u of this.sim.player) {
+      if (!u.alive || u.rise || u.jump) continue;
+      const selected = sel.includes(u);
+      const end = !selected ? null : this.paused && this.planned.has(u) ? this.planEnd(u)
+        : u.path.length ? u.dest : null;
+      const headingOut = end && this.sim.dist(end,u)>.15;
+      if (end && headingOut) {
+        if (sameTile(end)) cursor = false;
+        preview(u,end,.96);
       }
+      this.coverGuide.draw(g,this.sim,u,u,px,37*this.scaleOf(u),
+        this.coach?.shield===u || (selected && !headingOut && !u.moving),.92);
     }
-    if (!this.covTxt) this.covTxt = this.add.text(0, 0, '', { fontFamily: '"Chakra Petch", system-ui, sans-serif', fontSize: '12px', fontStyle: '600', stroke: '#000', strokeThickness: 3 }).setOrigin(0.5, 1).setDepth(2.4e5).setResolution(DPR);
-    if (label) {
-      const q = toScreen(Math.floor(label.x) + 0.5, Math.floor(label.y) + 0.5);
-      this.covTxt.setVisible(true).setPosition(q.x, q.y - 22).setText(COVER_NAME[label.lvl]).setColor(COVER_CSS[label.lvl]);
-    } else this.covTxt.setVisible(false);
+    if (cursor && aim) preview(lead,{x:Math.floor(aim.x)+.5,y:Math.floor(aim.y)+.5},1);
   }
   floatText(x: number, y: number, t: string, c: string, size = 15, dur = 1400) {
     const tx = this.add.text(x, y, t, { fontFamily: '"Chakra Petch", system-ui, sans-serif', fontSize: `${size}px`, color: c, fontStyle: '600', stroke: '#000', strokeThickness: 3 }).setOrigin(0.5).setDepth(2.5e5).setResolution(DPR);
@@ -1019,7 +998,10 @@ export class World extends Phaser.Scene {
       // coming up through the hatch: below ground to start with, and hidden by the ground in front of the opening
       if (u.rise || v.pit) lift = this.riseLift(v, s);
       v.shadow.setVisible((!u.rise || u.team === 'enemy') && (!hunter || !u.alive || !!u.jump));
-      v.shadow.setPosition(s.x, s.y + 2).setScale((u.kind === 'tank' ? 1.5 : 1.3) * this.scaleOf(u) * (1 - Math.max(0, lift) / 300));
+      if (u.kind === 'mech' && v.shadow.visible) {
+        v.shadow.setTexture(footShadow(this,fi)).setPosition(s.x,s.y+1).setScale(this.scaleOf(u));
+        v.shadow.setAlpha(Math.max(.18,1-Math.max(0,lift)/110));
+      } else v.shadow.setPosition(s.x,s.y+2);
       v.low.setPosition(s.x, s.y - lift).setDepth(s.y + (lift > 0 ? 60 : 0));
       v.high.setPosition(s.x, s.y - bob - lift).setDepth(s.y + 0.5 + (lift > 0 ? 60 : 0));
       if (u.alive && u.parts) { if (u.over > 0) v.high.setTint(Math.sin(this.time.now / 90) > 0 ? 0xbfefff : 0xffffff); else v.high.clearTint(); }
@@ -1278,17 +1260,16 @@ export class World extends Phaser.Scene {
         tg.lineStyle(1.5, 0xff5a36, 1); tg.strokeCircle(px, py, 3.5);
         for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) tg.lineBetween(px + dx * 2, py + dy * 2, px + dx * 6, py + dy * 6);
       }
-      const cs = u.kind === 'mech' ? this.sim.coverState(u) : null;
-      if (cs && (cs.lvl > 0 || u.team === 'player')) {
-        // shield beside the bar: cover against the enemy that matters most right now. Green heavy, yellow light,
-        // green with a white rim when fully hidden from it, red outline when that enemy has a clear shot past its cover
-        const px = s.x + w / 2 + 8, py = y + 1;
-        if (this.coach?.shield === u) { const r = 14 + 3 * Math.sin(this.time.now / 180); tg.lineStyle(5, 0x000000, 0.45); tg.strokeCircle(px, py, r); tg.lineStyle(3, 0xffc24a, 1); tg.strokeCircle(px, py, r); }
-        tg.fillStyle(0x000000, 0.65); tg.fillRect(px - 6, py - 6, 12, 13);
-        if (cs.flank) { tg.lineStyle(1.5, 0xff5a36, 1); tg.strokeTriangle(px - 4, py - 4, px + 4, py - 4, px, py + 5); tg.lineBetween(px - 4, py - 4, px + 4, py - 4); }
-        else {
-          tg.fillStyle(COVER_COL[cs.lvl]); tg.fillTriangle(px - 4, py - 4, px + 4, py - 4, px, py + 5); tg.fillRect(px - 4, py - 4, 8, 4);
-          if (cs.lvl === 3) { tg.lineStyle(1, 0xffffff, 1); tg.strokeRect(px - 6, py - 6, 12, 13); }
+      // An enemy's compact shield stays beside its health. Friendly cover
+      // and fire directions are shown at the position they describe.
+      if (u.team === 'enemy' && u.kind === 'mech') {
+        const cs=this.sim.coverState(u);
+        if (cs?.lvl) {
+          const px=s.x+w/2+8, py=y+1;
+          tg.fillStyle(0x000000,.65); tg.fillRect(px-6,py-6,12,13);
+          tg.fillStyle(cs.lvl===1 ? 0xffcf7e : 0x94e6bf);
+          tg.fillTriangle(px-4,py-4,px+4,py-4,px,py+5); tg.fillRect(px-4,py-4,8,4);
+          if (cs.lvl===3) { tg.lineStyle(1,0xffffff); tg.strokeRect(px-6,py-6,12,13); }
         }
       }
     }

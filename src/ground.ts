@@ -61,7 +61,8 @@ function envelope(g: Graphics, c: Point, heading: number, w: Weapon, px: number,
   const start = heading - half, end = heading + half;
   const outer = w.range * tile, inner = w.min * tile;
   const color = colors[w.kind];
-  const alpha = intensity + (.96 - intensity) * pulse;
+  const base = inner ? Math.min(.88, intensity*1.14) : intensity;
+  const alpha = base + (.96 - base) * pulse;
   // Keep the actual range stationary when a shot is fired. Only its ink changes.
   g.lineStyle((1 + .65*pulse)*px, color, alpha);
   planeArc(g,c,outer,start,end);
@@ -71,13 +72,13 @@ function envelope(g: Graphics, c: Point, heading: number, w: Weapon, px: number,
   }
   if (full) return;
 
-  // Paired ticks point into the usable band. Show the complete sector only
-  // while inspecting a target. A weapon with a minimum never touches the origin.
+  // A minimum makes a closed band. Join both limits even at rest so the
+  // bare ground on the near side never reads as reachable.
   for (const angle of [start,end]) {
     const outerPt = polar(c,outer,angle);
     const innerPt = polar(c,inner || Math.min(tile,outer),angle);
-    if (inspect) {
-      g.lineStyle(px,color,.27);
+    if (inner || inspect) {
+      g.lineStyle(px,color,inner ? alpha*.84 : .27);
       g.lineBetween(innerPt.x,innerPt.y,outerPt.x,outerPt.y);
     }
     const tick = Math.min(7*px,(outer - inner)/3);

@@ -155,18 +155,21 @@ export class Hunter {
   groundShadow(g:Phaser.GameObjects.Graphics) {
     if (!this.rig || !this.cached || this.high.texture!==this.texture) return;
     const {x,y}=this.high;
-    // Soft body shadow under the chassis, then two denser contact patches
-    // projected onto the ground from the live soles. Fade as each foot rises.
-    g.fillStyle(0x05070b,.18).fillEllipse(x,y+2,69,31);
-    g.fillStyle(0x05070b,.26).fillEllipse(x,y+2,60,26);
+    // Feather each boot separately in the live ankle frame. No fixed pool
+    // under the body. Raised soles leave less contact on the ground.
     const m=this.rig.world,id=this.rig.model.id;
-    for(const ankle of [id.L_Ankle,id.R_Ankle]) {
+    for (const ankle of [id.L_Ankle,id.R_Ankle]) {
       const i=16*ankle;
-      const a=m[i+12]+.2*m[i+8], b=m[i+14]+.2*m[i+10];
-      const px=x+(a+b)*8.8388, py=y+(b-a)*4.4194+1;
-      const contact=1-.8*clamp((m[i+13]-.37)/.47);
-      g.fillStyle(0x000000,.30*contact).fillEllipse(px,py,30,15);
-      g.fillStyle(0x000000,.54*contact).fillEllipse(px,py,24,12);
+      const contact=1-.94*clamp((m[i+13]-.37)/.47);
+      for (const [pad,opacity] of [[.29,.08],[.15,.16],[.02,.31]]) {
+        const half=.55+pad, heel=-.66-pad, toe=1.07+pad;
+        const corners=[[-half,heel],[half,heel],[half,toe-.23],[half-.2,toe],[-half+.2,toe],[-half,toe-.23]];
+        const pts=corners.map(([side,fwd])=>{
+          const a=m[i+12]+side*m[i]+fwd*m[i+8], b=m[i+14]+side*m[i+2]+fwd*m[i+10];
+          return {x:x+(a+b)*8.8388, y:y+(b-a)*4.4194+1};
+        });
+        g.fillStyle(0x070d11,opacity*contact).fillPoints(pts,true);
+      }
     }
   }
   private keepPose() {
