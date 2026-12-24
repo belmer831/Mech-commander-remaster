@@ -187,7 +187,9 @@ export class Hunter {
     if(!rig || this.asset!=='kestrel/k02') return;
     for(const side of [-1,1]) {
       // Both nozzles are part of the torso, independent of weapon damage.
-      const mount=rig.socket(rig.model.id.Torso_Yaw,.85,side*1.395,.14,-1.025);
+      const jet=side<0 ? rig.model.id.R_Jet : rig.model.id.L_Jet;
+      // Older cached rigs predate the dedicated exhaust sockets.
+      const mount=jet===undefined ? rig.socket(rig.model.id.Torso_Yaw,.85,side*1.395,.14,-1.025) : rig.socket(jet,.85);
       const px=x+mount.x,py=y+mount.y;
       const length=19+15*Math.abs(2*phase-1)+3*Math.sin(this.elapsed*89+side);
       g.fillStyle(0xff6b23,.39).fillTriangle(px-5,py,px+5,py,px,py+length);

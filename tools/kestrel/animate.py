@@ -58,7 +58,8 @@ def pose(clip,q):
    ang[sh][0]=air*.19
   if clip=='Collapse':
    k=ease((q-.15)*1.66);y=.65*k*s;toe=.31*k*s
-  foot=D+V((0,y,height));hipPos=A+V((0,trav,bob))
+  # Solve in the inclined leg plane. Keep both soles level in world space.
+  foot=D+V((0,y,height/cos(cant)));hipPos=A+V((0,trav,bob/cos(cant)))
   shin=c0+.37*(y-trav)-.31*height
   hock=foot-V((0,l3*sin(shin),-l3*cos(shin)))
   z=hock-hipPos;d=max(abs(l1-l2)+.002,min(l1+l2-.002,z.length));axis=atan2(z.y,-z.z)
@@ -67,12 +68,17 @@ def pose(clip,q):
    k=ease((q-.22)*1.83);first=(1-k)*first+k*1.72;second=(1-k)*second-k*1.73;shin=(1-k)*shin+k*1.195
   ang[hip][0]=first-a0;ang[kn][0]=second-b0-ang[hip][0]
   ang[hk][0]=shin-c0-(second-b0);ang[ft][0]=toe-(shin-c0)
-  loc[hip].x-=shift
+  # Cancel pelvis sway and the small lateral displacement from compression.
+  loc[hip].x-=s*bob*math.tan(cant)+shift
   if clip==('Laser_Right' if s==1 else 'Laser_Left'):
    k=sin(pi*cl(q*2.2))**2;loc[mod].y-=.15*k;ang[mod][0]=.059*k
   if clip==('Loss_Right' if s==1 else 'Loss_Left'):
    k=ease(q*1.4);loc[sh]+=V((s*.93*k,-.21*k,-3.96*k));ang[sh][1]=s*1.37*k;ang[sh][0]=-.53*k
- return {n:M.Translation(loc[n])@Euler(ang[n]).to_matrix().to_4x4() for n in names}
+ def local(n):
+  r=Euler(ang[n]).to_matrix()
+  if n in splay:r=splay[n]@r@splay[n].transposed()
+  return M.Translation(loc[n])@r.to_4x4()
+ return {n:local(n) for n in names}
 clips={'Ready':48,'Start':30,'Patrol':24,'Stop':30,'Pivot_Right':36,'Pivot_Left':36,'Reverse':30,'Laser_Left':12,'Laser_Right':12,'Jump':28,'Land':14,'Limp_Left':34,'Limp_Right':34,'Loss_Left':24,'Loss_Right':24,'Collapse':48,'Hangar':120,'Shutdown':24,'Restart':27,'Power_Up':34,'Hit_Left':19,'Hit_Right':19,'Hit_Rear':19,'Hit_Front':19}
 # Per-bone uniform palette, quantised runtime geometry.
 vtx=[];idx=[];lookup={}
