@@ -829,29 +829,27 @@ export class World extends Phaser.Scene {
     for (const r of this.rocks) { const st = this.tileState(r.x, r.y); r.img.setTint(st === 2 ? 0xffffff : st === 1 ? 0x9a9a9a : 0x4a4a4a); }
   }
   drawCoverPreviews(g: Phaser.GameObjects.Graphics) {
-    const sel = this.live(), lead = sel[0], px = 1/(this.zoom*UIS);
-    const aim = this.g === 'path' && this.drawn.length ? this.drawn[this.drawn.length-1]
-      : this.ui.mode === 'move' && !this.hover ? this.hoverTile : null;
-    const preview = (u: Unit, p: {x:number;y:number}, alpha: number) =>
-      this.coverGuide.draw(g,this.sim,u,p,px,0,true,alpha);
-    // The cursor is a tile preview. A committed order uses its exact position.
-    const sameTile = (p: {x:number;y:number}) => aim &&
-      Math.floor(aim.x)===Math.floor(p.x) && Math.floor(aim.y)===Math.floor(p.y);
-    let cursor = lead && aim && !sameTile(lead);
+    const sel=this.live(), lead=sel[0], px=1/(this.zoom*UIS), covered=new Set<Unit>();
+    const dragging=this.g==='path' && this.drawn.length>0;
+    const aim=dragging ? this.drawn[this.drawn.length-1]
+      : this.ui.mode==='move' && !this.hover ? this.hoverTile : null;
+    const sameTile=(a:{x:number;y:number},b:{x:number;y:number}) =>
+      Math.floor(a.x)===Math.floor(b.x) && Math.floor(a.y)===Math.floor(b.y);
     for (const u of this.sim.player) {
       if (!u.alive || u.rise || u.jump) continue;
-      const selected = sel.includes(u);
-      const end = !selected ? null : this.paused && this.planned.has(u) ? this.planEnd(u)
-        : u.path.length ? u.dest : null;
-      const headingOut = end && this.sim.dist(end,u)>.15;
-      if (end && headingOut) {
-        if (sameTile(end)) cursor = false;
-        preview(u,end,.96);
-      }
-      this.coverGuide.draw(g,this.sim,u,u,px,37*this.scaleOf(u),
-        this.coach?.shield===u || (selected && !headingOut && !u.moving),.92);
+      const selected=sel.includes(u), radius=37*this.scaleOf(u);
+      // One preview per mech. An active drag overrides its planned end.
+      // In Execute follow the occupied tile, even while passing a wall.
+      const end=selected && this.paused && this.planned.has(u) ? this.planEnd(u) : null;
+      const cursor=u===lead && (dragging || (this.paused && !end && !u.moving && !u.path.length)) ? aim : null;
+      const goal=cursor ?? end;
+      const preview=!!goal && !sameTile(u,goal) &&
+        this.coverGuide.draw(g,this.sim,u,goal,px,radius,true,true);
+      // Incoming fire always belongs to the live position.
+      if (this.coverGuide.draw(g,this.sim,u,u,px,radius,
+          this.coach?.shield===u || (selected && !preview))) covered.add(u);
     }
-    if (cursor && aim) preview(lead,{x:Math.floor(aim.x)+.5,y:Math.floor(aim.y)+.5},1);
+    return covered;
   }
   floatText(x: number, y: number, t: string, c: string, size = 15, dur = 1400) {
     const tx = this.add.text(x, y, t, { fontFamily: '"Chakra Petch", system-ui, sans-serif', fontSize: `${size}px`, color: c, fontStyle: '600', stroke: '#000', strokeThickness: 3 }).setOrigin(0.5).setDepth(2.5e5).setResolution(DPR);
@@ -1190,9 +1188,13 @@ export class World extends Phaser.Scene {
     // The same interpolated hull bearing drives the selection index and weapon limits.
     if (this.hoverT > 0) { this.hoverT -= dt; if (this.hoverT <= 0) this.hover = null; }
     if (this.hover && (!this.hover.alive || !this.seen(this.hover))) this.hover = null;
+    // Draw above walls so the object providing cover never hides its mark.
+    if (!this.covG) this.covG=this.add.graphics().setDepth(1.5e5);
+    this.covG.clear();
+    const covered=this.drawCoverPreviews(this.covG);
     const focused = this.live();
     for (const u of focused) {
-      this.guides.draw(gg,u,this.scaleOf(u),a,sec,1 / (this.zoom * UIS),!!this.hover,focused.length > 1);
+      this.guides.draw(gg,u,this.scaleOf(u),a,sec,1 / (this.zoom * UIS),!!this.hover,focused.length > 1,covered.has(u));
     }
     // armed ability: reach ring, then a live preview of exactly what it will do at the aim point
     // in Plan, aim from where the mech will be once its queued orders are done
@@ -1223,8 +1225,6 @@ export class World extends Phaser.Scene {
       gg.lineStyle(2, col, 0.9); gg.strokeEllipse(q.x, q.y, rx * 2, ry * 2);
       gg.lineStyle(1.5, col, 0.6); gg.lineBetween(q.x - 14, q.y, q.x + 14, q.y); gg.lineBetween(q.x, q.y - 7, q.x, q.y + 7);
     }
-    if (!this.covG) this.covG = this.add.graphics().setDepth(1.5e5); // over walls and units, so a side is never hidden behind the obstacle that gives it
-    this.covG.clear(); this.drawCoverPreviews(this.covG);
 
     // beams
     const fx = this.fx; fx.clear();

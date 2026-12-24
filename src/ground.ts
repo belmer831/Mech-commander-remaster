@@ -34,7 +34,7 @@ export function planeArc(g: Graphics, c: Point, r: number, start: number, end: n
 const mint = 0xc1f2cf, ink = 0x142124;
 const colors = { ballistic: 0xffd085, energy: 0x92dbf2, missile: 0xf5a0bc };
 
-function selection(g: Graphics, c: Point, heading: number, scale: number, px: number) {
+function selection(g: Graphics, c: Point, heading: number, scale: number, px: number, covered: boolean) {
   const r = 37 * scale;
   // Four breaks distinguish a selected mech from cover, wait and ability rings.
   // Leave the widest gap at the front for a fixed hull-bearing index.
@@ -42,6 +42,9 @@ function selection(g: Graphics, c: Point, heading: number, scale: number, px: nu
     g.lineStyle(width*px,color,alpha);
     for (let i = 0; i < 4; i++) {
       const a = heading + i * tau/4;
+      // In cover leave only short selection marks and the facing pointer.
+      // A whole extra ring can look like a third layer of protection.
+      if (covered) { planeArc(g,c,r,a+.68,a+.89); continue; }
       planeArc(g,c,r,a + (i === 0 ? .21 : .085),a + tau/4 - (i === 3 ? .21 : .085));
     }
   }
@@ -97,7 +100,7 @@ export class GroundGuides {
   private shots = new WeakMap<Weapon, { t: number; pulse: number }>();
 
   draw(g: Graphics, u: Unit, scale: number, blend: number, seconds: number,
-       px: number, inspect: boolean, squad: boolean) {
+       px: number, inspect: boolean, squad: boolean, covered=false) {
     const c = toScreen(u.px + (u.x-u.px)*blend, u.py + (u.y-u.py)*blend);
     const heading = lerpAng(u.pface,u.face,blend) + Math.PI/4;
     const contours = new Map<string, { weapon: Weapon; pulse: number }>();
@@ -116,6 +119,6 @@ export class GroundGuides {
     for (const { weapon, pulse } of contours.values()) {
       envelope(g,c,heading,weapon,px,intensity,pulse,inspect);
     }
-    selection(g,c,heading,scale,px);
+    selection(g,c,heading,scale,px,covered);
   }
 }

@@ -1,5 +1,5 @@
 import type Phaser from 'phaser';
-import { COVER_REACH, type Sim, type Unit, type CoverLvl } from './sim';
+import type { Sim, Unit, CoverLvl } from './sim';
 import { toScreen } from './iso';
 import { planeArc, polar } from './ground';
 
@@ -9,39 +9,21 @@ type Sector = { start: number; end: number; level: CoverLvl };
 type Bearing = { angle: number; level: CoverLvl; live: boolean; missile: boolean };
 type Shot = { source: Point; time: number; missile: boolean };
 const tau = Math.PI*2, rotate = Math.PI/4, ink = 0x142126;
-const colors = [0xff886f,0xffcf7e,0x94e6bf,0xe3fff2];
+const colors = [0xff886f,0xffcf7e,0x94e6bf,0x94e6bf];
 
-// The simulation samples a point 0.8 tiles towards the shooter. Split the
-// bearing wherever that point crosses a grid edge. Equal 45-degree slices
-// would misstate protection near corners and at off-centre destinations.
+// One 90-degree sector per shared edge. Preserve a fully dashed
+// outline for a chassis too tall to benefit from a low barricade.
 export function coverSectors(sim: Sim, p: Point, size: number): Sector[] {
-  const x = Math.floor(p.x), y = Math.floor(p.y);
-  // A low barricade still warrants an exposed outline for a Heavy.
-  // Size 1 detects any adjacent obstacle, even one that protects no parts.
-  if (sim.solid(x,y) || !sim.sides(x,y,1).some(Boolean)) return [];
-  const cuts = [0,tau];
-  for (const [offset,axis] of [[x-p.x,0],[y-p.y,Math.PI/2]]) {
-    for (const d of [offset,offset+1]) {
-      if (Math.abs(d) >= COVER_REACH) continue;
-      const a = Math.acos(d/COVER_REACH);
-      cuts.push((axis+a+tau)%tau,(axis-a+tau)%tau);
-    }
+  const x=Math.floor(p.x), y=Math.floor(p.y);
+  if (sim.solid(x,y)) return [];
+  const sides=sim.sides(x,y,size);
+  if (!sides.some(Boolean)) {
+    return size===3 && sim.sides(x,y,1).some(Boolean) ? [{start:0,end:tau,level:0}] : [];
   }
-  cuts.sort((a,b) => a-b);
-  const groups: Sector[] = [];
-  for (let i=1; i<cuts.length; i++) {
-    const start=cuts[i-1],end=cuts[i], mid=(start+end)/2;
-    if (end-start < 1e-7) continue;
-    const level=sim.coverInfo(p,p.x+Math.cos(mid),p.y+Math.sin(mid),size)?.lvl ?? 0;
-    const last=groups[groups.length-1];
-    if (last && last.level === level) last.end=end;
-    else groups.push({start,end,level});
-  }
-  if (groups.length>1 && groups[0].level === groups[groups.length-1].level) {
-    groups[0].start=groups.pop()!.start-tau;
-  }
-  return groups;
+  return sides.map((level,i)=>({start:i*tau/4-rotate,end:(i+1)*tau/4-rotate,level}));
 }
+
+const rails = (level: CoverLvl) => level===3 ? 2 : level ? 1 : 0;
 
 function perimeter(g: Graphics, c: Point, sectors: Sector[], r: number, px: number, opacity: number) {
   for (const s of sectors) {
@@ -57,29 +39,30 @@ function perimeter(g: Graphics, c: Point, sectors: Sector[], r: number, px: numb
       }
       continue;
     }
-    const gap=Math.min(.035,(end-start)*.1);
-    // Countable rails stay legible without color. The third is a white cap.
-    for (let i=0; i<s.level; i++) {
-      const radius=r+i*4*px;
-      g.lineStyle(3.4*px,ink,.66*opacity);
+    // Leg cover gets a thin amber stroke, torso cover a stronger mint
+    // stroke. Only a complete direct-fire block gets a second stroke.
+    const gap=.033, width=s.level===2 ? 2.45 : 1.7;
+    for (let i=0; i<rails(s.level); i++) {
+      const radius=r+i*5*px;
+      g.lineStyle((width+1.8)*px,ink,.67*opacity);
       planeArc(g,c,radius,start+gap,end-gap);
-      g.lineStyle(1.65*px,i===2 ? colors[3] : colors[Math.min(s.level,2)],opacity);
+      g.lineStyle(width*px,colors[s.level],opacity);
       planeArc(g,c,radius,start+gap,end-gap);
     }
   }
 }
 
-function arrow(g: Graphics, c: Point, b: Bearing, r: number, px: number) {
+function arrow(g: Graphics, c: Point, b: Bearing, r: number, px: number, opacity: number) {
   const angle=b.angle+rotate;
   const color=b.missile ? 0xff9ebd : colors[b.level];
   // A protected shot meets the obstacle. An exposed one passes the dashed edge.
-  const tip=r+(b.level && !b.missile ? b.level*4+1 : -5)*px;
+  const tip=r+(b.level && !b.missile ? rails(b.level)*5+1 : -5)*px;
   for (let i=0;i<(b.live ? 2 : 1);i++) {
     const at=tip+i*8*px;
     const p=polar(c,at,angle), l=polar(c,at+9*px,angle-6.5*px/(at+9*px));
     const h=polar(c,at+9*px,angle+6.5*px/(at+9*px));
     for (const [width,tint,a] of [[3.7,ink,.72],[b.live ? 2 : 1.4,color,b.live ? 1 : .92]]) {
-      g.lineStyle(width*px,tint,a); g.beginPath();
+      g.lineStyle(width*px,tint,a*opacity); g.beginPath();
       g.moveTo(l.x,l.y); g.lineTo(p.x,p.y); g.lineTo(h.x,h.y); g.strokePath();
     }
   }
@@ -96,16 +79,17 @@ export class CoverGuide {
     this.recent.set(target,shots);
   }
 
-  draw(g: Graphics, sim: Sim, u: Unit, pos: Point, px: number, occupiedRadius: number,
-       selected: boolean, opacity=1) {
-    const shots=occupiedRadius ? this.recent.get(u) : undefined;
+  draw(g: Graphics, sim: Sim, u: Unit, pos: Point, px: number, hullRadius: number,
+       selected: boolean, preview=false): boolean {
+    const opacity=preview ? .66 : 1;
+    const shots=!preview ? this.recent.get(u) : undefined;
     shots?.forEach((s,id)=>{ if (sim.time-s.time>1.15) shots.delete(id); });
-    if (!selected && !shots?.size) return;
+    if (!selected && !shots?.size) return false;
     const size=sim.size(u);
     const sectors=coverSectors(sim,pos,size);
-    if (!sectors.length && !shots?.size) return;
+    if (!sectors.length && !shots?.size) return false;
     const c=toScreen(pos.x,pos.y);
-    const r=occupiedRadius ? occupiedRadius+11*px : Math.max(22*px, Math.min(27,31*px));
+    const r=hullRadius+11*px;
     perimeter(g,c,sectors,r,px,opacity);
     const bearings: Bearing[]=[];
     const add = (source: Point, live: boolean, missile: boolean) => {
@@ -127,6 +111,7 @@ export class CoverGuide {
       if (local?.lvl!==3 && !sim.los(enemy.x,enemy.y,pos.x,pos.y,2,sim.size(enemy),size)) continue;
       add(enemy,false,false);
     }
-    for (const b of bearings) arrow(g,c,b,r,px);
+    for (const b of bearings) arrow(g,c,b,r,px,opacity);
+    return sectors.length>0;
   }
 }

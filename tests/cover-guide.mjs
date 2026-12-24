@@ -16,6 +16,47 @@ const wall = 211;
 assert.deepEqual(coverSectors(sim,u,3),[]);
 height[wall]=1;
 assert.deepEqual(coverSectors(sim,u,3),[{start:0,end:tau,level:0}]);
+// Only shared edges count, even a hair away from the corner. A diagonal
+// building can still physically block a shot via the independent LOS test.
+height.fill(0);
+height[231]=3;
+assert.deepEqual(sim.sides(10,10,1),[0,0,0,0]);
+assert.equal(sim.hasCover(u,1),false);
+assert.equal(sim.coverInfo({...u,x:10.99,y:10.99},15,15),null);
+assert.equal(sim.los(15,15,u.x,u.y,2,2,2),false);
+assert.deepEqual(coverSectors(sim,u,2),[]);
+height.fill(0);
+assert.deepEqual(coverSectors(sim,{x:.5,y:.5},2),[]);
+height[wall]=2;
+assert.equal(sim.coverInfo(u,15,15).lvl,2);
+assert.equal(sim.coverInfo(u,15,15.001),null);
+assert.equal(sim.coverInfo(u,15,14.999).lvl,2);
+height[230]=3;
+assert.equal(sim.coverInfo(u,15,15).lvl,3);
+assert.equal(sim.coverInfo(u,u.x,u.y),null);
+height[230]=0;
+for (const x of [9.99999,10,10.0001,10.5,10.9999]) {
+  for (const y of [10,10.5,10.99999]) {
+    const pos={...u,x,y};
+    assert.equal(sim.coverInfo(pos,16,y)?.lvl ?? 0,x<10 ? 0 : 2);
+    assert.equal(sim.hasCover(pos,2),x>=10);
+  }
+}
+// Stopping tolerance previously ended this walk just outside the promised tile.
+const {makeSandbox}=await load('map');
+for (const [cls,grade] of [['Medium',2],['Light',3],['Heavy',1]]) {
+  for (const y of [23.996,23.5,24.001]) {
+    const arena=new Sim(makeSandbox()), mech=arena.player.find(m=>m.cls===cls);
+    mech.x=mech.px=28.5; mech.y=mech.py=26.5; mech.face=-Math.PI/2;
+    arena.orderMove(mech,28.5,y);
+    const expected=y<24 ? grade : 0; // Sandbox wall occupies row 22
+    assert.equal(arena.coverInfo(mech.dest,28.5,18.5,arena.size(mech))?.lvl ?? 0,expected);
+    for (let n=0;n<350 && mech.path.length;n++) arena.step();
+    assert.equal(mech.path.length,0);
+    assert.equal(Math.floor(mech.y),Math.floor(y));
+    assert.equal(arena.coverInfo(mech,28.5,18.5)?.lvl ?? 0,expected);
+  }
+}
 for (const h of [1,2,3]) {
   for (const corner of [true,false]) {
     height.fill(0);
@@ -29,7 +70,11 @@ for (const h of [1,2,3]) {
           const matches=sectors.filter(s=>[a,a-tau].some(b=>b>=s.start && b<s.end));
           assert.equal(matches.length,1);
           const actual=sim.coverInfo(pos,pos.x+6*Math.cos(a),pos.y+6*Math.sin(a),size);
-          assert.equal(matches[0].level,actual?.lvl ?? 0);
+          const edge=Math.floor((a+Math.PI/4)/(Math.PI/2))%4;
+          const expected=[h===3 ? 3 : Math.max(0,h+2-size),0,0,corner ? Math.max(0,3-size) : 0];
+          const level=Math.min(3,expected[edge]);
+          assert.equal(matches[0].level,level);
+          assert.equal(actual?.lvl ?? 0,level);
         }
       }
     }
@@ -39,6 +84,27 @@ for (const h of [1,2,3]) {
 height.fill(0);
 height[wall]=2;
 const guide=new CoverGuide();
+// One footprint in both states. Full blocks have two green lines, never three.
+function strokes(cls,px,preview) {
+  let color,path,alpha;
+  const result=[];
+  const g={
+    lineStyle(w,c,a) { color=c; alpha=a; }, beginPath() { path=[]; },
+    moveTo(x,y) { path.push([x,y]); }, lineTo(x,y) { path.push([x,y]); },
+    lineBetween() {}, strokePath() {
+      if (color!==0x142126) result.push({path,color,alpha});
+    }
+  };
+  const k={Light:.85,Medium:1,Heavy:1.18}[cls];
+  guide.draw(g,sim,{...u,cls},u,px,37*k,true,preview);
+  return result;
+}
+for (const px of [.5,1,1.8]) for (const cls of ['Light','Medium','Heavy']) {
+  const live=strokes(cls,px,false), future=strokes(cls,px,true);
+  assert.equal(live.length,cls==='Light' ? 2 : 1);
+  assert.deepEqual(live.map(s=>s.path),future.map(s=>s.path));
+  assert.ok(live.every((s,i)=>s.color===(cls==='Heavy' ? 0xffcf7e : 0x94e6bf) && s.alpha>future[i].alpha));
+}
 const enemy=(id,x)=>({id,x,y:10.5,alive:true,team:'enemy',weapons:[{kind:'energy',range:7,min:0}]});
 const right=enemy(1,16.5), left=enemy(2,4.5);
 sim.units=[right,left];
@@ -57,7 +123,7 @@ function arrows(selected=true, occupied=true) {
       }
     }
   };
-  guide.draw(g,sim,u,u,1,occupied ? 37 : 0,selected);
+  guide.draw(g,sim,u,u,1,37,selected,!occupied);
   return result;
 }
 guide.fired(sim,left,u,false);
@@ -76,4 +142,4 @@ sim.time+=1.2;
 assert.deepEqual(arrows(false),[]);
 guide.fired(sim,right,u,true);
 assert.deepEqual(arrows(false),[[1,0xff9ebd],[1,0xff9ebd]]);
-console.log('PASS  38,880 cover bearings, corners, low barriers, flanks, crossfire, missiles, visibility and expiry');
+console.log('PASS  38,880 cover bearings, edge crossings, no diagonal bonus, matching previews, flanks, crossfire, missiles, visibility and expiry');

@@ -425,8 +425,8 @@ export const TUTS: Record<TutId, TutDef> = {
         const hid = covered(s, k, one!), big = b && dist(b.dest && b.path.length ? b.dest : b, L(14.5, 5.5)) < 2.6, low = 'The barricade is too low to hide the Bastion. Tap the marker to put the Kestrel behind it.';
         if (!bound(k, E) && !hid && big) return C(t, { ...order(k, E, 'The barricade is too low to hide the Bastion. ', low), ...now });
         if (!bound(k, E) && !hid) return C(t, { ...order(k, E, st.took ? 'Get back behind the barricade. ' : 'Another tank is coming. ', st.took ? 'Your cover is on the wrong side. Tap the marker to put the barricade between you and the tank.' : 'Another tank is coming from the right. Tap the marker to put the Kestrel behind the barricade.'), ...now });
-        if (!there(k, E) && !hid) return C(t, { ...(v.paused ? { text: `Two green lines protect the legs and torso. Dashed sides are exposed. ${RUN}`, btn: 'mode' } : { text: 'Get behind it before the tank comes into range.' }), ...now });
-        return C(t, { ...(v.paused ? { text: RUN, btn: 'mode' } : { text: s.cov.blocked > st.cov.blocked ? 'That shot hit the barricade. It hides the Kestrel\'s legs and torso, so only the arms can be hit.' : hid && !there(k, E) ? 'Good spot: that covers you too. Anything solid between you and the tank will do.' : 'Here it comes. In range, your mechs open fire on their own.' }), ...now });
+        if (!there(k, E) && !hid) return C(t, { ...(v.paused ? { text: `The green line protects legs and torso. Dashed sides are exposed. ${RUN}`, btn: 'mode' } : { text: 'Get behind it before the tank comes into range.' }), ...now });
+        return C(t, { ...(v.paused ? { text: RUN, btn: 'mode' } : { text: s.cov.blocked > st.cov.blocked ? 'That shot hit the barricade. It hides the Kestrel\'s legs and torso, so only the arms can be hit.' : hid && !there(k, E) ? 'Good spot: that covers you too. Keep the barricade on the side facing the tank.' : 'Here it comes. In range, your mechs open fire on their own.' }), ...now });
       }
       if (part === 8) {
         const t = 'Cover has a side', E = two ? shelter(s, two) : k, hid = !!two && covered(s, k, two);
@@ -434,7 +434,7 @@ export const TUTS: Record<TutId, TutDef> = {
         const now = { step: 'flank', pause: true, select: k, look: { x: (E.x + two.x) / 2, y: (E.y + two.y) / 2 } };
         if (!bound(k, E) && !hid) return C(t, { ...order(k, E, 'A second tank, behind you! ', 'A second tank, behind you! The tank can fire through the dashed side. Tap the marker to put the barricade between you.'), shield: k, ...now });
         if (!there(k, E) && !hid) return C(t, { ...(v.paused ? { text: `Same barricade, other side. ${RUN}`, btn: 'mode' } : { text: 'Move. Out in the open, every part can be hit.' }), ...now });
-        return C(t, { ...(v.paused ? { text: RUN, btn: 'mode' } : { text: 'The green lines now face the tank. A Bastion would need a taller wall.' }), shield: k, ...now });
+        return C(t, { ...(v.paused ? { text: RUN, btn: 'mode' } : { text: 'The green line now faces the tank. A Bastion would need a taller wall.' }), shield: k, ...now });
       }
       if (part === 9) {
         const t = 'Jump jets', E = raider!, P: { x: number; y: number } = st.land;
@@ -573,12 +573,12 @@ export const TUTS: Record<TutId, TutDef> = {
   tut3: {
     id: 'tut3', n: 4, title: 'Hold the line', teaches: 'Cover only works from one side, and how much it hides depends on chassis size',
     steps: [
-      'One rail protects legs, two add the torso, three block direct fire. Dashed sides are exposed.',
+      'Stand beside a shared edge. Corners give no bonus. Each protected edge covers a quarter turn.',
       'Put the Kestrel (Light) behind a barricade, and the Warden and Bastion against the wall, where they fire over it.',
       'A barricade hides nothing on a Heavy chassis, so the Bastion belongs on the wall.',
       'A Jackal circles to the west. Watch for red arrows entering the dashed side and move behind cover.',
     ],
-    hint: 'Drag each mech to cover. Arrows point in from threats. Double arrows mark incoming shots.\nDashed sides are open. One rail covers legs, two protect the torso too, three block direct fire.',
+    hint: 'Drag each mech to cover. Arrows point in from threats. Double arrows mark incoming shots.\nDashes are open. Amber covers legs, green adds the torso, double green blocks direct fire.',
     squad: [{ c: 'Kestrel', at: [13, 16] }, { c: 'Warden', at: [15, 16] }, { c: 'Bastion', at: [17, 16] }],
     map: () => {
       const B = arena(30, 19, 23);
@@ -599,7 +599,7 @@ export const TUTS: Record<TutId, TutDef> = {
       });
     },
     ratio: 1.25,
-    lesson: { name: 'Use cover', target: 'Cover absorbs at least 20% of enemy direct fire', tip: 'Stand right against your cover on the side away from the enemy. A barricade only hides a Light mech; Medium and Heavy mechs need a wall.' },
+    lesson: { name: 'Use cover', target: 'Cover absorbs at least 20% of enemy direct fire', tip: 'Share an edge with cover facing the enemy. A barricade protects a Light mech’s legs and torso, a Medium’s legs and none of a Heavy.' },
     track(s, st) {
       const f = grp(s, 'flank')[0];
       if (f && !f.active && (s.time > 40 || grp(s, 'push').every(e => !e.alive))) {

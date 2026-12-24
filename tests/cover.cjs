@@ -119,12 +119,13 @@ const { chromium } = require('playwright');
   });
   rec('Missile: full damage in the open and over a barricade, 25% less against a wall', mis.open === 10 && mis.bar === 10 && Math.abs(mis.wall - 7.5) < 1e-6, JSON.stringify(mis));
 
-  // A wall beside a Medium has two rails. The same wall only protects the legs of a Heavy.
+  // A wall beside a Medium has one green line. The same wall only protects the legs of a Heavy.
   const ui = await p.evaluate(async () => {
     const W = window.game.scene.getScene('world'), S = W.sim, m = S.map, { x, y } = window.__spot;
     for (const [dx, dy] of [[1, 0], [1, 1], [1, -1]]) m.height[(y + dy) * m.w + x + dx] = 2;
     m.height[(y + 1) * m.w + x] = 1;
     const med = S.player.find(u => u.cls === 'Medium'); W.selected = [med];
+    W.setPaused(true); W.planned.clear(); W.hover = null; W.ui.mode = 'move';
     W.hoverTile = { x: x + 0.5, y: y + 0.5 };
     window.__rails = () => {
       const v = W.covG, colors = [], style = v.lineStyle;
