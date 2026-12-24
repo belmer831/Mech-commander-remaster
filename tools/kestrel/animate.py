@@ -1,0 +1,123 @@
+from math import exp
+# Solve the two upper links from planted feet and a driven hock angle.
+base={n:objs[n].location.copy() for n in names}
+vec=[B-A,H-B,D-H]
+l1,l2,l3=[v.length for v in vec]
+a0,b0,c0=[atan2(v.y,-v.z) for v in vec]
+def cl(x):return max(0,min(x,1))
+def ease(x):x=cl(x);return x*x*(3-2*x)
+def pose(clip,q):
+ a=q*2*pi;loc={n:v.copy() for n,v in base.items()};ang={n:[0.,0.,0.] for n in names}
+ shift=bob=trav=tilt=turn=roll=kick=air=0; stride=1; pivot=0
+ walk=clip in ('Patrol','Reverse','Limp_Left','Limp_Right','Start','Stop')
+ if walk:
+  stride=ease(q*2.5) if clip=='Start' else ease((1-q)*2.5) if clip=='Stop' else 1.
+  shift=.108*sin(a)*stride;bob=(-.118+.102*cos(2*a+pi))*stride;tilt=-.063*stride
+  trav=.08*stride;turn=.058*cos(a)*stride;roll=-.035*sin(a)*stride
+ elif clip.startswith('Pivot'):
+  pivot=1 if clip.endswith('Right') else -1
+  turn=-pivot*.15*sin(a);shift=.108*sin(a);bob=-.11*sin(a)**2
+ elif clip in ('Ready','Hangar'):
+  bob=.056*sin(a);tilt=.018*sin(a);turn=.168*sin(a) if clip=='Hangar' else .038*sin(a)
+ elif clip in ('Shutdown','Restart','Power_Up','Collapse'):
+  k=ease(q*1.6) if clip=='Collapse' else ease(q) if clip=='Shutdown' else 1-ease(q*1.46)
+  tilt=-.26*k;bob=-.57*k;trav=-.18*k
+  if clip=='Collapse':
+   roll=.88*ease((q-.26)*1.53);tilt=-.54*k;bob=-2.62*k+.16*exp(-((q-.72)*18)**2);shift=.36*k
+ elif clip.startswith('Hit_'):
+  k=sin(q*pi*2.8)*exp(-q*4)*.267
+  if clip.endswith('Rear'):tilt=-k
+  elif clip.endswith('Front'):tilt=k
+  else:roll=k if clip.endswith('Left') else -k
+  bob=-abs(k)*.66
+ elif clip=='Jump':
+  air=sin(q*pi)**.92
+  bob=-.35*air-.32*exp(-((q-.042)*17)**2);tilt=-.178*sin(a);roll=.063*sin(a)
+ elif clip=='Land':
+  k=sin(q*pi*1.86)*exp(-q*3.9)
+  bob=-1.32*k;tilt=-.34*k;trav=.245*k
+ loc[pel]+=V((shift,trav,bob))
+ ang[body]=[tilt,roll,turn]
+ for s,side in [(1,'R'),(-1,'L')]:
+  hip=side+'_Hip';kn=side+'_Knee';hk=side+'_Hock';ft=side+'_Ankle';sh=side+'_Shoulder';hp=side+'_Weapon_Hardpoint';mod=side+'_Laser'
+  y=height=toe=0;phase=(q+(.5 if s==-1 else 0))%1
+  if walk:
+   direction=-1 if clip=='Reverse' else 1
+   injured=clip==('Limp_Left' if s<0 else 'Limp_Right')
+   amp=(.86 if clip.startswith('Limp') else 1.255)*stride
+   y=direction*amp*((1-phase*4) if phase<.5 else 2*ease((phase-.5)*2)-1)
+   lift=sin(max(0,phase-.5)*2*pi)**2
+   height=lift*(.14 if injured else .58)*stride
+   toe=direction*lift*(phase-.76)*2.05
+   if injured:toe*=.22
+   ang[hp][0]=.056*cos(phase*2*pi)*stride
+  if pivot:
+   height=.236*max(0,-sin(phase*2*pi))**2;y=-s*pivot*.36*(cos(a)-1)
+  if air:
+   y=air*(s*.67-.26);height=air*(.63-.13*s);toe=-air*(.48-.19*s)
+   ang[sh][0]=air*.19
+  if clip=='Collapse':
+   k=ease((q-.15)*1.66);y=.65*k*s;toe=.31*k*s
+  foot=D+V((0,y,height));hipPos=A+V((0,trav,bob))
+  shin=c0+.37*(y-trav)-.31*height
+  hock=foot-V((0,l3*sin(shin),-l3*cos(shin)))
+  z=hock-hipPos;d=max(abs(l1-l2)+.002,min(l1+l2-.002,z.length));axis=atan2(z.y,-z.z)
+  first=axis+acos((d*d+l1*l1-l2*l2)/(2*d*l1));second=axis-acos((d*d+l2*l2-l1*l1)/(2*d*l2))
+  if clip=='Collapse':
+   k=ease((q-.22)*1.83);first=(1-k)*first+k*1.72;second=(1-k)*second-k*1.73;shin=(1-k)*shin+k*1.195
+  ang[hip][0]=first-a0;ang[kn][0]=second-b0-ang[hip][0]
+  ang[hk][0]=shin-c0-(second-b0);ang[ft][0]=toe-(shin-c0)
+  loc[hip].x-=shift
+  if clip==('Laser_Right' if s==1 else 'Laser_Left'):
+   k=sin(pi*cl(q*2.2))**2;loc[mod].y-=.15*k;ang[mod][0]=.059*k
+  if clip==('Loss_Right' if s==1 else 'Loss_Left'):
+   k=ease(q*1.4);loc[sh]+=V((s*.93*k,-.21*k,-3.96*k));ang[sh][1]=s*1.37*k;ang[sh][0]=-.53*k
+ return {n:M.Translation(loc[n])@Euler(ang[n]).to_matrix().to_4x4() for n in names}
+clips={'Ready':48,'Start':30,'Patrol':24,'Stop':30,'Pivot_Right':36,'Pivot_Left':36,'Reverse':30,'Laser_Left':12,'Laser_Right':12,'Jump':28,'Land':14,'Limp_Left':34,'Limp_Right':34,'Loss_Left':24,'Loss_Right':24,'Collapse':48,'Hangar':120,'Shutdown':24,'Restart':27,'Power_Up':34,'Hit_Left':19,'Hit_Right':19,'Hit_Rear':19,'Hit_Front':19}
+# Per-bone uniform palette, quantised runtime geometry.
+vtx=[];idx=[];lookup={}
+for ob,b,paint in pieces:
+ me=ob.data;uv=me.uv_layers.active.data
+ for f in me.polygons:
+  N=C.to_3x3()@f.normal
+  for t in f.loop_indices:
+   v=C.to_3x3()@me.vertices[me.loops[t].vertex_index].co
+   uv0=uv[t].uv
+   key=struct.pack('<3h3bB2HBB',*[round(i*4096) for i in v],*[round(i*127) for i in N],names.index(b),round(uv0.x*65535),round((1-uv0.y)*65535),255 if paint in (hot,amber) else 0,0)
+   if key not in lookup:lookup[key]=len(vtx);vtx.append(key)
+   idx.append(lookup[key])
+def compact(m):
+ return np.array((C@m@C.inverted()).transposed())[:,:3].flatten()
+keys=[compact(M.Translation(base[n])) for n in names]
+layout=dict(names=names,parents=pars,vertices=len(vtx),indices=len(idx),clips={})
+print('RUNTIME',len(vtx),len(idx),flush=True)
+start=1
+for name,nf in clips.items():
+ frames=[pose(name,i/nf) for i in range(nf+1)]
+ joints=[i for i,n in enumerate(names) if any(max(abs(compact(f[n])-keys[i]))>.00015 for f in frames)]
+ layout['clips'][name]=[len(keys)*12,nf+1,joints]
+ for f in frames:keys.extend(compact(f[names[i]]) for i in joints)
+ S.timeline_markers.new(name,frame=start)
+ for i in joints:
+  n=names[i];o=objs[n];o.rotation_mode='QUATERNION'
+  act=bpy.data.actions.new(name+' | '+n)
+  data=o.animation_data_create();data.action=act
+  last=None
+  for t,fr in enumerate(frames):
+   p,r,_=fr[n].decompose()
+   if last and last.dot(r)<0:r.negate()
+   last=r;o.location=p;o.rotation_quaternion=r
+   o.keyframe_insert('rotation_quaternion',frame=t);o.keyframe_insert('location',frame=t)
+  data.action=None;o.location=base[n];o.rotation_quaternion=(1,0,0,0)
+  tr=data.nla_tracks.new();tr.name=name
+  strip=tr.strips.new(name,start,act);strip.extrapolation='NOTHING'
+ start+=nf+4
+S.frame_end=start-4;S.frame_start=1;S.frame_set(1)
+meta=json.dumps(layout,separators=(',',':')).encode()
+meta+=b' '*(-len(meta)%4)
+a=np.rint(np.array(keys)*4096)
+assert abs(a).max()<32767 and len(vtx)<65536
+with open(out+'/k02.bin','wb') as f:f.write(gzip.compress(struct.pack('<I',len(meta))+meta+b''.join(vtx)+np.array(idx,dtype='<u2').tobytes()+a.astype('<i2').tobytes(),compresslevel=9,mtime=0))
+shoot(None,(-8,9,6.94))
+bpy.context.preferences.filepaths.save_version=0
+bpy.ops.wm.save_as_mainfile(filepath=assets+'Kestrel-02.blend',compress=True)

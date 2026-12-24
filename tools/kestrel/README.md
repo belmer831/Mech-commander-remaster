@@ -1,0 +1,30 @@
+# Kestrel 02
+
+This is the source for the Kestrel mesh, field paint, animation and runtime data. The game ships only the compressed mesh and the WebP atlas. The editable Blender scene and GLB are review outputs.
+
+## Rebuild
+
+Run from the repository root with Blender 4.3.2, Python 3 with NumPy and SciPy, and ImageMagick with WebP support. The two files in public/kestrel will be replaced. Studio renders are optional. Omit VIEWS=1 for a faster build.
+
+```sh
+set -e
+src="$PWD/tools/kestrel"
+output="$(mktemp -d)"
+(
+  cd "$output"
+  VIEWS=1 blender -b --python-exit-code 1 -P "$src/kestrel.py"
+  python3 "$src/glb.py"
+  convert atlas.png -quality 91 "$src/../../public/kestrel/k02.webp"
+)
+echo "$output"
+npm run build
+```
+
+The Blender script builds the chassis and seeded paint swatches, then runs animate.py. The timeline markers identify each clip. The runtime file stores a rigid hierarchy, a 16-byte vertex layout, 16-bit indices and sampled local transforms. glb.py reads this same file, keeps the two empty muzzle sockets, and embeds the full PNG atlas. Make repeatable geometry changes in kestrel.py. A manual Blender edit stays in the edited scene.
+
+## Check a new pass
+
+1. Compare front, side, rear and both three-quarter views at the same scale. Preserve the gap between the knee and hock, the forked toes and the narrow nose. Keep the jump nozzles on the torso and the laser pods under separate shoulder joints.
+2. Use the game camera in portrait with the HUD visible. Compare with Hunter on grass and pavement at default zoom. Kestrel uses 0.85 scale. Check a full patrol turn, reverse, planted soles, limb clearance, compression on landing and the shadows under each foot.
+3. Fire both arms at different times. Check the muzzle positions as the torso turns. Remove each arm separately and check the other arm and both jets. Check Plan pause, shutdown, damage, hangar and redeploy.
+4. Confirm the shared renderer recovers both mechs after WebGL context loss. The original sprites should appear during sustained interruptions. Check timing on physical iOS hardware when available.

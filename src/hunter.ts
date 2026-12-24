@@ -2,7 +2,7 @@ import Phaser from 'phaser';
 import { SPR } from './art';
 import type { Unit, Loc, WKind, Sim } from './sim';
 import { angDiff } from './iso';
-import { preloadHunter, renderer, type HunterRenderer } from './hunterRenderer';
+import { preloadHunter, renderer, type HunterRenderer, type ModelKey } from './hunterRenderer';
 
 const PI = Math.PI;
 const clamp = (x:number) => Math.max(0, Math.min(1,x));
@@ -92,8 +92,16 @@ class Rig {
       }
     });
   }
+  // Project a socket along with its parent, including the light chassis scale.
+  socket(j:number, scale:number, x=0, y=0, z=0) {
+    const m=this.world, a=j*16;
+    const row=(i:number)=>m[a+i]*x+m[a+4+i]*y+m[a+8+i]*z+m[a+12+i];
+    const X=row(0), Y=row(1), Z=row(2);
+    return {x:(X+Z)*Math.SQRT1_2*12.5*scale,y:-(.8660254*Y+.35355339*(X-Z))*12.5*scale};
+  }
   muzzle(kind:WKind,slot?:number) {
     const m=this.world, id=this.model.id;
+    if (id.L_Muzzle!==undefined) return this.socket(slot===1?id.R_Muzzle:id.L_Muzzle,.85);
     // Cell origins remain on the four tube mouths even after their tips
     // are hidden. Match the ejection order of the authored SRM4 clip.
     if (kind==='missile' && slot!==undefined) {
@@ -127,21 +135,25 @@ export class Hunter {
   private restart=-100;
   private rack=0;
   private shot:Record<WKind,number>={ballistic:-100,energy:-100,missile:-100};
+  private lasers=[-100,-100];
+  private landing=-100;
+  private airborne=false;
   private lost:Partial<Record<Loc,number>>={};
   private hitAt=-100;
   private hitClip='Hit_Front';
   private cached=false;
   private radius=0;
   constructor(private scene:Phaser.Scene, private low:Phaser.GameObjects.Image,
-    private high:Phaser.GameObjects.Image, private bay=false) {
-    preloadHunter();
+    private high:Phaser.GameObjects.Image, private bay=false, private asset:ModelKey='hunter/d1') {
+    preloadHunter(asset);
     scene.events.once('shutdown',()=>{
       if(this.texture && scene.textures.exists(this.key)) scene.textures.remove(this.key);
       this.texture=undefined;
     });
   }
-  muzzle(kind:WKind,slot?:number) { return this.cached && renderer()===this.rig?.model ? this.rig?.muzzle(kind,slot) : undefined; }
-  fire(kind:WKind) {
+  muzzle(kind:WKind,slot?:number) { return this.cached && renderer(this.asset)===this.rig?.model ? this.rig?.muzzle(kind,slot) : undefined; }
+  fire(kind:WKind,arm=0) {
+    if(kind==='energy')this.lasers[arm]=this.elapsed;
     this.shot[kind]=this.elapsed;
     // A new target can be acquired and fired upon within the same sim tick.
     if (kind==='missile') this.rack=1;
@@ -157,16 +169,30 @@ export class Hunter {
     const {x,y}=this.high;
     // Soft body shadow under the chassis, then two denser contact patches
     // projected onto the ground from the live soles. Fade as each foot rises.
-    g.fillStyle(0x05070b,.18).fillEllipse(x,y+2,69,31);
-    g.fillStyle(0x05070b,.26).fillEllipse(x,y+2,60,26);
+    const k=this.asset==='kestrel/k02' ? .85 : 1;
+    g.fillStyle(0x05070b,.18).fillEllipse(x,y+2,69*k,31*k);
+    g.fillStyle(0x05070b,.26).fillEllipse(x,y+2,60*k,26*k);
     const m=this.rig.world,id=this.rig.model.id;
     for(const ankle of [id.L_Ankle,id.R_Ankle]) {
       const i=16*ankle;
       const a=m[i+12]+.2*m[i+8], b=m[i+14]+.2*m[i+10];
-      const px=x+(a+b)*8.8388, py=y+(b-a)*4.4194+1;
+      const px=x+(a+b)*8.8388*k, py=y+(b-a)*4.4194*k+1;
       const contact=1-.8*clamp((m[i+13]-.37)/.47);
-      g.fillStyle(0x000000,.30*contact).fillEllipse(px,py,30,15);
-      g.fillStyle(0x000000,.54*contact).fillEllipse(px,py,24,12);
+      g.fillStyle(0x000000,.30*contact).fillEllipse(px,py,30*k,15*k);
+      g.fillStyle(0x000000,.54*contact).fillEllipse(px,py,24*k,12*k);
+    }
+  }
+  jumpJets(g:Phaser.GameObjects.Graphics,x:number,y:number,phase:number) {
+    const rig=this.rig;
+    if(!rig || this.asset!=='kestrel/k02') return;
+    for(const side of [-1,1]) {
+      // Both nozzles are part of the torso, independent of weapon damage.
+      const mount=rig.socket(rig.model.id.Torso_Yaw,.85,side*1.395,.14,-1.025);
+      const px=x+mount.x,py=y+mount.y;
+      const length=19+15*Math.abs(2*phase-1)+3*Math.sin(this.elapsed*89+side);
+      g.fillStyle(0xff6b23,.39).fillTriangle(px-5,py,px+5,py,px,py+length);
+      g.fillStyle(0xffb02a,.97).fillTriangle(px-3,py,px+3,py,px,py+length*.81);
+      g.fillStyle(0xfff6c2,1).fillTriangle(px-2,py,px+2,py,px,py+length*.51);
     }
   }
   private keepPose() {
@@ -176,7 +202,7 @@ export class Hunter {
   }
   private paint(dt:number,pose:(rig:Rig)=>void) {
     this.elapsed+=dt;
-    const model=renderer();
+    const model=renderer(this.asset);
     if (!model) return this.keepPose();
     if (this.rig?.model!==model) { this.rig=new Rig(model); this.next=-1; }
     if (this.elapsed>=this.next) {
@@ -206,13 +232,55 @@ export class Hunter {
       const id=rig.model.id;
       if(armor.la<=0) rig.hide(id.L_Shoulder);
       if(armor.ra<=0) rig.hide(id.R_Shoulder);
+      if(this.asset==='kestrel/k02') {
+        if(!slots[0])rig.hide(id.L_Laser);
+        if(!slots[1])rig.hide(id.R_Laser);
+        return;
+      }
       if(!slots[0])rig.hide(id.R_Autocannon_Module);
       if(!slots[1])rig.hide(id.L_A2_Laser_Module);
     });
   }
+  private scoutPose(rig:Rig,u:Unit,face:number,torso:number,deathAge:number,delta:number) {
+    const id=rig.model.id, now=this.elapsed, parts=u.parts!, age=now-this.change;
+    const clip=(name:string,phase:number,weight=1)=>rig.clip(name,clamp(phase)*(rig.model.layout.clips[name][1]-1),weight);
+    if(!u.alive) clip('Collapse',deathAge/1.35);
+    else if(this.cold) clip('Shutdown',((u.down??5)-u.shutdown)/.7);
+    else if(u.jump) clip('Jump',u.jump.t/u.jump.dur);
+    else if(u.rise) clip('Power_Up',(.7-u.rise)/.7);
+    else if(now-this.restart<.85&&!u.moving) clip('Restart',(now-this.restart)/.85);
+    else {
+      if(u.moving) {
+        const gait=parts.ll.hp<=0?'Limp_Left':parts.rl.hp<=0?'Limp_Right':this.reverse?'Reverse':'Patrol';
+        clip(gait,(u.stride/1.31)%1,clamp(age/.095));
+        this.turn=0;
+      } else if(Math.abs(delta)>.00001) {
+        this.turn+=delta;
+        clip(delta>0?'Pivot_Right':'Pivot_Left',Math.abs(this.turn)/(PI/2)%1);
+      } else {
+        this.turn=0;
+        clip('Ready',(now%2)/2);
+      }
+      if(now-this.landing<.39) clip('Land',(now-this.landing)/.39);
+    }
+    if(u.alive && !this.cold && now-this.hitAt<.52)
+      rig.clip(this.hitClip,(now-this.hitAt)*36,1,id.Torso_Yaw);
+    rig.yaw(0,face);
+    rig.yaw(id.Torso_Yaw,angDiff(face,torso));
+    for(const loc of ['la','ra'] as const) {
+      const left=loc==='la', side=left?'Left':'Right';
+      const age=now-(this.lost[loc]??-100), fire=now-this.lasers[left?0:1];
+      if(parts[loc].hp<=0) {
+        if(age<.49&&u.alive)clip('Loss_'+side,age/.49);
+        else rig.hide(left?id.L_Shoulder:id.R_Shoulder);
+      } else if(fire<.31&&u.alive)clip('Laser_'+side,fire/.31);
+      if(!u.weapons.some(w=>w.loc===loc))rig.hide(left?id.L_Laser:id.R_Laser);
+    }
+  }
   battle(sim:Sim,u:Unit,dt:number,face:number,torso:number,deathAge:number,screenScale:number) {
     // One CSS pixel, independent of backing resolution and UI size.
-    const radius=1/(SPR*screenScale);
+    const scout=this.asset==='kestrel/k02';
+    const radius=(scout ? .88 : 1)/(SPR*screenScale);
     if(radius!==this.radius) { this.radius=radius; this.next=-1; }
     const delta=angDiff(this.lastFace??face,face);
     this.lastFace=face;
@@ -221,6 +289,11 @@ export class Hunter {
       this.reverse=(u.x-u.px)*Math.cos(face)+(u.y-u.py)*Math.sin(face)<0;
     if(this.cold && !u.shutdown) this.restart=this.elapsed;
     this.cold=u.shutdown>0;
+    if(scout) {
+      if(this.airborne&&!u.jump) { this.landing=this.elapsed; this.next=-1; }
+      this.airborne=!!u.jump;
+      return this.paint(dt,rig=>this.scoutPose(rig,u,face,torso,deathAge,delta));
+    }
     const missile=u.weapons.find(w=>w.kind==='missile'&&!w.off&&!w.rest);
     const target=u.fire??u.aim;
     const status=target && missile && missile.t<.8 ? sim.shotStatus(u,missile,target) : null;
