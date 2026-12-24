@@ -14,6 +14,7 @@ output="$(mktemp -d)"
   cd "$output"
   VIEWS=1 blender -b --python-exit-code 1 -P "$src/kestrel.py"
   python3 "$src/glb.py"
+  blender -b Kestrel-02.blend --python-exit-code 1 -P "$src/check_pose.py"
   convert atlas.png -quality 91 "$src/../../public/kestrel/k02.webp"
 )
 echo "$output"
@@ -28,3 +29,9 @@ The Blender script builds the chassis and seeded paint swatches, then runs anima
 2. Use the game camera in portrait with the HUD visible. Compare with Hunter on grass and pavement at default zoom. Kestrel uses 0.85 scale. Check a full patrol turn, reverse, planted soles, limb clearance, compression on landing and the shadows under each foot.
 3. Fire both arms at different times. Check the muzzle positions as the torso turns. Remove each arm separately and check the other arm and both jets. Check Plan pause, shutdown, damage, hangar and redeploy.
 4. Confirm the shared renderer recovers both mechs after WebGL context loss. The original sprites should appear during sustained interruptions. Check timing on physical iOS hardware when available.
+
+## Proportions and animation checks
+
+Keep the foretalons longer than the rear spur. Both toes originate at the ankle, so measure their reach from that joint when revising the stance. At rest, the thigh and return arm are close to equal lengths. The lower strut leans about 29 degrees forward from vertical. The raised intakes leave open space on either side of the canopy. Check their sloped fronts and tapered rear housings from the study camera.
+
+The pose check opens the saved scene and compares every joint's local transform against the runtime samples at the beginning, middle and end of all 24 clips. Keep stationary joint keys in the Blender timeline so an inactive strip cannot return a joint to the parent origin.

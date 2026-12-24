@@ -54,7 +54,7 @@ def pose(clip,q):
   if pivot:
    height=.236*max(0,-sin(phase*2*pi))**2;y=-s*pivot*.36*(cos(a)-1)
   if air:
-   y=air*(s*.67-.26);height=air*(.63-.13*s);toe=-air*(.48-.19*s)
+   y=air*(s*.67-.26);height=air*(.63-.13*s);toe=-air*(.379-.136*s)
    ang[sh][0]=air*.19
   if clip=='Collapse':
    k=ease((q-.15)*1.66);y=.65*k*s;toe=.31*k*s
@@ -92,6 +92,11 @@ for ob,b,paint in pieces:
    key=struct.pack('<3h3bB2HBB',*[round(i*4096) for i in v],*[round(i*127) for i in N],names.index(b),round(uv0.x*65535),round((1-uv0.y)*65535),255 if paint in (hot,amber) else 0,0)
    if key not in lookup:lookup[key]=len(vtx);vtx.append(key)
    idx.append(lookup[key])
+# Tiny bevels may collapse after fixed-point quantization.
+xyz=np.frombuffer(b''.join(vtx),dtype='<i2').reshape(-1,8)[:,:3].astype(np.int64)
+faces=np.asarray(idx).reshape(-1,3)
+v0,v1,v2=xyz[faces].transpose(1,0,2)
+idx=faces[np.any(np.cross(v1-v0,v2-v0),axis=1)].reshape(-1)
 def compact(m):
  return np.array((C@m@C.inverted()).transposed())[:,:3].flatten()
 keys=[compact(M.Translation(base[n])) for n in names]
@@ -104,19 +109,23 @@ for name,nf in clips.items():
  layout['clips'][name]=[len(keys)*12,nf+1,joints]
  for f in frames:keys.extend(compact(f[names[i]]) for i in joints)
  S.timeline_markers.new(name,frame=start)
- for i in joints:
-  n=names[i];o=objs[n];o.rotation_mode='QUATERNION'
+ # In Blender an inactive NLA track can reset keyed translations to zero.
+ # Supply a constant local pose for every stationary joint, including during
+ # the ready clip. The game and GLB retain sparse per-clip channels.
+ for i,n in enumerate(names):
+  o=objs[n];o.rotation_mode='QUATERNION'
   act=bpy.data.actions.new(name+' | '+n)
   data=o.animation_data_create();data.action=act
   last=None
   for t,fr in enumerate(frames):
+   if i not in joints and t not in (0,nf):continue
    p,r,_=fr[n].decompose()
    if last and last.dot(r)<0:r.negate()
    last=r;o.location=p;o.rotation_quaternion=r
    o.keyframe_insert('rotation_quaternion',frame=t);o.keyframe_insert('location',frame=t)
   data.action=None;o.location=base[n];o.rotation_quaternion=(1,0,0,0)
-  tr=data.nla_tracks.new();tr.name=name
-  strip=tr.strips.new(name,start,act);strip.extrapolation='NOTHING'
+  tr=data.nla_tracks[0] if data.nla_tracks else data.nla_tracks.new();tr.name='Kestrel 02'
+  strip=tr.strips.new(name,start,act);strip.extrapolation='HOLD_FORWARD'
  start+=nf+4
 S.frame_end=start-4;S.frame_start=1;S.frame_set(1)
 meta=json.dumps(layout,separators=(',',':')).encode()
