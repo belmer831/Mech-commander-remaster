@@ -1044,7 +1044,7 @@ export class World extends Phaser.Scene {
       const face = lerpAng(u.pface, u.face, a), torso = lerpAng(u.ptorso, u.torso, a);
       const fi = dirIndex(face), ti = dirIndex(torso);
       const age = v.dieAt === undefined ? 1e9 : this.fxNow - v.dieAt;
-      const hunter = v.hunter?.battle(this.sim, u, this.briefing ? 0 : sec*this.slow, face, torso, age/1000, this.zoom*UIS*this.scaleOf(u));
+      const hunter = v.hunter?.battle(this.sim, u, this.briefing ? 0 : sec*this.slow, face, torso, age/1000, this.zoom*UIS*this.scaleOf(u), a);
       let bob = 0;
       if (u.kind === 'mech') {
         // lost limbs stay visible: charred stumps on the sprite, and a thin smoke trail from a mech that has lost one

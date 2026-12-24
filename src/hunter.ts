@@ -131,6 +131,9 @@ export class Hunter {
   private inMotion=false;
   private change=0;
   private reverse=false;
+  private lastGait = 'Patrol';
+  private lastPhase = 0;
+  private walkWeight = 0;
   private cold=false;
   private restart=-100;
   private rack=0;
@@ -219,7 +222,10 @@ export class Hunter {
       this.rig.reset(); pose(this.rig); this.rig.compose();
       if (!model.draw(this.rig.world,this.texture,this.radius)) return this.keepPose();
       this.failed=0;
-      this.next=this.elapsed+1/(this.bay?19:27)-.002;
+      // Respect the stepped rate at rest. A moving scout needs more than
+      // 20 draws/s to show the short swing and both contact intervals.
+      const fps=this.bay?19:this.asset==='kestrel/k02' && this.inMotion?36:27;
+      this.next=this.elapsed+1/fps-.002;
       this.cached=true;
     }
     if (!this.cached || !this.texture) return false;
@@ -243,7 +249,7 @@ export class Hunter {
       if(!slots[1])rig.hide(id.L_A2_Laser_Module);
     });
   }
-  private scoutPose(rig:Rig,u:Unit,face:number,torso:number,deathAge:number,delta:number) {
+  private scoutPose(rig:Rig,u:Unit,face:number,torso:number,deathAge:number,delta:number,distance:number) {
     const id=rig.model.id, now=this.elapsed, parts=u.parts!, age=now-this.change;
     const clip=(name:string,phase:number,weight=1)=>rig.clip(name,clamp(phase)*(rig.model.layout.clips[name][1]-1),weight);
     if(!u.alive) clip('Collapse',deathAge/1.35);
@@ -253,8 +259,10 @@ export class Hunter {
     else if(now-this.restart<.85&&!u.moving) clip('Restart',(now-this.restart)/.85);
     else {
       if(u.moving) {
-        const gait=parts.ll.hp<=0?'Limp_Left':parts.rl.hp<=0?'Limp_Right':this.reverse?'Reverse':'Patrol';
-        clip(gait,(u.stride/1.31)%1,clamp(age/.095));
+        this.lastGait=parts.ll.hp<=0?'Limp_Left':parts.rl.hp<=0?'Limp_Right':this.reverse?'Reverse':'Patrol';
+        this.lastPhase=(distance/(rig.model.layout.cycleTiles??1.31))%1;
+        this.walkWeight=clamp(age/.105);
+        clip(this.lastGait,this.lastPhase,this.walkWeight);
         this.turn=0;
       } else if(Math.abs(delta)>.00001) {
         this.turn+=delta;
@@ -262,6 +270,10 @@ export class Hunter {
       } else {
         this.turn=0;
         clip('Ready',(now%2)/2);
+        if(age<.15 && this.walkWeight>0) {
+          const t=clamp(age/.15);
+          clip(this.lastGait,this.lastPhase,this.walkWeight*(1-t*t*(3-2*t)));
+        } else this.walkWeight=0;
       }
       if(now-this.landing<.39) clip('Land',(now-this.landing)/.39);
     }
@@ -279,7 +291,7 @@ export class Hunter {
       if(!u.weapons.some(w=>w.loc===loc))rig.hide(left?id.L_Laser:id.R_Laser);
     }
   }
-  battle(sim:Sim,u:Unit,dt:number,face:number,torso:number,deathAge:number,screenScale:number) {
+  battle(sim:Sim,u:Unit,dt:number,face:number,torso:number,deathAge:number,screenScale:number,alpha=1) {
     // One CSS pixel, independent of backing resolution and UI size.
     const scout=this.asset==='kestrel/k02';
     const radius=(scout ? .88 : 1)/(SPR*screenScale);
@@ -294,7 +306,11 @@ export class Hunter {
     if(scout) {
       if(this.airborne&&!u.jump) { this.landing=this.elapsed; this.next=-1; }
       this.airborne=!!u.jump;
-      return this.paint(dt,rig=>this.scoutPose(rig,u,face,torso,deathAge,delta));
+      // Position is interpolated between the last two simulation ticks.
+      // Sample the gait at that exact distance so contact does not lead it.
+      const step=u.moving ? Math.hypot(u.x-u.px,u.y-u.py) : 0;
+      const distance=Math.max(0,u.stride-(1-clamp(alpha))*step);
+      return this.paint(dt,rig=>this.scoutPose(rig,u,face,torso,deathAge,delta,distance));
     }
     const missile=u.weapons.find(w=>w.kind==='missile'&&!w.off&&!w.rest);
     const target=u.fire??u.aim;

@@ -1,7 +1,7 @@
 // A shared offscreen renderer. Phaser still owns depth sorting, masks, camera,
 // lighting effects and input. No second canvas is mounted over the battlefield.
 type Clip = [offset: number, frames: number, bones: number[]];
-type Layout = { vertices: number; indices: number; names: string[]; parents: number[]; clips: Record<string, Clip> };
+type Layout = { cycleTiles?: number; vertices: number; indices: number; names: string[]; parents: number[]; clips: Record<string, Clip> };
 const vertex = `#version 300 es
 layout(location=0) in vec3 point;
 layout(location=1) in vec3 normal;

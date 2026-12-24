@@ -14,6 +14,7 @@ output="$(mktemp -d)"
   cd "$output"
   VIEWS=1 blender -b --python-exit-code 1 -P "$src/kestrel.py"
   python3 "$src/glb.py"
+  python3 "$src/check_walk.py"
   blender -b Kestrel-02.blend --python-exit-code 1 -P "$src/check_pose.py"
   convert atlas.png -quality 91 "$src/../../public/kestrel/k02.webp"
 )
@@ -32,6 +33,10 @@ The Blender script builds the chassis and seeded paint swatches, then runs anima
 
 ## Proportions and animation checks
 
-Keep the foretalons longer than the rear spur. Both toes originate at the ankle, so measure their reach from that joint when revising the stance. At rest, the thigh and return arm are close to equal lengths. The lower strut leans about 29 degrees forward from vertical. The raised intakes leave open space on either side of the canopy. Check their sloped fronts and tapered rear housings from the study camera.
+Keep the compact split feet, broad tread pads and short toes from the open stance study. The mesh uses the ankle pin as its origin. At rest, the thigh and return arm are close to equal lengths. The lower strut leans about 29 degrees forward from vertical. The raised intakes leave open space on either side of the canopy. Check their sloped fronts and tapered rear housings from the study camera.
 
 The pose check opens the saved scene and compares every joint's local transform against the runtime samples at the beginning, middle and end of all 24 clips. Keep stationary joint keys in the Blender timeline so an inactive strip cannot return a joint to the parent origin.
+
+The game drives the walk phase with interpolated distance. One full cycle advances 1.31 tiles. Both feet share the load briefly before the trailing leg lifts. The waist isolates both laser mounts from pelvis motion. The GLB patrol runs at normal gameplay cadence. The Blender timeline retains the 48 source samples per cycle for slower inspection at 24 fps.
+
+The walk check reconstructs world transforms for both sides, then measures gun pitch, height, sole clearance, loop continuity and stance slip. Run it after changing animation, leg geometry, projection or chassis scale.

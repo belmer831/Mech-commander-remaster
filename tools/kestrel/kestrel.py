@@ -215,32 +215,18 @@ for s,side in [(1,'R'),(-1,'L')]:
  P=H+V((0,-.197,-.076));Q=D+V((0,-.196,0))
  tube(hk,'Damper',P,P.lerp(Q,.54),.12,gun);tube(hk,'Plunger',P.lerp(Q,.53),Q,.077,rod)
  tube(hk,'Dust shield',P.lerp(Q,.501),P.lerp(Q,.55),.138,steel)
- # Paired, splayed foretalons with a short opposing spur. Construct
- # everything from the ankle so subsequent leg edits cannot shorten a toe.
- joint(ft,D,.234,.64)
- pin(ft,'Ankle caps',D,.083,.841,steel,0,8)
- def talon(name,stations,finish):
-  rings=[]
-  for y,offset,z,w,h in stations:
-   c=min(w,h)*.198
-   rings.append([(x+offset+u,D.y+y,z+v) for u,v in [
-    (-w/2+c,h/2),(w/2-c,h/2),(w/2,h/2-c),(w/2,-h/2+c),
-    (w/2-c,-h/2),(-w/2+c,-h/2),(-w/2,-h/2+c),(-w/2,h/2-c)]])
-  loft(ft,name,rings,finish,.006)
- talon('Rear talon',[(-.914,0,.039,.104,.073),(-.623,0,.103,.212,.185),
-  (-.365,0,.171,.294,.296),(-.061,0,.218,.323,.322)],ol)
- talon('Heel tread',[(-.895,0,.024,.086,.039),(-.47,0,.041,.209,.081),(-.185,0,.066,.231,.092)],gun)
- pin(ft,'Toe hinge',(x,D.y+.235,.219),.135,.63,steel)
- for j in [-1,1]:
-  def blade(name,profile,paint):
-   talon(name,[(y,j*dx,z,w,h) for y,dx,z,w,h in profile],paint)
-  blade('Proximal talon',[(.056,.188,.251,.198,.175),(.276,.207,.251,.298,.323),
-    (.665,.249,.212,.266,.303),(1.035,.287,.128,.218,.186)],iv)
-  blade('Claw seam',[(1.018,.286,.129,.219,.181),(1.066,.291,.124,.211,.174)],gun)
-  blade('Point',[(1.053,.289,.126,.217,.18),(1.202,.305,.098,.185,.147),
-    (1.51,.329,.039,.094,.068)],sand)
-  blade('Wear edge',[(.272,.206,.071,.224,.089),(.748,.255,.037,.224,.074),
-    (1.221,.308,.023,.177,.046),(1.504,.329,.014,.061,.026)],gun)
+ joint(ft,D,.213,.514)
+ # The compact stance foot used .454 as its ankle datum.
+ # Preserve all offsets relative to the pin when the shin changes.
+ origin=D.y-.454
+ box(ft,'Foot bridge',(x,origin,.182),(.683,.551,.245),gun,.037)
+ shell(ft,'Heel spur',x,[(origin-.754,.095,.333,.168,.045),(origin-.35,.165,.491,.311,.06),(origin-.12,.165,.48,.247,.041)],ol,.018)
+ for j in (-1,1):
+  xx=x+j*.221
+  shell(ft,'Talon',xx,[(origin+.036,.175,.322,.265,.046),(origin+.414,.185,.31,.346,.044),(origin+.925,.114,.232,.184,.031),(origin+1.22,.067,.17,.104,.022)],sand,.014)
+  box(ft,'Traction pad',(xx,origin+.645,.045),(.251,.864,.09),blk,.019)
+  box(ft,'Toe tip',(xx,origin+1.016,.136),(.215,.219,.086),ol,.015,(-.29,0,0))
+ box(ft,'Heel pad',(x,origin-.43,.044),(.312,.573,.08),blk,.01)
  box(pel,'Carrier',(s*.556,-.549,3.69),(.396,.151,.421),ol,.033)
  box(pel,'Service stripe',(s*.556,-.631,3.69),(.242,.025,.076),gold,.006)
  for t in [.68,.722]:
@@ -281,9 +267,9 @@ def newJoint(n,p):
  s=1 if n.startswith('R_') else -1
  return V((s*hip_x,A.y,A.z))+splay[n]@V((s*.195 if n.endswith('_Knee') else 0,p.y-A.y,p.z-A.z))
 positions={n:newJoint(n,v) for n,v in rest.items()}
-# The talons have a thin sole below the ankle center. Set the pelvis
+# The restored feet have traction pads below the ankle center. Set the pelvis
 # height from the finished sole, accounting for cant and toe thickness.
-foot_scale = V((.919,.945,.861))
+foot_scale = V((.839,1.094,.861))
 sole_height = positions['R_Ankle'].z + foot_scale.z * min(
  v.co.z for ob,b,_ in pieces if b=='R_Ankle' for v in ob.data.vertices)
 for n,p in positions.items():
