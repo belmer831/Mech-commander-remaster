@@ -143,7 +143,7 @@ export interface Proj {
   tgt?: number; loc?: Loc;
 }
 export type Ev =
-  | { e: 'fire'; u: Unit; w: Weapon }
+  | { e: 'fire'; u: Unit; w: Weapon; target: Unit | null }
   | { e: 'beam'; x1: number; y1: number; x2: number; y2: number; hit: boolean; team: Team }
   | { e: 'impact'; x: number; y: number; hit: boolean; kind: WKind }
   | { e: 'death'; u: Unit }
@@ -197,8 +197,8 @@ export const CHASSIS = {
 export type ChassisName = keyof typeof CHASSIS;
 
 const N8 = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
-// the 8 neighbours in order round the compass, starting east (angle 0) and turning toward +y
-export const N8S = [[1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, -1], [1, -1]];
+// Cover uses edge neighbours only. Movement and pathfinding still use N8.
+const COVER_SIDES = [[1,0],[0,1],[-1,0],[0,-1]] as const;
 
 export class Sim {
   units: Unit[] = []; projs: Proj[] = []; events: Ev[] = [];
@@ -1187,12 +1187,22 @@ export class Sim {
     if (this.guns(u).some(w => w.kind !== 'missile') && this.lof(u, u.x, u.y, f)) return true;
     return !strict && this.guns(u).some(w => w.kind === 'missile' && this.dist(u, f) >= w.min) && this.teamSees(u.team, f);
   }
-  // a building or rock right beside the target, on the shooter's side, gives cover
+  // The centre of the chassis determines its tile. A shared edge covers
+  // the entire quarter facing it, regardless of distance within the tile.
+  // Off-map bounds block movement but cannot grant a cover bonus.
+  private coverHeight(x: number,y: number) {
+    return x<0 || y<0 || x>=this.map.w || y>=this.map.h ? 0 : Math.min(3,this.hgt(x,y));
+  }
   coverFrom(t: { x: number; y: number }, sx: number, sy: number) {
-    const d = Math.hypot(sx - t.x, sy - t.y) || 1;
-    const cx = Math.floor(t.x + (sx - t.x) / d * 0.8), cy = Math.floor(t.y + (sy - t.y) / d * 0.8);
-    if ((cx !== Math.floor(t.x) || cy !== Math.floor(t.y)) && this.solid(cx, cy)) return { x: cx, y: cy };
-    return null;
+    const x=Math.floor(t.x), y=Math.floor(t.y), dx=sx-t.x, dy=sy-t.y;
+    if ((!dx && !dy) || this.solid(x,y)) return null;
+    const col=x+Math.sign(dx), row=y+Math.sign(dy);
+    // On the exact seam, credit the taller of the two touching edges.
+    // Never sample the tile across the corner.
+    const across = Math.abs(dx)>Math.abs(dy) || (Math.abs(dx)===Math.abs(dy)
+      && this.coverHeight(col,y)>=this.coverHeight(x,row));
+    const cx=across ? col : x, cy=across ? y : row;
+    return this.coverHeight(cx,cy) ? {x:cx,y:cy} : null;
   }
   // how tall a unit stands against cover: 1 Light mechs, tanks and turrets; 2 Medium; 3 Heavy
   size(u: { kind?: Kind; cls?: string }) { return u.kind === 'mech' ? (u.cls === 'Heavy' ? 3 : u.cls === 'Medium' ? 2 : 1) : 1; }
@@ -1204,9 +1214,12 @@ export class Sim {
     const h = Math.min(3, this.hgt(c.x, c.y)), parts = COVER_PARTS[h][size];
     return { x: c.x, y: c.y, h, parts, lvl: coverLvl(parts) };
   }
-  // cover on each of the 8 sides of a tile, for a unit of this size (east, then round through south, west and north)
+  // Four quarters in bearing order, east first. Shared by AI and the guide.
   sides(tx: number, ty: number, size: number): CoverLvl[] {
-    return N8S.map(([dx, dy]) => { const h = Math.min(3, this.hgt(tx + dx, ty + dy)); return h ? coverLvl(COVER_PARTS[h][size]) : 0; });
+    return COVER_SIDES.map(([dx,dy]) => {
+      const h=this.coverHeight(tx+dx,ty+dy);
+      return h ? coverLvl(COVER_PARTS[h][size]) : 0;
+    });
   }
   // the cover a unit has right now against the enemy that matters most: the one that just hit it, else the one it is
   // fighting, else the nearest awake one in reach. flank: that enemy has a clear shot although it has cover on another side.
@@ -1227,6 +1240,10 @@ export class Sim {
     let acc = 0; for (let i = 0; i < 5; i++) { acc += HIT_ODDS[i]; if (roll < acc) return order[i]; }
     return 't';
   }
+  // Shared by real enemy spotting and the visible-observers-only plan preview.
+  enemyCanSee(e: Unit, p: {x:number;y:number}) {
+    return this.dist(e,p) <= this.sight(e)+1 && this.los(e.x,e.y,p.x,p.y,this.eye(e));
+  }
   updateVision() {
     const { w, h } = this.map, vis = this.vis;
     // a map with reveal set (the sandbox) has no fog: the squad sees the whole field
@@ -1245,7 +1262,7 @@ export class Sim {
       if (!e.alive) continue;
       // the fog is per tile; an enemy peeking round a corner counts as seen if a mech has a direct line to it
       for (const p of this.player) if (p.alive && this.dist(e, p) <= this.sight(p) && this.los(p.x, p.y, e.x, e.y, this.eye(p))) { this.playerSees.add(e); break; }
-      for (const p of this.player) if (p.alive && this.dist(e, p) <= this.sight(e) + 1 && this.los(e.x, e.y, p.x, p.y, this.eye(e))) this.enemySees.add(p);
+      for (const p of this.player) if (p.alive && this.enemyCanSee(e,p)) this.enemySees.add(p);
     }
     // remember where enemies were seen; forget a remembered spot once the squad can see it is empty
     for (const e of this.enemies) {
@@ -1285,7 +1302,11 @@ export class Sim {
     const dx = wp.x - u.x, dy = wp.y - u.y, d = Math.hypot(dx, dy);
     // the end of the route is close enough once a squadmate standing beside it is what keeps the mech off it
     const there = d < 0.25 && u.path.length === 1 && this.units.some(o => o !== u && o.alive && o.team === u.team && this.parked(o) && this.dist(o, u) < BODY + 0.02);
-    if (d < 0.08 || there) { const r = u.path.shift(); if (r && u.wps?.length && u.wps[0] === r) u.wps.shift(); if (!u.path.length) { u.wps = []; if (!u.loop?.length && (u.order === 'move' || u.order === 'attackmove')) this.settle(u); } return; }
+    // A walk aimed just inside cover must cross the tile boundary before
+    // the arrival tolerance can finish it. A squadmate can still block it.
+    const arrived = d < 0.08 && (u.path.length > 1 ||
+      (Math.floor(wp.x)===Math.floor(u.x) && Math.floor(wp.y)===Math.floor(u.y)));
+    if (arrived || there) { const r = u.path.shift(); if (r && u.wps?.length && u.wps[0] === r) u.wps.shift(); if (!u.path.length) { u.wps = []; if (!u.loop?.length && (u.order === 'move' || u.order === 'attackmove')) this.settle(u); } return; }
     const want = Math.atan2(dy, dx), mx = u.turn * DT;
     const legs = u.parts ? (u.parts.ll.hp > 0 ? 0.5 : 0) + (u.parts.rl.hp > 0 ? 0.5 : 0) : 1;
     const spd = (u.pace ? Math.min(u.speed, u.pace) : u.speed) * (0.35 + 0.65 * legs);
@@ -1386,7 +1407,7 @@ export class Sim {
   }
 
   fire(u: Unit, w: Weapon, txx: number, tyy: number, unit: Unit | null) {
-    this.events.push({ e: 'fire', u, w });
+    this.events.push({ e: 'fire', u, w, target: unit });
     const t = { x: txx, y: tyy };
     const d = this.dist(u, t);
     if (w.kind === 'energy') {
