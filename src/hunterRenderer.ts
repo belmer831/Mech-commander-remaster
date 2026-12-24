@@ -104,7 +104,12 @@ function link(gl:WebGL2RenderingContext,vertex:string,fragment:string) {
   return program;
 }
 
+// Share the WebGL context across chassis, even in the hangar. Each mesh
+// has its own vertex array, paint and outline attachments.
+const surface=document.createElement('canvas');
 export class HunterRenderer {
+  private vao:WebGLVertexArrayObject;
+  private paint:WebGLTexture;
   private target:WebGLFramebuffer;
   private color:WebGLTexture;
   private depth:WebGLTexture;
@@ -112,7 +117,7 @@ export class HunterRenderer {
   private mesh:WebGLProgram;
   private outline:WebGLProgram;
   private radius:WebGLUniformLocation;
-  readonly canvas = document.createElement('canvas');
+  readonly canvas = surface;
   private gl: WebGL2RenderingContext;
   readonly layout: Layout;
   readonly samples: Int16Array;
@@ -150,6 +155,7 @@ export class HunterRenderer {
     gl.activeTexture(gl.TEXTURE0);
     gl.useProgram(program);
     this.uniform=gl.getUniformLocation(program,'pose[0]')!;
+    this.vao=gl.createVertexArray()!; gl.bindVertexArray(this.vao);
     gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());
     gl.bufferData(gl.ARRAY_BUFFER,new Uint8Array(bytes,start,16*vertices),gl.STATIC_DRAW);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,gl.createBuffer());
@@ -159,7 +165,7 @@ export class HunterRenderer {
     };
     attribute(0,3,gl.SHORT,false,0); attribute(1,3,gl.BYTE,true,6); attribute(2,1,gl.UNSIGNED_BYTE,false,9);
     attribute(3,2,gl.UNSIGNED_SHORT,true,10); attribute(4,1,gl.UNSIGNED_BYTE,true,14);
-    gl.bindTexture(gl.TEXTURE_2D,gl.createTexture());
+    this.paint=gl.createTexture()!; gl.bindTexture(gl.TEXTURE_2D,this.paint);
     gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,image);
     gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
     gl.generateMipmap(gl.TEXTURE_2D); gl.enable(gl.DEPTH_TEST);
@@ -219,6 +225,11 @@ export class HunterRenderer {
     if (gl.isContextLost()) return false;
     const size=texture.source[0].width;
     if (this.canvas.width!==size) this.canvas.width=this.canvas.height=size;
+    gl.useProgram(this.mesh);
+    gl.bindVertexArray(this.vao);
+    gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D,this.depth);
+    gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D,this.color);
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D,this.paint);
     // A 2x color/depth target preserves the small shapes as the color
     // texture resolves to the 256px sprite. The bay draws directly as before.
     const outlined=radius>0 && this.beginTarget(size*2);
@@ -245,21 +256,31 @@ export class HunterRenderer {
   }
 }
 
-let current: HunterRenderer | undefined, pending: Promise<void> | undefined;
-async function load() {
+export type ModelKey = 'hunter/d1' | 'kestrel/k02';
+const models = new Map<ModelKey,HunterRenderer>();
+const pending = new Set<ModelKey>();
+const wanted = new Set<ModelKey>();
+let generation=0;
+surface.addEventListener('webglcontextlost',e=>{
+  e.preventDefault(); generation++; models.clear(); pending.clear();
+});
+surface.addEventListener('webglcontextrestored',()=>wanted.forEach(key=>preloadHunter(key)));
+async function load(key:ModelKey, version:number) {
   const image = new Image();
-  image.src='./hunter/d1.webp';
-  const response=await fetch('./hunter/d1.bin');
-  if (!response.ok || !response.body) throw new Error('Missing D1 mesh');
+  image.src='./'+key+'.webp';
+  const response=await fetch('./'+key+'.bin');
+  if (!response.ok || !response.body) throw new Error('Missing mesh '+key);
   const [bytes] = await Promise.all([
     new Response(response.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer(), image.decode()
   ]);
-  const renderer=new HunterRenderer(bytes,image);
-  renderer.canvas.addEventListener('webglcontextlost',e=>{ e.preventDefault(); current=undefined; });
-  renderer.canvas.addEventListener('webglcontextrestored',()=>{ pending=undefined; preloadHunter(); });
-  current=renderer;
+  if(version===generation) models.set(key,new HunterRenderer(bytes,image));
 }
-export function preloadHunter() {
-  pending ??= load().catch(e=>{ console.warn('Using original mech sprites',e); pending=undefined; });
+export function preloadHunter(key:ModelKey='hunter/d1') {
+  wanted.add(key);
+  if(models.has(key)||pending.has(key)) return;
+  pending.add(key);
+  const version=generation;
+  load(key,version).catch(e=>console.warn('Using original mech sprites',e))
+    .finally(()=>{if(version===generation)pending.delete(key)});
 }
-export function renderer() { return current; }
+export function renderer(key:ModelKey='hunter/d1') { return models.get(key); }
