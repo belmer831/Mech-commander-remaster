@@ -31,10 +31,15 @@ def transforms(clip):
 for clip in ("Patrol", "Reverse", "Limp_Left", "Limp_Right", "Start", "Stop"):
     world = transforms(clip)
     phase = np.linspace(0, 1, len(world["Pelvis"]))
+    cockpit = world["Torso_Yaw"][:, 1, 3]
+    assert .19 < np.ptp(cockpit) < .22, (clip, "cockpit travel")
+    if clip not in ("Start", "Stop"):
+        assert np.ptp(cockpit[:len(cockpit)//2]) > .19, (clip, "first step")
+        assert np.ptp(cockpit[len(cockpit)//2:]) > .19, (clip, "second step")
     for side in ("R", "L"):
         gun = world[side+"_Muzzle"]
         assert np.max(np.abs(gun[:, 1, 2])) < .001, (clip, side, "barrel pitch")
-        assert np.ptp(gun[:, 1, 3]) < .001, (clip, side, "muzzle height")
+        assert np.ptp(gun[:, 1, 3] - cockpit) < .001, (clip, side, "muzzle offset")
         bone = side+"_Ankle"
         ankle = world[bone]
         foot = vertices[vertices[:, 9] == names.index(bone), :6].copy().view("<i2")/4096

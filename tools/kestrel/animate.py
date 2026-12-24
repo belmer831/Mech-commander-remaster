@@ -38,7 +38,8 @@ def pose(clip,q):
   # Transfer weight onto the leading foot, rise through mid-stance.
   cycle=a-pi*(support-.5)
   shift=.148*sin(cycle)*stride
-  bob=(-.095-.064*cos(2*cycle-.32))*stride
+  compression=cos(2*cycle-.32)*stride
+  bob=-.095*stride-.064*compression
   trav=(.038+.022*sin(2*cycle))*stride
  elif clip.startswith('Pivot'):
   pivot=1 if clip.endswith('Right') else -1
@@ -65,9 +66,9 @@ def pose(clip,q):
  loc[pel]+=V((shift,trav,bob))
  ang[body]=[tilt,roll,turn]
  if walk:
-  # The yaw collar carries the stabilized cockpit. Let the suspension
-  # absorb the vertical stroke without pitching either primary weapon.
-  loc[body]+=V((-.735*shift,-trav,-bob))
+  # The collar follows the pelvis and adds a small vertical stroke.
+  # Both lasers ride with the cockpit without any gait-driven pitch.
+  loc[body]+=V((-.735*shift,-trav,-.038*compression))
  rotations={}
  for s,side in [(1,'R'),(-1,'L')]:
   hip=side+'_Hip';kn=side+'_Knee';hk=side+'_Hock';ft=side+'_Ankle';sh=side+'_Shoulder';hp=side+'_Weapon_Hardpoint';mod=side+'_Laser'
