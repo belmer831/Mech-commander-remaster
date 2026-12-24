@@ -7,10 +7,19 @@ import { toScreen } from './iso';
 
 const colors = ['#75878d', '#ff8372', '#ffca70', '#a5dca3'];
 const health = (f: number) => colors[f <= 0 ? 0 : f > .66 ? 3 : f > .33 ? 2 : 1];
-const shape: Record<Loc, string> = {
-  t: 'M9 1h12v15H9z', la: 'M2 5h5v16H2z', ra: 'M23 5h5v16h-5z',
-  ll: 'M9 19h5v14H9z', rl: 'M16 19h5v14h-5z',
+// Each chassis retains five separate damage zones. Mirror the left limbs about the center.
+const shapes = {
+  Light:  { torso:'M12 2h6l4 5-3 10h-8L8 7z', arm:'M4 6h2l2 7-3 6H2z', leg:'M10 19h4l-2 7 1 7H6v-3l3-4-1-3z' },
+  Medium: { torso:'M10 2h10l2 3v10l-3 3h-8l-3-3V5z', arm:'M3 5h3v14H1V8z', leg:'M9 20h5v13H6v-4h2z' },
+  Heavy:  { torso:'M8 4l2-3h10l2 3v14H8z', arm:'M0 3h6v17H0z', leg:'M8 20h6v13H4v-5h3z' },
 };
+function silhouette(u: Unit, fill?: (loc: Loc) => string) {
+  const { torso, arm, leg } = u.cls === 'Light' ? shapes.Light : u.cls === 'Heavy' ? shapes.Heavy : shapes.Medium;
+  const parts: Record<Loc, string> = { t:torso, la:arm, ra:arm, ll:leg, rl:leg };
+  return (Object.keys(parts) as Loc[]).map(loc =>
+    `<path data-loc="${loc}" d="${parts[loc]}"${fill ? ` fill="${fill(loc)}"` : ''}${loc.startsWith('r') ? ' transform="translate(30 0) scale(-1 1)"' : ''}/>`
+  ).join('') + '<rect x="12" y="6" width="6" height="2" fill="#191d22"/>';
+}
 const limits = { blocked: 'Blocked', far: 'Out of range', near: 'Too close', heat: 'Shut down', arc: 'Out of arc', aim: 'Aiming', jump: 'Jumping', wait: 'Waiting', rest: 'Switched off' };
 const symbols = {
   blocked: '<circle cx="12" cy="12" r="9.25" stroke-width="3"/><path d="M5.5 5.5l13 13" stroke-width="3"/>',
@@ -296,9 +305,10 @@ export class Portrait {
     const w = this.w, sim = w.sim, plan = w.paused;
     this.inspect = '';
     this.root.classList.toggle('plan',plan);
+    this.control('mode').setAttribute('aria-label',plan?'Plan mode. Tap to execute':'Execute mode. Tap to plan');
     const squad = this.find('.squad');
     squad.innerHTML = sim.player.map((u,i) => {
-      const svg = `<svg viewBox="0 0 30 34">${Object.entries(shape).map(([loc,d])=>`<path data-loc="${loc}" d="${d}"/>`).join('')}</svg>`;
+      const svg = `<svg viewBox="0 0 30 34" aria-hidden="true">${silhouette(u)}</svg>`;
       const guns = plan ? '' : u.weapons.map((wp,j)=>
         `<button data-cmd="gun-${i}-${j}" class="${wp.kind}"><i></i>${icon('blocked')}<b>${wp.short ?? wp.name.slice(0,3)}</b><em></em></button>`).join('');
       return `<article>${button('card'+i, u.name, `<div class="identity">${svg}<span>${u.name}<small></small></span><b></b></div>
@@ -317,7 +327,7 @@ export class Portrait {
   private report(u: Unit) {
     const { dealt, taken } = this.w.sim, P = u.parts!, f = (l: Loc) => P[l].hp / P[l].max;
     const val = (l: Loc) => `<b class="${f(l) < 1 ? 'hit' : ''}">${pct(f(l))}</b>`;
-    const fig = Object.entries(shape).map(([l,d])=>`<path fill="${f(l as Loc) < 1 ? colors[f(l as Loc) > .33 ? 2 : 1] : colors[3]}" d="${d}"/>`).join('');
+    const fig = silhouette(u, l => f(l) < 1 ? colors[f(l) > .33 ? 2 : 1] : colors[3]);
     return `<div class="report"><svg viewBox="0 0 30 34">${fig}</svg><dl>
       <dt>Arms</dt><dd>${val('la')} ${val('ra')}<small>Lose one and its laser goes with it</small></dd>
       <dt>Legs</dt><dd>${val('ll')} ${val('rl')}<small>Lose one and it walks slower</small></dd>
@@ -327,7 +337,9 @@ export class Portrait {
 
   private card(u: Unit, i: number) {
     const w = this.w, card = this.control('card'+i), row = card.parentElement!;
-    row.classList.toggle('selected',u.alive && w.selected.includes(u));
+    const selected = u.alive && w.selected.includes(u);
+    row.classList.toggle('selected',selected);
+    if (card.getAttribute('aria-pressed') !== String(selected)) card.setAttribute('aria-pressed',String(selected));
     row.classList.toggle('dead',!u.alive);
     const frac = u.alive ? u.hp / u.maxHp : 0;
     const off = u.weapons.some(wp=>wp.off);
@@ -373,7 +385,7 @@ export class Portrait {
       (f.segs.some(s=>s.arc) ? 'Jump' : u.order==='attack'?'Attack':'Move') + ' · ' + f.end.toFixed(1)+'s';
     const marks = f?.marks.filter(m=>m.k!=='end').map(m=>`<i class="${m.k}" style="left:${pct(m.t/span)}"></i>`).join('') ?? '';
     setHTML(row.querySelector<HTMLElement>('.track div')!,
-      `<span style="width:${pct((f?.end??0)/span)}"></span><b>${label}</b>${marks}`);
+      `<span style="--end:${pct((f?.end??0)/span)}"></span><b>${label}</b>${marks}`);
   }
 
   frame(now: number, dt: number, prompt: string) {
@@ -389,7 +401,7 @@ export class Portrait {
     const goals = sim.objectives;
     const current = goals.find(o=>o.active&&!o.done&&!o.optional) ?? goals.find(o=>o.active&&!o.done) ?? goals.filter(o=>o.done).pop() ?? goals[0];
     const header = this.control('goals');
-    setText(header.querySelector('b')!, current ? `${goals.indexOf(current)+1} of ${goals.length}` : '–');
+    setText(header.querySelector('b')!, current ? `${String(goals.indexOf(current)+1).padStart(2,'0')} / ${String(goals.length).padStart(2,'0')}` : '–');
     setText(header.querySelector('strong')!, current?.name ?? 'Mission');
     const metrics = w.mission==='sandbox' ? `Dmg ${Math.round(sim.dealt)} · Rear ${pct(sim.rearDealt/(sim.dealt||1))} · ${clock(sim.time)}`
       : `Salvage ${sim.salvage}` + (w.tut ? `/${w.tst.salvageMax??0} · Ratio ${sim.taken?(sim.dealt/sim.taken).toFixed(1)+'×':sim.dealt?'Clean':'–'}` : '');
@@ -398,7 +410,7 @@ export class Portrait {
     this.find('.drill').hidden = w.mission !== 'sandbox' || sim.time > 0;
     for (const d of DRILL_TARGETS) this.control('drill-' + d.id).setAttribute('aria-pressed', String(sim.map.spawns[0]?.type === d.id));
     setText(this.control('slow'),w.speed===1?'1×':'½×');
-    setText(this.control('mode'),w.paused?'PLAN MODE':'EXECUTE MODE  Ⅱ');
+    setText(this.control('mode'),w.paused?'PLAN MODE':'EXECUTE MODE');
     setText(this.control('pause'),ui.allHeld()?'Resume':'Wait');
     this.control('sys').hidden = !ui.sysUnit();
     this.control('beh').toggleAttribute('disabled',!ui.btn('beh').show());
@@ -429,7 +441,9 @@ export class Portrait {
     setText(ping.querySelector('small')!,!pg.left?'0':pg.cd>0?Math.ceil(pg.cd)+'s':'●'.repeat(pg.left));
     if (w.paused) {
       const span = w.fcSpan, time = Math.min(w.fcClock,span);
-      this.find('.squad').style.setProperty('--clock',pct(time/(span||1)));
+      const squad = this.find('.squad');
+      squad.classList.toggle('forecast',span > 0);
+      squad.style.setProperty('--clock',pct(time/(span||1)));
       this.control('play').hidden = !span;
       this.control('play').classList.toggle('held',w.fcHold);
       setText(this.control('play'),w.fcHold?'Preview':'Ⅱ Preview');

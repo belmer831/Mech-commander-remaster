@@ -336,14 +336,18 @@ export class Hangar extends Phaser.Scene {
     const c = campaign(), anyReady = c.roster.some(m => !wrecked(m));
     const broke = !anyReady && c.roster.every(m => repairCost(m) > c.credits);
     const go = broke ? '<button class="go" data-a="patch">Emergency patch-up</button>' : `<button class="go" data-a="deploy" ${anyReady ? '' : 'disabled'}>${this.tall?'Deploy squad':'Deploy'}</button>`;
-    const res = `<div class="res"><span class="ttl">Mission ${c.missions + 1}</span><span class="sep"></span><span><b class="cr">${c.credits}</b><small>credits</small></span><span><b class="sv">${c.salvage}</b><small>salvage</small></span></div>`;
+    const settings = `<button class="icon" data-a="settings" aria-label="Settings">
+      <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2">
+        <path d="M2 7h4m5 0h11M2 17h11m5 0h4"/><circle cx="8.5" cy="7" r="2.5"/><circle cx="15.5" cy="17" r="2.5"/>
+      </svg></button>`;
+    const res = `<div class="res"><span class="ttl">Mission ${String(c.missions + 1).padStart(2,'0')}</span><span class="sep"></span><span><b class="cr">${c.credits}</b><small>credits</small></span><span><b class="sv">${c.salvage}</b><small>salvage</small></span></div>`;
     let body: string;
     if (this.tall) {
       const ready = c.roster.filter(m=>!wrecked(m)).length;
       const tabs = c.roster.map((m, i) => `<button class="${i === this.page ? 'on' : ''}" data-a="page" data-v="${i}"><span class="dot ${this.state(m).cls}"></span>${m.chassis}</button>`).join('');
-      body = `<div class="bar">${res}<button class="icon" data-a="settings" aria-label="Settings">⚙</button></div>` + (this.open ? '' : `<div class="dock"><div class="baytitle">MECH BAY 0${this.page+1}<span>${ready} / ${c.roster.length} ready</span></div><div class="tabs">${tabs}</div>${this.plate(this.page, '')}<div class="acts"><button data-a="research">Research</button><button data-a="training">Training</button><button data-a="sandbox">Sandbox</button></div>${go}</div>`);
+      body = `<div class="bar">${res}${settings}</div>` + (this.open ? '' : `<div class="dock"><div class="baytitle">MECH BAY 0${this.page+1}<span>${ready} / ${c.roster.length} ready</span></div><div class="tabs">${tabs}</div>${this.plate(this.page, '')}<div class="acts"><button data-a="research">Research</button><button data-a="training">Training</button><button data-a="sandbox">Sandbox</button></div>${go}</div>`);
     } else {
-      body = `<div class="bar">${res}<span class="grow"></span><button class="icon" data-a="settings" aria-label="Settings">⚙</button><button data-a="research">Research</button><button data-a="training">Training</button><button data-a="sandbox">Sandbox</button>${go}</div>` + (this.open ? '' : c.roster.map((_, i) => this.plate(i, `style="left:${(this.bayX[i] / this.W) * 100}%"`)).join(''));
+      body = `<div class="bar">${res}<span class="grow"></span>${settings}<button data-a="research">Research</button><button data-a="training">Training</button><button data-a="sandbox">Sandbox</button>${go}</div>` + (this.open ? '' : c.roster.map((_, i) => this.plate(i, `style="left:${(this.bayX[i] / this.W) * 100}%"`)).join(''));
     }
     const msg = this.msgT > 0 ? `<div class="msg">${this.msg}</div>` : '';
     this.hud.innerHTML = body + msg + (this.open ? `<div class="scrim" data-a="close"></div>${this.sheet()}` : '');

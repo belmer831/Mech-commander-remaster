@@ -356,7 +356,7 @@ export const TUTS: Record<TutId, TutDef> = {
       const bound = (u: Unit, p: { x: number; y: number }) => there(u, p) || (!u.loop && !!u.dest && u.path.length > 0 && dist(u.dest, p) < 1.2);
       const attacks = (u: Unit, t: Unit) => u.target === t || !!u.queue?.some(q => q.k === 'attack' && q.t === t);
       const only = (u: Unit) => v.selected.length === 1 && v.selected[0] === u;
-      const RUN = 'Tap the gold PLAN MODE button to run it.', STOP = 'Tap EXECUTE MODE to stop time.';
+      const RUN = 'Tap PLAN MODE to run it.', STOP = 'Tap EXECUTE MODE to stop time.';
       // the steps to give one mech one order: stop time, select it, tap the target
       // (or none of that, while the mech is busy with an order no step has asked for: the player's own idea, which may work too)
       const asked: { x: number; y: number }[] = st.asked ??= [];

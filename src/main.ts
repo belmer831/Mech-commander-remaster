@@ -21,7 +21,7 @@ function readSafe() {
 
 async function start() {
   preloadHunter();
-  try { await Promise.race([document.fonts.load('600 16px "Chakra Petch"'), new Promise(r => setTimeout(r, 1500))]); } catch { /* fonts optional */ }
+  try { await Promise.race([Promise.all([document.fonts.load('700 16px "Barlow Condensed"'), document.fonts.load('600 16px "Chakra Petch"')]), new Promise(r => setTimeout(r, 1500))]); } catch { /* fonts optional */ }
   readSafe();
   const host = document.getElementById('game')!;
   const installed = matchMedia('(display-mode: standalone), (display-mode: fullscreen)');
