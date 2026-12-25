@@ -171,60 +171,95 @@ def strata(h):
     for i in range(6):
         lump((.315-.133*i,.384,.009),.099,.105,.092+.06*(i%3),ochre,i)
 
+def windblownSand():
+    # Fade at the toe so terrain grain and the underlying cast shadow show
+    # through. Generated coordinates give the same fade on any size drift.
+    m=mat('silt','b47342','eda85d',14,.02,.93,.26)
+    nodes=m.node_tree.nodes;links=m.node_tree.links
+    coord=nodes.new('ShaderNodeTexCoord')
+    split=nodes.new('ShaderNodeSeparateXYZ')
+    fade=nodes.new('ShaderNodeValToRGB')
+    fade.color_ramp.elements[0].position=.05
+    fade.color_ramp.elements[1].position=.81
+    links.new(coord.outputs['Generated'],split.inputs[0])
+    links.new(split.outputs['Z'],fade.inputs[0])
+    links.new(fade.outputs['Color'],nodes.get('Principled BSDF').inputs['Alpha'])
+    return m
+
+silt=windblownSand()
+
+def drift(x,y,rx,ry,h,angle,seed):
+    # Smooth shallow slip face with a ragged windward toe. Omit the ink
+    # outline so the outer edge can disappear into the sand on the board.
+    rng=random.Random(seed)
+    n=27
+    vs=[(0,0,h)]
+    fs=[]
+    radius=[rng.uniform(.82,1.18) for j in range(n)]
+    for row,(r,z) in enumerate([(.29,.84),(.59,.44),(.84,.12),(1,0)]):
+        for j in range(n):
+            t=math.tau*j/n
+            v=r*radius[j]
+            vs.append(((v*math.cos(t)+r*.27)*rx,v*math.sin(t)*ry,z*h*rng.uniform(.92,1.1)))
+            a=1+row*n+j;b=1+row*n+(j+1)%n
+            fs.append((a-n,a,b,b-n) if row else (0,a,b))
+    ob=shape('sand tongue',vs,fs,silt)
+    ob.location=(x,y,.006)
+    ob.rotation_euler.z=angle
+    for f in ob.data.polygons:f.use_smooth=True
+    if bpy.app.build_options.freestyle:
+        group=bpy.data.collections.get('loose sand') or bpy.data.collections.new('loose sand')
+        group.objects.link(ob)
+        lines=s.view_layers[0].freestyle_settings.linesets[0]
+        lines.select_by_collection=True
+        lines.collection=group
+        lines.collection_negation='EXCLUSIVE'
+
 def conduit(h,front):
-    # A matched pair along world X. Each half is one independent tile for
-    # depth sorting, fog of war, and obstruction. The blind end seals the bore.
-    N=18
-    z=h-.487
-    def p(j,y,r):
-        t=math.tau*j/N
-        return (r*math.sin(t),y,z+r*math.cos(t))
-    def sleeve(name,profile,m,ragged=False):
+    # Low in the sand, with the bottom few degrees of the shell buried.
+    # The split is at the clamp. No plinth, saddle or supporting boulders.
+    count=24
+    center=h*.431
+    def p(j,y,r=1):
+        t=math.tau*j/count
+        return (r*.561*math.sin(t),y,max(.003,center+r*h*.533*math.cos(t)))
+    tear=[-.162,-.231,-.05,-.16,-.14,-.39,-.22,-.113,-.19,-.025,-.06,-.03,
+          -.04,-.06,-.01,-.02,-.12,-.178,-.136,-.08,-.27,-.29,-.18,-.11]
+    def shell(name,profile,m,torn=False):
         vs=[];fs=[]
         for k,(y,r) in enumerate(profile):
-            for j in range(N):
-                dy=0
-                if ragged and k in [1,2]:
-                    dy=[-.12,-.31,-.13,-.07,-.246,-.21,-.092,.005,-.01,-.015,-.015,-.02,-.17,-.025,-.08,-.28,-.25,-.15][j]
+            for j in range(count):
+                dy=tear[j] if torn and k in [1,2] else 0
                 vs.append(p(j,y+dy,r))
                 if k:
-                    a=(k-1)*N+j;b=(k-1)*N+(j+1)%N
-                    fs.append((a,b,b+N,a+N))
-        ob=shape(name,vs,fs,m,.006);ob.data.materials.append(weathered)
-        ob.data.materials.append(trim);ob.data.materials.append(stain)
-        for f in ob.data.polygons:
-            if ragged:
-                f.material_index=min(f.index//N+1,3) if f.index>=N else int(f.index%N in [2,3,7,9,15])
-        return ob
-    def band(y,m,outer=.485,width=.052):
-        sleeve('clamp',[(y-width,.422),(y-width,outer),(y+width,outer),(y+width,.422)],m)
-    rod('sealed core',(0,-.497,z),(0,-.032 if front else .501,z),.439,oxide,18)
+                    a=(k-1)*count+j;b=(k-1)*count+(j+1)%count
+                    fs.append((a,b,b+count,a+count))
+        ob=shape(name,vs,fs,m,.005)
+        for mat in [oxide,trim,stain]:ob.data.materials.append(mat)
+        if torn:
+            for f in ob.data.polygons:
+                if f.index<count:f.material_index=int(f.index in [3,4,7,8,17,21])
+                else:f.material_index=2 if f.index<2*count else 3
+    def flange(y,w,m):
+        shell('coupling',[(y-w,.986),(y-w,1.067),(y+w,1.067),(y+w,.986)],m)
     if front:
-        sleeve('torn tube',[(-.114,.441),(.466,.441),(.466,.376),(-.091,.376)],sienna,True)
-        rod('dark throat',(0,-.048,z),(0,-.012,z),.374,grease,18)
-        band(.038,weathered)
-        band(-.286,trim,.46,.017)
-        for j in range(0,18,2):
-            rod('flange bolt',p(j,.076,.458),p(j,.118,.458),.029,trim,6)
-        for x in [-.18,.136,.264]:
-            cable([(x,-.016,z+.148),(x*.87,.251,z-.023),(x*.89,.419,z-.341)],iron,.022)
-        lump((.039,.374,.002),.329,.122,.54,ochre,32)
+        shell('fractured pipe',[(-.502,1),(.494,1),(.494,.905),(-.471,.905)],sienna,True)
+        shape('deep interior',[p(j,-.428,.932) for j in range(count)],[tuple(range(count))],grease)
+        flange(-.388,.046,iron)
+        for j in range(0,count,2):
+            if 8<j<16:continue
+            rod('bolt',p(j,-.352,1.037),p(j,-.31,1.037),.025,trim,6)
+        for j in [1,5,20]:
+            start=p(j,.057,.94)
+            cable([start,(start[0]*.88,.124,start[2]-.175),(start[0]*.69,.212,.201)],iron,.017)
+        drift(.166,.421,.498,.288,.192,-.241,12)
     else:
-        band(-.429,iron)
-        band(.337,weathered)
-        band(.234,oldgold,.447,.028)
-        for j in [2,3,5]:rod('seam',p(j,-.382,.446),p(j,.292,.446),.013,trim)
-    for a in [-.267,.261]:
-        box('rusted saddle',(0,a,.193),(.831,.197,.37),weathered)
-        for sign in [-1,1]:
-            beam('retainer',(sign*.366,a,.06),(sign*.42,a,.731),.068,.09,iron)
-    for j in range(5):
-        lump((.304,-.358+.168*j,.008),.167,.146,.30+.124*math.sin(j+front)+.146,cliff if j%3 else ochre,7+j)
-    for j in range(5):
-        lump((.383,-.379+.183*j,.006),.109,.166,.211+.116*math.cos(j*.58+front),sand,12+j)
-    if front:
-        for j in range(4):
-            lump((.292-.192*j,.381,.016),.176,.133,.245+.062*j,sand,11+j)
+        shell('trunk',[(-.496,1),(.504,1)],oxide)
+        flange(-.408,.056,weathered)
+        flange(.223,.029,iron)
+        shell('faded stripe',[(.131,1.004),(.173,1.004)],oldgold)
+        for j in [1,4,6]:rod('seam',p(j,-.348),p(j,.191),.012,trim)
+        shape('plug',[p(j,.497,.995) for j in range(count)],[tuple(range(count))],stain)
 
 def salvageBay(h):
     # Compressed cargo in an old container, fatigued on its open side.
@@ -288,6 +323,6 @@ if __name__=='__main__':
     random.seed(721)
     clear();depot(106/Z);render('workshop',136,198,166)
     for i,fn in [(7,strata),(8,lambda h:conduit(h,False)),(9,lambda h:conduit(h,True)),(10,salvageBay)]:
-        clear();fn(54/Z);render('scrap-'+str(i),64,86,70)
+        clear();fn(54/Z);render('scrap-'+str(i),88 if i in (8,9) else 64,94 if i in (8,9) else 86,70)
     for i in range(3):
         clear();batteredWall(54/Z,i);render('wall-'+str(i),64,86,70)

@@ -72,7 +72,7 @@ export function desertIsland(m: GameMap, ox: number, oy: number) {
   ];
   m.desert = {
     drifts:drifts.map(([x,y,u,v,r])=>[ox+x,oy+y,ox+u,oy+v,r]),
-    key:'first-contact-v5',lanes:lanes.map(([a,b,c,d])=>[a+ox,b+oy,c+ox,d+oy]),
+    key:'first-contact-v6',lanes:lanes.map(([a,b,c,d])=>[a+ox,b+oy,c+ox,d+oy]),
     aprons:[{x:ox+13,y:oy+15,radius:2}],
     tracks:[
       stamps([[0,6],[2.4,6],[4.3,6.1],[6.3,7.9]]),
@@ -81,14 +81,15 @@ export function desertIsland(m: GameMap, ox: number, oy: number) {
     ],
     scrub:stamps([[.83,4.84],[.29,7.82],[.55,11.76],[6.6,.87],[8.87,.92],[9.18,.61],[3.38,2.88],[2.53,3.21],[1.07,3.63],[4.53,9.98],[3.16,8.96],[3.36,1.45],[4.74,1.2],[5.39,.48],[7.14,.93],
       [9.77,.64],[13.1,.47],[16.82,.48],[20.78,6.37],[21.48,8.72],[.45,12.38],
-      [1.09,13.38],[.48,18],[4.22,26.74],[18.31,27.52],[21.5,18.42]]),
+      [1.09,13.38],[.73,17.32],[1.08,19.8],[4.22,26.74],[18.31,27.52],[21.5,18.42]]),
   };
   // Curated clusters tell the yard's story: a buried container by the west
-  // spur, a broken pipeline on the north service edge, mixed
+  // spur, a broken pipeline on the north service edge, a crashed
+  // interceptor beside the landing zone and mixed
   // reclaimable drive parts around the southern apron.
-  m.desert.scrap = [[0,3,10],[0,4,7],[7,0,8],[8,0,9],[21,6,2],[21,7,3],[0,18,0],[0,19,4],[3,27,5],[4,27,3],[17,27,0]]
+  m.desert.scrap = [[0,3,10],[0,4,7],[7,0,8],[8,0,9],[21,6,2],[21,7,3],[0,18,11],[0,19,12],[3,27,5],[4,27,3],[17,27,0]]
     .map(([x,y,style])=>({x:ox+x,y:oy+y,style})).filter(d=>m.rocks.some(r=>r.x===d.x&&r.y===d.y));
-  m.desert.dressing = [[1.04,8.53,1],[1.16,11.56,0],[1.67,3.32,0],[.5,17.5,0],
+  m.desert.dressing = [[1.04,8.53,1],[1.16,11.56,0],[1.67,3.32,0],
     [6.5,.5,2],[9.5,.5,0],[3.72,2.75,0],[4.39,2.32,2],[20.5,6.5,1],[21.5,7.5,0],
     [20.5,16.5,2],[21.5,17.5,0],[3.5,27.5,1],[5.5,27.5,0],[16.5,27.5,2],[17.5,27.5,0],
     [7.5,21.5,0],[.99,3.42,2],[3.4,2.02,1]]
