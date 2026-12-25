@@ -7,6 +7,7 @@ import { Hangar } from './hangar';
 import { makeDrill, makeMap, makeSandbox } from './map';
 import * as tut from './tutorials';
 import { Sim } from './sim';
+import { DestructionLab } from './destructionLab';
 
 function readSafe() {
   const d = document.createElement('div');
@@ -57,7 +58,7 @@ async function start() {
     pixelArt: true, backgroundColor: '#1a1d1a',
     scale: { mode: Phaser.Scale.NONE },
     input: { activePointers: 3 },
-    scene: [Hangar, World, UI],
+    scene: new URLSearchParams(location.search).get('vfx')==='bastion' ? [DestructionLab] : [Hangar, World, UI],
   });
   (window as unknown as { game: Phaser.Game }).game = game;
   (window as unknown as { __mk: typeof makeMap }).__mk = makeMap;

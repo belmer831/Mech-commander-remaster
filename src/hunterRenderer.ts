@@ -114,6 +114,7 @@ function link(gl:WebGL2RenderingContext,vertex:string,fragment:string) {
 // Share the WebGL context across chassis, even in the hangar. Each mesh
 // has its own vertex array, paint and outline attachments.
 const surface=document.createElement('canvas');
+export type TriangleRange = readonly [first: number, count: number];
 export class HunterRenderer {
   private vao:WebGLVertexArrayObject;
   private paint:WebGLTexture;
@@ -228,7 +229,7 @@ export class HunterRenderer {
     out.bindTexture(out.TEXTURE_2D,previous);
     return true;
   }
-  draw(m:Float32Array, texture:Phaser.Textures.Texture, radius:number) {
+  draw(m:Float32Array, texture:Phaser.Textures.Texture, radius:number, ranges?:readonly TriangleRange[]) {
     const gl=this.gl;
     if (gl.isContextLost()) return false;
     const size=texture.source[0].width;
@@ -244,7 +245,9 @@ export class HunterRenderer {
     gl.viewport(0,0,outlined?size*2:size,outlined?size*2:size);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     gl.uniformMatrix4fv(this.uniform,false,m);
-    gl.drawElements(gl.TRIANGLES,this.layout.indices,gl.UNSIGNED_SHORT,0);
+    if (ranges) {
+      for (const [first,count] of ranges) gl.drawElements(gl.TRIANGLES,count*3,gl.UNSIGNED_SHORT,first*6);
+    } else gl.drawElements(gl.TRIANGLES,this.layout.indices,gl.UNSIGNED_SHORT,0);
     if (outlined) {
       gl.bindFramebuffer(gl.FRAMEBUFFER,null);
       gl.viewport(0,0,size,size);

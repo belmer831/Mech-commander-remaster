@@ -23,3 +23,21 @@ Use the live battlefield camera for the first review of each model, paint scheme
 - Pause in Plan and resume. Confirm the pose holds, then check a hit and damaged movement. Use the hangar or a close-up afterward to diagnose details.
 
 Hunter D1 uses `src/hunter.ts` for pose and ground contact and `src/hunterRenderer.ts` for the mesh and outline. The battlefield adjustments leave the source animation clips intact.
+
+### Bastion destruction review
+
+Open the game with `?vfx=bastion` to inspect the isolated, replayable
+H1-07A destruction lab at the gameplay camera scale. It does not load,
+alter or save the campaign. Rotate, play at half speed, pause, replay,
+or toggle camera effects. The hostile/friendly choice compares response
+messaging and shake; both use the same Bastion mesh.
+
+The prototype detaches eight actual islands of the committed mesh, removes
+their faces from the wreck, and animates their textured projections with
+gravity, bounce and settling. The triangle ranges in `reactorFX.ts` must
+be regenerated if the Bastion runtime mesh is rebuilt. Production combat
+still uses the prior death effect; this study is an approval gate before
+integration, audio and performance tuning.
+
+Build and serve `dist` on port 4173, then run
+`node tests/destruction-lab.cjs` with Playwright (optional `CHROME` path).

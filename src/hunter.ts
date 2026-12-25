@@ -2,7 +2,7 @@ import Phaser from 'phaser';
 import { SPR } from './art';
 import { DT, type Unit, type Loc, type WKind, type Sim } from './sim';
 import { angDiff } from './iso';
-import { preloadHunter, renderer, type HunterRenderer, type ModelKey } from './hunterRenderer';
+import { preloadHunter, renderer, type HunterRenderer, type ModelKey, type TriangleRange } from './hunterRenderer';
 
 const PI = Math.PI;
 const BASTION = 'bastion/h1-07a';
@@ -168,6 +168,7 @@ export class Hunter {
   private hitClip='Hit_Front';
   private cached=false;
   private radius=0;
+  private visibleTriangles?: TriangleRange[];
   constructor(private scene:Phaser.Scene, private low:Phaser.GameObjects.Image,
     private high:Phaser.GameObjects.Image, private bay=false, private asset:ModelKey='hunter/d1') {
     preloadHunter(asset);
@@ -177,6 +178,52 @@ export class Hunter {
       this.debris=[];
       this.texture=undefined;
     });
+  }
+  // Extract textured, isolated geometry from the current pose. The selected
+  // triangles are also omitted from subsequent wreck draws, not duplicated.
+  get modelReady() { return this.cached && !!this.rig; }
+  restoreArmor() { this.visibleTriangles=undefined; this.next=-1; }
+  fracture(pieces: readonly {name:string; range:TriangleRange}[]) {
+    const rig=this.rig, model=rig?.model;
+    if (!rig || !model || !this.cached) return [];
+    const temp=this.scene.textures.createCanvas(this.key+'-fracture',256,256);
+    if(!temp)return [];
+    const out: {name:string; image:Phaser.GameObjects.Image; key:string}[]=[];
+    const removed:TriangleRange[]=[];
+    try {
+      for (const part of pieces) {
+        const [first,count]=part.range;
+        if(first<0||count<=0||(first+count)*3>model.layout.indices)continue;
+        if(!model.draw(rig.world,temp,0,[part.range]))continue;
+        const data=temp.context.getImageData(0,0,256,256).data;
+        let l=256,r=-1,t=256,b=-1;
+        for(let y=0;y<256;y++)for(let x=0;x<256;x++)if(data[(y*256+x)*4+3]>24) {
+          l=Math.min(l,x);r=Math.max(r,x);t=Math.min(t,y);b=Math.max(b,y);
+        }
+        if(r<l||b<t)continue;
+        const key=this.key+'-fragment-'+part.name, w=r-l+1,h=b-t+1;
+        if(this.scene.textures.exists(key))this.scene.textures.remove(key);
+        const tex=this.scene.textures.createCanvas(key,w,h);
+        if(!tex)continue;
+        tex.context.drawImage(temp.canvas,l,t,w,h,0,0,w,h);tex.refresh();
+        tex.setFilter(Phaser.Textures.FilterMode.LINEAR);
+        const k=this.high.scaleX;
+        const image=this.scene.add.image(this.high.x+(l+w/2-256*this.high.originX)*k,
+          this.high.y+(t+h/2-256*this.high.originY)*k,key)
+          .setScale(k).setDepth(this.high.depth+1).setName(part.name);
+        out.push({name:part.name,image,key}); removed.push(part.range);
+      }
+    } finally { this.scene.textures.remove(temp.key); }
+    const visible:TriangleRange[]=[];
+    let at=0;
+    for(const [first,count] of removed.sort((a,b)=>a[0]-b[0])) {
+      if(first>at)visible.push([at,first-at]);
+      at=Math.max(at,first+count);
+    }
+    if(at<model.layout.indices/3)visible.push([at,model.layout.indices/3-at]);
+    if(removed.length)this.visibleTriangles=visible;
+    this.next=-1;
+    return out;
   }
   muzzle(kind:WKind,slot?:number) { return this.cached && renderer(this.asset)===this.rig?.model ? this.rig?.muzzle(kind,slot) : undefined; }
   // The roof can sit well above the original sprite hit radius. Reuse the
@@ -299,7 +346,7 @@ export class Hunter {
         this.texture=tex; tex.setFilter(Phaser.Textures.FilterMode.LINEAR);
       }
       this.rig.reset(); pose(this.rig); this.rig.compose();
-      if (!model.draw(this.rig.world,this.texture,this.radius)) return this.keepPose();
+      if (!model.draw(this.rig.world,this.texture,this.radius,this.visibleTriangles)) return this.keepPose();
       this.failed=0;
       // Respect the stepped rate at rest. A moving scout needs more than
       // 20 draws/s to show the short swing and both contact intervals.
