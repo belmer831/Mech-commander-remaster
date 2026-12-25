@@ -103,6 +103,7 @@ export class GroundGuides {
        px: number, inspect: boolean, squad: boolean, covered=false) {
     const c = toScreen(u.px + (u.x-u.px)*blend, u.py + (u.y-u.py)*blend);
     const heading = lerpAng(u.pface,u.face,blend) + Math.PI/4;
+    const weaponHeading = lerpAng(u.ptorso,u.torso,blend) + Math.PI/4;
     const contours = new Map<string, { weapon: Weapon; pulse: number }>();
     for (const w of u.weapons) {
       const state = this.shots.get(w) ?? { t: w.t, pulse: 0 };
@@ -117,7 +118,7 @@ export class GroundGuides {
     }
     const intensity = inspect ? .82 : squad ? .36 : .56;
     for (const { weapon, pulse } of contours.values()) {
-      envelope(g,c,heading,weapon,px,intensity,pulse,inspect);
+      envelope(g,c,weaponHeading,weapon,px,intensity,pulse,inspect);
     }
     selection(g,c,heading,scale,px,covered);
   }

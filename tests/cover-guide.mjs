@@ -142,4 +142,11 @@ sim.time+=1.2;
 assert.deepEqual(arrows(false),[]);
 guide.fired(sim,right,u,true);
 assert.deepEqual(arrows(false),[[1,0xff9ebd],[1,0xff9ebd]]);
+// Production renderer routes strokes to their actual projected ground depth.
+height.fill(0); height[wall]=2;
+const depths=[];
+const dummy={lineStyle(){},beginPath(){},moveTo(){},lineTo(){},strokePath(){},lineBetween(){}};
+const centre= (await load('iso')).toScreen(u.x,u.y);
+guide.draw(dummy,sim,u,u,1,37,true,false,y=>{depths.push(y);return dummy;});
+assert.ok(depths.some(y=>y<centre.y-5) && depths.some(y=>y>centre.y+5));
 console.log('PASS  38,880 cover bearings, edge crossings, no diagonal bonus, matching previews, flanks, crossfire, missiles, visibility and expiry');

@@ -5,7 +5,7 @@ export type SlotType = 'B' | 'E' | 'M'; // ballistic, energy, missile
 export interface Item {
   id: string; name: string; short: string; type: SlotType; size: 1 | 2 | 3; tons: number;
   kind: WKind; range: number; cd: number; dmg: number; shots: number; heat: number;
-  arc: number; // firing arc: degrees either side of where the legs point that this weapon can swing onto (the whole arc is twice this);
+  arc: number; // firing arc: degrees either side of where the torso points that this weapon can swing onto (the whole arc is twice this);
   // narrow for big, long-range or precision guns. Brent (2026-12-22): whole arcs of about 30 to 90 degrees, premium precision ~15
   min: number; // can't hit anything closer than this (0 = no minimum): the Bastion's big missile racks lob their salvo too high to land at its feet
   research: number; // salvage to unlock; 0 = available from the start

@@ -266,18 +266,33 @@ export const TUTS: Record<TutId, TutDef> = {
         Object.assign(e, { name, hp: 150, maxHp: 150, speed: 0, active: true });
         e.weapons[0].dmg = 7; return e;
       };
-      if (!st.one) { st.one = light(FIRST.east, 'Light tank'); st.cov = { ...s.cov }; o[3].active = true; }
+      if (!st.one) {
+        // Both tutorial mechs are needed for the upcoming ability lessons.
+        // The Bastion can collect the salvage itself and end up in the
+        // flanker lane, so give it the same training armor floor as Kestrel.
+        s.player[1].guard = 0.4;
+        st.one = light(FIRST.east, 'Light tank'); st.cov = { ...s.cov }; o[3].active = true;
+      }
       const one: Unit = st.one, stopped = s.cov.blocked - st.cov.blocked;
       if (at(one)) st.took = true;
       st.wait1 = (st.wait1 ?? 0) + DT;
       if (!st.two && (at(one) || !one.alive || stopped >= 2 || st.wait1 > 15)) {
         one.speed = 1.5;
-        const hid = ([FIRST.west, [1.5, 1.5], [1.5, 13], [20.5, 14]] as [number, number][]).find(p => s.player.every(u => dist(u, L(...p)) > s.sight(u) + 0.5));
-        st.two = light(hid ?? FIRST.west, 'Light tank');
+        // Never pick a hidden spawn across the long wall. The whole point
+        // is a west-to-east reversal around this one north-side barricade.
+        st.two = light(FIRST.west, 'Light tank');
+        st.two.held = true;
+        st.two.approach = L(11.5, 5.5);
       }
       const two: Unit | undefined = st.two; if (!two) return;
       if (one.alive) { st.first = stopped; return; }
-      st.lull = (st.lull ?? 0) + DT; if (st.lull > 1.5) two.speed = 2;
+      st.lull = (st.lull ?? 0) + DT;
+      if (st.lull > 1.5) { two.speed = 2; two.held = false; }
+      // Approach far enough for the Kestrel to shoot from the far side
+      // of the barricade, even if the Bastion is closer. Ordinary nearest-
+      // mech pursuit would stop beside the Bastion, out of laser range.
+      // A player fighting elsewhere can still draw the tank into pursuit.
+      if (st.lull > 15 && !at(two)) two.approach = undefined;
       if (s.events.some(ev => ev.e === 'fire' && ev.u === two)) st.flanked = true;
       if (at(two) && st.flanked) st.turned = true;
       if (two.alive) return;
@@ -432,7 +447,7 @@ export const TUTS: Record<TutId, TutDef> = {
         const t = 'Cover has a side', E = two ? shelter(s, two) : k, hid = !!two && covered(s, k, two);
         if (!two || !st.flanked) return C(t, { text: v.paused ? RUN : st.first ? `Got it. The barricade stopped ${st.first} of its shots.` : 'Got it. But there may be more of them.', btn: v.paused ? 'mode' : undefined });
         const now = { step: 'flank', pause: true, select: k, look: { x: (E.x + two.x) / 2, y: (E.y + two.y) / 2 } };
-        if (!bound(k, E) && !hid) return C(t, { ...order(k, E, 'A second tank, behind you! ', 'A second tank, behind you! The tank can fire through the dashed side. Tap the marker to put the barricade between you.'), shield: k, ...now });
+        if (!bound(k, E) && !hid) return C(t, { ...order(k, E, 'A second tank, from the left! ', 'A second tank, from the left! The tank can fire through the dashed side. Tap the marker to put the barricade between you.'), shield: k, ...now });
         if (!there(k, E) && !hid) return C(t, { ...(v.paused ? { text: `Same barricade, other side. ${RUN}`, btn: 'mode' } : { text: 'Move. Out in the open, every part can be hit.' }), ...now });
         return C(t, { ...(v.paused ? { text: RUN, btn: 'mode' } : { text: 'The green line now faces the tank. A Bastion would need a taller wall.' }), shield: k, ...now });
       }

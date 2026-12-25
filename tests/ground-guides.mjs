@@ -31,10 +31,10 @@ function capture() {
 const origin = {x:13,y:22};
 const gun = {kind:'missile', min:2.5, range:9, arc:25*Math.PI/180, t:0};
 const guides = new GroundGuides();
-function render(face, weapons, px=1, inspect=false) {
+function render(face, weapons, px=1, inspect=false, torso=face, previous=torso, blend=1) {
   const g = capture();
-  const u = {...origin, px:origin.x, py:origin.y, face, pface:face, weapons};
-  guides.draw(g,u,1,1,.3,px,inspect,false);
+  const u = {...origin, px:origin.x, py:origin.y, face, pface:face, torso, ptorso:previous, weapons};
+  guides.draw(g,u,1,blend,.3,px,inspect,false);
   return g;
 }
 
@@ -68,6 +68,20 @@ for (const face of [0,Math.PI/4,-Math.PI/2,2.97]) {
     assert.equal(inspected.ticks.length,6);
     for (const tick of inspected.ticks) {
       for (const p of tick) assert.ok(distance(origin,p) >= gun.min-1e-6);
+    }
+  }
+}
+// Independent aiming: the hull pointer stays forward while the arcs turn with
+// the interpolated torso, including across the +/- pi seam.
+for (const [previous,torso,blend,heading] of [[0,Math.PI/2,.5,Math.PI/4],[3,-3,.5,Math.PI]]) {
+  const g=render(0,[gun],1,false,torso,previous,blend);
+  close(g.triangles[0].y,origin.y);
+  for (const [i,r] of [gun.range,gun.min].entries()) {
+    const path=g.paths[i].path;
+    for (const sign of [-1,1]) {
+      const p=sign<0 ? path[0] : path.at(-1);
+      close(p.x-origin.x,r*Math.cos(heading+sign*gun.arc));
+      close(p.y-origin.y,r*Math.sin(heading+sign*gun.arc));
     }
   }
 }

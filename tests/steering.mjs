@@ -94,4 +94,12 @@ for (const side of [-1,1]) {
   assert.equal(enemy.active,false);
   close(angDiff(Math.PI,enemy.torso),-2*enemy.turn*DT);
 }
+// The weapon arc follows a twisted torso, not the direction of the legs.
+{
+  const {s,u}=setup();
+  u.face=0; u.torso=Math.PI/2;
+  const gun=u.weapons[0];
+  assert.equal(s.shotStatus(u,gun,{x:u.x,y:u.y+3,b:null}),'ok');
+  assert.equal(s.shotStatus(u,gun,{x:u.x+3,y:u.y,b:null}),'arc');
+}
 console.log('Steering checks passed');

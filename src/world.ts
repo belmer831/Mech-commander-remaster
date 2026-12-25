@@ -88,7 +88,7 @@ export class World extends Phaser.Scene {
   private routes!: Routes;
   private guides = new GroundGuides();
   private coverGuide = new CoverGuide();
-  paid = false; hoverTile: { x: number; y: number } | null = null; fc: Forecast[] = []; fcKey = ''; fcClock = 0; fcHold = false; fcSpan = 0; fcTxt: Phaser.GameObjects.Text[] = []; covG?: Phaser.GameObjects.Graphics; hover: Unit | null = null; hoverT = 0; resumed = false; saveT = 5; acc = 0; speed = 1; fxNow = 0; slow = 1; slowT = 0; finale = false; paused = false; alpha = 0; zoom = 1;
+  paid = false; hoverTile: { x: number; y: number } | null = null; fc: Forecast[] = []; fcKey = ''; fcClock = 0; fcHold = false; fcSpan = 0; fcTxt: Phaser.GameObjects.Text[] = []; private coverLayers = new Map<number, Phaser.GameObjects.Graphics>(); hover: Unit | null = null; hoverT = 0; resumed = false; saveT = 5; acc = 0; speed = 1; fxNow = 0; slow = 1; slowT = 0; finale = false; paused = false; alpha = 0; zoom = 1;
   selected: Unit[] = []; beams: { punch?: Punch; source?: View; arm: number; x1: number; y1: number; x2: number; y2: number; t: number; c: number }[] = [];
   markers: { x: number; y: number; t: number; c: number }[] = [];
   // gesture state
@@ -118,6 +118,7 @@ export class World extends Phaser.Scene {
     this.views = []; this.projViews.clear(); this.smokeViews = []; this.fireViews.clear(); this.crateViews.clear(); this.beams = []; this.markers = []; this.acc = 0;
     // every level opens in Plan: nothing moves until the player taps Execute. The clock hasn't run yet, so light up what the squad sees now
     sim.updateVision();
+    this.coverLayers.clear();
     this.paused = true; this.planned.clear(); this.speed = 1; this.resumed = resumed;
     this.fxNow = 0; this.slow = 1; this.slowT = 0; this.finale = false; this.tweens.timeScale = 1; this.time.timeScale = 1;
     // bake the ground into one texture
@@ -417,9 +418,13 @@ export class World extends Phaser.Scene {
     for (const p of L) this.mark(p.x, p.y, 0x8fe388);
     this.ui.toast(`Patrol: ${L.length === 2 ? 'back and forth between 2 points' : `looping ${L.length} points`}`);
   }
+  stopSelected() {
+    for (const m of this.live()) { this.sim.orderStop(m); this.planned.delete(m); }
+    this.fcKey = ''; this.fc = []; this.fcSpan = 0; this.fcClock = 0; this.fcHold = false;
+  }
   command(kind: 'attackmove' | 'stop' | 'move' | 'fire', w: { x: number; y: number }) {
     const sel = this.live(); if (!sel.length) return;
-    if (kind === 'stop') for (const m of sel) this.sim.orderStop(m);
+    if (kind === 'stop') this.stopSelected();
     else if (kind === 'fire') { for (const m of sel) { m.queue = []; this.sim.orderFire(m, w.x, w.y); } this.mark(w.x, w.y, 0xff5a36); }
     else if (kind === 'move') { this.groupMove(w.x, w.y); this.mark(w.x, w.y, 0x8fe388); }
     else { this.groupMove(w.x, w.y, [], true); this.mark(w.x, w.y, 0xff7a4a); }
@@ -854,7 +859,16 @@ export class World extends Phaser.Scene {
     for (const bl of this.blds) this.tintBld(bl);
     for (const r of this.rocks) { const st = this.tileState(r.x, r.y); r.img.setTint(st === 2 ? 0xffffff : st === 1 ? 0x9a9a9a : 0x4a4a4a); }
   }
-  drawCoverPreviews(g: Phaser.GameObjects.Graphics) {
+  // Phaser's isometric sprites sort by the world position of their feet.
+  // Split the ground guide into short depth-sorted strokes, rather than one
+  // always-on-top graphic. Rear strokes disappear behind units and walls.
+  private coverLayer(y: number) {
+    const depth = Math.floor(y / 4) * 4 + 2;
+    let g = this.coverLayers.get(depth);
+    if (!g) { g = this.add.graphics().setDepth(depth); this.coverLayers.set(depth,g); }
+    return g;
+  }
+  drawCoverPreviews(g: Phaser.GameObjects.Graphics, blend: number) {
     const sel=this.live(), lead=sel[0], px=1/(this.zoom*UIS), covered=new Set<Unit>();
     const dragging=this.g==='path' && this.drawn.length>0;
     const aim=dragging ? this.drawn[this.drawn.length-1]
@@ -870,16 +884,17 @@ export class World extends Phaser.Scene {
       const cursor=u===lead && (dragging || (this.paused && !end && !u.moving && !u.path.length)) ? aim : null;
       const goal=cursor ?? end;
       const preview=!!goal && !sameTile(u,goal) &&
-        this.coverGuide.draw(g,this.sim,u,goal,px,radius,true,true);
+        this.coverGuide.draw(g,this.sim,u,goal,px,radius,true,true,y=>this.coverLayer(y));
       // A future sighting belongs to the actual stop or active drag. Passive
       // mouse movement should not leave an eye floating over open ground.
       if (goal && (dragging || end) && !sameTile(u,goal) && exposedAt(this.sim,goal)) {
         const q=toScreen(goal.x,goal.y);
-        drawEye(g,q.x,q.y-14*px,px,true);
+        drawEye(this.coverLayer(q.y),q.x,q.y-14*px,px,true);
       }
       // Incoming fire always belongs to the live position.
+      const rendered = { x: u.px+(u.x-u.px)*blend, y: u.py+(u.y-u.py)*blend };
       if (this.coverGuide.draw(g,this.sim,u,u,px,radius,
-          this.coach?.shield===u || (selected && !preview))) covered.add(u);
+          this.coach?.shield===u || (selected && !preview),false,y=>this.coverLayer(y),rendered)) covered.add(u);
     }
     return covered;
   }
@@ -1222,13 +1237,11 @@ export class World extends Phaser.Scene {
         gg.strokePath();
       }
     }
-    // The same interpolated hull bearing drives the selection index and weapon limits.
+    // The hull drives the selection index; the independently rotating torso drives weapon limits.
     if (this.hoverT > 0) { this.hoverT -= dt; if (this.hoverT <= 0) this.hover = null; }
     if (this.hover && (!this.hover.alive || !this.seen(this.hover))) this.hover = null;
-    // Draw above walls so the object providing cover never hides its mark.
-    if (!this.covG) this.covG=this.add.graphics().setDepth(1.5e5);
-    this.covG.clear();
-    const covered=this.drawCoverPreviews(this.covG);
+    for (const g of this.coverLayers.values()) g.clear();
+    const covered=this.drawCoverPreviews(gg,a);
     const focused = this.live();
     for (const u of focused) {
       this.guides.draw(gg,u,this.scaleOf(u),a,sec,1 / (this.zoom * UIS),!!this.hover,focused.length > 1,covered.has(u));

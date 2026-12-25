@@ -128,9 +128,10 @@ const { chromium } = require('playwright');
     W.setPaused(true); W.planned.clear(); W.hover = null; W.ui.mode = 'move';
     W.hoverTile = { x: x + 0.5, y: y + 0.5 };
     window.__rails = () => {
-      const v = W.covG, colors = [], style = v.lineStyle;
-      v.lineStyle = function (w,c,a) { colors.push(c); return style.call(this,w,c,a); };
-      try { W.drawCoverPreviews(v); } finally { v.lineStyle = style; }
+      const colors = [], layer = W.coverLayer;
+      const capture = { lineStyle(w,c) { colors.push(c); }, beginPath(){}, moveTo(){}, lineTo(){}, strokePath(){}, lineBetween(){}, closePath(){}, fillStyle(){}, fillCircle(){} };
+      W.coverLayer = () => capture;
+      try { W.drawCoverPreviews(W.ground,1); } finally { W.coverLayer = layer; }
       return { green: colors.includes(0x94e6bf), amber: colors.includes(0xffcf7e), open: colors.includes(0xffad92) };
     };
     W.cameras.main.centerOn(...(() => { const v = W.views.find(o => o.u === med); const dx = (x - med.x), dy = (y - med.y); return [v.low.x + (dx - dy) * 32, v.low.y + (dx + dy) * 16]; })());

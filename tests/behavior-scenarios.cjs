@@ -233,8 +233,8 @@ const { chromium } = require('playwright');
       for (let t = 0; t < 120; t++) { s.step(); for (const ev of s.events) if (ev.e === 'fire' && ev.u === e) fired++; s.events.length = 0; }
       s.kill(u); run(s, 2);
       rec('Enemy mechs keep the same facing point', fired > 0 && !e.fp, `enemy fired ${fired} times; let go after it saw its target go down: ${!e.fp}`); }
-    // PER-WEAPON FIRING ARCS: legs locked, a target 25 degrees off them. The autocannon (35 either side) and laser (30) fire,
-    // a missile rack narrowed to 10 doesn't; once the legs are free the mech turns until every weapon in reach bears, and it fires too
+    // PER-WEAPON FIRING ARCS: legs locked, a target 25 degrees off them.
+    // All guns fire when the torso reaches the target, even the narrow missile rack.
     { const { s, u, e } = setup(B({ range: 'hold' }), 5); const fx = u.face + 25 / 57.3; e.x = e.px = u.x + Math.cos(fx) * 5; e.y = e.py = u.y + Math.sin(fx) * 5;
       const srm = u.weapons.find(w => w.kind === 'missile'); srm.arc = 10 / 57.3; const spd = u.speed; u.speed = 0; s.updateVision();
       const by = new Map(); const tally = () => { for (const ev of s.events) if (ev.e === 'fire' && ev.u === u) by.set(ev.w.kind, (by.get(ev.w.kind) ?? 0) + 1); };
@@ -242,7 +242,7 @@ const { chromium } = require('playwright');
       const locked = { b: by.get('ballistic') ?? 0, en: by.get('energy') ?? 0, m: by.get('missile') ?? 0 }; by.clear(); u.speed = spd;
       for (let t = 0; t < 200; t++) { s.step(); tally(); s.events.length = 0; }
       const legsOff = Math.round(ang(u.face, Math.atan2(e.y - u.y, e.x - u.x)) * 57.3);
-      rec('Each weapon fires only inside its own arc', locked.b > 0 && locked.en > 0 && locked.m === 0 && (by.get('missile') ?? 0) > 0, `target 25 degrees off locked legs: AC fired ${locked.b}, laser ${locked.en}, 10-degree missile rack ${locked.m}; legs freed: turned to ${legsOff} degrees off, missile rack then fired ${by.get('missile') ?? 0}`); }
+      rec('Arc follows the torso even with legs locked', locked.b > 0 && locked.en > 0 && locked.m > 0 && (by.get('missile') ?? 0) > 0, `target 25 degrees off locked legs: AC fired ${locked.b}, laser ${locked.en}, 10-degree missile rack ${locked.m}; legs freed: turned to ${legsOff} degrees off, missile rack then fired ${by.get('missile') ?? 0}`); }
     return out;
   });
   console.log(res.join('\n'));

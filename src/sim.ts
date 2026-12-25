@@ -64,7 +64,7 @@ export interface CoverInfo { x: number; y: number; h: number; parts: Loc[]; lvl:
 // missiles drop in from above: against a unit hugging a wall or building they lose this share of their damage
 export const MISSILE_COVER = 0.25;
 // min: closest it can hit (0 = point blank)
-// arc: radians either side of where the legs point that the weapon can be brought to bear (Math.PI = all round)
+// arc: radians either side of where the torso points that the weapon can be brought to bear (Math.PI = all round)
 export interface Weapon { short?: string; name: string; kind: WKind; range: number; min: number; arc: number; cd: number; t: number; rate?: number; dmg: number; shots: number; heat: number; loc: Loc; off: boolean; rest?: boolean } // rate: how fast this reload fills (see RELOAD)
 export interface Part { hp: number; max: number }
 // the after action report's record: damage added up per second, attacker, target and how it landed, and every unit lost
@@ -97,6 +97,7 @@ export interface Unit {
   beh: Behavior | null; auto: boolean; holdT: number; fellBack: boolean; mv: '' | 'close' | 'spot'; kt?: number; watch?: number | null; tdir?: number; // tdir: which way round it is turning to a target behind it (+1/-1, 0 = none)
   rise?: number; // coming up out of a ground hatch: seconds until it is up and joins the squad (it isn't in the fight before that)
   guard?: number; // training: no part of it can drop below this share of its armor
+  approach?: { x: number; y: number }; // scripted tank approach before normal pursuit
   noWreck?: boolean; hunts?: boolean; // leaves no salvage
   held?: boolean; // held: told to wait by the player: keeps its orders but neither walks nor shoots until resumed
   hot?: boolean; // heat warning on (see OVERHEAT)
@@ -505,7 +506,7 @@ export class Sim {
     if (u.shutdown > 0) return 'heat';
     if (u.held) return 'wait';
     const brg = Math.atan2(t.y - u.y, t.x - u.x);
-    if (Math.abs(angDiff(u.face, brg)) > w.arc + 0.02) return 'arc';
+    if (Math.abs(angDiff(u.torso, brg)) > w.arc + 0.02) return 'arc';
     if (Math.abs(angDiff(u.torso, brg)) > 0.18) return 'aim';
     return 'ok';
   }
@@ -580,7 +581,7 @@ export class Sim {
   // a player's Stop also keeps the mech from picking a fight on its own for a few seconds
   // pause one mech where it stands (keeps its orders) or let it carry on
   setHeld(u: Unit, on: boolean) { u.held = on; if (on) u.moving = false; }
-  orderStop(u: Unit) { if (!this.atPost(u)) u.post = null; u.held = false; u.loop = null; u.queue = []; u.order = 'idle'; u.path = []; u.target = null; u.fire = null; u.dest = null; u.auto = false; u.mv = ''; if (u.beh) u.holdT = 4; }
+  orderStop(u: Unit) { if (!this.atPost(u)) u.post = null; u.held = false; u.loop = null; u.queue = []; u.order = 'idle'; u.path = []; u.wps = []; u.dest = null; u.ask = undefined; u.jam = undefined; u.pace = 0; u.target = null; u.aim = null; u.fire = null; u.fp = null; u.fpId = 0; u.watch = null; u.moving = false; u.auto = false; u.mv = ''; if (u.beh) u.holdT = 4; }
 
   // ---- tick ----
   step() {
@@ -694,7 +695,8 @@ export class Sim {
     const tgt = aim ?? spot;
     // standing still (no move order in progress) with its facing point outside the torso twist: turn the legs to face it.
     // While walking, the legs follow the path as far as the twist allows, so a mech can back away from a fight.
-    // It turns far enough that every working weapon in reach of its target has it inside that weapon's own firing arc.
+    // The legs still try to recenter the torso while stationary, leaving room for the next tracking turn.
+    // This is a stance preference, not a weapon firing restriction.
     // Which way round: legs and torso turn the same way, the way that brings the torso onto the target soonest
     // (the shorter way for the torso), so the mech never swings 270 degrees one way for a 90-degree turn the other.
     // Kept until the target is back inside the twist, so it doesn't flip-flop halfway round.
@@ -705,7 +707,7 @@ export class Sim {
       // but the legs only go the long way for it up to 240 degrees; past that both go the legs' short way
       if (u.tdir !== Math.sign(relW) && Math.abs(relW) <= Math.PI * 2 / 3) u.tdir = Math.sign(relW);
     }
-    if (look && u.speed > 0 && !u.moving && (!u.path.length || u.held || hold) && Math.abs(relW) > this.needArc(u, tgt) * 0.7) {
+    if (look && u.speed > 0 && !u.moving && (!u.path.length || u.held || hold) && Math.abs(relW) > this.preferredStanceArc(u, tgt) * 0.7) {
       // the legs go the torso's way round unless that is more than 240 degrees for them
       let dd = relW; if (u.tdir && Math.sign(dd) !== u.tdir) dd += u.tdir * Math.PI * 2;
       const mt = u.turn * DT; u.face += Math.max(-mt, Math.min(mt, dd));
@@ -736,8 +738,9 @@ export class Sim {
     return false;
   }
 
-  // the narrowest firing arc among working weapons that can reach t (the unit's widest arc when none can)
-  needArc(u: Unit, t: { x: number; y: number } | null) {
+  // Narrow weapons prefer a more centered stance, but can fire at any
+  // legal torso twist when their actual bearing is inside their own arc.
+  private preferredStanceArc(u: Unit, t: { x: number; y: number } | null) {
     const d = t ? this.dist(u, t) : 0, a = this.guns(u).filter(w => w.range >= d && w.min <= d).map(w => w.arc);
     return a.length ? Math.min(...a) : u.arc;
   }
@@ -1385,6 +1388,14 @@ export class Sim {
     }
     if (this.map.lockOn) { const t = this.lockTarget(u, foes, near); if (u.target !== t) this.orderAttack(u, t); return; }
     if (u.kind === 'tank') {
+      if (u.approach) {
+        if (this.dist(u,u.approach) < .15) { u.path = []; u.order = 'idle'; }
+        else if (!u.path.length || (u.repath -= DT) <= 0) {
+          u.path = findPath(this.map,u.x,u.y,u.approach.x,u.approach.y);
+          u.repath = 1.5; u.order = 'move';
+        }
+        return;
+      }
       if (u.flee && u.path === u.flee && u.path.length) return; // driving out of a fire
       if (d > 5 || (u.hunts && !this.lof(u, u.x, u.y, near))) { if ((u.repath -= DT) <= 0) { u.path = findPath(this.map, u.x, u.y, near.x, near.y); u.repath = 1.5; u.order = 'move'; } }
       else { u.path = []; u.order = 'idle'; }

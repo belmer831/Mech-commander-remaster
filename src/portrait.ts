@@ -440,7 +440,6 @@ export class Portrait {
     coach.hidden = !c?.text;
     this.root.classList.toggle('basics',!!w.tut?.coach);
     this.root.classList.toggle('powers',!!c?.powers);
-    this.root.classList.toggle('waits',!!c?.heat);
     if (c) setHTML(coach,`<small>PART ${c.part} OF ${c.parts} · ${c.title}</small>${c.clock !== undefined ? '<em class="clock"></em>' : ''}<p>${c.text}</p>${c.report ? this.report(c.report) : ''}${c.next ? button('coachnext',c.next.label) : ''}`);
     if (c?.clock !== undefined) setText(coach.querySelector('.clock')!, `${Math.ceil(c.clock)}s`);
     for (const el of this.root.querySelectorAll<HTMLElement>('.coach-tap')) if (el.dataset.cmd !== c?.btn) el.classList.remove('coach-tap');

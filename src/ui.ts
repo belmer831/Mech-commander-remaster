@@ -355,7 +355,7 @@ export class UI extends Phaser.Scene {
   allHeld() { const sel = this.world.live(); return sel.length > 0 && sel.every(u => u.held); }
   cmd(c: Cmd) {
     const w = this.world;
-    if (c === 'stop') { for (const u of w.live()) w.sim.orderStop(u); this.mode = 'move'; return; }
+    if (c === 'stop') { w.stopSelected(); this.clearAim(); this.mode = 'move'; return; }
     // pause / resume the selected mechs: held ones keep their route and orders and wait where they stand, not shooting
     if (c === 'pause') { const sel = w.live(); const on = !this.allHeld(); for (const u of sel) w.sim.setHeld(u, on); this.mode = 'move'; if (sel.length) this.toast(on ? `${sel.length > 1 ? 'Squad' : sel[0].name} waiting, guns quiet and cooling. Tap Resume to carry on.` : `${sel.length > 1 ? 'Squad' : sel[0].name} resumed`); return; }
     this.mode = this.mode === c ? 'move' : c;

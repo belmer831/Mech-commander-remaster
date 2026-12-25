@@ -5,6 +5,7 @@ import { planeArc, polar } from './ground';
 
 type Point = { x: number; y: number };
 type Graphics = Phaser.GameObjects.Graphics;
+type DepthLayer = (y: number) => Graphics;
 type Sector = { start: number; end: number; level: CoverLvl };
 type Bearing = { angle: number; level: CoverLvl; live: boolean; missile: boolean };
 type Shot = { source: Point; time: number; missile: boolean };
@@ -25,17 +26,18 @@ export function coverSectors(sim: Sim, p: Point, size: number): Sector[] {
 
 const rails = (level: CoverLvl) => level===3 ? 2 : level ? 1 : 0;
 
-function perimeter(g: Graphics, c: Point, sectors: Sector[], r: number, px: number, opacity: number) {
+function perimeter(g: Graphics, c: Point, sectors: Sector[], r: number, px: number, opacity: number, layer?: DepthLayer) {
   for (const s of sectors) {
     const start=s.start+rotate, end=s.end+rotate;
     if (!s.level) {
       // Keep the unprotected perimeter porous and visually subordinate.
       const n=Math.max(1,Math.round((end-start)*r/(10*px)));
-      g.lineStyle(1.25*px,0xffad92,.72*opacity);
       for (let i=0; i<n; i++) {
         const a=polar(c,r,start+(i+.3)*(end-start)/n);
         const b=polar(c,r,start+(i+.7)*(end-start)/n);
-        g.lineBetween(a.x,a.y,b.x,b.y);
+        const stroke=layer?.((a.y+b.y)/2) ?? g;
+        stroke.lineStyle(1.25*px,0xffad92,.72*opacity);
+        stroke.lineBetween(a.x,a.y,b.x,b.y);
       }
       continue;
     }
@@ -44,15 +46,22 @@ function perimeter(g: Graphics, c: Point, sectors: Sector[], r: number, px: numb
     const gap=.033, width=s.level===2 ? 2.45 : 1.7;
     for (let i=0; i<rails(s.level); i++) {
       const radius=r+i*5*px;
-      g.lineStyle((width+1.8)*px,ink,.67*opacity);
-      planeArc(g,c,radius,start+gap,end-gap);
-      g.lineStyle(width*px,colors[s.level],opacity);
-      planeArc(g,c,radius,start+gap,end-gap);
+      // A shallow arc still spans both near and far ground. Use short,
+      // contiguous strokes so its depth follows the actual projected ground.
+      const lo=start+gap, hi=end-gap, count=layer ? Math.ceil((hi-lo)/.18) : 1;
+      for (let j=0;j<count;j++) {
+        const a=lo+(hi-lo)*j/count, b=lo+(hi-lo)*(j+1)/count;
+        const stroke=layer?.(polar(c,radius,(a+b)/2).y) ?? g;
+        stroke.lineStyle((width+1.8)*px,ink,.67*opacity);
+        planeArc(stroke,c,radius,a,b);
+        stroke.lineStyle(width*px,colors[s.level],opacity);
+        planeArc(stroke,c,radius,a,b);
+      }
     }
   }
 }
 
-function arrow(g: Graphics, c: Point, b: Bearing, r: number, px: number, opacity: number) {
+function arrow(g: Graphics, c: Point, b: Bearing, r: number, px: number, opacity: number, layer?: DepthLayer) {
   const angle=b.angle+rotate;
   const color=b.missile ? 0xff9ebd : colors[b.level];
   // A protected shot meets the obstacle. An exposed one passes the dashed edge.
@@ -62,8 +71,9 @@ function arrow(g: Graphics, c: Point, b: Bearing, r: number, px: number, opacity
     const p=polar(c,at,angle), l=polar(c,at+9*px,angle-6.5*px/(at+9*px));
     const h=polar(c,at+9*px,angle+6.5*px/(at+9*px));
     for (const [width,tint,a] of [[3.7,ink,.72],[b.live ? 2 : 1.4,color,b.live ? 1 : .92]]) {
-      g.lineStyle(width*px,tint,a*opacity); g.beginPath();
-      g.moveTo(l.x,l.y); g.lineTo(p.x,p.y); g.lineTo(h.x,h.y); g.strokePath();
+      const stroke=layer?.((p.y+l.y+h.y)/3) ?? g;
+      stroke.lineStyle(width*px,tint,a*opacity); stroke.beginPath();
+      stroke.moveTo(l.x,l.y); stroke.lineTo(p.x,p.y); stroke.lineTo(h.x,h.y); stroke.strokePath();
     }
   }
 }
@@ -80,7 +90,7 @@ export class CoverGuide {
   }
 
   draw(g: Graphics, sim: Sim, u: Unit, pos: Point, px: number, hullRadius: number,
-       selected: boolean, preview=false): boolean {
+       selected: boolean, preview=false, layer?: DepthLayer, rendered: Point=pos): boolean {
     const opacity=preview ? .66 : 1;
     const shots=!preview ? this.recent.get(u) : undefined;
     shots?.forEach((s,id)=>{ if (sim.time-s.time>1.15) shots.delete(id); });
@@ -88,9 +98,9 @@ export class CoverGuide {
     const size=sim.size(u);
     const sectors=coverSectors(sim,pos,size);
     if (!sectors.length && !shots?.size) return false;
-    const c=toScreen(pos.x,pos.y);
+    const c=toScreen(rendered.x,rendered.y);
     const r=hullRadius+11*px;
-    perimeter(g,c,sectors,r,px,opacity);
+    perimeter(g,c,sectors,r,px,opacity,layer);
     const bearings: Bearing[]=[];
     const add = (source: Point, live: boolean, missile: boolean) => {
       const angle=Math.atan2(source.y-pos.y,source.x-pos.x);
@@ -111,7 +121,7 @@ export class CoverGuide {
       if (local?.lvl!==3 && !sim.los(enemy.x,enemy.y,pos.x,pos.y,2,sim.size(enemy),size)) continue;
       add(enemy,false,false);
     }
-    for (const b of bearings) arrow(g,c,b,r,px,opacity);
+    for (const b of bearings) arrow(g,c,b,r,px,opacity,layer);
     return sectors.length>0;
   }
 }
