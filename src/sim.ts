@@ -148,6 +148,8 @@ export interface Proj {
   sourceArm?: number;
   // Rare missile guidance failure; the renderer uses the same committed destination.
   sidewinder?: 'corkscrew' | 'swerve';
+  // Original aim at launch for the visual breakaway. tx/ty still resolve the impact.
+  aimX?: number; aimY?: number;
 }
 export type Ev =
   | { e: 'fire'; u: Unit; w: Weapon; target: Unit | null }
@@ -1637,6 +1639,7 @@ export class Sim {
         dmg: w.dmg, splash: w.kind === 'missile' ? 0.7 : 0.5, arc: w.kind === 'missile' ? 1.4 + Math.random() * 0.6 : 0, done: false, src: u.id,
         tgt: loc ? unit!.id : undefined, loc,
         sidewinder,
+        ...(sidewinder ? { aimX: t.x, aimY: t.y } : {}),
         sourceArm: w.kind === 'ballistic' ? (w.loc === 'ra' ? 1 : 0) : undefined,
       });
     }
