@@ -142,6 +142,48 @@ export class World extends Phaser.Scene {
     this.coverOverlay = new CoverOverlay(this);
     this.paused = true; this.planned.clear(); this.speed = 1; this.resumed = resumed;
     this.fxNow = 0; this.slow = 1; this.slowT = 0; this.finale = false; this.tweens.timeScale = 1; this.time.timeScale = 1;
+    const desert = this.drawTerrain(map);
+    for (const u of this.sim.units) this.addView(u);
+    const previousHurt = sim.onHurt;
+    sim.onHurt = (u, n, sx, sy, from) => {
+      previousHurt?.(u, n, sx, sy, from);
+      this.views.find(v => v.u === u)?.hunter?.hit(angDiff(u.torso, Math.atan2(sy-u.y, sx-u.x)));
+    };
+    this.routes = new Routes(this);
+    this.fcTxt = []; this.fcKey = ''; this.fc = []; this.fcSpan = this.fcClock = 0; this.fcHold = false;
+    this.ground = this.add.graphics().setDepth(-60);
+    this.fog = this.make.graphics({}, false); this.fogRT = this.add.renderTexture(0, 0, Math.ceil(MAP_PX_W / 2), Math.ceil(MAP_PX_H / 2)).setOrigin(0).setScale(2).setDepth(-40); this.fog.setScale(0.5); this.fogV = -1;
+    this.missiles = new MissileFX(this, sim.scars);
+    this.punch = new PunchFX(this);
+    this.autocannon = new AutocannonFX(this);
+    this.fx = this.add.graphics().setDepth(1e5);
+    this.top = this.add.graphics().setDepth(2e5);
+    this.selected = this.tut?.coach ? [] : this.sim.player.slice();
+
+    // camera
+    const cam = this.cameras.main;
+    cam.setBackgroundColor(desert ? '#262e36' : '#1a1d1a');
+    cam.setBounds(-200, -100, MAP_PX_W + 400, MAP_PX_H + 200);
+    this.setZoom(ZOOM);
+    const p = toScreen(this.sim.player[0].x + 3, this.sim.player[0].y);
+    this.trayOffset = 0;
+    cam.centerOn(p.x, p.y);
+
+    // input
+    this.input.addPointer(2);
+    this.input.on('pointerdown', this.onDown, this);
+    this.input.on('pointermove', this.onMove, this);
+    this.input.on('pointerup', this.onUp, this);
+    this.input.on('pointerupoutside', this.onUp, this);
+    this.scale.on('resize', this.onResize, this);
+    this.events.once('shutdown', () => this.scale.off('resize', this.onResize, this));
+    const vis = () => { if (document.hidden) { this.setPaused(true); this.saveNow(); } };
+    document.addEventListener('visibilitychange', vis);
+    this.events.once('shutdown', () => document.removeEventListener('visibilitychange', vis));
+  }
+
+  protected drawTerrain(map: Sim['map']) {
+    const sim = this.sim;
     // The desert island is one baked texture, with void kept transparent.
     const desert = map.theme === 'desert' && !!map.island;
     this.desertHatch=undefined;this.desertShaft=undefined;
@@ -196,43 +238,7 @@ export class World extends Phaser.Scene {
       img.setOrigin(0.5, oy[p.kind] ?? 1).setDepth(s.y);
       return { p, img, down: false };
     });
-    for (const u of this.sim.units) this.addView(u);
-    const previousHurt = sim.onHurt;
-    sim.onHurt = (u, n, sx, sy, from) => {
-      previousHurt?.(u, n, sx, sy, from);
-      this.views.find(v => v.u === u)?.hunter?.hit(angDiff(u.torso, Math.atan2(sy-u.y, sx-u.x)));
-    };
-    this.routes = new Routes(this);
-    this.fcTxt = []; this.fcKey = ''; this.fc = []; this.fcSpan = this.fcClock = 0; this.fcHold = false;
-    this.ground = this.add.graphics().setDepth(-60);
-    this.fog = this.make.graphics({}, false); this.fogRT = this.add.renderTexture(0, 0, Math.ceil(MAP_PX_W / 2), Math.ceil(MAP_PX_H / 2)).setOrigin(0).setScale(2).setDepth(-40); this.fog.setScale(0.5); this.fogV = -1;
-    this.missiles = new MissileFX(this, sim.scars);
-    this.punch = new PunchFX(this);
-    this.autocannon = new AutocannonFX(this);
-    this.fx = this.add.graphics().setDepth(1e5);
-    this.top = this.add.graphics().setDepth(2e5);
-    this.selected = this.tut?.coach ? [] : this.sim.player.slice();
-
-    // camera
-    const cam = this.cameras.main;
-    cam.setBackgroundColor(desert ? '#262e36' : '#1a1d1a');
-    cam.setBounds(-200, -100, MAP_PX_W + 400, MAP_PX_H + 200);
-    this.setZoom(ZOOM);
-    const p = toScreen(this.sim.player[0].x + 3, this.sim.player[0].y);
-    this.trayOffset = 0;
-    cam.centerOn(p.x, p.y);
-
-    // input
-    this.input.addPointer(2);
-    this.input.on('pointerdown', this.onDown, this);
-    this.input.on('pointermove', this.onMove, this);
-    this.input.on('pointerup', this.onUp, this);
-    this.input.on('pointerupoutside', this.onUp, this);
-    this.scale.on('resize', this.onResize, this);
-    this.events.once('shutdown', () => this.scale.off('resize', this.onResize, this));
-    const vis = () => { if (document.hidden) { this.setPaused(true); this.saveNow(); } };
-    document.addEventListener('visibilitychange', vis);
-    this.events.once('shutdown', () => document.removeEventListener('visibilitychange', vis));
+    return desert;
   }
 
   onResize(size: Phaser.Structs.Size) {

@@ -52,7 +52,10 @@ async function start() {
   const applySize = () => document.documentElement.style.setProperty('--hud-size', String(uiSizePref()));
   applySize();
   const s = size();
-  const scenes = new URLSearchParams(location.search).get('vfx')==='bastion' ? [(await import('./destructionLab')).DestructionLab] : [Hangar, World, UI];
+  const query = new URLSearchParams(location.search);
+  const scenes = query.get('vfx') !== 'bastion' ? [Hangar, World, UI]
+    : query.get('v') === '6' ? [(await import('./bastionField')).BastionField]
+    : [(await import('./destructionLab')).DestructionLab];
   const game = new Phaser.Game({
     type: Phaser.AUTO, parent: 'game', width: s.w, height: s.h, zoom: 1 / RES,
     pixelArt: true, backgroundColor: '#1a1d1a',

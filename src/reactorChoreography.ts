@@ -5,6 +5,8 @@ export type Study='cookoff'|'vortex'|'rupture'|'classic';
 export const STUDY_LABELS:Record<Study,string>={
   cookoff:'A · Chain reaction',vortex:'B · Rolling vortex',rupture:'C · Graphic rupture',classic:'V4 · Mushroom'
 };
+export const RUPTURE = .35;
+export type Sequence = Study | 'reactor';
 export type Wave={at:number;parts:readonly Piece[];force:number;up:number;ox:number;oz:number;sparks:number;chips:number;};
 const named=(re:RegExp)=>BASTION_FRAGMENTS.filter(p=>re.test(p.name));
 const other=(...sets:readonly Piece[][])=>BASTION_FRAGMENTS.filter(p=>!sets.some(s=>s.includes(p)));
@@ -14,7 +16,14 @@ const feet=named(/knee|foot|lower spar/);
 const core=other(left,right,feet);
 const roof=named(/crown|hull|missile/);
 const rest=other(roof,feet);
-export const WAVES:Record<Study,readonly Wave[]>={
+export const WAVES:Record<Sequence,readonly Wave[]>={
+  reactor:[
+    {at:0,parts:[],force:.36,up:.58,ox:0,oz:53,sparks:16,chips:0},
+    {at:.15,parts:left,force:.98,up:.96,ox:-25,oz:54,sparks:33,chips:5},
+    {at:.25,parts:right,force:1.04,up:1,ox:25,oz:54,sparks:37,chips:5},
+    {at:RUPTURE,parts:core,force:1.15,up:1.26,ox:0,oz:50,sparks:106,chips:12},
+    {at:.54,parts:feet,force:.55,up:.54,ox:0,oz:14,sparks:23,chips:4},
+  ],
   cookoff:[
     {at:0,parts:left,force:.88,up:.74,ox:-24,oz:44,sparks:40,chips:6},
     {at:.145,parts:right,force:.94,up:.85,ox:24,oz:41,sparks:48,chips:6},
@@ -35,7 +44,14 @@ export const WAVES:Record<Study,readonly Wave[]>={
 type Pulse={at:number;duration:number;x:number;y:number;size:number;row:number;rotation:number;rise:number;drift:number;growth:number;single?:number;};
 const p=(at:number,duration:number,x:number,y:number,size:number,row:number,rotation:number,rise:number,drift:number,growth:number,single?:number):Pulse=>
   ({at,duration,x,y,size,row,rotation,rise,drift,growth,single});
-const PULSES:Record<Exclude<Study,'classic'>,readonly Pulse[]>={
+const PULSES:Record<Exclude<Sequence,'classic'>,readonly Pulse[]>={
+  reactor:[
+    p(.15,.34,-25,-63,51,0,-.20,12,-11,1.25),
+    p(.25,.32,25,-63,54,0,.16,10,12,1.24),
+    p(RUPTURE,.215,0,-60,151,2,-.12,9,0,1.16),
+    p(.46,.58,0,-8,95,3,0,3,2,1.37,14),
+    p(.89,.62,1,-4,61,3,.06,2,5,1.3,14),
+  ],
   cookoff:[
     p(0,.53,-20,-48,72,0,-.13,11,-13,1.35),
     p(.145,.58,24,-43,79,0,.16,14,17,1.33),
@@ -67,7 +83,7 @@ const clamp=(x:number)=>Math.max(0,Math.min(1,x));
 export class ChoreographyVisual {
   private sprites:{pulse:Pulse;image:Phaser.GameObjects.Image}[];
   side=1;
-  constructor(scene:Phaser.Scene,private x:number,private y:number,private study:Exclude<Study,'classic'>) {
+  constructor(scene:Phaser.Scene,private x:number,private y:number,private study:Exclude<Sequence,'classic'>) {
     this.sprites=PULSES[study].map(pulse=>({pulse,image:scene.add.image(x,y,'reactor-studies',0)
       .setDepth(y+120).setVisible(false).setName('study-pulse')}));
   }
@@ -77,7 +93,7 @@ export class ChoreographyVisual {
       const q=(t-p.at)/p.duration;
       if(q<0||q>=1){i.setVisible(false);continue;}
       const frame=p.single??p.row*4+Math.min(3,Math.floor(q*4.25));
-      const grow=study==='rupture'&&p.row===2?Math.min(1,q*10):1-Math.exp(-q*5);
+      const grow=(study==='rupture'||study==='reactor')&&p.row===2?Math.min(1,q*10):1-Math.exp(-q*5);
       const s=p.size*(.52+(p.growth-.52)*grow);
       const drift=study==='vortex'?Math.sin(q*Math.PI*.8)*p.drift:q*p.drift;
       i.setVisible(true).setFrame(frame).setPosition(x+(p.x+drift)*this.side,y+p.y-p.rise*q)

@@ -1,0 +1,50 @@
+#bastion-field {
+  position:absolute; inset:0; pointer-events:none; color:#edf4f4;
+  font:600 14px/1.25 "Chakra Petch",system-ui,sans-serif;
+  --edge:#405258; --mint:#a5dca3;
+}
+#bastion-field * {box-sizing:border-box}
+#bastion-field header,#bastion-field footer {
+  position:absolute; left:0; right:0; margin:auto; max-width:560px;
+  padding:10px 14px; background:#10191ef7;
+}
+#bastion-field header {
+  top:0; display:flex; justify-content:space-between; align-items:center;
+  padding-top:calc(8px + var(--safe-top)); border-bottom:1px solid var(--edge);
+}
+#bastion-field header strong {display:block; font-size:clamp(14px,4.4vw,18px)}
+#bastion-field header small {font:700 10px system-ui,sans-serif; letter-spacing:.15em; color:#f6c471}
+#bastion-field aside {
+  position:absolute; top:calc(var(--safe-top) + 81px); left:50%; transform:translateX(-50%);
+  max-width:96vw; width:max-content; padding:9px 14px; background:#10191eef; text-align:center;
+  text-transform:uppercase; border-left:4px solid currentColor; color:#ff9578;
+  font-size:clamp(13px,4vw,17px); letter-spacing:.045em; font-weight:700;
+}
+#bastion-field aside[data-mode=hostile] {color:var(--mint)}
+#bastion-field aside[data-mode=both] {color:#ffce82; font-size:clamp(11px,3.3vw,15px)}
+#bastion-field footer {bottom:0; padding-bottom:max(12px,var(--control-bottom)); border-top:1px solid var(--edge)}
+#bastion-field [role=group] {display:flex; gap:6px}
+#bastion-field button {
+  pointer-events:auto; touch-action:manipulation; -webkit-tap-highlight-color:transparent;
+  font:inherit; cursor:pointer; background:#1b292f; color:inherit; border:1px solid var(--edge);
+  border-radius:5px; padding:5px 8px; min-height:42px; flex:1;
+}
+#bastion-field header button {flex:none; font-size:12px; min-width:96px}
+#bastion-field button[aria-pressed=true] {color:#b6e9fb; border-color:#90d8f4; background:#183744}
+#bastion-field button[data-action=hostile][aria-pressed=true] {color:#ffad96; border-color:#ff9476; background:#3a2926}
+#bastion-field button[data-action=both][aria-pressed=true] {color:#f6c471; border-color:#f6c471; background:#332b22}
+#bastion-field button[data-action=replay] {background:var(--mint); color:#122118; font-weight:700; flex:1.7}
+#bastion-field button[data-action=speed] {flex:.55}
+#bastion-field button:disabled {opacity:.6; cursor:default}
+#bastion-field button:active {filter:brightness(1.25)}
+#bastion-field .track {height:2px; margin:10px 1px; background:var(--edge)}
+#bastion-field .track i {display:block; background:#f6c471; height:100%; transform-origin:left}
+@media(max-height:530px) and (orientation:landscape) {
+  #bastion-field header {left:env(safe-area-inset-left); right:auto; gap:10px; padding:4px 8px}
+  #bastion-field header strong {font-size:13px}
+  #bastion-field aside {top:6px; left:auto; right:env(safe-area-inset-right); transform:none; max-width:49vw; font-size:12px}
+  #bastion-field footer {display:flex; gap:7px; max-width:650px; padding:4px 8px max(4px,var(--control-bottom))}
+  #bastion-field [role=group] {flex:1; gap:4px}
+  #bastion-field .track {display:none}
+  #bastion-field button {font-size:12px; padding:4px}
+}

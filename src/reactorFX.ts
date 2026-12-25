@@ -3,8 +3,9 @@ import type {Hunter} from './hunter';
 import {rng} from './map';
 import {CEL_FRAME_TIMES,CEL_DURATION} from './reactorCel';
 
+import {ReactorCrown} from './reactorCrown';
 import {BASTION_FRAGMENTS} from './bastionFracture';
-import {ChoreographyVisual,WAVES,type Study,type Wave} from './reactorChoreography';
+import {ChoreographyVisual,WAVES,type Sequence,type Wave} from './reactorChoreography';
 
 const clamp=(v:number)=>Math.max(0,Math.min(1,v));
 type Fragment={image:Phaser.GameObjects.Image;key:string; x:number;y:number; vx:number;vy:number;z:number;vz:number;spin:number;angle:number;k:number;mass:number;landed:boolean;trail:boolean;bounces:number;born:number};
@@ -17,15 +18,18 @@ export class ReactorFX {
   age=0; fragments:Fragment[]=[]; private sparks:Spark[]=[]; private chips:Chip[]=[];
   private effects:Phaser.GameObjects.Graphics; private scorch:Phaser.GameObjects.Graphics; private exposure:Phaser.GameObjects.Graphics;
   private cloud:Phaser.GameObjects.Image;private flash=false;
-  private r=rng(221); private started=false;
+  private r:ReturnType<typeof rng>; private started=false;
+  private crown?:ReactorCrown;
   private choreo?:ChoreographyVisual; private waveIndex=0; private hunter?:Hunter;
   private cameraMotion=false; private friendly=false;
-  constructor(private scene:Phaser.Scene,private x:number,private y:number,private k=1.18,private study:Study='classic'){
+  constructor(private scene:Phaser.Scene,private x:number,private y:number,private k=1.18,private study:Sequence='classic',seed=221){
+    this.r=rng(seed);
     this.scorch=scene.add.graphics().setDepth(-49);
     this.effects=scene.add.graphics().setDepth(y+240);
     this.exposure=scene.add.graphics().setDepth(200000);
     this.cloud=scene.add.image(x,y,'reactor-cel',0).setOrigin(.5,.95).setDisplaySize(155,155)
       .setDepth(y+125).setAlpha(0).setName('reactor-cel');
+    if(study==='reactor')this.crown=new ReactorCrown(scene,x,y,this.cloud,seed%2?1:-1);
     if(study!=='classic')this.choreo=new ChoreographyVisual(scene,x,y,study);
   }
   blast(hunter:Hunter,friendly:boolean,cameraMotion=true){
@@ -41,7 +45,7 @@ export class ReactorFX {
   private launchWave(w:Wave){
     const r=this.r,k=this.k;
     const pieces=w.parts.length?this.hunter!.fracture(w.parts):[];
-    if(this.study==='cookoff'&&w.at===0&&pieces.length&&this.choreo){
+    if(((this.study==='cookoff'&&w.at===0)||(this.crown&&w.at===.15))&&pieces.length&&this.choreo){
       const center=pieces.reduce((sum,p)=>sum+p.image.x-this.x,0)/pieces.length;
       this.choreo.side=center>0?-1:1;
     }
@@ -50,13 +54,16 @@ export class ReactorFX {
       const mass=BASTION_FRAGMENTS.find(q=>q.name===p.source)!.mass;
       const offset=p.image.x-this.x;
       const sign=Math.abs(offset)>5?Math.sign(offset):(i%2?1:-1);
-      const speed=mix(185,55,mass)*(0.83+r()*.32)*k*w.force;
+      // Spread each assembly through a fan in ground space, weighted by
+      // mass. A shallow or steep trajectory can land on either side of it.
+      const pitch=this.crown ? (r()-.5)*2.28 : 0;
+      const speed=mix(185,55,mass)*(this.crown ? .65+r()*.65 : .83+r()*.32)*k*w.force;
       const z=Math.max(12,this.y-p.image.y);
       const launchY=this.y+(r()-.5)*18;
       const up=mix(220,90,mass)*(0.88+r()*.24)*k*w.up;
       const size=this.study==='classic'?(mass>.58?.84:.74):(mass>.58?.77:.67);
-      this.fragments.push({...p,x:p.image.x,y:launchY,vx:sign*speed,
-        vy:(r()-.5)*mix(115,52,mass)*k,z,vz:up,spin:sign*mix(650,165,mass)*(0.8+r()*.45),
+      this.fragments.push({...p,x:p.image.x,y:launchY,vx:sign*speed*Math.cos(pitch),
+        vy:this.crown?speed*Math.sin(pitch)*.62:(r()-.5)*mix(115,52,mass)*k,z,vz:up,spin:sign*mix(650,165,mass)*(0.8+r()*.45),
         angle:0,k:p.image.scaleX*size,mass,landed:false,trail:mass<.5,bounces:0,born:w.at});
     });
     for(let i=0;i<w.sparks;i++){
@@ -81,7 +88,8 @@ export class ReactorFX {
     g.clear();
     const waves=WAVES[this.study];
     while(this.waveIndex<waves.length&&t>=waves[this.waveIndex].at)this.launchWave(waves[this.waveIndex++]);
-    this.scorch.clear().fillStyle(0x171510,.42).fillEllipse(x,y+1,104*k,52*k)
+    this.scorch.clear();
+    if(!this.crown)this.scorch.fillStyle(0x171510,.42).fillEllipse(x,y+1,104*k,52*k)
       .fillStyle(0x211b17,.58).fillEllipse(x,y+1,64*k,32*k);
     this.exposure.clear();
     if(this.flash&&t<.115){
@@ -89,7 +97,7 @@ export class ReactorFX {
       this.exposure.fillStyle(0xffe9c8,.17*(1-t/.115)).fillRect(v.x-100,v.y-100,v.width+200,v.height+200);
     }
     // Very fast initial pressure front, then a secondary ground ripple.
-    for(let i=0;i<2;i++){
+    for(let i=0;!this.crown&&i<2;i++){
       const q=clamp((t-i*.075)/.39);
       if(t<i*.075||q>=1)continue;
       const radius=(8+92*(1-(1-q)**3))*k;
@@ -131,6 +139,7 @@ export class ReactorFX {
       this.cloud.setDisplaySize(size,size).setPosition(x+mix(0,5,clamp(t/2.4)),y-37*k);
     }else this.cloud.setAlpha(0);
     this.choreo?.update(t,g);
+    this.crown?.update(t,this.scorch);
     for(const f of this.fragments){
       if(!f.landed){
         f.x+=f.vx*dt;f.y+=f.vy*dt;f.z+=f.vz*dt;
@@ -185,13 +194,13 @@ export class ReactorFX {
       g.fillStyle(0xff6526,a*.86).fillPoints([{x:xx,y:yy},{x:s.x+nx*1.6,y:sy+ny*1.6},{x:s.x+dx*.12,y:sy+dy*.12},{x:s.x-nx*1.6,y:sy-ny*1.6}],true);
       g.fillStyle(0xffe9a3,a).fillPoints([{x:xx+dx*.18,y:yy+dy*.18},{x:s.x+nx*.65,y:sy+ny*.65},{x:s.x+dx*.10,y:sy+dy*.10},{x:s.x-nx*.65,y:sy-ny*.65}],true);
     }
-    if(t>1.1&&t<6.2){
+    if(!this.crown&&t>1.1&&t<6.2){
       const a=1-clamp((t-2)/4.2);
       g.fillStyle(0xe89943,.64*a).fillCircle(x+Math.sin(t*10)*6,y-10,2.5+Math.sin(t*19)*1.2);
     }
   }
   destroy(){
     for(const f of this.fragments){f.image.destroy();this.scene.textures.remove(f.key);}
-    this.fragments=[];this.choreo?.destroy();this.cloud.destroy();this.effects.destroy();this.scorch.destroy();this.exposure.destroy();
+    this.fragments=[];this.crown?.destroy();this.choreo?.destroy();this.cloud.destroy();this.effects.destroy();this.scorch.destroy();this.exposure.destroy();
   }
 }
