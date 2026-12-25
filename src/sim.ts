@@ -319,64 +319,87 @@ export class Sim {
   get enemies() { return this.units.filter(u => u.team === 'enemy'); }
   dist(a: { x: number; y: number }, b: { x: number; y: number }) { return Math.hypot(a.x - b.x, a.y - b.y); }
 
-  // Opposing ground units are dynamic obstacles, not movable cover or terrain.
-  private opposing(u: Unit, knownOnly = false) {
+  // Previews use the same visibility rules as targeting. Physical steps always check every ground unit.
+  private opposing(u: Unit) {
     return this.units.filter(o => o.alive && o.team !== u.team && !o.jump && !o.rise &&
-      (!knownOnly || u.team !== 'player' || this.map.reveal || this.playerSees.has(o) || this.dist(u, o) < 2));
+      (u.team !== 'player' || this.map.reveal || this.teamSees(u.team, o) || this.dist(u, o) < 2));
   }
-  private occupied(u: Unit, x: number, y: number, foes = this.opposing(u)) {
+  private occupied(u: Unit, x: number, y: number, foes: Unit[]) {
     return foes.some(o => Math.hypot(o.x - x, o.y - y) < u.radius + o.radius - 1e-6);
   }
-  // Only route searches get the temporary grid; collision never changes sight, cover, or terrain.
-  private movementMap(u: Unit, sx = u.x, sy = u.y, base = this.map, knownOnly = true): GameMap {
-    const foes = this.opposing(u, knownOnly);
+  // Only route searches get the temporary grid. Leave sight, cover and permanent terrain alone.
+  private movementMap(u: Unit, sx = u.x, sy = u.y, base = this.map, foes = this.opposing(u)): GameMap {
     if (!foes.length) return base;
     const m = { ...base, blocked: base.blocked.slice() };
     for (const o of foes) {
-      const r = u.radius + o.radius + .10;
+      const r = u.radius + o.radius;
       for (let y = Math.max(0, Math.floor(o.y-r)); y <= Math.min(m.h-1, Math.floor(o.y+r)); y++)
         for (let x = Math.max(0, Math.floor(o.x-r)); x <= Math.min(m.w-1, Math.floor(o.x+r)); x++)
           if ((x === Math.floor(o.x) && y === Math.floor(o.y)) || Math.hypot(x+.5-o.x, y+.5-o.y) < r)
             m.blocked[y*m.w+x] = 1;
     }
-    // Permit a unit at an already crowded start to walk away.
     const x = Math.floor(sx), y = Math.floor(sy);
     if (x >= 0 && y >= 0 && x < m.w && y < m.h) m.blocked[y*m.w+x] = base.blocked[y*m.w+x];
     return m;
   }
-  movePath(u: Unit, sx: number, sy: number, gx: number, gy: number, base = this.map, knownOnly = true) {
-    const m = this.movementMap(u, sx, sy, base, knownOnly), foes = this.opposing(u, knownOnly);
-    if (this.occupied(u, gx, gy, foes) || (!isBlocked(base, Math.floor(gx), Math.floor(gy)) && isBlocked(m, Math.floor(gx), Math.floor(gy)))) {
-      // Choose a reachable stand-off point on the approach side, not an arbitrary far-side neighbor.
+  movePath(u: Unit, sx: number, sy: number, gx: number, gy: number, base = this.map) {
+    const foes = this.opposing(u);
+    if (!foes.length) return findPath(base, sx, sy, gx, gy);
+    const m = this.movementMap(u, sx, sy, base, foes);
+    const clear = (ax: number, ay: number, bx: number, by: number) =>
+      this.stepClear(u, bx, by, ax, ay, foes, .04);
+    const tx = Math.floor(gx), ty = Math.floor(gy);
+    if (this.occupied(u, gx, gy, foes) || (!isBlocked(base, tx, ty) && isBlocked(m, tx, ty))) {
       const p = nearestTile(m, sx, sy, (x,y) => Math.hypot(x-gx,y-gy) <= 1.65 && !this.occupied(u,x,y,foes));
-      if (!p) return knownOnly ? findPath(base,sx,sy,gx,gy) : [];
-      if (Math.floor(sx) === Math.floor(p.x) && Math.floor(sy) === Math.floor(p.y)) return [];
-      return findPath(m, sx, sy, p.x, p.y);
+      if (p) return findPath(m, sx, sy, p.x, p.y, clear);
+    } else {
+      const path = findPath(m, sx, sy, gx, gy, clear);
+      if (path.length || (Math.floor(sx) === tx && Math.floor(sy) === ty)) return path;
     }
-    const path = findPath(m, sx, sy, gx, gy);
-    return path.length || !knownOnly ? path : findPath(base, sx, sy, gx, gy);
+    // A sealed passage: keep the reachable prefix and stop before the first collision.
+    const prefix: Unit['path'] = [];
+    for (const p of findPath(base, sx, sy, gx, gy)) {
+      if (!clear(sx, sy, p.x, p.y)) {
+        const length = Math.hypot(p.x-sx, p.y-sy);
+        let lo = 0, hi = 1;
+        for (let i=0; i<12; i++) {
+          const t = (lo+hi)/2;
+          if (clear(sx, sy, sx+(p.x-sx)*t, sy+(p.y-sy)*t)) lo = t;
+          else hi = t;
+        }
+        if (lo*length > .08) prefix.push({ x: sx+(p.x-sx)*lo, y: sy+(p.y-sy)*lo });
+        break;
+      }
+      prefix.push(p); sx = p.x; sy = p.y;
+    }
+    return prefix;
   }
-  // Sweep the actual step, including curved movement, so an enemy entering a previously clear route cannot be pushed.
-  private stepClear(u: Unit, x: number, y: number) {
-    const dx = x-u.x, dy = y-u.y, len = dx*dx+dy*dy;
-    for (const o of this.opposing(u)) {
-      const ax = u.x-o.x, ay = u.y-o.y, r = u.radius+o.radius;
-      if (ax*ax+ay*ay < r*r && ax*dx+ay*dy >= 0) continue; // allow escape from an existing overlap
-      const t = len ? Math.max(0, Math.min(1, -(ax*dx+ay*dy)/len)) : 0;
-      if (Math.hypot(ax+t*dx, ay+t*dy) < r-1e-6) return false;
+  // Sweep the full segment. When already touching, allow movement away from contact.
+  private stepClear(u: Unit, x: number, y: number, sx = u.x, sy = u.y, foes = this.units, margin = 0) {
+    const dx = x-sx, dy = y-sy, len = dx*dx+dy*dy;
+    for (const o of foes) {
+      if (!o.alive || o.team === u.team || o.jump || o.rise) continue;
+      const ax = sx-o.x, ay = sy-o.y, r = u.radius+o.radius+margin;
+      const dot = ax*dx+ay*dy;
+      if (dot >= 0) continue;
+      const t = Math.min(1, -dot/len);
+      if ((ax+t*dx)**2 + (ay+t*dy)**2 < (r-1e-6)**2) return false;
     }
     return true;
   }
   private stepWalk(u: Unit, x: number, y: number, stride: number) {
     if (this.stepClear(u,x,y)) { u.x=x; u.y=y; u.stride+=stride; u.moving=true; return; }
-    u.moving=false;
+    this.reroute(u);
+  }
+  private reroute(u: Unit) {
+    u.moving = false;
     // Preserve remaining waypoints when a moving unit blocks the current leg.
     const route = !!u.dest && (u.order === 'move' || u.order === 'attackmove');
     const stops = route ? [...(u.wps ?? []), u.dest!] : u.path.slice();
     const path: Unit['path'] = [], ends: Unit['path'] = [];
     let at: {x:number;y:number} = u;
     for (const p of stops) {
-      const seg = this.movePath(u,at.x,at.y,p.x,p.y,this.map,false);
+      const seg = this.movePath(u,at.x,at.y,p.x,p.y);
       if (!seg.length) continue;
       path.push(...seg); at=seg[seg.length-1]; ends.push(at);
     }
@@ -392,9 +415,16 @@ export class Sim {
   orderMove(u: Unit, x: number, y: number, via: { x: number; y: number }[] = []) {
     const pts = [...via, { x, y }];
     let path: { x: number; y: number }[] = [], cx = u.x, cy = u.y;
-    for (const p of pts) { const seg = this.movePath(u, cx, cy, p.x, p.y); if (seg.length) { path = path.concat(seg); const l = seg[seg.length - 1]; cx = l.x; cy = l.y; } }
+    const stops: Unit['path'] = [];
+    for (const p of pts) {
+      const seg = this.movePath(u, cx, cy, p.x, p.y);
+      if (!seg.length) continue;
+      path.push(...seg);
+      const end = seg[seg.length - 1];
+      stops.push(end); cx = end.x; cy = end.y;
+    }
     u.path = path; u.order = path.length ? 'move' : 'idle'; u.target = null; u.fire = null; u.pace = 0; u.auto = false; u.mv = '';
-    u.dest = path.length ? path[path.length - 1] : null; u.wps = []; u.loop = null; u.rs = { x: u.x, y: u.y }; u.held = false; u.post = null;
+    u.dest = stops.pop() ?? null; u.wps = stops; u.loop = null; u.rs = { x: u.x, y: u.y }; u.held = false; u.post = null;
     this.asked(u);
   }
   // the points of its current route: waypoints, then the end
@@ -479,12 +509,13 @@ export class Sim {
   // spot asked for was, and on the mech's own side of it. now = the spot it has at present, kept unless another is clearly
   // better, so it doesn't change its mind on the way.
   private ownSpot(u: Unit, ask: { x: number; y: number }, taken: { x: number; y: number }[], now: { x: number; y: number } = ask) {
-    if (!taken.some(o => this.dist(o, ask) < CLASH) && !this.occupied(u,ask.x,ask.y,this.opposing(u,true))) return ask;
+    const foes = this.opposing(u);
+    if (!taken.some(o => this.dist(o, ask) < CLASH) && !this.occupied(u,ask.x,ask.y,foes)) return ask;
     const m = this.map, ax = Math.floor(ask.x), ay = Math.floor(ask.y), size = this.size(u), cover = this.hasCover(ask, size);
     let best = ask, bs = 1e9;
     for (let y = ay - 4; y <= ay + 4; y++) for (let x = ax - 4; x <= ax + 4; x++) {
       const c = { x: x + 0.5, y: y + 0.5 };
-      if (isBlocked(m, x, y) || isHot(m, x, y) || taken.some(o => this.dist(o, c) < BODY) || this.occupied(u,c.x,c.y,this.opposing(u,true))) continue;
+      if (isBlocked(m, x, y) || isHot(m, x, y) || taken.some(o => this.dist(o, c) < BODY) || this.occupied(u,c.x,c.y,foes)) continue;
       const s = this.dist(c, ask) + (clearLine(m, ask.x, ask.y, c.x, c.y) ? 0 : 5) + (cover && !this.hasCover(c, size) ? 0.2 : 0) + 0.01 * this.dist(c, u) - (this.dist(c, now) < 0.05 ? 0.3 : 0);
       if (s < bs) { bs = s; best = c; }
     }
@@ -611,7 +642,7 @@ export class Sim {
     const d = Math.hypot(x - u.x, y - u.y);
     if (d > A.range) { x = u.x + (x - u.x) / d * A.range; y = u.y + (y - u.y) / d * A.range; }
     if (u.ability === 'jump') {
-      let f = nearestFree(this.movementMap(u), x, y);
+      let f = nearestFree(this.map, x, y);
       // not onto a squadmate, or where one is headed
       if (f) {
         const c = { x: f.x + 0.5, y: f.y + 0.5 }, p = this.ownSpot(u, c, this.player.filter(o => o.id !== u.id && o.alive && !o.loop?.length).map(o => this.lastStop(o) ?? (o.jump ? { x: o.jump.tx, y: o.jump.ty } : o.path.length ? o.path[o.path.length - 1] : o.post ?? o)));
@@ -707,9 +738,9 @@ export class Sim {
       this.reload(u);
       if (k >= 1) {
         u.jump = null;
-        if (this.occupied(u,u.x,u.y)) {
-          const m=this.movementMap(u,u.x,u.y,this.map,false);
-          const f=nearestTile(m,u.x,u.y,(x,y)=>!this.occupied(u,x,y) && !isBlocked(this.map,Math.floor(x),Math.floor(y)));
+        const foes = this.opposing(u);
+        if (this.occupied(u,u.x,u.y,foes)) {
+          const f = nearestTile(this.map,u.x,u.y,(x,y)=>!this.occupied(u,x,y,foes));
           if (f) { u.x=f.x; u.y=f.y; }
         }
         this.settle(u); this.events.push({ e: 'land', u });
@@ -1435,6 +1466,11 @@ export class Sim {
     const arrived = d < 0.08 && (u.path.length > 1 ||
       (Math.floor(wp.x)===Math.floor(u.x) && Math.floor(wp.y)===Math.floor(u.y)));
     if (arrived || there) { const r = u.path.shift(); if (r && u.wps?.length && u.wps[0] === r) u.wps.shift(); if (!u.path.length) { u.wps = []; if (!u.loop?.length && (u.order === 'move' || u.order === 'attackmove')) this.settle(u); } return; }
+    // Replan before contact so a turning mech has room to take the detour.
+    if (d > .1 && !this.stepClear(u, u.x+dx*Math.min(1,.65/d), u.y+dy*Math.min(1,.65/d))) {
+      this.reroute(u);
+      return;
+    }
     const want = Math.atan2(dy, dx), mx = u.turn * DT;
     const spd = this.walkSpeed(u);
     if (u.watch != null && u.arc < Math.PI) {
@@ -1561,10 +1597,14 @@ export class Sim {
     // every other rocket and don't touch the direct-fire random sequence.
     const wander = w.kind === 'missile' && Math.random() < 0.34
       ? Math.floor(Math.random() * w.shots) : -1;
+    // Allow a few midrange misses outside the .7 splash radius. Preserve the
+    // tighter grouping at the outer ring and the independent Sidewinder roll.
+    let spread = .55 * (d / w.range);
+    if (w.kind === 'missile') {
+      const t = Math.max(0, Math.min(1, (d - w.min) / Math.max(.01, w.range - w.min)));
+      spread = 1.2 - .48 * t ** 2.5;
+    }
     for (let i = 0; i < w.shots; i++) {
-      // Missiles have time to stabilize over the legal range band. Sidewinder outliers retain their own spread.
-      const rangeT = Math.max(0, Math.min(1, (d-w.min)/Math.max(.01,w.range-w.min)));
-      const spread = w.kind === 'missile' ? (rangeT < .5 ? 1.2-.6*rangeT : .9-.36*(rangeT-.5)) : 0.55 * (d / w.range);
       let tx = t.x + (Math.random() - 0.5) * spread, ty = t.y + (Math.random() - 0.5) * spread;
       let sidewinder: Proj['sidewinder'];
       if (i === wander) {
