@@ -4,7 +4,11 @@ import { PunchFX, type Punch } from './punch';
 import { MissileFX } from './missiles';
 import { Hunter, jumpHeight, jumpPhase } from './hunter';
 import { footShadow, makeArt, buildingKey, siteKey, wallKey, mechKey, SPR_CX, SPR_CY, SPR } from './art';
-import { toScreen, toWorld, dirIndex, angDiff, lerpAng, TW, TH, MAP_PX_W, MAP_PX_H } from './iso';
+import { toScreen, toWorld, dirIndex, angDiff, lerpAng, TW, TH, MAP_PX_W, MAP_PX_H, DIRS } from './iso';
+
+// Wedge A2: Blender-baked orthographic heads (0..15) and fixed plinth (16).
+const WEDGE_TURRET = 'wedge-a2';
+const WEDGE_ATLAS_URL = new URL('./assets/wedge-a2.png', import.meta.url).href;
 import { MISSIONS, makeDrill, DRILL_TARGETS, type DrillTarget, type MissionId, type Building, type Prop } from './map';
 import { Sim, DT, Unit, ABILITY, REAR_ARC, PING, PING_COL, RISE, coolShare } from './sim';
 import type { UI } from './ui';
@@ -97,6 +101,12 @@ export class World extends Phaser.Scene {
   pinch0 = 0; zoom0 = 1; drawn: { x: number; y: number }[] = []; uiPointers = new Set<number>();
   constructor() { super('world'); }
   get ui() { return this.scene.get('ui') as UI; }
+
+  preload() {
+    if (!this.textures.exists(WEDGE_TURRET)) {
+      this.load.spritesheet(WEDGE_TURRET, WEDGE_ATLAS_URL, { frameWidth: SPR, frameHeight: SPR });
+    }
+  }
 
   create() {
     makeArt(this);
@@ -449,10 +459,11 @@ export class World extends Phaser.Scene {
   addView(u: Unit) {
     const team = u.team;
     const shadow = this.add.image(0, 0, 'shadow').setDepth(-50).setScale(u.kind === 'tank' ? 1.5 : 1.3);
-    const lowKey = u.kind === 'mech' ? `legs_${team}_0` : u.kind === 'tank' ? 'hull_0' : 'tbase';
-    const highKey = u.kind === 'mech' ? `torso_${team}_0` : u.kind === 'tank' ? 'tturret_0' : 'tgun_0';
-    const low = this.add.image(0, 0, lowKey).setOrigin(SPR_CX / SPR, SPR_CY / SPR);
-    const high = this.add.image(0, 0, highKey).setOrigin(SPR_CX / SPR, SPR_CY / SPR);
+    const wedge = u.kind === 'turret' && this.textures.exists(WEDGE_TURRET);
+    const lowKey = u.kind === 'mech' ? `legs_${team}_0` : u.kind === 'tank' ? 'hull_0' : wedge ? WEDGE_TURRET : 'tbase';
+    const highKey = u.kind === 'mech' ? `torso_${team}_0` : u.kind === 'tank' ? 'tturret_0' : wedge ? WEDGE_TURRET : 'tgun_0';
+    const low = this.add.image(0, 0, lowKey, wedge ? DIRS : undefined).setOrigin(SPR_CX / SPR, SPR_CY / SPR);
+    const high = this.add.image(0, 0, highKey, wedge ? 0 : undefined).setOrigin(SPR_CX / SPR, SPR_CY / SPR);
     const k = this.scaleOf(u); low.setScale(k); high.setScale(k); shadow.setScale(shadow.scaleX * k);
     const hunter = u.team !== 'player' ? undefined
       : u.name === 'Warden' ? new Hunter(this, low, high)
@@ -920,6 +931,15 @@ export class World extends Phaser.Scene {
     this.tweens.add({ targets: o, k: 1, duration: 650, ease: 'Cubic.easeOut', onUpdate: () => { gr.clear(); gr.lineStyle(4 * (1 - o.k) + 1, c, 1 - o.k); gr.strokeEllipse(x, y, 30 + o.k * 150, 15 + o.k * 75); }, onComplete: () => gr.destroy() });
   }
   muzzle(u: Unit) {
+    // The baked cannon tip is x=26, right=2.8, z=20 in model units.
+    // Match the displayed 16-way head, including its offset barrel.
+    if (u.kind === 'turret' && this.textures.exists(WEDGE_TURRET)) {
+      const th = dirIndex(u.torso) * 2 * Math.PI / DIRS;
+      const c = Math.cos(th), n = Math.sin(th);
+      const k = this.scaleOf(u);
+      const s = toScreen(u.x + (0.695 * c - 0.075 * n) * k, u.y + (0.695 * n + 0.075 * c) * k);
+      return { x: s.x, y: s.y - 20.96 * k };
+    }
     const s = toScreen(u.x + Math.cos(u.torso) * 0.35, u.y + Math.sin(u.torso) * 0.35);
     return { x: s.x, y: s.y - (u.kind === 'mech' ? 44 : u.kind === 'tank' ? 19 : 26) };
   }
@@ -1045,6 +1065,7 @@ export class World extends Phaser.Scene {
         }
         bob = !hunter && u.moving ? Math.abs(Math.sin(u.stride * 3.2)) * 3 : 0;
       } else if (u.kind === 'tank') { v.low.setTexture(`hull_${fi}`); v.high.setTexture(`tturret_${ti}`); }
+      else if (this.textures.exists(WEDGE_TURRET)) v.high.setTexture(WEDGE_TURRET, ti);
       else v.high.setTexture(`tgun_${ti}`);
       // jump jets: an arc above the ground with a jet trail; the shadow stays on the ground
       let lift = 0;
