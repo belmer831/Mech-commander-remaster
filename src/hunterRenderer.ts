@@ -1,3 +1,5 @@
+import { kitePaint } from './kite';
+
 // A shared offscreen renderer. Phaser still owns depth sorting, masks, camera,
 // lighting effects and input. No second canvas is mounted over the battlefield.
 type Clip = [offset: number, frames: number, bones: number[]];
@@ -10,6 +12,8 @@ layout(location=3) in vec2 uv;
 layout(location=4) in float emissive;
 uniform mat4 pose[64];
 out vec2 st;
+out vec3 local;
+flat out highp int joint;
 out vec3 N;
 out float glow;
 void main() {
@@ -22,21 +26,24 @@ void main() {
   gl_Position = vec4((vec2(x,y)*12.5 - vec2(0.,32.))/72.,
                      dot(p, vec3(.612372,-.5,-.612372))*.08, 1.);
   st = uv;
+  local = point / 4096.;
+  joint = int(bone);
   N = mat3(m)*normal;
   glow = emissive;
 }`;
-const fragment = `#version 300 es
+const fragment = (paintFunction: string) => `#version 300 es
 precision highp float;
 in vec2 st;
 in vec3 N;
 in float glow;
 uniform sampler2D paint;
 out vec4 pixel;
+${paintFunction}
 void main() {
   vec3 n = normalize(N);
   vec3 eye = vec3(-.612372,.5,.612372);
   vec3 light = normalize(vec3(-.25,1.,.62));
-  vec3 albedo = texture(paint,st).rgb;
+  vec3 albedo = finishPaint(texture(paint,st).rgb);
   float direct = max(0., dot(light,n));
   float rim = pow(1.-clamp(dot(n,eye),0.,1.),3.);
   vec3 rgb = albedo*(vec3(.64,.675,.745)+n.y*.115+vec3(.61,.565,.475)*direct)
@@ -123,7 +130,7 @@ export class HunterRenderer {
   readonly samples: Int16Array;
   readonly id: Record<string,number>;
   private uniform: WebGLUniformLocation;
-  constructor(bytes: ArrayBuffer, image: HTMLImageElement) {
+  constructor(bytes: ArrayBuffer, image: HTMLImageElement, key: ModelKey) {
     const n = new DataView(bytes).getUint32(0,true);
     this.layout = JSON.parse(new TextDecoder().decode(new Uint8Array(bytes,4,n)));
     const { vertices, indices, names } = this.layout;
@@ -133,7 +140,8 @@ export class HunterRenderer {
     const gl = this.canvas.getContext('webgl2', { alpha:true, antialias:true, depth:true });
     if (!gl) throw new Error('WebGL 2 unavailable');
     this.gl = gl;
-    const program=this.mesh=link(gl,vertex,fragment);
+    const finish = key==='kestrel/k02' ? kitePaint(this.id) : 'vec3 finishPaint(vec3 base) { return base; }';
+    const program=this.mesh=link(gl,vertex,fragment(finish));
     this.outline=link(gl,screenVertex,outlineFragment);
     gl.useProgram(this.outline);
     gl.uniform1i(gl.getUniformLocation(this.outline,'silhouette'),1);
@@ -273,7 +281,7 @@ async function load(key:ModelKey, version:number) {
   const [bytes] = await Promise.all([
     new Response(response.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer(), image.decode()
   ]);
-  if(version===generation) models.set(key,new HunterRenderer(bytes,image));
+  if(version===generation) models.set(key,new HunterRenderer(bytes,image,key));
 }
 export function preloadHunter(key:ModelKey='hunter/d1') {
   wanted.add(key);

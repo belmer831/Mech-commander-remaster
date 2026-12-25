@@ -153,6 +153,12 @@ class Layer {
   }
 }
 
+// Separate pools can share the generated halo without sharing lifetimes.
+export function lightLayer(scene: Phaser.Scene, depth: number) {
+  makeSheet(scene);
+  return new Layer(scene, depth, true);
+}
+
 export class MissileFX {
   private flights=new Map<number,Flight>();
   private bursts:Burst[]=[];
