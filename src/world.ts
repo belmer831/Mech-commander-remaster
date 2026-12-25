@@ -22,6 +22,7 @@ import { GroundGuides } from './ground';
 import { CoverGuide } from './coverGuide';
 import { CoverOverlay } from './coverOverlay';
 import { detection, drawEye, exposedAt } from './visibility';
+import { desertFloor, desertWallKey, desertRockKey, desertBuildingKey } from './desertArt';
 
 const SAVE_KEY = 'mech-proto-mission-v1';
 // which mission the squad is on (set by the hangar when it deploys; a resumed mission reads it back)
@@ -132,22 +133,25 @@ export class World extends Phaser.Scene {
     this.coverOverlay = new CoverOverlay(this);
     this.paused = true; this.planned.clear(); this.speed = 1; this.resumed = resumed;
     this.fxNow = 0; this.slow = 1; this.slowT = 0; this.finale = false; this.tweens.timeScale = 1; this.time.timeScale = 1;
-    // bake the ground into one texture
-    const rt = this.add.renderTexture(0, 0, MAP_PX_W, MAP_PX_H).setOrigin(0).setDepth(-100);
-    // one batch for the whole ground: thousands of separate draws stall slower GPUs
-    rt.beginDraw();
-    for (let y = 0; y < map.h; y++) for (let x = 0; x < map.w; x++) {
-      const s = toScreen(x, y);
-      rt.batchDraw(`tile${sim.map.ground[y * map.w + x]}_${(x * 7 + y * 13) % 3}`, s.x - TW / 2, s.y);
+    // The desert island is one baked texture, with void kept transparent.
+    const desert = map.theme === 'desert' && !!map.island;
+    if (desert) desertFloor(this, map);
+    else {
+      const rt = this.add.renderTexture(0, 0, MAP_PX_W, MAP_PX_H).setOrigin(0).setDepth(-100);
+      rt.beginDraw();
+      for (let y = 0; y < map.h; y++) for (let x = 0; x < map.w; x++) {
+        const s = toScreen(x, y);
+        rt.batchDraw(`tile${sim.map.ground[y * map.w + x]}_${(x * 7 + y * 13) % 3}`, s.x - TW / 2, s.y);
+      }
+      rt.endDraw();
+      const edge = this.add.graphics().setDepth(-99);
+      edge.lineStyle(2, 0x000000, 0.4); edge.strokePoints([toScreen(0, 0), toScreen(map.w, 0), toScreen(map.w, map.h), toScreen(0, map.h)], true, true);
     }
-    rt.endDraw();
-    const edge = this.add.graphics().setDepth(-99);
-    edge.lineStyle(2, 0x000000, 0.4); edge.strokePoints([toScreen(0, 0), toScreen(map.w, 0), toScreen(map.w, map.h), toScreen(0, map.h)], true, true);
-    this.rocks = map.rocks.map(r => { const s = toScreen(r.x + 0.5, r.y + 0.5); return { img: this.add.image(s.x, s.y + 12, 'rock').setOrigin(0.5, 46 / 56).setDepth(s.y), x: r.x, y: r.y }; });
+    this.rocks = map.rocks.map(r => { const s = toScreen(r.x + 0.5, r.y + 0.5); return { img: this.add.image(s.x, s.y + 12, desert ? desertRockKey(this, r.x*7+r.y) : 'rock').setOrigin(0.5, 46 / 56).setDepth(s.y), x: r.x, y: r.y }; });
     // walls and barricades share the rock list so fog of war tints them the same way
     for (const wl of map.walls) {
       const q = toScreen(wl.x, wl.y);
-      this.rocks.push({ img: this.add.image(q.x, q.y - (wl.h === 2 ? 24 : 14), wallKey(this, wl.h, wl.x * 3 + wl.y)).setOrigin(0.5, 0).setDepth(q.y + 16), x: wl.x, y: wl.y });
+      this.rocks.push({ img: this.add.image(q.x, q.y - (wl.h === 2 ? 24 : 14), (desert ? desertWallKey(this, wl.h, wl.x*3+wl.y) : wallKey(this, wl.h, wl.x * 3 + wl.y))).setOrigin(0.5, 0).setDepth(q.y + 16), x: wl.x, y: wl.y });
     }
     // buildings already flattened in a resumed mission are rubble
     for (const b of map.buildings) if (!b.alive) for (let yy = b.y; yy < b.y + b.d; yy++) for (let xx = b.x; xx < b.x + b.w; xx++) {
@@ -155,7 +159,7 @@ export class World extends Phaser.Scene {
     }
     this.blds = map.buildings.filter(b => b.alive).map(b => { const i = map.buildings.indexOf(b);
       const cen = toScreen(b.x + b.w / 2, b.y + b.d / 2), bot = toScreen(b.x + b.w, b.y + b.d);
-      const key = b.kind === 'fuel' || b.kind === 'obelisk' ? siteKey(this, b.kind) : buildingKey(this, b.h, i);
+      const key = desert ? desertBuildingKey(this, b, i) : b.kind === 'fuel' || b.kind === 'obelisk' ? siteKey(this, b.kind) : buildingKey(this, b.h, i);
       const img = this.add.image(cen.x, bot.y, key).setOrigin(0.5, 1).setDepth(cen.y);
       return { img, b, x: cen.x, y: cen.y, top: bot.y - img.height, base: bot.y, bx: bot.x, l: cen.x - 32 * b.w, r: cen.x + 32 * b.w };
     });
@@ -186,7 +190,7 @@ export class World extends Phaser.Scene {
 
     // camera
     const cam = this.cameras.main;
-    cam.setBackgroundColor('#1a1d1a');
+    cam.setBackgroundColor(desert ? '#262e36' : '#1a1d1a');
     cam.setBounds(-200, -100, MAP_PX_W + 400, MAP_PX_H + 200);
     this.setZoom(ZOOM);
     const p = toScreen(this.sim.player[0].x + 3, this.sim.player[0].y);
@@ -866,13 +870,14 @@ export class World extends Phaser.Scene {
     for (const [f, v] of this.fireViews) if (!live.has(f)) { for (const q of v.imgs) q.img.destroy(); this.fireViews.delete(f); }
   }
   drawFog() {
-    const { w, h } = this.sim.map, fg = this.fog; fg.clear();
+    const { w, h, island } = this.sim.map, fg = this.fog; fg.clear();
     // one parallelogram per run of same-state tiles along x, baked into a texture so frames don't redraw it
     for (let y = 0; y < h; y++) for (let x = 0; x < w;) {
+      if (island && !island[y*w+x]) { x++; continue; }
       const st = this.tileState(x, y); let e = x + 1;
-      while (e < w && this.tileState(e, y) === st) e++;
+      while (e < w && (!island || island[y*w+e]) && this.tileState(e, y) === st) e++;
       if (st !== 2) {
-        fg.fillStyle(0x05070a, st === 1 ? 0.42 : 0.82);
+        fg.fillStyle(0x05070a, island ? (st === 1 ? 0.32 : 0.57) : (st === 1 ? 0.42 : 0.82));
         const a = toScreen(x, y), b = toScreen(e, y), c = toScreen(e, y + 1), d = toScreen(x, y + 1);
         fg.fillPoints([{ x: a.x, y: a.y - 0.5 }, { x: b.x + 0.5, y: b.y }, { x: c.x, y: c.y + 0.5 }, { x: d.x - 0.5, y: d.y }], true);
       }
@@ -1427,3 +1432,4 @@ export class World extends Phaser.Scene {
     }
   }
 }
+
