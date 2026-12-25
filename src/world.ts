@@ -1326,7 +1326,7 @@ export class World extends Phaser.Scene {
       if (u.team === 'enemy' && ((!u.active && u.hp === u.maxHp) || !this.seen(u))) continue;
       const s = toScreen(u.px + (u.x - u.px) * a, u.py + (u.y - u.py) * a);
       // Keep the health bar clear of the roof, antenna and launcher at every heading.
-      const w = 40, y = s.y - (v.hunter && u.name === 'Bastion' ? 114 : v.hunter && u.name === 'Warden' ? 96 : u.kind === 'mech' ? 84 : 58);
+      const w = 40, y = s.y - (v.hunter && u.name === 'Bastion' ? 121 : v.hunter && u.name === 'Warden' ? 96 : u.kind === 'mech' ? 84 : 58);
       tg.fillStyle(0x000000, 0.6); tg.fillRect(s.x - w / 2 - 1, y - 1, w + 2, 5);
       const f = u.hp / u.maxHp;
       tg.fillStyle(u.team === 'player' ? (f > 0.35 ? 0x8fe388 : 0xffc24a) : 0xff5a36); tg.fillRect(s.x - w / 2, y, w * f, 3);

@@ -65,6 +65,14 @@ const assert=require('node:assert/strict');
       const stayed=Array.from(h.rig.world);
       probe(0,0,1.25);
       const frozen=h.rig.world.every((a,i)=>a===stayed[i]);
+      // The pose updates less often than the display. Carry the full
+      // turn across skipped draws, then start a new step on reversal.
+      const planted=()=>Array.from(h.rig.world.slice(id.L_Ankle*16,id.L_Ankle*16+16));
+      const start=planted();
+      for(let i=1;i<=5;i++) probe(.01,.04*i);
+      const pivot=Math.abs(h.turn-.16)<.001 && planted().every((a,i)=>Math.abs(a-start[i])<.005);
+      probe(.06,.1);
+      const reversedPivot=Math.abs(h.turn+.06)<.001;
       Object.assign(u,{moving:true,stride:.6,px:u.x-.05});
       probe(); const walking=h.lastGait;
       u.px=u.x+.05; probe(); const reverse=h.lastGait;
@@ -79,15 +87,15 @@ const assert=require('node:assert/strict');
       const unarmed=!visible('R_Muzzle')&&!visible('L_Muzzle')&&visible('Missile_Bay');
       u.alive=false;probe(1,0,0,2);
       return {touch,asset:h.asset,ports:ports.size,split:Math.hypot(left.x-right.x,left.y-right.y)>18,
-        leftOnly,rightOnly,sources,salvo,yaw,frozen,walking,reverse,limping,oneArm,
+        leftOnly,rightOnly,sources,salvo,yaw,frozen,pivot,reversedPivot,walking,reverse,limping,oneArm,
         shutdown:up-low>.4,unarmed,wreck:height('Pelvis')<1.5&&!visible('L_Muzzle')&&!h.debris.length,
         turn:Number.isFinite(turned.x)&&Number.isFinite(turned.y),error:localStorage.getItem('mc_errors')};
     });
     assert.deepEqual(errors,[]);
     assert.ok(Math.abs(result.yaw-1.25)<.001);
     assert.deepEqual({...result,yaw:0},{touch:true,asset:'bastion/h1-07a',ports:6,split:true,leftOnly:true,rightOnly:true,
-      sources:[0,1],salvo:6,yaw:0,frozen:true,walking:'Patrol',reverse:'Reverse',limping:'Limp_Left',
+      sources:[0,1],salvo:6,yaw:0,frozen:true,pivot:true,reversedPivot:true,walking:'Patrol',reverse:'Reverse',limping:'Limp_Left',
       oneArm:true,shutdown:true,unarmed:true,wreck:true,turn:true,error:null});
-    console.log('PASS  07A bay, refits, three active rigs, gun routing and recoil, SRM6, yaw, pause, gaits, arm losses, heat and wreck');
+    console.log('PASS  07A bay, refits, three active rigs, gun routing and recoil, SRM6, yaw, pause, pivots, gaits, arm losses, heat and wreck');
   } finally {await browser.close();}
 })().catch(err=>{console.error(err);process.exitCode=1;});
