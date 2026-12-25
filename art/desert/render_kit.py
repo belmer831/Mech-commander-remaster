@@ -186,8 +186,9 @@ def render(name,w,h,ground):
     cam.data.ortho_scale=max(w,h)/P
     target=UP*((ground-h/2)/P);cam.location=target+D*12
     s.render.filepath=str(OUT/(name+'.png'));bpy.ops.render.render(write_still=True)
-for i in range(3):
-    clear();rail_faces(54/Z,i);render('wall-'+str(i),64,86,70)
-    clear();low(36/Z,i);render('low-'+str(i),64,68,52)
-    clear();salvage(54/Z,i);render('scrap-'+str(i),64,86,70)
-clear();building(106/Z);render('workshop',136,182,150)
+if __name__=='__main__':
+    for i in range(3):
+        clear();rail_faces(54/Z,i);render('wall-'+str(i),64,86,70)
+        clear();low(36/Z,i);render('low-'+str(i),64,68,52)
+        clear();salvage(54/Z,i);render('scrap-'+str(i),64,86,70)
+    clear();building(106/Z);render('workshop',136,182,150)

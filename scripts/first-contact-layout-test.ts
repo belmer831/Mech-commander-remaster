@@ -13,6 +13,15 @@ for(let y=0;y<m.h;y++)for(let x=0;x<m.w;x++){
   const i=y*m.w+x;if(!m.island![i])assert(isBlocked(m,x,y)&&m.height[i]===0,'void is blocked and offers no cover');
   if(!isBlocked(m,x,y))free++;
 }
+assert(free===617 && m.island!.reduce((a,b)=>a+b,0)===654,'approved island and walkable footprint unchanged');
+assert((m.desert?.scrap?.length??0)>0 && (m.desert?.dressing?.length??0)>0,'curated scrapyard dressing present');
+for(const d of m.desert!.scrap!) {
+  assert(m.rocks.some(r=>r.x===d.x&&r.y===d.y)&&m.height[d.y*m.w+d.x]===2,'scrap variations only replace existing full-cover obstacles');
+}
+for(const d of m.desert!.dressing!) {
+  const x=Math.floor(d.x),y=Math.floor(d.y),i=y*m.w+x;
+  assert(m.island![i]&&!isBlocked(m,x,y)&&m.height[i]===0,'ground dressing introduces no collision or cover');
+}
 for(const [x,y] of points){
  const p=O(x,y);assert(!isBlocked(m,Math.floor(p.x),Math.floor(p.y)),`anchor blocked: ${x},${y}`);
  if(x!==8||y!==25)assert(findPath(m,m.playerStart.x,m.playerStart.y,p.x,p.y).length,`anchor unreachable: ${x},${y}`);

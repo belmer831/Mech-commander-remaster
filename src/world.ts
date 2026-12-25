@@ -23,7 +23,7 @@ import { CoverGuide } from './coverGuide';
 import { CoverOverlay } from './coverOverlay';
 import { detection, drawEye, exposedAt } from './visibility';
 import { DESERT_COVER_PX } from './desertLayout';
-import { desertFloor, desertWallKey, desertRockKey, desertBuildingKey, preloadDesertKit, desertArtScale } from './desertArt';
+import { desertFloor, desertWallKey, desertRockKey, desertBuildingKey, preloadDesertKit, desertArtScale, DESERT_HATCH_KEY } from './desertArt';
 
 const SAVE_KEY = 'mech-proto-mission-v1';
 // which mission the squad is on (set by the hangar when it deploys; a resumed mission reads it back)
@@ -92,6 +92,8 @@ export class World extends Phaser.Scene {
   fireViews = new Map<object, { lit: boolean; imgs: { img: Phaser.GameObjects.Image; s: number; ph: number }[] }>();
   smokeViews: { sm: Sim['smokes'][number]; imgs: Phaser.GameObjects.Image[]; gone: boolean }[] = [];
   ground!: Phaser.GameObjects.Graphics; fog!: Phaser.GameObjects.Graphics; fogRT!: Phaser.GameObjects.RenderTexture; fogV = -1; rocks: { img: Phaser.GameObjects.Image; x: number; y: number }[] = []; top!: Phaser.GameObjects.Graphics; fx!: Phaser.GameObjects.Graphics;
+  private desertHatch?: Phaser.GameObjects.Image;
+  private desertShaft?: Phaser.GameObjects.Graphics;
   private routes!: Routes;
   private guides = new GroundGuides();
   private coverGuide = new CoverGuide();
@@ -137,7 +139,15 @@ export class World extends Phaser.Scene {
     this.fxNow = 0; this.slow = 1; this.slowT = 0; this.finale = false; this.tweens.timeScale = 1; this.time.timeScale = 1;
     // The desert island is one baked texture, with void kept transparent.
     const desert = map.theme === 'desert' && !!map.island;
-    if (desert) desertFloor(this, map);
+    this.desertHatch=undefined;this.desertShaft=undefined;
+    if (desert) {
+      desertFloor(this,map);
+      if(map.hatch&&this.textures.exists(DESERT_HATCH_KEY)){
+        const q=toScreen(map.hatch.x,map.hatch.y);
+        this.desertShaft=this.add.graphics().setDepth(-72);
+        this.desertHatch=this.add.image(q.x,q.y,DESERT_HATCH_KEY,0).setOrigin(.5,58/112).setScale(.5).setDepth(-71).setVisible(false);
+      }
+    }
     else {
       const rt = this.add.renderTexture(0, 0, MAP_PX_W, MAP_PX_H).setOrigin(0).setDepth(-100);
       rt.beginDraw();
@@ -152,7 +162,7 @@ export class World extends Phaser.Scene {
     this.rocks = map.rocks.map(r => {
       const s = toScreen(r.x + 0.5, r.y + 0.5);
       const img = desert
-        ? this.add.image(s.x, s.y - 16 - DESERT_COVER_PX[2], desertRockKey(this, r.x*7+r.y)).setOrigin(0.5,0)
+        ? this.add.image(s.x, s.y - 16 - DESERT_COVER_PX[2], desertRockKey(this, r.x*7+r.y,map.desert?.scrap?.find(d=>d.x===r.x&&d.y===r.y)?.style)).setOrigin(0.5,0)
         : this.add.image(s.x, s.y + 12, 'rock').setOrigin(0.5,46/56);
       return {img:img.setDepth(s.y).setScale(desert ? desertArtScale(img.texture.key) : 1),x:r.x,y:r.y};
     });
@@ -499,31 +509,51 @@ export class World extends Phaser.Scene {
   }
   // two steel doors in the ground. They slide apart over a lit shaft, and the lift comes up to fill the gap
   drawHatch(gg: Phaser.GameObjects.Graphics) {
-    const h = this.sim.map.hatch; if (!h || !this.tileState(h.x, h.y)) return;
+    const h = this.sim.map.hatch,art=this.desertHatch,pit=this.desertShaft;
+    pit?.clear();
+    if (!h || !this.tileState(h.x,h.y)){art?.setVisible(false);return;}
+    // The shaft and lift use the original geometry and timings. A rendered
+    // top layer replaces the flat hatch doors but never clips the mech mask.
+    const g=art&&pit?pit:gg;
     const R = HATCH_R, P = (dx: number, dy: number, down = 0) => { const q = toScreen(h.x + dx, h.y + dy); return { x: q.x, y: q.y + down }; };
-    const quad = (x0: number, y0: number, x1: number, y1: number, c: number, down = 0) => { gg.fillStyle(c, 1); gg.fillPoints([P(x0, y0, down), P(x1, y0, down), P(x1, y1, down), P(x0, y1, down)], true); };
+    const quad = (x0: number, y0: number, x1: number, y1: number, c: number, down = 0) => { g.fillStyle(c, 1); g.fillPoints([P(x0, y0, down), P(x1, y0, down), P(x1, y1, down), P(x0, y1, down)], true); };
     const u = this.sim.units.find(q => q.rise), up = !u && this.sim.player.length > (this.tut?.squad.length ?? 9);
     const t = u ? RISE.secs - u.rise! : 0, open = u ? Phaser.Math.Easing.Sine.InOut(Math.min(1, t / RISE.open)) : up ? 1 : 0;
     const k = up ? 1 : Phaser.Math.Clamp((t - RISE.open) / RISE.lift, 0, 1), down = PIT_DEPTH * (1 - Phaser.Math.Easing.Sine.InOut(k));
-    // rim
+    if(art&&pit)art.setVisible(true).setFrame(Math.round(open*8));
+    // Fallback rim for other training maps and missing sprite assets.
+    if(!art){
     quad(-R - 0.16, -R - 0.16, R + 0.16, R + 0.16, 0x23282b);
     for (let i = -4; i < 4; i++) for (const [a, b] of [[-R - 0.13, -R - 0.02], [R + 0.02, R + 0.13]]) {
       if (i % 2) continue; const c0 = i * R / 4, c1 = (i + 1) * R / 4;
       quad(c0, a, c1, b, 0xe0a63a); quad(a, c0, b, c1, 0xe0a63a);
+    }
     }
     quad(-R, -R, R, R, 0x07090b);
     if (open > 0) {
       // the two far walls of the shaft, down to the lift (the near ones face away from the camera). The lift's plate is only
       // drawn where the opening shows it: its near corner is always hidden until it is almost up
       const f = Math.min(1, down / (R * TW)), m = -R + 2 * R * f; // the plate shows as a smaller diamond at the near end
-      gg.fillStyle(0x2c3338, 1); gg.fillPoints([P(-R, -R), P(-R, R), P(m, R), P(m, m)], true);
-      gg.fillStyle(0x3a4349, 1); gg.fillPoints([P(-R, -R), P(R, -R), P(R, m), P(m, m)], true);
+      g.fillStyle(0x2c3338, 1); g.fillPoints([P(-R, -R), P(-R, R), P(m, R), P(m, m)], true);
+      g.fillStyle(0x3a4349, 1); g.fillPoints([P(-R, -R), P(R, -R), P(R, m), P(m, m)], true);
+      if(art){
+        for(let j=1;j<6;j++){
+          const pos=-R+(m+R)*j/6;
+          const a=P(-R,pos),b=P(pos,m);g.lineStyle(1.4,0x20262a,.8);g.lineBetween(a.x,a.y,b.x,b.y);
+          const c=P(pos,-R),d=P(m,pos);g.lineBetween(c.x,c.y,d.x,d.y);
+        }
+      }
       if (f < 1) {
-        quad(m, m, R, R, 0x4d565c);
-        gg.lineStyle(2, 0xe0a63a, 0.9); gg.strokePoints([P(m + 0.12, m + 0.12), P(R - 0.12, m + 0.12), P(R - 0.12, R - 0.12), P(m + 0.12, R - 0.12)], true, true);
+        quad(m,m,R,R,0x4d565c);
+        if(art&&R-m>.25){
+          for(let t=m+.17;t<R-.09;t+=.22){
+            const a=P(t,m+.08),b=P(t,R-.08);g.lineStyle(1.4,0x343b3e,.85);g.lineBetween(a.x,a.y,b.x,b.y);
+          }
+        }
+        g.lineStyle(2, 0xe0a63a, 0.9); g.strokePoints([P(m + 0.12, m + 0.12), P(R - 0.12, m + 0.12), P(R - 0.12, R - 0.12), P(m + 0.12, R - 0.12)], true, true);
       }
     }
-    if (open < 1) for (const s of [-1, 1]) {
+    if (!art && open < 1) for (const s of [-1, 1]) {
       const a = s * R * open, b = s * R; quad(Math.min(a, b), -R, Math.max(a, b), R, s < 0 ? 0x59636a : 0x525c63);
       const e0 = P(a, -R), e1 = P(a, R); gg.lineStyle(3, 0xe0a63a, 1); gg.lineBetween(e0.x, e0.y, e1.x, e1.y);
       const m = P((a + b) / 2, 0); gg.lineStyle(1.5, 0x3a4349, 1); gg.strokeEllipse(m.x, m.y, 16, 8);
