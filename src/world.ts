@@ -23,6 +23,7 @@ import { recordRun } from './sandboxReport';
 import { TUTS, isTut, tutSquad, setupTut, takeCheckpoint, grade, recordTut, showBrief, hideBrief, type Coach, type TutDef, type TutId, type TutState, type TutResult } from './tutorials';
 import { campaign, finishMission, maxArmor, type RosterMech } from './campaign';
 import { LOCS, type Loc, type Proj } from './sim';
+import { observeContacts, saveTacticalPause, tacticalPausePref } from './tacticalPause';
 import { forecastAll, type Forecast } from './forecast';
 import { Routes } from './routes';
 import { GroundGuides } from './ground';
@@ -105,6 +106,8 @@ export class World extends Phaser.Scene {
   sim!: Sim; mission: Mid = 'dustline';
   // training: the vignette, its tracker's scratch state, its grade once over, and whether its brief is still up (the battle waits)
   tut: TutDef | null = null; coach: Coach | null = null; tst: TutState = {}; tres: TutResult | null = null; briefing = false; rearT = new Map<number, number>(); limbAt = new Map<number, Partial<Record<Loc, number>>>(); views: View[] = []; blds: Bld[] = []; props: PropV[] = []; turretShots = new Map<number, { x: number; y: number }>();
+  tacticalPause = true;
+  contact: Unit | null = null;
   reactorNotice = '';
   reactorNoticeTime = 0;
   private lastImpulse = -1000;
@@ -160,6 +163,11 @@ export class World extends Phaser.Scene {
     this.views = []; this.turretShots.clear(); this.smokeViews = []; this.fireViews.clear(); this.crateViews.clear(); this.beams = []; this.markers = []; this.acc = 0;
     // every level opens in Plan: nothing moves until the player taps Execute. The clock hasn't run yet, so light up what the squad sees now
     sim.updateVision();
+    this.tacticalPause = tacticalPausePref();
+    this.contact = null;
+    this.g = 'none'; this.uiPointers.clear();
+    // The player is already in Plan and can see the initial (or restored) field.
+    observeContacts(sim);
     this.coverOverlay = new CoverOverlay(this);
     this.paused = true; this.planned.clear(); this.speed = 1; this.resumed = resumed;
     this.fxNow = 0; this.slow = 1; this.slowT = 0; this.finale = false; this.tweens.timeScale = 1; this.time.timeScale = 1;
@@ -296,10 +304,48 @@ export class World extends Phaser.Scene {
   }
   // entering Plan keeps routes already under way: a mech still walking (or mid-jump, or with orders queued) gets new taps chained on
   setPaused(p: boolean) {
+    if (!p) this.contact = null;
     this.paused = p; this.planned.clear();
     if (p) for (const u of this.sim.player) if (u.alive && (u.queue?.length || u.jump || ((u.order === 'move' || u.order === 'attackmove') && u.path.length))) this.planned.add(u);
   }
   togglePause() { this.setPaused(!this.paused); }
+  toggleTacticalPause() {
+    this.tacticalPause = !this.tacticalPause;
+    saveTacticalPause(this.tacticalPause);
+  }
+  private pauseOnDiscovery(enemy: Unit) {
+    this.setPaused(true);
+    this.contact = enemy;
+    this.ui.hintT = 0;
+    // Avoid moving a target under the player's finger during an existing gesture.
+    if (this.g !== 'none' || this.ui.mode !== 'move' || this.ui.dragCast) return;
+    const observers = this.sim.player.filter(p => p.alive);
+    const direct = observers.filter(p => this.sim.dist(p, enemy) <= this.sim.sight(p) &&
+      this.sim.los(p.x, p.y, enemy.x, enemy.y, this.sim.eye(p)));
+    const [spotter] = (direct.length ? direct : observers).sort((a, b) => this.sim.dist(a, enemy) - this.sim.dist(b, enemy));
+    if (spotter) this.selected = [spotter];
+
+    // Keep the camera still if the contact is already in the playable viewport.
+    const cam = this.cameras.main, v = cam.worldView, p = toScreen(enemy.x, enemy.y);
+    const top = this.ui.portrait?.mapTop ?? 92;
+    // The portrait Plan tray grows above the Execute tray when it opens.
+    const bottom = this.ui.stackTop - (this.ui.portrait ? 120 / UIS : 8);
+    const x = (p.x - v.x) * this.zoom, y = (p.y - v.y) * this.zoom;
+    const height = enemy.kind === 'mech' ? 91 : 64;
+    if (x > 38 && x < this.ui.W - 38 && y > top + height * this.zoom && y < bottom - 12) return;
+    const mid = (top + bottom) / 2;
+    let cx = p.x, cy = p.y - 40;
+    if (spotter) {
+      const m = toScreen(spotter.x, spotter.y);
+      const dx = Math.max(0, this.ui.W / 2 - 64) / this.zoom;
+      const dy = Math.max(0, (bottom - top) / 2 - 75) / this.zoom;
+      cx += Phaser.Math.Clamp((m.x - p.x) / 2, -dx, dx);
+      cy += Phaser.Math.Clamp((m.y - p.y) / 2, -dy, dy);
+    }
+    cy += (this.ui.H / 2 - mid) / this.zoom;
+    if (this.reducedMotion.matches) cam.centerOn(cx, cy);
+    else cam.pan(cx, cy, 280, 'Sine.easeOut');
+  }
   // guided training: keep the instruction up to date; a new part can stop time and turn the camera to what it is about
   updateCoach() {
     if (!this.tut?.coach || this.briefing || this.sim.result) { this.coach = null; return; }
@@ -503,8 +549,14 @@ export class World extends Phaser.Scene {
     for (const p of L) this.mark(p.x, p.y, 0x8fe388);
     this.ui.toast(`Patrol: ${L.length === 2 ? 'back and forth between 2 points' : `looping ${L.length} points`}`);
   }
-  stopSelected() {
-    for (const m of this.live()) { this.sim.orderStop(m); this.planned.delete(m); }
+  stopSelected() { this.clearOrders(this.live()); }
+  clearOrders(units: Unit[]) {
+    for (const m of units) {
+      this.sim.orderStop(m);
+      this.planned.delete(m);
+      // The landing is committed. New taps must still start at the landing pad.
+      if (this.paused && m.jump) this.planned.add(m);
+    }
     this.fcKey = ''; this.fc = []; this.fcSpan = 0; this.fcClock = 0; this.fcHold = false;
   }
   command(kind: 'attackmove' | 'stop' | 'move' | 'fire', w: { x: number; y: number }) {
@@ -740,7 +792,20 @@ export class World extends Phaser.Scene {
     if (this.paused) this.sim.spread(); // orders just changed may have freed or taken a spot
     if (!this.paused && !this.briefing) {
       this.acc += dt * this.speed * BASE_SPEED * this.slow;
-      while (this.acc >= DT) { this.sim.step(); if (this.tut?.track && !this.sim.result) this.tut.track(this.sim, this.tst); this.acc -= DT; this.handleEvents(); }
+      while (this.acc >= DT) {
+        this.sim.step();
+        if (this.tut?.track && !this.sim.result) this.tut.track(this.sim, this.tst);
+        this.acc -= DT;
+        // Only the live simulation can discover contacts. Track while disabled
+        // too, so turning the setting on never pauses for a known enemy.
+        const enemy = this.sim.result || this.tut?.coach || this.sim.map.reveal ? null : observeContacts(this.sim);
+        this.handleEvents();
+        if (enemy && this.tacticalPause) {
+          this.pauseOnDiscovery(enemy);
+          this.acc = 0;
+          break;
+        }
+      }
       // autosave every few seconds of play; a finished mission clears it
       if ((this.saveT -= dt * this.speed * BASE_SPEED) <= 0 || this.sim.result) { this.saveT = 5; this.saveNow(); }
       this.settle();
@@ -1544,8 +1609,19 @@ export class World extends Phaser.Scene {
     }
     for (const v of this.views) {
       const u = v.u; if (!u.alive || u.rise) continue;
-      if (u.team === 'enemy' && ((!u.active && u.hp === u.maxHp) || !this.seen(u))) continue;
+      if (u.team === 'enemy' && !this.seen(u)) continue;
       const s = toScreen(u.px + (u.x - u.px) * a, u.py + (u.y - u.py) * a);
+      if (u === this.contact) {
+        // Amber corners identify the new contact without obscuring its hull.
+        const r = u.kind === 'mech' ? 37 : 32, h = u.kind === 'mech' ? 83 : 56;
+        for (const dx of [-1, 1]) for (const dy of [-1, 1]) {
+          const x = s.x + dx * r, y = s.y + (dy < 0 ? -h - 8 : 10);
+          for (const [width, color] of [[5, 0x211d17], [2.5, 0xffc663]]) {
+            tg.lineStyle(width, color).lineBetween(x, y, x - dx * 11, y).lineBetween(x, y, x, y - dy * 11);
+          }
+        }
+      }
+      if (u.team === 'enemy' && !u.active && u.hp === u.maxHp) continue;
       // Keep the health bar clear of the roof, antenna and launcher at every heading.
       const w = 40, y = s.y - (v.hunter && u.name === 'Bastion' ? 121 : v.hunter && u.name === 'Warden' ? 96 : u.kind === 'mech' ? 84 : 58);
       tg.fillStyle(0x000000, 0.6); tg.fillRect(s.x - w / 2 - 1, y - 1, w + 2, 5);

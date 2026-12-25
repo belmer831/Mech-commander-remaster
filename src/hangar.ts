@@ -3,6 +3,7 @@
 import Phaser from 'phaser';
 import { Hunter } from './hunter';
 import { makeArt, SPR, SPR_CX, SPR_CY } from './art';
+import { tacticalPausePref, saveTacticalPause } from './tacticalPause';
 import { DPR, UIS, UI_SIZES, uiSizePref, saveStore, missionStore } from './world';
 import { CHASSIS, LOCS, coolShare, OVERHEAT, type Loc } from './sim';
 import { ITEMS, HARDPOINTS, LOC_NAME, fits, rangeText, type Item } from './items';
@@ -301,6 +302,7 @@ export class Hangar extends Phaser.Scene {
     else if (a === 'page') { this.goPage(+v); return; }
     else if (a === 'research') this.open = { kind: 'research' };
     else if (a === 'settings') this.open = { kind: 'settings' };
+    else if (a === 'tactical') saveTacticalPause(v === 'on');
     else if (a === 'uisize') { try { localStorage.setItem('mech-ui-size', v); } catch { /* storage blocked */ } window.dispatchEvent(new Event('resize')); this.scene.restart(); return; }
     else if (a === 'beh') {
       // the behavior sheet edits this mech's roster entry; it is remembered for every mission after
@@ -367,10 +369,13 @@ export class Hangar extends Phaser.Scene {
     const c = campaign(), o = this.open!;
     const close = '<button class="sm" style="margin-left:auto" data-a="close">Close</button>';
     if (o.kind === 'settings') {
+      const pause = tacticalPausePref();
       const cur = uiSizePref(), names = ['Small', 'Standard', 'Large'];
       const sizes = UI_SIZES.map((v, k) => `<button class="${Math.abs(v - cur) < 0.01 ? 'on' : ''}" data-a="uisize" data-v="${v}">${names[k]}</button>`).join('');
       return `<div class="sheet"><div class="hd"><h2>Settings</h2>${close}</div>
         <h3>Interface size</h3><div class="dim" style="margin-bottom:8px">Scales buttons, panels and text, and how much of the battlefield fits on screen. It already adapts to your screen; this nudges it.</div><div class="seg">${sizes}</div>
+        <h3>Tactical pause</h3><div class="dim" style="margin-bottom:8px">Pause when your squad spots a new enemy. Once combat starts, play continues.</div>
+        <div class="seg">${['on','off'].map(v => `<button data-a="tactical" data-v="${v}" aria-pressed="${pause === (v === 'on')}" class="${pause === (v === 'on') ? 'on' : ''}">${v === 'on' ? 'On' : 'Off'}</button>`).join('')}</div>
         <h3>Campaign</h3><button class="sm" data-a="reset">${this.confirmReset ? 'Tap again to wipe credits, salvage, research and loadouts' : 'Start a new campaign'}</button></div>`;
     }
     if (o.kind === 'research') {

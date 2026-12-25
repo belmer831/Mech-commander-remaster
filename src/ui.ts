@@ -1,4 +1,5 @@
 import { rangeText } from './items';
+import { OrderButtons } from './orderButtons';
 import { Portrait } from './portrait';
 import { guard, lastErrors } from './guard';
 import Phaser from 'phaser';
@@ -78,6 +79,7 @@ export class UI extends Phaser.Scene {
   // Plan timeline: where it sits, its track, and whether a finger is scrubbing it
   tl = { x: 0, y: 0, w: 0, h: 0, t0: 0, t1: 0 }; scrub = false;
   portrait?: Portrait;
+  private orderButtons!: OrderButtons;
   constructor() { super('ui'); }
   clearAim() { this.mode = 'move'; this.abUnit = null; this.aim = null; this.dragCast = false; }
   toggleCard(i: number) {
@@ -123,13 +125,15 @@ export class UI extends Phaser.Scene {
     // training: the vignette's own hint, shown once its brief is dismissed
     if (this.world.tut) { this.texts.hint.setText(this.world.tut.hint); this.hintT = this.world.briefing ? 0 : 14; }
     if (this.world.resumed) { this.hintT = 0; this.toast('Mission resumed where you left off'); }
+    t('tactical', 12).setOrigin(.5);
     t('restart', 12).setOrigin(0.5); t('retreat', 12).setOrigin(0.5); t('fpsb', 12).setOrigin(0.5); t('errb', 12).setOrigin(0.5); t('dbg', 16).setOrigin(0.5);
     for (let i = 0; i < 3; i++) t(`abS${i}`, 10, '#b6bfc8').setOrigin(0.5);
     t('pingS', 10, '#b6bfc8').setOrigin(0.5); this.pingFlash = 0;
     this.dbgOpen = false; this.sysFor = null; this.sysOpen = false; this.abFlash = [0, 0, 0]; this.abPrev = (this.world.sim?.player ?? []).map(u => u.abT);
     this.layout();
     this.scale.on('resize', this.layout, this);
-    this.events.once('shutdown', () => { this.scale.off('resize', this.layout, this); this.portrait?.destroy(); this.portrait = undefined; closeBehavior(); });
+    this.orderButtons = new OrderButtons(this);
+    this.events.once('shutdown', () => { this.orderButtons.destroy(); this.scale.off('resize', this.layout, this); this.portrait?.destroy(); this.portrait = undefined; closeBehavior(); });
     this.input.on('pointerdown', (p: Phaser.Input.Pointer) => { this.downBtn = this.btnAt(p.x / DPR, p.y / DPR)?.id ?? null; if (this.downBtn !== 'sys' && this.downBtn !== 'sysp') this.sysOpen = false; this.downAt = { x: p.x, y: p.y }; this.dragCast = false;
       this.cardHold = this.downBtn?.startsWith('card') ? { i: +this.downBtn.slice(4), t: this.time.now, swept: [+this.downBtn.slice(4)], done: false } : null;
       // a touch on the timeline's track grabs the playhead; the button at its left end is a plain tap
@@ -202,6 +206,8 @@ export class UI extends Phaser.Scene {
       { id: 'fps', x: r - 150, y: top + 128, w: 150, h: 36, on: () => { this.fpsOn = !this.fpsOn; }, show: () => !end() && this.dbgOpen },
       // last error the game recovered from (also copied to the clipboard, to paste into a bug report)
       { id: 'err', x: r - 150, y: top + 168, w: 150, h: 36, on: () => this.showLastError(), show: () => !end() && this.dbgOpen },
+      { id: 'tactical', x: r - 150, y: top + 208, w: 150, h: 36, on: () => this.world.toggleTacticalPause(),
+        show: () => !end() && this.dbgOpen && !this.world.tut?.coach && !this.world.sim.map.reveal },
       // Plan timeline across the top (placed each frame): drag along it to scrub the ghost forecast, tap its left button
       // to let it play on its own again
       { id: 'tl', x: 0, y: 0, w: 0, h: 0, on: () => { this.world.fcHold = !this.world.fcHold; }, show: () => !end() && !!this.world.paused },
@@ -479,7 +485,8 @@ export class UI extends Phaser.Scene {
     const db = this.btn('debug');
     T.dbg.setVisible(!end).setText('⋯').setPosition(db.x + db.w / 2, db.y + db.h / 2 - 2).setColor(this.dbgOpen ? '#0b0d0f' : '#9ba5af');
     if (!end) { g.fillStyle(this.dbgOpen ? 0xc9cfd4 : 0x0f1215, this.dbgOpen ? 1 : 0.7); g.fillCircle(db.x + db.w / 2, db.y + db.h / 2, 15); g.lineStyle(1, 0x3a424b); g.strokeCircle(db.x + db.w / 2, db.y + db.h / 2, 15); }
-    const items: [string, string][] = [['restart', 'Restart mission'], ['retreat', 'Retreat to hangar'], ['fpsb', this.fpsOn ? 'Hide fps counter' : 'Show fps counter'], ['errb', 'Last error']];
+    const items: [string, string][] = [['restart', 'Restart mission'], ['retreat', 'Retreat to hangar'], ['fpsb', this.fpsOn ? 'Hide fps counter' : 'Show fps counter'], ['errb', 'Last error'],
+      ['tactical', 'Tactical pause · ' + (w.tacticalPause ? 'On' : 'Off')]];
     for (const [k, label] of items) {
       const q = this.btn(k === 'fpsb' ? 'fps' : k === 'errb' ? 'err' : k);
       T[k].setVisible(q.show()).setText(label).setPosition(q.x + q.w / 2, q.y + q.h / 2);
@@ -489,7 +496,8 @@ export class UI extends Phaser.Scene {
     const mode = this.btn('mode'), sb = this.btn('slow');
     const cx = mode.x + mode.w / 2, cy = mode.y + mode.h / 2;
     const flag = !end && w.paused && !this.dbgOpen && !w.briefing;
-    T.pausedFlag.setVisible(flag).setText('PAUSED').setPosition(cx + 10, cy + 40);
+    T.pausedFlag.setVisible(flag).setText(w.contact ? 'PAUSED · CONTACT' : 'PAUSED')
+      .setScale(w.contact ? 0.86 : 1).setPosition(cx + 10, cy + 40);
     T.mode.setVisible(!end).setText(w.paused ? 'EXECUTE' : 'PAUSE').setColor('#10191e').setPosition(cx + 10, cy);
     T.slow.setVisible(!end).setText(w.speed < 1 ? '½×' : '1×').setColor(w.speed < 1 ? '#7fdcff' : '#eef1f4');
     if (!end) {
@@ -500,9 +508,10 @@ export class UI extends Phaser.Scene {
       if (w.paused) g.fillTriangle(ix-5, cy-7, ix-5, cy+7, ix+6, cy);
       else { g.fillRect(ix-6, cy-7, 4, 14); g.fillRect(ix+2, cy-7, 4, 14); }
       if (flag) {
-        g.fillStyle(0x10191e, .97); g.fillRoundedRect(cx-58, cy+25, 116, 30, 4);
-        g.lineStyle(1.5, 0xffc663); g.strokeRoundedRect(cx-58, cy+25, 116, 30, 4);
-        g.fillStyle(0xffc663); g.fillRect(cx-38, cy+33, 4, 14); g.fillRect(cx-30, cy+33, 4, 14);
+        const half = w.contact ? 87 : 58;
+        g.fillStyle(0x10191e, .97); g.fillRoundedRect(cx-half, cy+25, half*2, 30, 4);
+        g.lineStyle(1.5, 0xffc663); g.strokeRoundedRect(cx-half, cy+25, half*2, 30, 4);
+        g.fillStyle(0xffc663); g.fillRect(cx-half+15, cy+33, 4, 14); g.fillRect(cx-half+23, cy+33, 4, 14);
       }
       panel(sb.x, sb.y, sb.w, sb.h, 0.9);
       if (w.speed < 1) { g.lineStyle(2, 0x7fdcff); g.strokeRoundedRect(sb.x, sb.y, sb.w, sb.h, 6); }
@@ -690,6 +699,7 @@ export class UI extends Phaser.Scene {
   private battlefield(topY: number, ox: number, oy: number, objW: number, oh: number,
     panel: (x:number,y:number,w:number,h:number,a?:number)=>void) {
     const w = this.world, sim = w.sim, end = sim.result, objs = sim.objectives, T = this.texts, g = this.g;
+    this.orderButtons.update(UIS, topY, behaviorOpen());
     // site pins: over the site when on screen, pinned to the screen edge with a pointer when not
     const cam = w.cameras.main, wv = cam.worldView, placed: { x: number; y: number }[] = [];
     objs.forEach((o, i) => {

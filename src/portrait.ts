@@ -135,6 +135,7 @@ export class Portrait {
     }
     this.inspect = '';
     if (id.startsWith('vent-')) { const u = w.sim.player[+id.slice(5)]; if (u) ui.emergencyVent([u]); return; }
+    if (id === 'tactical') { w.toggleTacticalPause(); this.sheet(); return; }
     if (id === 'menu' || id === 'goals') return this.open(this.panel === id ? '' : id);
     if (id === 'sys') return this.open('systems');
     if (id.startsWith('sysgun-')) {
@@ -285,6 +286,7 @@ export class Portrait {
     } else if (this.panel === 'menu') {
       title = 'Mission controls';
       body = button('move','Move') + button('attackmove','Attack-move')
+        + (w.tut?.coach || w.sim.map.reveal ? '' : button('tactical', 'Tactical pause · ' + (w.tacticalPause ? 'On' : 'Off')))
         + button('hint','Mission hint') + button('fps',ui.fpsOn?'Hide frame rate':'Show frame rate')
         + button('err','Last error') + button('restart','Restart mission') + button('retreat','Retreat to hangar');
     } else {
@@ -310,6 +312,8 @@ export class Portrait {
     const w = this.w, sim = w.sim, plan = w.paused;
     this.inspect = '';
     this.root.classList.toggle('plan', plan);
+    this.root.classList.toggle('contact', !!w.contact);
+    setText(this.find('.paused-flag span'), w.contact ? 'Paused · Enemy spotted' : 'Paused');
     // Keep one stable touch target. Its label and symbol always describe the next tap.
     const mode = this.control('mode');
     setText(mode, plan ? 'EXECUTE' : 'PAUSE');
