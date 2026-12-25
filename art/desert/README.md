@@ -44,3 +44,22 @@ For a new zone, reuse the module selection with existing map walls, rocks and
 buildings. Ground lanes and apron positions are configurable via the desert map
 metadata. The floor bake includes deterministic worn paving, sand, edge detail
 and grounded contact shadows; no extra live objects or collision cells are added.
+
+## Landmark and ground dressing extension
+
+The deployment pad uses a flush 5.2-tile deck. The reinforcement hatch's nine
+transparency-aware frames preserve the original 2.3-tile shaft and lift timing.
+Three extra scrap geometries use the same 54px crest and one-tile collision as
+the existing tier-2 scrap. Loose track links, plates and pipe bundles stay under
+7px, are baked into the floor and create no new gameplay objects.
+
+```sh
+mkdir -p /tmp/desert-landmarks
+blender -b -t 8 -P art/desert/render_landmarks.py -- /tmp/desert-landmarks
+for name in deployment scrap-3 scrap-4 scrap-5 dressing-0 dressing-1 dressing-2; do
+  magick "/tmp/desert-landmarks/$name.png" -define webp:lossless=true "src/assets/desert/$name.webp"
+done
+magick montage /tmp/desert-landmarks/hatch-{00,01,02,03,04,05,06,07,08}.png -tile 3x3 -geometry +0+0 -background none -quality 86 src/assets/desert/hatch.webp
+```
+
+The hatch atlas contains 384 × 224 pixel frames in row-major order.

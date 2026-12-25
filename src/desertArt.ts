@@ -13,9 +13,19 @@ const DESERT_SPRITES = {
   'desert-mesh-scrap-0': new URL('./assets/desert/scrap-0.webp',import.meta.url).href,
   'desert-mesh-scrap-1': new URL('./assets/desert/scrap-1.webp',import.meta.url).href,
   'desert-mesh-scrap-2': new URL('./assets/desert/scrap-2.webp',import.meta.url).href,
+  'desert-mesh-scrap-3': new URL('./assets/desert/scrap-3.webp',import.meta.url).href,
+  'desert-mesh-scrap-4': new URL('./assets/desert/scrap-4.webp',import.meta.url).href,
+  'desert-mesh-scrap-5': new URL('./assets/desert/scrap-5.webp',import.meta.url).href,
+  'desert-mesh-dressing-0': new URL('./assets/desert/dressing-0.webp',import.meta.url).href,
+  'desert-mesh-dressing-1': new URL('./assets/desert/dressing-1.webp',import.meta.url).href,
+  'desert-mesh-dressing-2': new URL('./assets/desert/dressing-2.webp',import.meta.url).href,
+  'desert-mesh-deployment': new URL('./assets/desert/deployment.webp',import.meta.url).href,
   'desert-mesh-workshop': new URL('./assets/desert/workshop.webp',import.meta.url).href,
 } as const;
+export const DESERT_HATCH_KEY='desert-hatch-frames';
+const HATCH_ATLAS=new URL('./assets/desert/hatch.webp',import.meta.url).href;
 export function preloadDesertKit(scene:Phaser.Scene) {
+  if(!scene.textures.exists(DESERT_HATCH_KEY))scene.load.spritesheet(DESERT_HATCH_KEY,HATCH_ATLAS,{frameWidth:384,frameHeight:224});
   for (const [key,url] of Object.entries(DESERT_SPRITES)) if(!scene.textures.exists(key)) scene.load.image(key,url);
 }
 // Each rendered image has exactly twice the original logical dimensions.
@@ -51,7 +61,7 @@ export function desertFloor(scene:Phaser.Scene,m:GameMap) {
     for(const p of [toScreen(x,y),toScreen(x+1,y),toScreen(x+1,y+1),toScreen(x,y+1)]){x0=Math.min(x0,p.x);x1=Math.max(x1,p.x);y0=Math.min(y0,p.y);y1=Math.max(y1,p.y);}
   }
   x0=Math.floor(x0)-2;y0=Math.floor(y0)-2;
-  const w=Math.ceil(x1-x0)+3,h=Math.ceil(y1-y0)+34,key='desert-island-v3-'+(m.desert?.key ?? 'default');
+  const w=Math.ceil(x1-x0)+3,h=Math.ceil(y1-y0)+34,key='desert-island-v4-'+(m.desert?.key ?? 'default');
   const has=(x:number,y:number)=>x>=0&&y>=0&&x<m.w&&y<m.h&&!!mask[y*m.w+x];
   if(!scene.textures.exists(key)){
     const tex=scene.textures.createCanvas(key,w,h)!;const ctx=tex.context;
@@ -155,9 +165,24 @@ export function desertFloor(scene:Phaser.Scene,m:GameMap) {
         }
       }
     }
+    // Curated environmental storytelling. Tiny scrap is baked, not simulated:
+    // no extra collision, cover, draw objects or lane restrictions.
+    for(const d of m.desert?.dressing??[]){
+      const dk=`desert-mesh-dressing-${d.style}`;const x=Math.floor(d.x),y=Math.floor(d.y);
+      if(!has(x,y)||m.blocked[y*m.w+x]||!scene.textures.exists(dk))continue;
+      const q=p(d.x,d.y),shade=tc.createRadialGradient(q.x-2,q.y+2,1,q.x-2,q.y+2,17);
+      shade.addColorStop(0,'rgba(45,31,25,.32)');shade.addColorStop(1,'rgba(45,31,25,0)');tc.fillStyle=shade;tc.fillRect(q.x-22,q.y-18,44,36);
+      tc.drawImage(scene.textures.get(dk).getSourceImage() as CanvasImageSource,q.x-29,q.y-20,58,36);
+    }
     tc.restore();ctx.drawImage(top,0,0);
     // Circular launch markings use the real start position.
-    const c=p(m.playerStart.x,m.playerStart.y);ctx.save();ctx.translate(c.x,c.y);
+    const c=p(m.playerStart.x,m.playerStart.y);
+    if(scene.textures.exists('desert-mesh-deployment')){
+      // Rendered flush-mounted deployment platform, same 2.6-tile approach radius.
+      ctx.save();ctx.translate(c.x,c.y);ctx.scale(1,.5);ctx.fillStyle='rgba(51,35,27,.15)';ctx.beginPath();ctx.ellipse(0,8,121,121,0,0,Math.PI*2);ctx.fill();ctx.restore();
+      ctx.drawImage(scene.textures.get('desert-mesh-deployment').getSourceImage() as CanvasImageSource,c.x-123,c.y-68,246,132);
+    }else{
+    ctx.save();ctx.translate(c.x,c.y);
     ctx.scale(1,.5);
     ctx.fillStyle='rgba(86,76,65,.27)';ctx.beginPath();ctx.arc(0,0,2.53*TW/Math.sqrt(2),0,Math.PI*2);ctx.fill();
     ctx.strokeStyle='#504c43';ctx.lineWidth=8;ctx.beginPath();ctx.arc(0,0,2.53*TW/Math.sqrt(2),0,Math.PI*2);ctx.stroke();
@@ -165,6 +190,7 @@ export function desertFloor(scene:Phaser.Scene,m:GameMap) {
     ctx.strokeStyle='#e4b659';ctx.lineWidth=3;ctx.beginPath();ctx.arc(0,0,2.5*TW/Math.sqrt(2),0,Math.PI*2);ctx.stroke();
     ctx.strokeStyle='#68594a';ctx.lineWidth=1;ctx.beginPath();ctx.arc(0,0,2.32*TW/Math.sqrt(2),0,Math.PI*2);ctx.stroke();
     ctx.strokeStyle='#e1ad45';ctx.lineWidth=5;for(let j=0;j<8;j++){const v=j*Math.PI/4;ctx.beginPath();ctx.arc(0,0,2.42*TW/Math.sqrt(2),v,v+.18);ctx.stroke();}ctx.restore();
+    }
     tex.refresh();
   }
   return scene.add.image(x0,y0,key).setOrigin(0).setDepth(-100);
@@ -219,8 +245,8 @@ export function desertWallKey(scene:Phaser.Scene,h:1|2,seed:number){
     }
   });
 }
-export function desertRockKey(scene:Phaser.Scene,seed:number){
-  const baked=`desert-mesh-scrap-${variant(seed)}`;
+export function desertRockKey(scene:Phaser.Scene,seed:number,style?:number){
+  const baked=`desert-mesh-scrap-${style??variant(seed)}`;
   if(scene.textures.exists(baked))return baked;
   const v=((seed%5)+5)%5,key=`desert-obstacle-v2-${v}`,hh=DESERT_COVER_PX[2];
   return sprite(scene,key,64,32+hh,ctx=>{

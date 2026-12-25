@@ -40,6 +40,19 @@ export function desertIsland(m: GameMap, ox: number, oy: number) {
   }
   m.island = mask;
   m.theme = 'desert';
-  m.desert = {key:'first-contact-v1', lanes: ([[-8,9.5,4,10],[4,10,15,15],[15,15,8,25],[9,5,19,5],[15,15,20,16]] as [number,number,number,number][]).map(([a,b,c,d])=>[a+ox,b+oy,c+ox,d+oy]), aprons:[{x:ox+13,y:oy+15,radius:2}]};
+  m.desert = {key:'first-contact-v2', lanes: ([[-8,9.5,4,10],[4,10,15,15],[15,15,8,25],[9,5,19,5],[15,15,20,16]] as [number,number,number,number][]).map(([a,b,c,d])=>[a+ox,b+oy,c+ox,d+oy]), aprons:[{x:ox+13,y:oy+15,radius:2}]};
+  // Curated clusters tell the yard's story: receiving tracks and flattened
+  // scrap by the gate, pressure vessels at the east service edge, mixed
+  // reclaimable drive parts around the southern apron.
+  m.desert.scrap = [[0,3,0],[-1,4,5],[7,-1,4],[8,-1,1],[22,6,3],[21,6,2],
+    [22,16,4],[21,16,1],[-1,18,0],[0,18,4],[3,28,5],[4,28,3],[17,28,0],[-6,7,3],[-4,11,5]]
+    .map(([x,y,style])=>({x:ox+x,y:oy+y,style})).filter(d=>m.rocks.some(r=>r.x===d.x&&r.y===d.y));
+  m.desert.dressing = [[-5.5,8.5,1],[-3.5,10.5,0],[.5,4.5,2],[.5,17.5,0],
+    [6.5,.5,2],[9.5,.5,0],[3.5,2.5,0],[3.5,3.5,2],[20.5,6.5,1],[21.5,7.5,0],
+    [20.5,16.5,2],[21.5,17.5,0],[3.5,27.5,1],[5.5,27.5,0],[16.5,27.5,2],[17.5,27.5,0],
+    [7.5,21.5,0],[14.5,16.5,1],[11.5,15.5,2]]
+    .map(([x,y,style])=>({x:ox+x,y:oy+y,style})).filter(d=>{
+      const i=Math.floor(d.y)*m.w+Math.floor(d.x);return mask[i]&&!m.blocked[i];
+    });
   return m;
 }

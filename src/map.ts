@@ -23,7 +23,13 @@ export interface GameMap {
   // An optional shaped terrain silhouette separate from collision and cover.
   island?: Uint8Array;
   theme?: 'desert';
-  desert?: { key: string; lanes: [number, number, number, number][]; aprons: { x: number; y: number; radius: number }[] };
+  desert?: {
+    key: string; lanes: [number, number, number, number][]; aprons: { x: number; y: number; radius: number }[];
+    // Visual-only kit configuration. Scrap styles refer to existing height-2 cells;
+    // dressing is drawn into the floor and never participates in collision.
+    scrap?: { x:number; y:number; style:number }[];
+    dressing?: { x:number; y:number; style:number }[];
+  };
   // tutorials: salvage crates lying on the map from the start, no dropship at extraction, extraction opening after this many
   // objectives (any of them, optional or not), and wrecks worth more for each limb still attached
   crates?: { x: number; y: number; v: number }[];
