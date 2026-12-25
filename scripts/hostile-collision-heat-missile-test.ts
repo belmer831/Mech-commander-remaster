@@ -1,5 +1,5 @@
 const assert = (ok: unknown, message = 'gameplay assertion failed') => { if (!ok) throw new Error(message); };
-import { Sim, OVERHEAT } from '../src/sim';
+import { Sim, DT, OVERHEAT } from '../src/sim';
 import type { GameMap } from '../src/map';
 const point=(x:number,y:number)=>({x,y});
 function fresh(kind:'tank'|'Raider'='tank') {
@@ -88,8 +88,19 @@ for (const torso of [1, .5]) {
   assert(!sim.ventHeat(u), 'vent ignored cooldown');
   u.heat = 100;
   sim.step();
-  for (let tick=0; tick<300 && u.shutdown>0; tick++) sim.step();
-  assert(u.heat === 50, 'forced shutdown must retain its own heat target');
+  const stoppedAt = u.x;
+  const expected = OVERHEAT.secs * u.sink / sim.cooling(u);
+  assert(u.heat === 100 && u.ventFrom === undefined && Math.abs(u.shutdown - expected) < 1e-6, 'forced shutdown duration');
+  const ticks = Math.ceil(expected / DT - 1e-9);
+  for (let tick = 0; tick < ticks; tick++) {
+    const before = u.heat;
+    sim.step();
+    assert(u.x === stoppedAt && u.heat < before && u.heat >= 0, 'shutdown motion or heat');
+    if (tick + 1 < ticks) assert(u.shutdown > 0 && u.heat > 0, 'shutdown ended early');
+  }
+  assert(u.heat === 0 && u.shutdown === 0 && !u.hot, 'forced shutdown did not clear heat');
+  sim.step();
+  assert(u.x > stoppedAt, 'movement did not resume after shutdown');
 }
 
 // Use actual projectile impacts and a repeatable stream of complete salvos.
