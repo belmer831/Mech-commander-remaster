@@ -53,6 +53,17 @@ for(const d of m.desert!.dressing!) {
   assert(m.island![i]&&!isBlocked(m,x,y)&&m.height[i]===0,'ground dressing introduces no collision or cover');
 }
 const scrap=m.desert!.scrap!;
+const wreck=O(0,18);
+for(const offset of [0,1]){
+  assert(scrap.some(d=>d.style===11+offset && d.x===wreck.x && d.y===wreck.y+offset),
+    'interceptor reuses both west edge obstacles in nose-to-tail order');
+}
+for(const [dx,dy] of [[1,-1],[2,-1],[1,0],[2,0],[1,1]]){
+  const x=wreck.x+dx,y=wreck.y+dy;
+  assert(!isBlocked(m,x,y) && m.height[y*m.w+x]===0,'detached wing and debris stay walkable without cover');
+  assert(findPath(m,m.playerStart.x,m.playerStart.y,x+.5,y+.5).length,'approach to wreck stays open');
+}
+assert(scrap.some(d=>d.style===8),'burst pipe present');
 for(const piece of scrap.filter(d=>d.style===8 || d.style===9)){
   const step=piece.style===8 ? 1 : -1;
   assert(scrap.some(s=>s.x===piece.x+step && s.y===piece.y && s.style===piece.style+step),

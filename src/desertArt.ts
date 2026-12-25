@@ -21,6 +21,9 @@ const DESERT_SPRITES = {
   'desert-mesh-scrap-8': new URL('./assets/desert/scrap-8.webp',import.meta.url).href,
   'desert-mesh-scrap-9': new URL('./assets/desert/scrap-9.webp',import.meta.url).href,
   'desert-mesh-scrap-10': new URL('./assets/desert/scrap-10.webp',import.meta.url).href,
+  'desert-mesh-scrap-11': new URL('./assets/desert/scrap-11.webp',import.meta.url).href,
+  'desert-mesh-scrap-12': new URL('./assets/desert/scrap-12.webp',import.meta.url).href,
+  'desert-mesh-impact': new URL('./assets/desert/impact.webp',import.meta.url).href,
   'desert-mesh-dressing-0': new URL('./assets/desert/dressing-0.webp',import.meta.url).href,
   'desert-mesh-dressing-1': new URL('./assets/desert/dressing-1.webp',import.meta.url).href,
   'desert-mesh-dressing-2': new URL('./assets/desert/dressing-2.webp',import.meta.url).href,
@@ -222,20 +225,26 @@ function castShadows(c:CanvasRenderingContext2D,p:Project,m:GameMap,building?:Bu
     if(building ? x<building.x || y<building.y || x>=building.x+building.w || y>=building.y+building.d : m.height[i]===3)continue;
     const rise=DESERT_COVER_PX[Math.min(3,m.height[i]) as 1|2|3];
     const style=m.desert?.scrap?.find(r=>r.x===x&&r.y===y)?.style;
-    // A fractured spur and a fallen tube taper well below the full crest.
-    const taper=style===7 ? .68 : (style===8||style===9) ? .82 : 1;
+    // Irregular silhouettes have shorter shadows than a flat roof.
+    const taper=style===7 ? .68 : style===11 ? .56 : 1;
     const q=p(x+.5,y+.5),dx=-rise*.76*taper,dy=rise*.29*taper;
     const gap=m.height[i]===1 ? .061 : .024;
-    // The two halves of a ruptured conduit cast one continuous shadow.
-    // Keep independent contacts and separate sprite depths for each half.
-    const pipeEnd=style===9;
-    if(!pipeEnd){
-      const span=style===8 ? 2 : 1;
-      const a=p(x+gap,y+gap),b=p(x+span-gap,y+gap),d=p(x+span-gap,y+1-gap),e=p(x+gap,y+1-gap);
+    // Cast paired obstacles as a unit. Each tile retains its own contact
+    // shadow, fog state and depth so the two ends sort independently.
+    if(style===8){
+      // The rounded shadow comes almost to a point at the broken lip.
+      const a=p(x+.06,y+.49),b=p(x+1.94,y+.49);
+      cast.moveTo(a.x,a.y);cast.lineTo(b.x,b.y);
+      cast.bezierCurveTo(b.x-4,b.y+7,b.x-21,b.y+15,b.x-37,b.y+9);
+      cast.lineTo(a.x-29,a.y+12);
+      cast.quadraticCurveTo(a.x-39,a.y+5,a.x,a.y);
+      cast.closePath();
+    }else if(style!==9 && style!==12){
+      const spanY=style===11 ? 2 : 1;
+      const a=p(x+gap,y+gap),b=p(x+1-gap,y+gap),d=p(x+1-gap,y+spanY-gap),e=p(x+gap,y+spanY-gap);
       cast.moveTo(a.x,a.y);cast.lineTo(b.x,b.y);cast.lineTo(d.x,d.y);
       if(taper<1){
         cast.lineTo(d.x+dx*.79,d.y+dy);
-        if(span===2)cast.lineTo(e.x+dx+9,e.y+dy+5);
         cast.quadraticCurveTo(e.x+dx-5,e.y+dy,a.x+dx,a.y+dy);
       }else{
         cast.lineTo(d.x+dx,d.y+dy);cast.lineTo(e.x+dx,e.y+dy);cast.lineTo(a.x+dx,a.y+dy);
@@ -379,6 +388,21 @@ export function desertFloor(scene:Phaser.Scene,m:GameMap) {
     for(const path of m.desert?.tracks??[]) haulMarks(tc,p,path);
     for(const plant of m.desert?.scrub??[]) dryGrass(tc,p(plant.x,plant.y));
     if(m.hatch) liftSurround(tc,p,m.hatch);
+    // Dark sand downwind of the engine and a torn wing at ground level.
+    // This layer is part of the terrain, below every unit and path marker.
+    for(const part of m.desert?.scrap??[]){
+      if(part.style!==11 || !scene.textures.exists('desert-mesh-impact'))continue;
+      const q=p(part.x+.5,part.y+1);
+      tc.save();tc.translate(q.x,q.y);
+      for(const [x,y,r] of [[15,4,43],[46,10,31],[65,-5,29],[-24,13,24]]){
+        tc.save();tc.translate(x,y);tc.scale(1,.54);
+        const stain=tc.createRadialGradient(0,0,0,0,0,r);
+        stain.addColorStop(0,'rgba(55,27,31,.58)');stain.addColorStop(1,'rgba(80,39,29,0)');
+        tc.fillStyle=stain;tc.fillRect(-r,-r,2*r,2*r);tc.restore();
+      }
+      tc.drawImage(scene.textures.get('desert-mesh-impact').getSourceImage() as CanvasImageSource,-129,-64,258,158);
+      tc.restore();
+    }
     castShadows(tc,p,m);
     shoulderStones(tc,p,m);
     // Curated environmental storytelling. Tiny scrap is baked, not simulated:

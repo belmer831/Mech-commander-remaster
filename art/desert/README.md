@@ -9,7 +9,10 @@ cover, line of sight, and level sequence; this kit is a visual consumer of that 
 |--|--|--|--|--|
 | low | one tile | 64 × 68 | 36 | 1 |
 | wall | one tile | 64 × 86 | 54 | 2 |
-| scrap | one tile | 64 × 86 | 54 | 2 |
+| single scrap | one tile | 64 × 86 | 54 | 2 |
+| burst pipe | two tiles along X | 88 × 94 per half | 54 at the coupling | 2 |
+| crashed interceptor | two tiles along Y | 108 × 98 per half | 54 at the fin | 2 |
+| fallen wing and debris | ground art | 258 × 158 | flush | 0 |
 | workshop | 2 × 2 tiles | 136 × 198 | 106 | 3 |
 
 Projection is orthographic, 2:1 ground diamonds (64 × 32). Blender camera elevation
@@ -112,14 +115,15 @@ layout a unique desert key so cached terrain matches the placements.
 
 ## Abandoned relay station and western wash
 
-Run this step last for the current First Contact environment. It supplies the
-damaged depot, the aged high cover skins and four new pieces of salvage.
+Run these two bakes last for First Contact. They supply the damaged depot,
+aged high cover skins, broken pipe and the crashed interceptor.
 The depot uses its original footprint, roof crest, tap box and collapse behavior.
 
 ```bash
 mkdir -p /tmp/ruins
 blender -b -t 7 --python-exit-code 1 -P art/desert/render_ruins.py -- /tmp/ruins
-for name in workshop scrap-{7,8,9,10} wall-{0,1,2}; do
+blender -b -t 7 --python-exit-code 1 -P art/desert/render_wreck.py -- /tmp/ruins
+for name in workshop scrap-{7,8,9,10,11,12} wall-{0,1,2} impact; do
   magick "/tmp/ruins/$name.png" -define webp:lossless=true "src/assets/desert/$name.webp"
 done
 npm run build
@@ -131,6 +135,12 @@ node scripts/run-first-contact-layout-test.mjs
 | 7 | A single 54 px sandstone spur, on a blocked cell beside a pass |
 | 8 and 9 | A damaged pipe, with 8 on the left and 9 one cell farther along world X. The two cells share a shadow and keep separate depth and fog states. |
 | 10 | One abandoned cargo container at the same height as a bulkhead |
+| 11 and 12 | The tail and cockpit of one wreck. Place 12 one cell farther along world Y. Both pieces occupy existing full cover and sort independently. |
+
+The debris layer follows style 11. Its ground anchor is the midpoint of the
+two cells, 129 px from the left and 64 px from the top of the image. Leave the
+two columns immediately east of the wreck clear for the detached wing. A mech
+can cross the wing, and the wreck has no pickup or mission interaction.
 
 Each optional `drifts` entry uses world tiles `[baseX, baseY, tipX, tipY, width]`.
 Wind and noise break up the edges. Extra deposits at each entry are automatic
