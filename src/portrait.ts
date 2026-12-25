@@ -58,14 +58,17 @@ export class Portrait {
     </header><div class="skills abilities"></div><div class="readout"></div>
     <div class="skills targeting">${button('fire','Force fire at a building or the ground',`<span>${icon('fire')}</span>`)}</div>
     <footer>
-      <div class="alerts" role="status"></div>
+      <div class="battle-status">
+        <div class="alerts" role="status"></div>
+        <div class="paused-flag" role="status"><span>Paused</span></div>
+      </div>
       <div class="drill" role="group" aria-label="Drill target" hidden><b>TARGET</b>${DRILL_TARGETS.map(d => button('drill-' + d.id, d.name, d.name)).join('')}</div>
       <div class="squadbar"><b>SQUAD</b>
         <div class="preview">${button('play','Play or hold forecast')}<span></span></div>
         ${button('sys','Systems')}${button('allbtn','Select all')}</div>
       <div class="squad"></div>
       <div class="cmds">${button('beh','AI behavior','AI Behavior')}${button('stop','Stop')}${button('pause','Wait')}
-        ${button('mode','Toggle Plan and Execute')}</div>
+        ${button('mode','Execute orders and start time','EXECUTE')}</div>
     </footer>${button('cancelFire','Cancel force fire','Tap a building or the ground <b>×</b>')}<div class="coach" hidden></div><div class="notice"></div><div class="shade" hidden><section><div class="heading"><strong></strong>${button('close','Close','×')}</div><main></main></section></div>`;
     document.body.appendChild(root);
     this.observer = new ResizeObserver(() => this.measure());
@@ -301,7 +304,12 @@ export class Portrait {
   private roster() {
     const w = this.w, sim = w.sim, plan = w.paused;
     this.inspect = '';
-    this.root.classList.toggle('plan',plan);
+    this.root.classList.toggle('plan', plan);
+    // Keep one stable touch target. Its label and symbol always describe the next tap.
+    const mode = this.control('mode');
+    setText(mode, plan ? 'EXECUTE' : 'PAUSE');
+    mode.setAttribute('aria-label', plan ? 'Execute orders and start time' : 'Pause battle to plan orders');
+    mode.setAttribute('aria-keyshortcuts', 'Space');
     const squad = this.find('.squad');
     squad.innerHTML = sim.player.map((u,i) => {
       const svg = `<svg viewBox="0 0 30 34">${Object.entries(shape).map(([loc,d])=>`<path data-loc="${loc}" d="${d}"/>`).join('')}</svg>`;
@@ -405,8 +413,9 @@ export class Portrait {
     this.find('.drill').hidden = w.mission !== 'sandbox' || sim.time > 0;
     for (const d of DRILL_TARGETS) this.control('drill-' + d.id).setAttribute('aria-pressed', String(sim.map.spawns[0]?.type === d.id));
     setText(this.control('slow'),w.speed===1?'1×':'½×');
-    setText(this.control('mode'),w.paused?'PLAN MODE':'EXECUTE MODE  Ⅱ');
-    setText(this.control('pause'),ui.allHeld()?'Resume':'Wait');
+    const wait = this.control('pause');
+    setText(wait, ui.allHeld() ? 'Resume' : 'Wait');
+    if (wait.getAttribute('aria-label') !== wait.textContent) wait.setAttribute('aria-label', wait.textContent!);
     this.control('sys').hidden = !ui.sysUnit();
     this.control('beh').toggleAttribute('disabled',!ui.btn('beh').show());
     this.control('allbtn').classList.toggle('active',sim.player.every(u=>!u.alive||w.selected.includes(u)));
@@ -443,7 +452,7 @@ export class Portrait {
       this.find('.squad').style.setProperty('--clock',pct(time/(span||1)));
       this.control('play').hidden = !span;
       this.control('play').classList.toggle('held',w.fcHold);
-      setText(this.control('play'),w.fcHold?'Preview':'Ⅱ Preview');
+      setText(this.control('play'),w.fcHold?'Preview':'Hold preview');
       setText(this.find('.preview span'),span ? `${time.toFixed(1)} / ${span.toFixed(1)} s` : armed ? 'Force fire' : 'Tap the map to plan a route');
     }
     setText(this.find('.readout'),ui.fpsOn?Math.round(ui.game.loop.actualFps)+' fps':'');
