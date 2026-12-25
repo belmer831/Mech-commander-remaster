@@ -17,6 +17,10 @@ const DESERT_SPRITES = {
   'desert-mesh-scrap-4': new URL('./assets/desert/scrap-4.webp',import.meta.url).href,
   'desert-mesh-scrap-5': new URL('./assets/desert/scrap-5.webp',import.meta.url).href,
   'desert-mesh-scrap-6': new URL('./assets/desert/scrap-6.webp',import.meta.url).href,
+  'desert-mesh-scrap-7': new URL('./assets/desert/scrap-7.webp',import.meta.url).href,
+  'desert-mesh-scrap-8': new URL('./assets/desert/scrap-8.webp',import.meta.url).href,
+  'desert-mesh-scrap-9': new URL('./assets/desert/scrap-9.webp',import.meta.url).href,
+  'desert-mesh-scrap-10': new URL('./assets/desert/scrap-10.webp',import.meta.url).href,
   'desert-mesh-dressing-0': new URL('./assets/desert/dressing-0.webp',import.meta.url).href,
   'desert-mesh-dressing-1': new URL('./assets/desert/dressing-1.webp',import.meta.url).href,
   'desert-mesh-dressing-2': new URL('./assets/desert/dressing-2.webp',import.meta.url).href,
@@ -50,7 +54,6 @@ function poly(ctx:CanvasRenderingContext2D, pts:Point[], fill:string, stroke?:st
   if(stroke){ctx.strokeStyle=stroke;ctx.lineWidth=width;ctx.stroke();}
 }
 function line(ctx:CanvasRenderingContext2D, a:Point,b:Point,c:string,width=1){ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);ctx.lineWidth=width;ctx.strokeStyle=c;ctx.stroke();}
-const color=(r:number,g:number,b:number)=>`rgb(${Math.round(r)},${Math.round(g)},${Math.round(b)})`;
 const local=(x:number,y:number,z=0)=>({x:(x-y)*TW/2,y:(x+y)*TH/2-z});
 type Project=(x:number,y:number,z?:number)=>Point;
 
@@ -75,7 +78,7 @@ function haulMarks(c:CanvasRenderingContext2D,project:Project,path:Point[]){
       for(const side of [-1,1]){
         const mid=side*.424+(hash(i,side)-.5)*.021;
         const wear=hash(i+side*13,Math.floor(a.y*7));
-        c.globalAlpha=(.13+wear*.69)*smooth((1-i/count)*2.45);
+        c.globalAlpha=(.11+wear*.54)*smooth((1-i/count)*2.45)*(.2+.8*smooth(i/34));
         poly(c,[mark(mid-.132,0),mark(mid+.132,0),mark(mid+.132,.151),mark(mid-.132,.151)],'rgba(64,38,38,.19)');
         for(const s of [mid-.119,mid+.119])
           line(c,mark(s,0),mark(s,.152),'rgba(69,43,43,.43)',1.05);
@@ -92,7 +95,7 @@ function haulMarks(c:CanvasRenderingContext2D,project:Project,path:Point[]){
 
 function dryGrass(c:CanvasRenderingContext2D,q:Point){
   c.save();c.translate(q.x,q.y);
-  const scale=.6+hash(q.x|0,q.y|0)*.56;
+  const scale=.72+hash(q.x|0,q.y|0)*.63;
   c.scale(scale,scale);
   const point=(x:number,y:number)=>({x,y});
   c.fillStyle='rgba(69,35,34,.38)';
@@ -123,6 +126,92 @@ function liftSurround(c:CanvasRenderingContext2D,project:Project,center:Point){
   c.globalAlpha=1;
 }
 
+// A lobe of windblown sand over paving, with no edge around its footprint.
+// Build a sparse lookup once. Only pixels in affected tiles need the extra math.
+function driftField(m:GameMap) {
+  type Lobe={x:number;y:number;dx:number;dy:number;width:number;length:number};
+  const tiles:Lobe[][]=[];
+  function spread(x:number,y:number,u:number,v:number,width:number) {
+    const length=Math.hypot(u-x,v-y);
+    if(!length || width<=0)return;
+    const lobe={x,y,dx:(u-x)/length,dy:(v-y)/length,length,width};
+    const pad=width+.9;
+    for(let j=Math.max(0,Math.floor(Math.min(y,v)-pad));j<Math.min(m.h,Math.max(y,v)+pad);j++)
+      for(let i=Math.max(0,Math.floor(Math.min(x,u)-pad));i<Math.min(m.w,Math.max(x,u)+pad);i++)
+        (tiles[j*m.w+i]??=[]).push(lobe);
+  }
+  for(const a of m.approaches??[]){
+    const [dx,dy]=a.inward,x=a.x+1,y=a.y+1,bend=hash(a.x,a.y)*1.8-.9;
+    // One unbroken sand bed runs from the outer edge into the interior.
+    spread(x-dx,y-dy,x+dx*1.35,y+dy*1.35,2.32);
+    spread(x,y,x+dx*4.6-dy*bend,y+dy*4.6+dx*bend,1.52);
+  }
+  for(const lobe of m.desert?.drifts??[])spread(...lobe);
+  return (x:number,y:number,i:number)=>{
+    const list=tiles[i];if(!list)return 0;
+    let v=0;
+    for(const d of list){
+      const u=x-d.x,w=y-d.y;
+      const along=clamp(u*d.dx+w*d.dy,0,d.length);
+      const radius=d.width*(1-.74*along/d.length);
+      const distance=Math.sqrt((u-d.dx*along)**2+(w-d.dy*along)**2);
+      v=Math.max(v,radius-distance+.74);
+    }
+    return v;
+  };
+}
+
+// Expose a continuous bank of fractured sandstone on camera-facing cuts.
+// Elevations are keyed to the shared vertices so layers meet across tiles.
+function cutBank(c:CanvasRenderingContext2D,p:Project,ax:number,ay:number,bx:number,by:number,side:number){
+  const tone=hash(ax+21,ay+4);
+  const profile=(x:number,y:number)=>[0,3+3*hash(x,y),9+4*hash(x+3,y),16+4*hash(x+7,y),26+hash(x,y+89)*4];
+  const a=profile(ax,ay),b=profile(bx,by);
+  const tint=side?['#b36a3b','#82412c','#8f4b32','#60322b']:['#d98a4d','#a95931','#bb6539','#7e3d2b'];
+  const q=(t:number,z:number)=>p(mix(ax,bx,t),mix(ay,by,t),z);
+  const point=(n:number,t:number)=>q(t,mix(a[n],b[n],t));
+  poly(c,[point(0,0),point(0,1),point(4,1),point(4,0)],tint[3]);
+  for(let i=2;i>=0;i--){
+    const j=.18+hash(ax+i,by+19)*.61;
+    poly(c,[point(i,0),point(i,1),point(i+1,1),q(j,mix(a[i+1],b[i+1],j)+2.4),point(i+1,0)],tint[i]);
+  }
+  for(const t of [.14+tone*.25,.73-tone*.17]){
+    const d=.072+hash(ay,ax+t*100)*.144;
+    poly(c,[point(1,t),point(1,t+d),point(3,t+d*.73),point(4,t+d*.6),point(3,t-.057)],
+      tone>.55?'rgba(255,197,117,.14)':'rgba(62,24,32,.19)');
+    line(c,point(2,t),point(3,t-.057),'rgba(49,25,28,.48)',1);
+  }
+  line(c,point(0,0),point(0,1),'#f5ba72',1);
+}
+
+// A few exposed ends of strata on the outside shoulders. Keep these below
+// cover height and off the two-by-two entry cells, including the near rim.
+function shoulderStones(c:CanvasRenderingContext2D,p:Project,m:GameMap){
+  for(const a of m.approaches??[]){
+    const [dx,dy]=a.inward;
+    for(const sign of [-1,1]){
+      const seed=hash(a.x*9+sign,a.y);
+      for(let j=0;j<6;j++){
+        const s=sign*(1.29+.186*j+hash(j*3+a.y,a.x+sign)*.34);
+        const u=1.22+hash(j+a.x,a.y+sign)*.46;
+        const x=a.x+1+dx*u-dy*s,y=a.y+1+dy*u+dx*s;
+        const i=Math.floor(y)*m.w+Math.floor(x);
+        if(!m.island![i]||m.blocked[i])continue;
+        const q=p(x,y),scale=hash(j+sign*9,a.x+a.y);
+        const radius=(j===1?10:j===3?7:1.6)+scale*3,h=radius*(.48+seed*.36+scale*.49);
+        const P=(u:number,v:number,z=0)=>({x:q.x+u*radius,y:q.y+v*radius*.47-z*h});
+        const top=[P(-.76,-.22,.7),P(-.25,-.85,.82),P(.54,-.67,.91),P(.69,.16,.83),P(.05,.61,.72)];
+        poly(c,[P(-1.72,.19),P(-.61,-1),P(.94,.06),P(-.28,1.31)],'rgba(66,26,28,.32)');
+        poly(c,[top[0],top[4],top[3],P(.98,.35),P(.1,1),P(-.99,.24)],'#a35332','#783928',.7);
+        poly(c,[top[0],top[4],P(.1,1),P(-.99,.24)],'#7e3c2d');
+        line(c,P(.09,.87,.32),P(.89,.27,.32),'#e98543',1.1);
+        poly(c,top,scale>.4?'#df8547':'#f09a52','#9d532f',.65);
+        line(c,top[2],top[3],'#ffc57e',1);
+      }
+    }
+  }
+}
+
 // A single nonzero winding fill produces one cast shadow across connected
 // tiles. Contacts are local to the footprint. No per-frame shadow objects.
 function castShadows(c:CanvasRenderingContext2D,p:Project,m:GameMap,building?:Building) {
@@ -132,11 +221,27 @@ function castShadows(c:CanvasRenderingContext2D,p:Project,m:GameMap,building?:Bu
     if(!m.island![i]||!m.blocked[i]||!m.height[i])continue;
     if(building ? x<building.x || y<building.y || x>=building.x+building.w || y>=building.y+building.d : m.height[i]===3)continue;
     const rise=DESERT_COVER_PX[Math.min(3,m.height[i]) as 1|2|3];
-    const q=p(x+.5,y+.5),dx=-rise*.76,dy=rise*.29;
-    const gap=m.height[i]===1?.061:.024;
-    const a=p(x+gap,y+gap),b=p(x+1-gap,y+gap),d=p(x+1-gap,y+1-gap),e=p(x+gap,y+1-gap);
-    cast.moveTo(a.x,a.y);cast.lineTo(b.x,b.y);cast.lineTo(d.x,d.y);
-    cast.lineTo(d.x+dx,d.y+dy);cast.lineTo(e.x+dx,e.y+dy);cast.lineTo(a.x+dx,a.y+dy);cast.closePath();
+    const style=m.desert?.scrap?.find(r=>r.x===x&&r.y===y)?.style;
+    // A fractured spur and a fallen tube taper well below the full crest.
+    const taper=style===7 ? .68 : (style===8||style===9) ? .82 : 1;
+    const q=p(x+.5,y+.5),dx=-rise*.76*taper,dy=rise*.29*taper;
+    const gap=m.height[i]===1 ? .061 : .024;
+    // The two halves of a ruptured conduit cast one continuous shadow.
+    // Keep independent contacts and separate sprite depths for each half.
+    const pipeEnd=style===9;
+    if(!pipeEnd){
+      const span=style===8 ? 2 : 1;
+      const a=p(x+gap,y+gap),b=p(x+span-gap,y+gap),d=p(x+span-gap,y+1-gap),e=p(x+gap,y+1-gap);
+      cast.moveTo(a.x,a.y);cast.lineTo(b.x,b.y);cast.lineTo(d.x,d.y);
+      if(taper<1){
+        cast.lineTo(d.x+dx*.79,d.y+dy);
+        if(span===2)cast.lineTo(e.x+dx+9,e.y+dy+5);
+        cast.quadraticCurveTo(e.x+dx-5,e.y+dy,a.x+dx,a.y+dy);
+      }else{
+        cast.lineTo(d.x+dx,d.y+dy);cast.lineTo(e.x+dx,e.y+dy);cast.lineTo(a.x+dx,a.y+dy);
+      }
+      cast.closePath();
+    }
     c.save();c.translate(q.x-2,q.y+1);c.scale(1,.53);
     const shade=c.createRadialGradient(0,0,3,0,0,42);
     shade.addColorStop(0,'rgba(35,18,29,.75)');shade.addColorStop(.55,'rgba(43,19,24,.48)');
@@ -189,17 +294,12 @@ export function desertFloor(scene:Phaser.Scene,m:GameMap) {
       const edges:[number,number,number,number,boolean,number][]=[
         [x+1,y,x+1,y+1,!has(x+1,y),0],[x+1,y+1,x,y+1,!has(x,y+1),1]];
       for(const [ax,ay,bx,by,open,side] of edges)if(open){
-        const a=p(ax,ay),b=p(bx,by),c=p(bx,by,27),d=p(ax,ay,27),v=hash(x,y)*12;
-        poly(ctx,[a,b,c,d],side?color(104+v,64+v,43+v):color(144+v,86+v,50+v));
-        poly(ctx,[p(ax,ay,3),p(bx,by,3),p(bx,by,7),p(ax,ay,7)],side?'#ac794b':'#cc9861');
-        poly(ctx,[p(ax,ay,11),p(bx,by,10),p(bx,by,14),p(ax,ay,16)],side?'#925c39':'#b87846');
-        poly(ctx,[p(ax,ay,21),p(bx,by,20),c,d],side?'#704731':'#8c5837');
-        line(ctx,a,d,'#61412c',.9);line(ctx,p(ax,ay,4),p(ax,ay,24),'#a06940',.65);
-        line(ctx,a,b,side?'#d6a26a':'#e1b67f',1);
+        cutBank(ctx,p,ax,ay,bx,by,side);
       }
     }
     const top=document.createElement('canvas');top.width=w;top.height=h;const tc=top.getContext('2d')!;
     const data=tc.createImageData(w,h);
+    const drift=driftField(m);
     const lanes=m.desert?.lanes??[],aprons=m.desert?.aprons??[];
     for(let py=0;py<h;py++)for(let px=0;px<w;px++){
       const a=(x0+px+.5-OX)/(TW/2),b=(y0+py+.5-OY)/(TH/2);
@@ -215,18 +315,21 @@ export function desertFloor(scene:Phaser.Scene,m:GameMap) {
       const wind=noise(x*1.34+y*.61,y*4.7-x*1.62);
       const cloud=noise(x*1.19-y*.87,x*.98+y*1.17);
       const bank=3.01-main+(n-.5)*2.55+(cloud-.5)*1.18+(wind-.5)*.94+(detail-.5)*.68+(fine-.5)*.26;
-      const t=Math.max(.65*smooth(bank+.33)+.35*smooth((bank-.18)*5),smooth((2.63-pad)*10),apron);
+      const sand=drift(x,y,ty*m.w+tx);
+      const gust=noise(x*.76-y*.92,(y+x*.51)*4.73);
+      const erosion=sand>0?smooth((sand-.67+(gust-.5)*.65+(cloud-.5)*.54+(detail-.5)*.32+(fine-.5)*.09)*1.88):0;
+      const t=Math.max((.65*smooth(bank+.33)+.35*smooth((bank-.18)*5))*(1-erosion),smooth((2.63-pad)*10),apron);
       const sx=Math.floor(x*.5),sy=Math.floor(y*.5),u=x-sx*2,v=y-sy*2;
       const joint=Math.min(u,v,2-u,2-v),chip=hash(Math.floor(x*9),Math.floor(y*9));
       const grout=joint<.021+(chip>.9 ? .023 : 0) ? (17+12*chip) :
         (Math.min(u,v)<.064? -14*chip : 0);
       const pitting=fine>.976&&detail>.52?-21:fine<.007?14:0;
-      const grain=(n-.5)*22+(detail-.5)*17+(fine-.5)*12+(wind-.5)*(17-11*t)
-        +(cloud-.5)*14+((hash(sx,sy)-.5)*13-grout)*t+pitting;
+      const grain=(n-.5)*18+(detail-.5)*17+(fine-.5)*12+(wind-.5)*(17-11*t)
+        +(cloud-.5)*14+(gust-.5)*10*(1-t)+((hash(sx,sy)-.5)*13-grout)*t+pitting;
       const k=(py*w+px)*4;
-      data.data[k]=mix(242,151,t)+grain;
-      data.data[k+1]=mix(166,113,t)+grain;
-      data.data[k+2]=mix(97,98,t)+grain;
+      data.data[k]=mix(239,150,t)+grain;
+      data.data[k+1]=mix(158,111,t)+grain;
+      data.data[k+2]=mix(88,98,t)+grain;
       data.data[k+3]=255;
     }
     tc.putImageData(data,0,0);
@@ -235,7 +338,7 @@ export function desertFloor(scene:Phaser.Scene,m:GameMap) {
     tc.save();tc.globalCompositeOperation='source-atop';
     for(let y=0;y<m.h;y++)for(let x=0;x<m.w;x++)if(has(x,y)){
       const i=y*m.w+x,edge=!has(x-1,y)||!has(x+1,y)||!has(x,y-1)||!has(x,y+1);
-      const q=p(x+.5,y+.5),r=hash(x+77,y+19);
+      const r=hash(x+77,y+19);
       if(m.blocked[i])continue;
       if(r>.82){
         // Chipped slab fissures, deliberately fine and short.
@@ -277,38 +380,7 @@ export function desertFloor(scene:Phaser.Scene,m:GameMap) {
     for(const plant of m.desert?.scrub??[]) dryGrass(tc,p(plant.x,plant.y));
     if(m.hatch) liftSurround(tc,p,m.hatch);
     castShadows(tc,p,m);
-    // Arrival aprons: steel/concrete threshold, paired inset rails, and
-    // worn inward chevrons. Exactly the same 2x2 module for all orientations.
-    // The mouth is open, no props or simulated collision on the four tiles.
-    for(const inlet of m.approaches??[]){
-      const [dx,dy]=inlet.inward,cx=inlet.x+1,cy=inlet.y+1;
-      const q=(u:number,v:number)=>p(cx+dx*u-dy*v,cy+dy*u+dx*v);
-      poly(tc,[q(-1,-1),q(1,-1),q(1,1),q(-1,1)],'#433439');
-      poly(tc,[q(-.92,-.86),q(.98,-.86),q(.98,.86),q(-.92,.86)],'#796059');
-      for(const side of [-1,1]){
-        const inner=.77*side,outer=.94*side;
-        poly(tc,[q(-.94,inner),q(.98,inner),q(.98,outer),q(-.94,outer)],'#443c41');
-        line(tc,q(-.92,inner),q(.98,inner),'#d99b53',1.2);
-        for(let t=-.82;t<.95;t+=.34){
-          const a=q(t,side*.86);
-          tc.fillStyle='#b5a68d';tc.fillRect(a.x-1,a.y-1,2,2);
-        }
-      }
-      // Outer threshold and a subtle interior expansion joint, not UI arrows.
-      line(tc,q(-.97,-.77),q(-.97,.77),'#514d42',2.5);
-      line(tc,q(.02,-.76),q(.02,.76),'rgba(65,59,51,.52)',1.3);
-      for(const z of [-.48,.36]){
-        poly(tc,[q(z-.22,-.51),q(z+.22,0),q(z-.22,.51),q(z-.37,.51),q(z+.06,0),q(z-.37,-.51)],'#edaa45');
-      }
-      // Dust scuff marks break up the freshly painted look without reducing
-      // the graphic recognition of the identical inlet shape at phone scale.
-      for(let j=0;j<72;j++){
-        const u=hash(inlet.x+j*7,inlet.y)*1.92-.96,v=hash(inlet.x,inlet.y+j*19)*1.8-.9;
-        const a=q(u,v);
-        tc.fillStyle=j%3?'rgba(60,53,47,.14)':'rgba(212,164,104,.22)';
-        tc.fillRect(a.x,a.y,1.5+hash(j,3)*4,1);
-      }
-    }
+    shoulderStones(tc,p,m);
     // Curated environmental storytelling. Tiny scrap is baked, not simulated:
     // no extra collision, cover, draw objects or lane restrictions.
     for(const d of m.desert?.dressing??[]){

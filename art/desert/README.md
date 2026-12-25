@@ -38,7 +38,7 @@ npm run build
 node scripts/run-first-contact-layout-test.mjs
 ```
 
-The full rebuild continues through the landmark and depot passes below.
+The full rebuild continues through the landmark, depot and ruins passes below.
 The Python source generates the editable geometry and materials; no proprietary
 DCC file or hand-painted atlas is needed to reproduce the shipped sprites.
 For a new zone, reuse the module selection with existing map walls, rocks and
@@ -69,10 +69,12 @@ The hatch atlas contains 384 × 224 pixel frames in row-major order.
 ## Perimeter / enemy arrival module
 
 A rectangular island is the default for First Contact. Its only extensions are
-six 2 × 2 tile entrance aprons. Each has an ID, grid position and inward unit
+six 2 × 2 continuations of the desert terrain. Each has an ID, grid position and inward unit
 vector in `FIRST_CONTACT_INLETS`. The same coordinates drive the solid island
-mask, the visual threshold and the tutorial's corresponding enemy spawns.
-The paired chevrons are painted ground art and introduce no collision or cover.
+mask, the windblown sand and the tutorial's corresponding enemy spawns.
+The openings have the same material as the adjacent ground. The sand extends
+through each mouth and tapers into the yard. Small exposed rock fragments
+sit on the flanks. Taller natural spurs require existing cover cells.
 Fixed enemies already stationed inside the arena (the first sentry and heavy
 tank) are not entry points. The adaptive Warlord reuses the raider, raid and
 light-tank inlets, with one additional dedicated southern option. Both waves
@@ -80,8 +82,7 @@ of the finale stage on the west-wave inlet, using two diagonal cells.
 
 ## Reclamation depot pass
 
-For a full rebuild run the base kit, then landmarks, then this pass. The last
-pass replaces the walls, barricades, depot, part of the salvage family,
+Run after the base kit and landmarks. This pass replaces the walls, barricades, depot, part of the salvage family,
 loose parts and lift doors. Use a Blender build with Freestyle for outlines.
 The deck, garage door and bracing share the same lighting and paint palette.
 
@@ -104,7 +105,35 @@ Permanent cover shadows are drawn into the ground once at map creation.
 For another layout, place the desired wall tiers as usual. Adjacent tiles
 alternate cap designs through the variant seed. Use scrap style 6 for the
 salvaged gear. Each optional `tracks` entry contains four world-space cubic
-Bézier control points, starting at a threshold and ending where the prints
+Bézier control points, starting at a canyon mouth and ending where the prints
 fade. Place `scrub` on the shoulders. These are floor art. Keep the mouth of
 each inlet and the lift surround clear of loose parts. Give each changed
 layout a unique desert key so cached terrain matches the placements.
+
+## Abandoned relay station and western wash
+
+Run this step last for the current First Contact environment. It supplies the
+damaged depot, the aged high cover skins and four new pieces of salvage.
+The depot uses its original footprint, roof crest, tap box and collapse behavior.
+
+```bash
+mkdir -p /tmp/ruins
+blender -b -t 7 --python-exit-code 1 -P art/desert/render_ruins.py -- /tmp/ruins
+for name in workshop scrap-{7,8,9,10} wall-{0,1,2}; do
+  magick "/tmp/ruins/$name.png" -define webp:lossless=true "src/assets/desert/$name.webp"
+done
+npm run build
+node scripts/run-first-contact-layout-test.mjs
+```
+
+| Scrap style | Placement |
+| --- | --- |
+| 7 | A single 54 px sandstone spur, on a blocked cell beside a pass |
+| 8 and 9 | A damaged pipe, with 8 on the left and 9 one cell farther along world X. The two cells share a shadow and keep separate depth and fog states. |
+| 10 | One abandoned cargo container at the same height as a bulkhead |
+
+Each optional `drifts` entry uses world tiles `[baseX, baseY, tipX, tipY, width]`.
+Wind and noise break up the edges. Extra deposits at each entry are automatic
+and follow the inlet's inward direction. The terrain texture is built once.
+Only change the drift and salvage placements to redress an existing obstacle
+layout. Leave the island mask, height data and tutorial anchors intact.

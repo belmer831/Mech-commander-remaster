@@ -52,6 +52,15 @@ for(const d of m.desert!.dressing!) {
   const x=Math.floor(d.x),y=Math.floor(d.y),i=y*m.w+x;
   assert(m.island![i]&&!isBlocked(m,x,y)&&m.height[i]===0,'ground dressing introduces no collision or cover');
 }
+const scrap=m.desert!.scrap!;
+for(const piece of scrap.filter(d=>d.style===8 || d.style===9)){
+  const step=piece.style===8 ? 1 : -1;
+  assert(scrap.some(s=>s.x===piece.x+step && s.y===piece.y && s.style===piece.style+step),
+    'both halves of the burst pipe occupy adjacent full-cover cells');
+}
+for(const [x,y,u,v,width] of m.desert!.drifts??[]){
+  assert(width>0 && Math.hypot(x-u,y-v)>0,'each sand drift has a width and direction');
+}
 for(const [x,y] of points){
  const p=O(x,y);assert(!isBlocked(m,Math.floor(p.x),Math.floor(p.y)),`anchor blocked: ${x},${y}`);
  if(x!==8||y!==25)assert(findPath(m,m.playerStart.x,m.playerStart.y,p.x,p.y).length,`anchor unreachable: ${x},${y}`);
