@@ -8,7 +8,7 @@ import { showTutReport, nextTut, retryFrom } from './tutorials';
 import { showBreakdown, unitIcon } from './damageReport';
 import { REAR, LOCK_S } from './sim';
 import { toScreen } from './iso';
-import { ABILITY, PING, PING_COL, type Unit } from './sim';
+import { ABILITY, OVERCHARGE_SECONDS, PING, PING_COL, type Unit } from './sim';
 import { openBehavior, closeBehavior, behaviorOpen } from './behaviorPanel';
 import { campaign, saveCampaign } from './campaign';
 
@@ -155,8 +155,11 @@ export class UI extends Phaser.Scene {
     this.input.on('pointerup', (p: Phaser.Input.Pointer) => {
       if (this.scrub) { this.scrub = false; this.downBtn = null; return; }
       if (this.dragCast) {
-        this.dragCast = false; this.downBtn = null;
-        const u = this.abUnit, a = this.aim, ping = this.mode === 'ping'; this.mode = 'move'; this.abUnit = null; this.aim = null;
+        this.downBtn = null;
+        const u = this.abUnit, ping = this.mode === 'ping';
+        // The final pointer position can differ from the last move event.
+        const a = u?.ability === 'jump' ? this.world.aimPoint(p) : this.aim;
+        this.clearAim();
         if (a && !this.isOver(p.x / DPR, p.y / DPR)) { if (ping) this.world.castPing(a.x, a.y); else if (u) this.world.castAt(u, a.x, a.y); }
         return;
       }
@@ -588,7 +591,7 @@ export class UI extends Phaser.Scene {
       const live = u.over > 0 || !!u.jump, fl = this.abFlash[i] / 0.7;
       g.fillStyle(armed ? 0x1d3a2a : 0x101c24, 0.9); g.fillRoundedRect(q.x, q.y, q.w, q.h, 10);
       if (live) {
-        const f = u.over > 0 ? u.over / 6 : 1;
+        const f = u.over > 0 ? u.over / OVERCHARGE_SECONDS : 1;
         g.fillStyle(0x2a7fa8, 0.9); g.fillRect(q.x + 3, q.y + q.h - 3 - (q.h - 6) * f, q.w - 6, (q.h - 6) * f);
       } else if (!ready) {
         const f = Math.max(0, 1 - u.abT / A.cd); g.fillStyle(0x2c3a46, 1); g.fillRect(q.x + 3, q.y + q.h - 3 - (q.h - 6) * f, q.w - 6, (q.h - 6) * f);
