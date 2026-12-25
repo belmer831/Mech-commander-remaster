@@ -5,7 +5,7 @@
 import { MW, MH } from './iso';
 import { rng, T, type GameMap, type Building, type Spawn, type Site } from './map';
 import { makeSandbox } from './map';
-import { desertIsland } from './desertLayout';
+import { approachSpawn, desertIsland, FIRST_CONTACT_INLETS } from './desertLayout';
 import { findPath, nearestFree } from './path';
 import { CHASSIS, DT, LOCS, REAR, type Sim, type Loc, type Unit } from './sim';
 import { HARDPOINTS } from './items';
@@ -107,9 +107,10 @@ const grp = (s: Sim, g: string) => s.enemies.filter(e => e.group === g);
 // out of the Kestrel's sight (10 tiles) when it is put there.
 // The power beats: a tank drives up from the south to the spot across the wall from the barricade (more than 5 tiles from the
 // Bastion, where a tank would stop by itself), and an enemy mech waits in the far corner. nearN and nearS are in jumping distance of it.
+const entry=(id:string,lane=0)=>approachSpawn(FIRST_CONTACT_INLETS.find(a=>a.id===id)!,lane);
 const FIRST: Record<'a' | 'turret' | 'wall' | 'tank' | 'hatch' | 'left' | 'right' | 'east' | 'west' | 'south' | 'raid' | 'corner' | 'nearN' | 'nearS', [number, number]> = {
-  south: [21, 23.5], raid: [17.6, 11.8], corner: [1.5, 26], nearN: [15.5, 6.5], nearS: [15.5, 15.5],
-  left: [13.5, 5.5], right: [15.5, 5.5], east: [20.5, 1.5], west: [1.5, 6.5],
+  south: entry('east-raid'), raid: [17.6, 11.8], corner: entry('south-raider'), nearN: [15.5, 6.5], nearS: [15.5, 15.5],
+  left: [13.5, 5.5], right: [15.5, 5.5], east: entry('east-light'), west: entry('west-light'),
   a: [12, 20], turret: [20, 15.5], wall: [9.5, 10.5], tank: [10, 5], hatch: [13, 15] };
 // where the long wall is only sandbag high: either side of the lookout spot, and never between the lookout and the tank
 const FIRST_LOW = [6, 7, 11, 12];
@@ -142,7 +143,7 @@ const squadHp = (s: Sim) => s.player.reduce((a, u) => a + (u.alive ? u.hp : 0), 
 // dead. So there is a front to set up against, with sandbags facing it at a safe distance, and enemies that are busy with one mech have their back to the other.
 // It works on group names and not on remembered units, so it can start from a saved checkpoint.
 const PREP_S = 45;
-const GATE = L(-0.5, 9.5);
+const GATE = L(-0.5, 10);
 // quiet between the last tank and the mechs
 const BREATHER_S = 6;
 function finale(s: Sim, st: TutState) {
@@ -157,7 +158,7 @@ function finale(s: Sim, st: TutState) {
     st.base = squadHp(s); st.mark = { sim: s.save(), base: st.base } satisfies Checkpoint;
   }
   const add = (type: Spawn['type'], i: number, o: Partial<Unit>, k: number, tough?: number) => {
-    const u = s.spawn({ type, x: GATE.x - 6.5 + i * 2, y: GATE.y, group: 'wave', tough });
+    const u = s.spawn({ type, ...L(...entry('west-wave',i)), group: 'wave', tough });
     Object.assign(u, { active: true, hunts: true, ...o }); for (const w of u.weapons) w.dmg = Math.max(1, Math.round(w.dmg * k));
   };
   if (!st.t0) {
@@ -210,7 +211,7 @@ export const TUTS: Record<TutId, TutDef> = {
       B.pad(8, 25, 2.6); // the wall drops to sandbags in two places: a Light mech there has cover, and a line of fire to the other side
       for (const x of FIRST_LOW) B.wall(x, 9, 1);
       B.line(3, 9, 4, 9, 2); B.line(8, 9, 10, 9, 2); B.line(14, 9, 16, 9, 2);
-      B.line(7, 13, 7, 15, 1); B.gate(8, 10, 7); B.wall(15, 23, 1); B.wall(4, 20, 1); B.bld(1, 1, 2, 2, 34);
+      B.line(7, 13, 7, 15, 1); B.wall(15, 23, 1); B.wall(4, 20, 1); B.bld(1, 1, 2, 2, 34);
       B.line(14, 4, 14, 6, 1);
       return desertIsland(B.done({
         start: [8, 25],
@@ -330,7 +331,7 @@ export const TUTS: Record<TutId, TutDef> = {
       // the Warlord: heat first, then its back. It comes from the first of these corners nobody is watching.
       if (!st.boss) {
         o[5].active = true;
-        const from = ([[13, 25], [4, 25.5], [20.5, 25.5], [1.5, 12]] as [number, number][]).map(p => L(...p));
+        const from = ['south-boss','south-raider','east-raid','west-light'].map(id=>L(...entry(id)));
         const w: Unit = st.boss = s.spawn({ type: 'Warlord', ...(from.find(p => s.player.every(u => dist(u, p) > s.sight(u) + 0.5)) ?? from[0]), group: 'boss', tough: 1 });
         Object.assign(w, { speed: 0, active: true }); for (const g of w.weapons) g.dmg = Math.ceil(g.dmg * 0.2);
         w.torso = w.ptorso = w.face = w.pface = Math.atan2(b.y - w.y, b.x - w.x);
@@ -990,4 +991,5 @@ export function showTrainingList(onPick: (id: TutId) => void, onClose: () => voi
 }
 export const nextTut = (id: TutId): TutId | null => { const i = TUT_LIST.findIndex(t => t.id === id); return TUT_LIST[i + 1]?.id ?? null; };
 export type { Unit };
+
 

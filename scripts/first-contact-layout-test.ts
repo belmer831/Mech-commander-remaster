@@ -2,10 +2,11 @@ import { TUTS, tutSquad, setupTut } from '../src/tutorials';
 import { Sim } from '../src/sim';
 import { findPath, isBlocked } from '../src/path';
 import { makeMap } from '../src/map';
+import { approachSpawn, FIRST_CONTACT_INLETS } from '../src/desertLayout';
 const assert=(ok:unknown,msg:string)=>{if(!ok)throw new Error(msg);};
 const t=TUTS.tut0,m=t.map(),s=new Sim(m,tutSquad(t));setupTut(s,t,{});
 const O=(x:number,y:number)=>({x:x+10,y:y+14});
-const points=[[8,25],[12,20],[20,15.5],[9.5,10.5],[10,5],[13,15],[13.5,5.5],[15.5,5.5],[20.5,1.5],[1.5,6.5],[15.5,6.5],[15.5,15.5],[21,23.5],[17.6,11.8],[1.5,26],[-.5,9.5],[13,25],[4,25.5],[20.5,25.5],[1.5,12],[-7,9.5],[-5,9.5]];
+const points=[[8,25],[12,20],[20,15.5],[9.5,10.5],[10,5],[13,15],[13.5,5.5],[15.5,5.5],[20.5,1.5],[1.5,6.5],[15.5,6.5],[15.5,15.5],[21,23.5],[17.6,11.8],[1.5,26],[-.5,9.5],[13,25],[4,25.5],[20.5,25.5],[1.5,12],[-1.5,10.5],[-.5,9.5]];
 assert(m.island&&m.theme==='desert','first contact uses the desert island');
 assert(!TUTS.tut1.map().island && !makeMap().island,'other maps remain unchanged');
 let free=0;
@@ -13,7 +14,25 @@ for(let y=0;y<m.h;y++)for(let x=0;x<m.w;x++){
   const i=y*m.w+x;if(!m.island![i])assert(isBlocked(m,x,y)&&m.height[i]===0,'void is blocked and offers no cover');
   if(!isBlocked(m,x,y))free++;
 }
-assert(free===617 && m.island!.reduce((a,b)=>a+b,0)===654,'approved island and walkable footprint unchanged');
+assert(m.island!.reduce((a,b)=>a+b,0)===22*28+6*4,'only six 2x2 approach tabs interrupt the rectangular island');
+assert(m.approaches?.length===FIRST_CONTACT_INLETS.length,'every arrival module is configured');
+for(let y=0;y<m.h;y++)for(let x=0;x<m.w;x++){
+  const inside=x>=10&&x<32&&y>=14&&y<42;
+  const tabs=m.approaches!.filter(a=>x>=a.x&&x<a.x+2&&y>=a.y&&y<a.y+2);
+  assert(!!m.island![y*m.w+x]===(inside||tabs.length===1),'perimeter contains only main arena and exact arrival modules');
+  if(tabs.length)assert(!inside&&!isBlocked(m,x,y)&&m.height[y*m.w+x]===0,'arrival tiles are clear and outside arena');
+}
+for(const a of m.approaches!){
+  const [dx,dy]=a.inward;
+  for(let lane=0;lane<2;lane++){
+    const [x,y]=approachSpawn(a,lane);
+    assert(x>=a.x&&x<a.x+2&&y>=a.y&&y<a.y+2,'spawn within the corresponding inlet');
+    assert(findPath(m,x,y,x+dx*3,y+dy*3).length,'approach has route into interior');
+    assert(findPath(m,m.playerStart.x,m.playerStart.y,x,y).length,'approach connected to playing field');
+  }
+  const [x0,y0]=approachSpawn(a),[x1,y1]=approachSpawn(a,1);
+  assert(Math.hypot(x1-x0,y1-y0)>1,'paired enemy positions never overlap');
+}
 assert((m.desert?.scrap?.length??0)>0 && (m.desert?.dressing?.length??0)>0,'curated scrapyard dressing present');
 for(const d of m.desert!.scrap!) {
   assert(m.rocks.some(r=>r.x===d.x&&r.y===d.y)&&m.height[d.y*m.w+d.x]===2,'scrap variations only replace existing full-cover obstacles');
@@ -44,9 +63,24 @@ assert(s.lof(k,low.x,low.y,{...tank,...lowTarget}) && s.lof(bastion,low.x,low.y,
 const buildingA=O(.5,2.5), buildingB=O(4.5,2.5);
 assert(!s.los(buildingA.x,buildingA.y,buildingB.x,buildingB.y,s.eye(k))&&!s.los(buildingA.x,buildingA.y,buildingB.x,buildingB.y,s.eye(bastion)),'tall workshop blocks both chassis sight');
 assert(!s.lof(bastion,buildingA.x,buildingA.y,{...tank,...buildingB}),'tall workshop blocks Bastion direct fire');
-const left=O(13.5,5.5),east=O(20.5,1.5),right=O(15.5,5.5),west=O(1.5,6.5);
+const inlet=(id:string)=>{const [x,y]=approachSpawn(m.approaches!.find(a=>a.id===id)!);return {x,y};};
+const left=O(13.5,5.5),east=inlet('east-light'),right=O(15.5,5.5),west=inlet('west-light');
 assert((s.coverInfo({...left,kind:'mech',cls:'Light'},east.x,east.y)?.parts.length??0)>=3,'east threat cover preserved');
 assert((s.coverInfo({...right,kind:'mech',cls:'Light'},west.x,west.y)?.parts.length??0)>=3,'west threat cover preserved');
 const raid=O(17.6,11.8),jump=O(15.5,6.5);assert(Math.hypot(raid.x-jump.x,raid.y-jump.y)<7,'jump approach within range');
-assert(findPath(m,O(21,23.5).x,O(21,23.5).y,raid.x,raid.y).length,'raid approach remains traversable');
-console.log(`PASS: ${points.length} tutorial/attack anchors, ${free} walkable tiles, void collision, spotting/direct-fire, chassis cover and firing thresholds, both cover sides, jump reach, raid route, other levels unchanged`);
+assert(findPath(m,inlet('east-raid').x,inlet('east-raid').y,raid.x,raid.y).length,'raid approach remains traversable');
+// Exercise the real finale tracker (two tanks and then two mechs) rather
+// than only proving that the authored spawn points are on the island.
+const waveMap=t.map(),wave=new Sim(waveMap,tutSquad(t)),st={prep:true,ready:true,eta:0};
+setupTut(wave,t,st);wave.time=10;t.track!(wave,st);
+const wavePort=waveMap.approaches!.find(a=>a.id==='west-wave')!;
+const inPort=(u:{x:number;y:number})=>u.x>=wavePort.x&&u.x<wavePort.x+2&&u.y>=wavePort.y&&u.y<wavePort.y+2;
+let arrivals=wave.enemies.filter(e=>e.group==='wave');
+assert(arrivals.length===2&&arrivals.every(inPort),'finale tanks actually enter via the marked wave inlet');
+assert(Math.hypot(arrivals[0].x-arrivals[1].x,arrivals[0].y-arrivals[1].y)>1,'first pair spawns without overlap');
+for(const u of arrivals)u.alive=false;
+wave.time=11;t.track!(wave,st);wave.time=18;t.track!(wave,st);
+arrivals=wave.enemies.filter(e=>e.group==='wave'&&e.alive);
+assert(arrivals.length===2&&arrivals.every(inPort)&&arrivals.every(u=>u.kind==='mech'),'second-wave mechs use the very same marked inlet');
+console.log(`PASS: ${points.length} tutorial/attack anchors, ${free} walkable tiles, void collision, spotting/direct-fire, chassis cover and firing thresholds, both cover sides, jump reach, raid route, six connected approach modules and both finale waves, other levels unchanged`);
+
