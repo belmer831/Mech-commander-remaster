@@ -32,12 +32,14 @@ alter or save the campaign. Rotate, play at half speed, pause, replay,
 or toggle camera effects. The hostile/friendly choice compares response
 messaging and shake; both use the same Bastion mesh.
 
-The second prototype separates twelve real plates and assemblies of the
-committed mesh, including the pressure cell, both cannon assemblies, and a
-lower leg. It removes their faces from the wreck and animates their textured
-projections with an impulsive launch, gravity, bounce and settling.
-A 40-frame ray-marched volume (tools/vfx/bake_reactor.py) supplies the fiery
-rolling cap and darker smoke. It is loaded only by this review scene. The triangle ranges in `reactorFX.ts` must
+The third prototype splits the original fracture mask into
+25 smaller shards (tools/vfx/split_bastion.py; oversized textured
+projections are cut into compact irregular fragments), maintaining structural
+breakup while avoiding oversized flying components. It adds two waves of
+132 sparks. A 42-frame advected pyro-tracer simulation
+(tools/vfx/bake_reactor.py), rendered as a lit volume, supplies the
+rolling fireball and rising smoke instead of a predetermined mushroom
+profile. The atlas is loaded only by this review scene. The triangle ranges in `reactorFX.ts` must
 be regenerated if the Bastion runtime mesh is rebuilt. Production combat
 still uses the prior death effect; this study is an approval gate before
 integration, audio and performance tuning.

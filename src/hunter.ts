@@ -183,34 +183,60 @@ export class Hunter {
   // triangles are also omitted from subsequent wreck draws, not duplicated.
   get modelReady() { return this.cached && !!this.rig; }
   restoreArmor() { this.visibleTriangles=undefined; this.next=-1; }
-  fracture(pieces: readonly {name:string; ranges:readonly TriangleRange[]}[]) {
+  fracture(pieces: readonly {name:string; ranges:readonly TriangleRange[];split?:4}[]) {
     const rig=this.rig, model=rig?.model;
     if (!rig || !model || !this.cached) return [];
     const temp=this.scene.textures.createCanvas(this.key+'-fracture',256,256);
     if(!temp)return [];
-    const out: {name:string; image:Phaser.GameObjects.Image; key:string}[]=[];
+    const out: {name:string;source:string;image:Phaser.GameObjects.Image;key:string}[]=[];
     const removed:TriangleRange[]=[];
+    const cut=document.createElement('canvas');cut.width=cut.height=256;
+    const cutCtx=cut.getContext('2d',{willReadFrequently:true})!;
+    const bounds=(ctx:CanvasRenderingContext2D)=>{
+      const data=ctx.getImageData(0,0,256,256).data;
+      let l=256,r=-1,t=256,b=-1;
+      for(let y=0;y<256;y++)for(let x=0;x<256;x++)if(data[(y*256+x)*4+3]>24) {
+        l=Math.min(l,x);r=Math.max(r,x);t=Math.min(t,y);b=Math.max(b,y);
+      }
+      return r>=l&&b>=t?{l,r,t,b}:undefined;
+    };
+    const add=(source:HTMLCanvasElement,box:{l:number;r:number;t:number;b:number},name:string,group:string)=>{
+      const {l,r,t,b}=box,key=this.key+'-fragment-'+name,w=r-l+1,h=b-t+1;
+      if(this.scene.textures.exists(key))this.scene.textures.remove(key);
+      const tex=this.scene.textures.createCanvas(key,w,h);
+      if(!tex)return;
+      tex.context.drawImage(source,l,t,w,h,0,0,w,h);tex.refresh();
+      tex.setFilter(Phaser.Textures.FilterMode.LINEAR);
+      const k=this.high.scaleX;
+      const image=this.scene.add.image(this.high.x+(l+w/2-256*this.high.originX)*k,
+        this.high.y+(t+h/2-256*this.high.originY)*k,key)
+        .setScale(k).setDepth(this.high.depth+1).setName(name);
+      out.push({name,source:group,image,key});
+    };
     try {
       for (const part of pieces) {
         if(!part.ranges.length||part.ranges.some(([first,count])=>first<0||count<=0||(first+count)*3>model.layout.indices))continue;
         if(!model.draw(rig.world,temp,0,part.ranges))continue;
-        const data=temp.context.getImageData(0,0,256,256).data;
-        let l=256,r=-1,t=256,b=-1;
-        for(let y=0;y<256;y++)for(let x=0;x<256;x++)if(data[(y*256+x)*4+3]>24) {
-          l=Math.min(l,x);r=Math.max(r,x);t=Math.min(t,y);b=Math.max(b,y);
-        }
-        if(r<l||b<t)continue;
-        const key=this.key+'-fragment-'+part.name, w=r-l+1,h=b-t+1;
-        if(this.scene.textures.exists(key))this.scene.textures.remove(key);
-        const tex=this.scene.textures.createCanvas(key,w,h);
-        if(!tex)continue;
-        tex.context.drawImage(temp.canvas,l,t,w,h,0,0,w,h);tex.refresh();
-        tex.setFilter(Phaser.Textures.FilterMode.LINEAR);
-        const k=this.high.scaleX;
-        const image=this.scene.add.image(this.high.x+(l+w/2-256*this.high.originX)*k,
-          this.high.y+(t+h/2-256*this.high.originY)*k,key)
-          .setScale(k).setDepth(this.high.depth+1).setName(part.name);
-        out.push({name:part.name,image,key}); removed.push(...part.ranges);
+        const box=bounds(temp.context);
+        if(!box)continue;
+        const first=out.length;
+        if(part.split===4) {
+          // Oversized roof and pressure shell projections are fractured
+          // along irregular shared cut lines. Intact source geometry is
+          // removed from the wreck; these compact shards do not duplicate it.
+          const {l,t}=box,r=box.r+1,b=box.b+1,w=r-l,h=b-t;
+          const c=[l+w*.51,t+h*.52],top=[l+w*.43,t],bottom=[l+w*.57,b],
+            left=[l,t+h*.61],right=[r,t+h*.42];
+          const polys=[[[l,t],top,c,left],[top,[r,t],right,c],[left,c,bottom,[l,b]],[c,right,[r,b],bottom]];
+          for(let i=0;i<polys.length;i++){
+            cutCtx.clearRect(0,0,256,256);cutCtx.save();cutCtx.beginPath();
+            polys[i].forEach(([x,y],j)=>j?cutCtx.lineTo(x,y):cutCtx.moveTo(x,y));
+            cutCtx.closePath();cutCtx.clip();cutCtx.drawImage(temp.canvas,0,0);cutCtx.restore();
+            const shard=bounds(cutCtx);
+            if(shard)add(cut,shard,part.name+' '+(i+1),part.name);
+          }
+        } else add(temp.canvas,box,part.name,part.name);
+        if(out.length>first)removed.push(...part.ranges);
       }
     } finally { this.scene.textures.remove(temp.key); }
     const visible:TriangleRange[]=[];

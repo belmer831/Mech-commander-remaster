@@ -1,30 +1,13 @@
 import Phaser from 'phaser';
-import type {TriangleRange} from './hunterRenderer';
 import type {Hunter} from './hunter';
 import {rng} from './map';
 import {REACTOR_FRAMES,REACTOR_DURATION} from './reactorVolume';
 
-// Triangle spans from the committed H1-07A runtime mesh. No substitute
-// plates. Group noncontiguous islands into actual assemblies; the pressure
-// cell, missile cassette, cannons and one complete lower leg break away.
-type Piece={name:string;ranges:readonly TriangleRange[];mass:number};
-export const BASTION_FRAGMENTS:readonly Piece[]=[
-  {name:'ivory crown',ranges:[[1648,712]],mass:.45},
-  {name:'pressure cell',ranges:[[716,528],[1400,248],[2360,292],[5184,808],[8992,220]],mass:1},
-  {name:'missile cassette',ranges:[[2652,2532]],mass:.79},
-  {name:'left signal plate',ranges:[[5992,156]],mass:.17},
-  {name:'right signal plate',ranges:[[9212,156]],mass:.17},
-  {name:'left cannon assembly',ranges:[[6148,2844]],mass:.84},
-  {name:'right cannon assembly',ranges:[[9368,2844]],mass:.84},
-  {name:'left upper armor',ranges:[[14148,256]],mass:.28},
-  {name:'right upper armor',ranges:[[20016,256]],mass:.28},
-  {name:'forward sill',ranges:[[1244,156]],mass:.24},
-  {name:'left lower leg and foot',ranges:[[14628,1500],[16452,324],[17148,932]],mass:.9},
-  {name:'right lower spar',ranges:[[21812,92]],mass:.30},
-];
+import {BASTION_FRAGMENTS} from './bastionFracture';
+
 const clamp=(v:number)=>Math.max(0,Math.min(1,v));
 type Fragment={image:Phaser.GameObjects.Image;key:string; x:number;y:number; vx:number;vy:number;z:number;vz:number;spin:number;angle:number;k:number;mass:number;landed:boolean;trail:boolean;bounces:number};
-type Spark={x:number;y:number;vx:number;vy:number;z:number;vz:number;life:number;size:number};
+type Spark={x:number;y:number;vx:number;vy:number;z:number;vz:number;life:number;size:number;born:number};
 function mix(a:number,b:number,t:number){return a+(b-a)*t}
 function rgb(r:number,g:number,b:number){return (Math.round(r)<<16)|(Math.round(g)<<8)|Math.round(b)}
 
@@ -46,25 +29,26 @@ export class ReactorFX {
     const r=this.r,k=this.k;
     const pieces=hunter.fracture(BASTION_FRAGMENTS);
     pieces.forEach((p,i)=>{
-      const mass=BASTION_FRAGMENTS.find(q=>q.name===p.name)!.mass;
+      const mass=BASTION_FRAGMENTS.find(q=>q.name===p.source)!.mass;
       // Lateral velocity points away from the actual mount. The central
       // pressure hull breaks toward the ground; lighter plates launch hard.
       const offset=p.image.x-this.x;
       const sign=Math.abs(offset)>5?Math.sign(offset):(i%2?1:-1);
-      const speed=mix(205,55,mass)*(0.83+r()*.32)*k;
+      const speed=mix(185,55,mass)*(0.83+r()*.32)*k;
       const z=Math.max(12,this.y-p.image.y);
       const launchY=this.y+(r()-.5)*18;
-      const up=mix(225,90,mass)*(0.88+r()*.24)*k;
+      const up=mix(220,90,mass)*(0.88+r()*.24)*k;
       this.fragments.push({...p,x:p.image.x,y:launchY,vx:sign*speed,
         vy:(r()-.5)*mix(115,52,mass)*k,z,vz:up,spin:sign*mix(650,165,mass)*(0.8+r()*.45),
         angle:0,k:p.image.scaleX,mass,landed:false,trail:mass<.5,bounces:0});
     });
-    for(let i=0;i<68;i++){
+    for(let i=0;i<132;i++){
       const a=r()*Math.PI*2;
-      const v=(170+r()*260)*k;
+      const late=i>=92;
+      const v=(late?85+r()*125:160+r()*270)*k;
       this.sparks.push({x:this.x+(r()-.5)*13,y:this.y+(r()-.5)*9,
         vx:Math.cos(a)*v,vy:Math.sin(a)*v*.44,z:(33+r()*12)*k,
-        vz:(95+r()*220)*k,life:.22+r()*.65,size:.6+r()*1.3});
+        vz:(late?40+r()*120:95+r()*220)*k,life:late?.45+r()*.85:.20+r()*.64,size:.45+r()*1.05,born:late?.07+r()*.23:0});
     }
     // One warm exposure pulse, never a repeated strobe or full-screen whiteout.
     if(cameraMotion&&!matchMedia('(prefers-reduced-motion: reduce)').matches){
@@ -108,7 +92,7 @@ export class ReactorFX {
     // The baked volume is sampled densely at ignition and more slowly as it
     // dissipates. It retains directional lighting, curls and interior fire.
     if(t<REACTOR_DURATION){
-      const frame=Math.min(REACTOR_FRAMES-1,Math.floor((t/REACTOR_DURATION)**(1/1.65)*(REACTOR_FRAMES-1)));
+      const frame=Math.min(REACTOR_FRAMES-1,Math.floor((t/REACTOR_DURATION)**(1/1.6)*(REACTOR_FRAMES-1)));
       this.cloud.setFrame(frame).setAlpha(1);
       // Slight buoyant drift as smoke loses its initial impulse.
       this.cloud.setPosition(x+mix(0,7,clamp(t/2.5)),y);
@@ -144,11 +128,12 @@ export class ReactorFX {
       }
     }
     for(const s of this.sparks){
-      if(t>=s.life)continue;
+      const age=t-s.born;
+      if(age<0||age>=s.life)continue;
       s.x+=s.vx*dt;s.y+=s.vy*dt;s.z+=s.vz*dt;s.vz-=410*dt;
       s.vx*=Math.max(0,1-1.9*dt);s.vy*=Math.max(0,1-1.9*dt);
       if(s.z<0)s.z=0;
-      const a=clamp(1-t/s.life),xx=s.x-s.vx*.067,yy=s.y-s.z-(s.vy-s.vz)*.067;
+      const a=clamp(1-age/s.life),xx=s.x-s.vx*.067,yy=s.y-s.z-(s.vy-s.vz)*.067;
       g.lineStyle(s.size*2.3,0xff6b20,a*.40).lineBetween(xx,yy,s.x,s.y-s.z);
       g.lineStyle(s.size,0xffd57b,a*.95).lineBetween(xx,yy,s.x,s.y-s.z);
     }
