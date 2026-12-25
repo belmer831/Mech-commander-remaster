@@ -1,5 +1,5 @@
 const assert = (ok: unknown, message = 'gameplay assertion failed') => { if (!ok) throw new Error(message); };
-import { Sim, DT, OVERHEAT } from '../src/sim';
+import { Sim, DT, OVERHEAT, CHASSIS } from '../src/sim';
 import type { GameMap } from '../src/map';
 const point=(x:number,y:number)=>({x,y});
 function fresh(kind:'tank'|'Raider'='tank') {
@@ -139,3 +139,82 @@ for (const torso of [1, .5]) {
   assert(results[0]>.9 && results[0]+.01<results[1] && results[1]+.01<results[2], 'range must affect hits');
 }
 console.log('PASS: direct orders, detours, patrol laps, corridor, wrecks, vent, restart, shutdown, missile hits.');
+
+// Direct, clamped and queued jump targets use the same seven-tile disk.
+function jumpTest() {
+  const {sim, enemy, map} = fresh();
+  const u = sim.player[1];
+  sim.player[0].alive = false;
+  u.alive = true;
+  u.x = 3.5; u.y = 5.5;
+  enemy.x = 16.5; enemy.y = 10.5;
+  sim.enemyAI = () => {};
+  return {sim, u, map, enemy};
+}
+{
+  const {sim, u, map} = jumpTest();
+  map.h = map.w;
+  map.blocked = new Uint8Array(map.w * map.h);
+  u.x = 8.37; u.y = 8.64;
+  for (let degree = 0; degree < 360; degree++) {
+    const a = degree * Math.PI / 180;
+    const edge = point(u.x + 7 * Math.cos(a), u.y + 7 * Math.sin(a));
+    const pad = sim.abilityTarget(u, u.x + 10 * Math.cos(a), u.y + 10 * Math.sin(a));
+    assert(pad.ok && sim.dist(pad, edge) < 1e-6, 'ring drift at ' + degree);
+  }
+}
+for (const [dx, dy] of [[7, 0], [Math.sqrt(24.5), Math.sqrt(24.5)], [2.35, -1.1], [9, -3]]) {
+  const {sim, u} = jumpTest();
+  const scale = Math.min(1, 7 / Math.hypot(dx, dy));
+  const want = point(u.x + dx * scale, u.y + dy * scale);
+  const target = sim.abilityTarget(u, u.x + dx, u.y + dy);
+  assert(target.ok && sim.dist(target, want) < 1e-6, 'jump preview drift');
+  assert(sim.useAbility(u, u.x + dx, u.y + dy));
+  for (let i = 0; i < 30 && u.jump; i++) sim.step();
+  assert(!u.jump && sim.dist(u, want) < 1e-6, 'jump landing drift');
+}
+for (const obstacle of ['wall', 'enemy', 'ally', 'midair']) {
+  const {sim, u, enemy, map} = jumpTest();
+  const start = point(u.x, u.y);
+  if (obstacle === 'wall') map.blocked[5 * map.w + 10] = 1;
+  if (obstacle === 'enemy') { enemy.x = 10.5; enemy.y = 5.5; }
+  if (obstacle === 'ally') {
+    const ally = sim.player[0]; ally.alive = true;
+    sim.orderMove(ally, 10.5, 5.5);
+  }
+  const pad = sim.abilityTarget(u, 10.5, 5.5);
+  assert(pad.ok && sim.useAbility(u, 10.5, 5.5));
+  if (obstacle === 'midair') { enemy.x = 10.5; enemy.y = 5.5; }
+  for (let i = 0; i < 30 && u.jump; i++) sim.step();
+  assert(!u.jump && sim.dist(u, start) <= 7 + 1e-6, 'fallback exceeds jump ring');
+  assert(sim.dist(u, point(10.5, 5.5)) >= .9, 'occupied pad');
+  if (obstacle !== 'midair') assert(sim.dist(u, pad) < 1e-6, 'fallback drift');
+}
+{
+  const {sim, u, map} = jumpTest();
+  map.blocked.fill(1);
+  map.blocked[5 * map.w + 3] = 0;
+  assert(!sim.useAbility(u, 10.5, 5.5) && !u.abT && !u.heat, 'spent jets on invalid target');
+}
+{
+  const {sim, u} = jumpTest();
+  sim.orderMove(u, 6.5, 5.5);
+  sim.plan(u, {k:'ability', x:13.5, y:5.5});
+  for (let i = 0; i < 100 && !u.jump; i++) sim.step();
+  assert(u.jump && Math.abs(u.jump.tx - 13.5) < .08, 'queued jump used wrong takeoff point');
+}
+{
+  const {sim, enemy} = fresh();
+  const b = sim.player[2]; b.alive = true;
+  enemy.alive = false;
+  const gun = CHASSIS.Bastion.weapons()[0];
+  b.weapons = [gun]; gun.t = 20; gun.rate = 1;
+  assert(sim.useAbility(b) && b.over === 8 && b.abT === 26, 'Overcharge settings');
+  for (let tick = 0; tick < 8 / DT - 1; tick++) sim.step();
+  assert(b.over === DT, 'Overcharge ended early');
+  sim.step();
+  assert(!b.over && Math.abs(gun.t - 4) < 1e-6, 'expected eight seconds of double reload');
+  sim.step();
+  assert(Math.abs(gun.t - (4 - DT)) < 1e-6, 'normal reload did not resume');
+}
+console.log('PASS: exact jump targets, range, obstacles, reservations, queued jump and eight-second Overcharge.');
