@@ -107,7 +107,7 @@ export class UI extends Phaser.Scene {
     // Plan timeline: lane names, the 0 and end times, the playhead time and an empty-plan note
     for (let i = 0; i < 3; i++) t(`tlN${i}`, 10, '#b6bfc8').setOrigin(0, 0.5);
     t('tlA', 9, '#8f99a3').setOrigin(0, 0); t('tlB', 9, '#8f99a3').setOrigin(1, 0); t('tlC', 10, '#ffc24a').setOrigin(0.5, 0); t('tlE', 11, '#b6bfc8').setOrigin(0.5);
-    t('plan', 13).setOrigin(0.5); t('exec', 13).setOrigin(0.5); t('slow', 15).setOrigin(0.5);
+    t('pausedFlag', 14, '#ffc663').setOrigin(0.5); t('mode', 15).setOrigin(0.5); t('slow', 15).setOrigin(0.5);
     t('banner', 16, '#e9ecef', 'center').setOrigin(0.5);
     t('hint', 14, '#e9ecef', 'center').setOrigin(0.5);
     // weapon preview card shown next to a hovered or pressed enemy
@@ -165,7 +165,11 @@ export class UI extends Phaser.Scene {
       if (b && b.id === this.downBtn) b.on();
       this.downBtn = null;
     });
-    this.input.keyboard?.on('keydown-SPACE', () => { if (!behaviorOpen() && !this.world.briefing && !this.world.sim.result) this.world.togglePause(); });
+    this.input.keyboard?.on('keydown-SPACE', (event: KeyboardEvent) => {
+      // Focused controls already handle Space via the browser's native click.
+      if (event.repeat || (event.target instanceof Element && event.target.closest('button, input, textarea, select, [contenteditable]'))) return;
+      if (!behaviorOpen() && !this.world.briefing && !this.world.sim.result) this.world.togglePause();
+    });
   }
 
   layout() {
@@ -180,13 +184,12 @@ export class UI extends Phaser.Scene {
     }
     const W = this.W, H = this.H, m = 14, l = m + SAFE.l, r = W - m - SAFE.r, b = H - m - SAFE.b;
     const end = () => !!this.world.sim?.result;
-    // top right: speed, a Plan | Execute switch and a small debug button; the debug menu opens below them
+    // top right: speed, a battle clock toggle and a small debug button; the debug menu opens below them
     const top = m + SAFE.t, dbx = r - 36, pbx = dbx - 8 - 148, sbx = pbx - 8 - 52;
     // the bottom row (cards, All, commands, abilities) is placed every frame by row(), since what it holds changes
     this.btns = [
       // Plan pauses the battle: orders queue up and extra taps add waypoints. Execute runs it.
-      { id: 'plan', x: pbx, y: top, w: 74, h: 40, on: () => { if (!this.world.paused) this.world.setPaused(true); }, show: () => !end() },
-      { id: 'exec', x: pbx + 74, y: top, w: 74, h: 40, on: () => { if (this.world.paused) this.world.setPaused(false); }, show: () => !end() },
+      { id: 'mode', x: pbx, y: top, w: 148, h: 40, on: () => { this.world.togglePause(); this.hintT = 0; }, show: () => !end() },
       { id: 'slow', x: sbx, y: top, w: 52, h: 40, on: () => this.world.toggleSlow(), show: () => !end() },
       { id: 'debug', x: dbx - 4, y: top, w: 40, h: 40, on: () => { this.dbgOpen = !this.dbgOpen; }, show: () => !end() },
       // debug menu: restart, retreat (keeps damage and salvage so far, no pay), fps counter
@@ -217,7 +220,8 @@ export class UI extends Phaser.Scene {
     ];
     const T = this.texts;
     T.fps.setPosition(sbx - 60, top + 12);
-    for (const k of ['plan', 'exec']) { const q = this.btn(k); T[k].setPosition(q.x + q.w / 2, q.y + q.h / 2); } { const sb = this.btn('slow'); T.slow.setPosition(sb.x + sb.w / 2, sb.y + sb.h / 2); }
+    const sb = this.btn('slow');
+    T.slow.setPosition(sb.x + sb.w / 2, sb.y + sb.h / 2);
     T.hint.setWordWrapWidth(Math.min(620, W - 56)).setX(W / 2);
     T.banner.setPosition(W / 2, 78 + SAFE.t);
   }
@@ -462,14 +466,25 @@ export class UI extends Phaser.Scene {
       T[k].setVisible(q.show()).setText(label).setPosition(q.x + q.w / 2, q.y + q.h / 2);
       if (q.show()) panel(q.x, q.y, q.w, q.h, 0.92);
     }
-    // Plan | Execute switch (the lit half is the current mode) and the speed button
-    const pl = this.btn('plan'), ex = this.btn('exec'), sb = this.btn('slow');
-    T.plan.setVisible(!end).setText('PLAN').setColor(w.paused ? '#1a1204' : '#9ba5af');
-    T.exec.setVisible(!end).setText('EXECUTE').setColor(!w.paused ? '#0b1a0d' : '#9ba5af');
+    // State sits outside the control. The icon and verb describe the action.
+    const mode = this.btn('mode'), sb = this.btn('slow');
+    const cx = mode.x + mode.w / 2, cy = mode.y + mode.h / 2;
+    const flag = !end && w.paused && !this.dbgOpen && !w.briefing;
+    T.pausedFlag.setVisible(flag).setText('PAUSED').setPosition(cx + 10, cy + 40);
+    T.mode.setVisible(!end).setText(w.paused ? 'EXECUTE' : 'PAUSE').setColor('#10191e').setPosition(cx + 10, cy);
     T.slow.setVisible(!end).setText(w.speed < 1 ? '½×' : '1×').setColor(w.speed < 1 ? '#7fdcff' : '#eef1f4');
     if (!end) {
-      panel(pl.x, pl.y, pl.w + ex.w, pl.h, 0.9);
-      const on = w.paused ? pl : ex; g.fillStyle(w.paused ? 0xffc24a : 0x8fe388); g.fillRoundedRect(on.x + 3, on.y + 3, on.w - 6, on.h - 6, 5);
+      g.fillStyle(w.paused ? 0xa5dca3 : 0xf6c471, 1);
+      g.fillRoundedRect(mode.x, mode.y, mode.w, mode.h, 6);
+      const ix = cx - T.mode.width / 2 - 6;
+      g.fillStyle(0x10191e);
+      if (w.paused) g.fillTriangle(ix-5, cy-7, ix-5, cy+7, ix+6, cy);
+      else { g.fillRect(ix-6, cy-7, 4, 14); g.fillRect(ix+2, cy-7, 4, 14); }
+      if (flag) {
+        g.fillStyle(0x10191e, .97); g.fillRoundedRect(cx-58, cy+25, 116, 30, 4);
+        g.lineStyle(1.5, 0xffc663); g.strokeRoundedRect(cx-58, cy+25, 116, 30, 4);
+        g.fillStyle(0xffc663); g.fillRect(cx-38, cy+33, 4, 14); g.fillRect(cx-30, cy+33, 4, 14);
+      }
       panel(sb.x, sb.y, sb.w, sb.h, 0.9);
       if (w.speed < 1) { g.lineStyle(2, 0x7fdcff); g.strokeRoundedRect(sb.x, sb.y, sb.w, sb.h, 6); }
     }
@@ -486,7 +501,7 @@ export class UI extends Phaser.Scene {
       T[`cn${i}`].setPosition(tx, cb.y + 3).setText(u.name).setAlpha(u.alive ? 1 : 0.5);
       // a lost weapon replaces the class line: "AC OFF" (what used to sit in the weapon strip)
       const offW = u.weapons.filter(wp => wp.off || wp.rest).map(wp => `${wp.short ?? SH[wp.name] ?? wp.name.slice(0, 3)} OFF`).join(' ');
-      T[`cc${i}`].setPosition(tx, cb.y + 17).setText(!u.alive ? 'Destroyed' : u.shutdown > 0 ? `${u.ventFrom === undefined ? 'Shutdown' : 'Vent'} ${Math.ceil(u.shutdown)}s` : u.hot ? 'Overheating' : u.held ? 'Paused' : offW || (w.sim.sticking(u) && w.sim.atPost(u) ? 'In cover' : u.cls)).setColor(!u.alive ? '#ff5a36' : u.held ? '#ffc24a' : offW ? '#ff7a5a' : '#9ba5af');
+      T[`cc${i}`].setPosition(tx, cb.y + 17).setText(!u.alive ? 'Destroyed' : u.shutdown > 0 ? `${u.ventFrom === undefined ? 'Shutdown' : 'Vent'} ${Math.ceil(u.shutdown)}s` : u.hot ? 'Overheating' : u.held ? 'Waiting' : offW || (w.sim.sticking(u) && w.sim.atPost(u) ? 'In cover' : u.cls)).setColor(!u.alive ? '#ff5a36' : u.held ? '#ffc24a' : offW ? '#ff7a5a' : '#9ba5af');
       if (u.parts) {
         const dx = cb.x + 6, dy = cb.y + (cb.h - 35 * k) / 2;
         const box: Record<string, number[]> = { la: [0, 3, 6, 14], t: [7, 0, 10, 18], ra: [18, 3, 6, 14], ll: [6, 19, 5, 16], rl: [13, 19, 5, 16] };
