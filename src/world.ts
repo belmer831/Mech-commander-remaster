@@ -357,6 +357,13 @@ export class World extends Phaser.Scene {
       const s = toScreen(u.x, u.y), d = Math.hypot(s.x - w.x, s.y - 26 - w.y);
       if (d < bd) { bd = d; best = u; }
     }
+    // Preserve normal unit targeting first. At close zoom the heavy hull
+    // extends beyond it, so also accept taps on the visible Bastion itself.
+    if(!best) for(const v of this.views) {
+      if(v.u.name==='Bastion' && v.u.alive && !v.u.rise && v.hunter?.covers(w.x,w.y)) {
+        best=v.u; break;
+      }
+    }
     // guided training: a near miss of the unit the coach points at, or a tap on its arrow, counts as that unit
     // (it would otherwise be a move order to the ground beside it)
     const at = this.coach?.at;
@@ -449,7 +456,8 @@ export class World extends Phaser.Scene {
     const k = this.scaleOf(u); low.setScale(k); high.setScale(k); shadow.setScale(shadow.scaleX * k);
     const hunter = u.team !== 'player' ? undefined
       : u.name === 'Warden' ? new Hunter(this, low, high)
-      : u.name === 'Kestrel' ? new Hunter(this, low, high, false, 'kestrel/k02') : undefined;
+      : u.name === 'Kestrel' ? new Hunter(this, low, high, false, 'kestrel/k02')
+      : u.name === 'Bastion' ? new Hunter(this, low, high, false, 'bastion/h1-07a') : undefined;
     this.views.push({ u, shadow, low, high, hunter, smokeT: 0 });
   }
   // ---------- ground hatch ----------
@@ -1117,7 +1125,7 @@ export class World extends Phaser.Scene {
       const x = p.px + (p.x - p.px) * a, y = p.py + (p.y - p.py) * a;
       const s = toScreen(x, y), lift = 22;
       // Follow the weapon socket at launch, then converge on the simulated path.
-      const mount = p.team === 'player' && p.t < .25 ? this.views.find(v => v.u.id === p.src)?.hunter?.muzzle(p.kind) : undefined;
+      const mount = p.team === 'player' && p.t < .25 ? this.views.find(v => v.u.id === p.src)?.hunter?.muzzle(p.kind,p.sourceArm) : undefined;
       if (mount) {
         const blend = Math.max(0, 1 - p.t / Math.min(.25, p.dur || .25));
         s.x += mount.x * blend; s.y += (mount.y + 22) * blend;
@@ -1317,8 +1325,8 @@ export class World extends Phaser.Scene {
       const u = v.u; if (!u.alive || u.rise) continue;
       if (u.team === 'enemy' && ((!u.active && u.hp === u.maxHp) || !this.seen(u))) continue;
       const s = toScreen(u.px + (u.x - u.px) * a, u.py + (u.y - u.py) * a);
-      // Keep the health bar clear of Hunter's elevated launcher at every heading.
-      const w = 40, y = s.y - (v.hunter && u.name === 'Warden' ? 96 : u.kind === 'mech' ? 84 : 58);
+      // Keep the health bar clear of the roof, antenna and launcher at every heading.
+      const w = 40, y = s.y - (v.hunter && u.name === 'Bastion' ? 114 : v.hunter && u.name === 'Warden' ? 96 : u.kind === 'mech' ? 84 : 58);
       tg.fillStyle(0x000000, 0.6); tg.fillRect(s.x - w / 2 - 1, y - 1, w + 2, 5);
       const f = u.hp / u.maxHp;
       tg.fillStyle(u.team === 'player' ? (f > 0.35 ? 0x8fe388 : 0xffc24a) : 0xff5a36); tg.fillRect(s.x - w / 2, y, w * f, 3);

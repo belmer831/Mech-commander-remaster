@@ -2,7 +2,7 @@
 // Build, run `npx vite preview --port 4173`, then `node tests/limb-damage.cjs` (screenshot goes to /tmp/limb-*.png).
 const { chromium } = require('playwright');
 (async () => {
-  const b = await chromium.launch();
+  const b = await chromium.launch({ executablePath: process.env.CHROME, args: ['--enable-unsafe-swiftshader'] });
   const p = await b.newPage({ viewport: { width: 844, height: 390 }, deviceScaleFactor: 1 });
   const errs = [];
   p.on('pageerror', e => { errs.push(e.message); console.log('ERR', e.message); });
@@ -37,10 +37,16 @@ const { chromium } = require('playwright');
   // smoke from the stump: a thicker plume for the first seconds after the arm goes, thinner after
   const puffs = (tint) => p.evaluate(tint => window.game.scene.getScene('world').children.list.filter(o => o.texture?.key === 'puff' && o.tintTopLeft === tint).length, tint);
   await p.evaluate(() => { const W = window.game.scene.getScene('world'), v = W.views.find(q => q.u === W.sim.player[0]); W.cameras.main.centerOn(v.low.x, v.low.y - 30); });
-  await p.waitForTimeout(800); const fresh = await puffs(0x5a5550); await p.screenshot({ path: '/tmp/limb-smoke.png' });
+  // Sample after the effects are rendered, independent of the device frame rate.
+  await p.waitForFunction(() => game.scene.keys.world.children.list.filter(o => o.texture?.key === 'puff' && o.tintTopLeft === 0x5a5550).length >= 3);
+  const fresh = await puffs(0x5a5550); await p.screenshot({ path: '/tmp/limb-smoke.png' });
   await p.evaluate(() => { const W = window.game.scene.getScene('world'), u = W.sim.player[0]; W.limbAt.set(u.id, { ra: W.time.now - 10000 }); });
-  await p.waitForTimeout(1500); const late = await puffs(0x5a5550), wisp = await puffs(0x3a3633);
-  rec('Fresh stump smokes, then settles to a thin wisp', fresh >= 3 && late === 0 && wisp >= 1, `${fresh} thick puffs in the first second; after 10s ${late} thick, ${wisp} thin`);
+  await p.waitForFunction(() => {
+    const smoke = game.scene.keys.world.children.list.filter(o => o.texture?.key === 'puff');
+    return smoke.some(o => o.tintTopLeft === 0x3a3633) && !smoke.some(o => o.tintTopLeft === 0x5a5550);
+  });
+  const late = await puffs(0x5a5550), wisp = await puffs(0x3a3633);
+  rec('Fresh stump smokes, then settles to a thin wisp', fresh >= 3 && late === 0 && wisp >= 1, `${fresh} thick puffs while fresh; after 10s ${late} thick, ${wisp} thin`);
   await p.evaluate(() => { const W = window.game.scene.getScene('world'); W.selected = [W.sim.player[0]]; });
   await p.waitForTimeout(400); await p.screenshot({ path: '/tmp/limb-arm.png' });
   // the mech's squad card (the weapon strip folded into the cards when the HUD became one row)
@@ -65,8 +71,20 @@ const { chromium } = require('playwright');
     W.cameras.main.centerOn(...(() => { const v = W.views.find(q => q.u === u); return [v.low.x, v.low.y - 30]; })());
     await new Promise(r => setTimeout(r, 400));
     const v = W.views.find(q => q.u === u), other = W.views.find(q => q.u === W.sim.player[1]);
-    return { high: v.high.texture.key, low: v.low.texture.key, otherHigh: other.high.texture.key, otherLow: other.low.texture.key };
+    // A live rig hides its shoulder. Force a fallback draw separately
+    // to check both original stump textures on the same damaged units.
+    // Let the authored separation finish before probing the attached model.
+    v.hunter?.battle(W.sim, u, 1.5, u.face, u.torso, 0, W.zoom);
+    const rig = v.hunter?.rig;
+    const i = rig?.model.id.R_Shoulder * 16;
+    const hidden = rig && Math.hypot(...rig.world.slice(i, i+3)) < .001;
+    const models = [v.hunter, other.hunter];
+    v.hunter = other.hunter = undefined;
+    W.render(0);
+    [v.hunter, other.hunter] = models;
+    return { hidden, high: v.high.texture.key, low: v.low.texture.key, otherHigh: other.high.texture.key, otherLow: other.low.texture.key };
   });
+  rec('Damaged Warden rig hides the right shoulder', look.hidden, look.hidden);
   rec('Lost right arm shows as a stump on the torso sprite', /_x2$/.test(look.high), look.high);
   rec('Lost left leg shows as a stump on the legs sprite', /_x1$/.test(look.low), look.low);
   rec('An undamaged mech keeps its normal sprites', !/_x/.test(look.otherHigh + look.otherLow), `${look.otherHigh}, ${look.otherLow}`);
