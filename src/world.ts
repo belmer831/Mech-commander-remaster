@@ -1,5 +1,6 @@
 import { guard } from './guard';
 import Phaser from 'phaser';
+import { PunchFX, type Punch } from './punch';
 import { MissileFX } from './missiles';
 import { Hunter, jumpHeight, jumpPhase } from './hunter';
 import { footShadow, makeArt, buildingKey, siteKey, wallKey, mechKey, SPR_CX, SPR_CY, SPR } from './art';
@@ -79,6 +80,7 @@ export class World extends Phaser.Scene {
   // training: the vignette, its tracker's scratch state, its grade once over, and whether its brief is still up (the battle waits)
   tut: TutDef | null = null; coach: Coach | null = null; tst: TutState = {}; tres: TutResult | null = null; briefing = false; rearT = new Map<number, number>(); limbAt = new Map<number, Partial<Record<Loc, number>>>(); views: View[] = []; blds: Bld[] = []; props: PropV[] = []; projViews = new Map<number, Phaser.GameObjects.Image>();
   missiles!: MissileFX;
+  punch!: PunchFX;
   crateViews = new Map<number, Phaser.GameObjects.Image>();
   fireViews = new Map<object, { lit: boolean; imgs: { img: Phaser.GameObjects.Image; s: number; ph: number }[] }>();
   smokeViews: { sm: Sim['smokes'][number]; imgs: Phaser.GameObjects.Image[]; gone: boolean }[] = [];
@@ -87,7 +89,7 @@ export class World extends Phaser.Scene {
   private guides = new GroundGuides();
   private coverGuide = new CoverGuide();
   paid = false; hoverTile: { x: number; y: number } | null = null; fc: Forecast[] = []; fcKey = ''; fcClock = 0; fcHold = false; fcSpan = 0; fcTxt: Phaser.GameObjects.Text[] = []; covG?: Phaser.GameObjects.Graphics; hover: Unit | null = null; hoverT = 0; resumed = false; saveT = 5; acc = 0; speed = 1; fxNow = 0; slow = 1; slowT = 0; finale = false; paused = false; alpha = 0; zoom = 1;
-  selected: Unit[] = []; beams: { source?: View; arm: number; x1: number; y1: number; x2: number; y2: number; t: number; c: number }[] = [];
+  selected: Unit[] = []; beams: { punch?: Punch; source?: View; arm: number; x1: number; y1: number; x2: number; y2: number; t: number; c: number }[] = [];
   markers: { x: number; y: number; t: number; c: number }[] = [];
   // gesture state
   g: Gesture = 'none'; downAt = { x: 0, y: 0 }; downT = 0; startScroll = { x: 0, y: 0 };
@@ -165,6 +167,7 @@ export class World extends Phaser.Scene {
     this.ground = this.add.graphics().setDepth(-60);
     this.fog = this.make.graphics({}, false); this.fogRT = this.add.renderTexture(0, 0, Math.ceil(MAP_PX_W / 2), Math.ceil(MAP_PX_H / 2)).setOrigin(0).setScale(2).setDepth(-40); this.fog.setScale(0.5); this.fogV = -1;
     this.missiles = new MissileFX(this, sim.scars);
+    this.punch = new PunchFX(this);
     this.fx = this.add.graphics().setDepth(1e5);
     this.top = this.add.graphics().setDepth(2e5);
     this.selected = this.tut?.coach ? [] : this.sim.player.slice();
@@ -634,6 +637,7 @@ export class World extends Phaser.Scene {
   handleEvents() {
     const LOC_NAME: Record<Loc, string> = { la: 'left arm', ra: 'right arm', t: 'torso', ll: 'left leg', rl: 'right leg' };
     let firing: View | undefined, arm = 0;
+    let punch: Punch | undefined;
     for (const ev of this.sim.events) {
       if (ev.e === 'fire') {
         const u = ev.u;
@@ -641,6 +645,15 @@ export class World extends Phaser.Scene {
         firing = this.views.find(v => v.u === u);
         arm = ev.w.loc === 'ra' ? 1 : 0;
         firing?.hunter?.fire(ev.w.kind, arm);
+        punch = undefined;
+        if (u.team === 'player' && u.name === 'Kestrel' && ev.w.kind === 'energy') {
+          // Sim.fire emits the resolved beam immediately after the fire event.
+          const target = ev.target;
+          const height = !target ? 22 : target.kind === 'mech' ? 46*this.scaleOf(target)
+            : target.kind === 'tank' ? 18 : 23;
+          punch = { start: this.fxNow, height, hit: false };
+          continue;
+        }
         if (ev.w.kind === 'missile') {
           this.missiles.startVolley(u.id);
           continue; // light each tube on actual ejection, after the rack has tilted
@@ -649,8 +662,9 @@ export class World extends Phaser.Scene {
         const s = offset ? { x: pos.x+offset.x, y: pos.y+offset.y } : this.muzzle(u);
         this.flash(s.x, s.y, ev.w.kind === 'energy' ? 0x9fe8ff : 0xffe08a, 0.5);
       } else if (ev.e === 'beam') {
-        this.beams.push({ arm, source: firing?.hunter ? firing : undefined, x1: ev.x1, y1: ev.y1, x2: ev.x2, y2: ev.y2, t: 0.14, c: ev.team === 'player' ? 0x7fdcff : 0xff6a50 });
-        if (ev.hit) { const s = toScreen(ev.x2, ev.y2); this.sparks(s.x, s.y - 16, 0x9fe8ff, 4); }
+        if (punch) punch.hit = ev.hit;
+        this.beams.push({ punch, arm, source: firing?.hunter ? firing : undefined, x1: ev.x1, y1: ev.y1, x2: ev.x2, y2: ev.y2, t: 0.14, c: ev.team === 'player' ? 0x7fdcff : 0xff6a50 });
+        if (!punch && ev.hit) { const s = toScreen(ev.x2, ev.y2); this.sparks(s.x, s.y - 16, 0x9fe8ff, 4); }
       } else if (ev.e === 'impact') {
         const s = toScreen(ev.x, ev.y);
         if (ev.kind === 'missile') { this.missiles.impact(s.x, s.y, ev.hit, this.sim.time); this.knockProps(ev.x, ev.y, 0.8); }
@@ -1251,14 +1265,22 @@ export class World extends Phaser.Scene {
 
     // beams
     const fx = this.fx; fx.clear();
+    this.punch.begin();
     for (const b of this.beams) {
-      b.t -= dt;
       const mount = b.source?.hunter?.muzzle('energy', b.arm);
       const s1 = toScreen(b.x1, b.y1), s2 = toScreen(b.x2, b.y2);
       if (mount && b.source) { s1.x = b.source.high.x + mount.x; s1.y = b.source.high.y + mount.y + 44; }
+      if (b.punch) {
+        // The muzzle follows the rig. Sparks stay where the hit occurred.
+        const age = (this.fxNow - b.punch.start) / 1000;
+        b.t = this.punch.draw(b.punch, age, b.arm, s1.x, s1.y-44, s2.x, s2.y-(b.punch.hit ? b.punch.height : 0));
+        continue;
+      }
+      b.t -= dt;
       fx.lineStyle(4, b.c, 0.35 * Math.max(0, b.t / 0.14)); fx.lineBetween(s1.x, s1.y - 44, s2.x, s2.y - 22);
       fx.lineStyle(1.5, 0xffffff, Math.max(0, b.t / 0.14)); fx.lineBetween(s1.x, s1.y - 44, s2.x, s2.y - 22);
     }
+    this.punch.finish();
     this.beams = this.beams.filter(b => b.t > 0);
 
     // health bars and target brackets

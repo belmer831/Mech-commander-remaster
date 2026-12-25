@@ -24,6 +24,12 @@ npm run build
 
 The Blender script builds the chassis and seeded paint swatches, then runs animate.py. The timeline markers identify each clip. The runtime file stores a rigid hierarchy, a 16-byte vertex layout, 16-bit indices and sampled local transforms. glb.py reads this same file, keeps both muzzle sockets and both jump nozzle sockets, and embeds the full PNG atlas. Make repeatable geometry changes in kestrel.py. A manual Blender edit stays in the edited scene.
 
+## Game finish and lasers
+
+The hangar and battlefield apply the Kite finish in src/kite.ts. The shader reads the original 4 × 4 atlas and masks panels in each joint’s local coordinates. Keep the base atlas unpainted for this pass. The standalone GLB and Blender scene retain the base finish. If the atlas layout changes, update the swatch indices and grain baselines together.
+
+The player Kestrel uses Punch for energy shots. Check each muzzle against its own pressure ring at game zoom, with a cool flash on discharge and hot fragments only on contact. The effects use the presentation clock and leave damage, reload and aim to the simulation.
+
 ## Check a new pass
 
 1. Compare front, side, rear and both three-quarter views at the same scale. Compare the study view with concept A before judging the game camera. In front view the ankle centers should span almost the full width of the jump packs. Check for lateral foot drift during stance. Preserve the gap between the knee and hock, the forked toes and the narrow nose. Keep the jump nozzles on the torso and the laser pods under separate shoulder joints.
