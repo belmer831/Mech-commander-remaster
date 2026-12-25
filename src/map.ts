@@ -33,6 +33,8 @@ export interface GameMap {
     // Visual-only kit configuration. Scrap styles refer to existing height-2 cells;
     // dressing is drawn into the floor and never participates in collision.
     scrap?: { x:number; y:number; style:number }[];
+    tracks?: { x:number; y:number }[][]; // cubic haul routes, four controls each
+    scrub?: { x:number; y:number }[];
     dressing?: { x:number; y:number; style:number }[];
   };
   // tutorials: salvage crates lying on the map from the start, no dropship at extraction, extraction opening after this many

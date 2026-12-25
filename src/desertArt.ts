@@ -16,6 +16,7 @@ const DESERT_SPRITES = {
   'desert-mesh-scrap-3': new URL('./assets/desert/scrap-3.webp',import.meta.url).href,
   'desert-mesh-scrap-4': new URL('./assets/desert/scrap-4.webp',import.meta.url).href,
   'desert-mesh-scrap-5': new URL('./assets/desert/scrap-5.webp',import.meta.url).href,
+  'desert-mesh-scrap-6': new URL('./assets/desert/scrap-6.webp',import.meta.url).href,
   'desert-mesh-dressing-0': new URL('./assets/desert/dressing-0.webp',import.meta.url).href,
   'desert-mesh-dressing-1': new URL('./assets/desert/dressing-1.webp',import.meta.url).href,
   'desert-mesh-dressing-2': new URL('./assets/desert/dressing-2.webp',import.meta.url).href,
@@ -51,6 +52,121 @@ function poly(ctx:CanvasRenderingContext2D, pts:Point[], fill:string, stroke?:st
 function line(ctx:CanvasRenderingContext2D, a:Point,b:Point,c:string,width=1){ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);ctx.lineWidth=width;ctx.strokeStyle=c;ctx.stroke();}
 const color=(r:number,g:number,b:number)=>`rgb(${Math.round(r)},${Math.round(g)},${Math.round(b)})`;
 const local=(x:number,y:number,z=0)=>({x:(x-y)*TW/2,y:(x+y)*TH/2-z});
+type Project=(x:number,y:number,z?:number)=>Point;
+
+// Sample in world space at a fixed pitch so the far tread compresses naturally.
+// Both shoes wear away together at the end of a route, with local gaps in each.
+function haulMarks(c:CanvasRenderingContext2D,project:Project,path:Point[]){
+  if(path.length!==4)return;
+  const [a,b,d,e]=path;
+  function sample(t:number) {
+    const s=1-t;
+    const at=(a:number,b:number,d:number,e:number)=>s*s*s*a+3*t*s*s*b+3*t*t*s*d+t*t*t*e;
+    return {x:at(a.x,b.x,d.x,e.x),y:at(a.y,b.y,d.y,e.y)};
+  }
+  const count=160;
+  let last=a,until=0;
+  for(let i=1;i<=count;i++){
+    const next=sample(i/count),dx=next.x-last.x,dy=next.y-last.y,len=Math.hypot(dx,dy);
+    if(!len)continue;
+    while(until<len){
+      const u=dx/len,v=dy/len,x=last.x+u*until,y=last.y+v*until;
+      const mark=(s:number,f:number)=>project(x+u*f-v*s,y+v*f+u*s);
+      for(const side of [-1,1]){
+        const mid=side*.424+(hash(i,side)-.5)*.021;
+        const wear=hash(i+side*13,Math.floor(a.y*7));
+        c.globalAlpha=(.13+wear*.69)*smooth((1-i/count)*2.45);
+        poly(c,[mark(mid-.132,0),mark(mid+.132,0),mark(mid+.132,.151),mark(mid-.132,.151)],'rgba(64,38,38,.19)');
+        for(const s of [mid-.119,mid+.119])
+          line(c,mark(s,0),mark(s,.152),'rgba(69,43,43,.43)',1.05);
+        for(const offset of [-.101,.101])
+          line(c,mark(mid+offset,.028),mark(mid,.057),'rgba(56,32,30,.78)',1.72);
+        line(c,mark(mid-.086,.066),mark(mid+.086,.066),'rgba(255,203,138,.59)',1.05);
+      }
+      until+=.149;
+    }
+    until-=len;last=next;
+  }
+  c.globalAlpha=1;
+}
+
+function dryGrass(c:CanvasRenderingContext2D,q:Point){
+  c.save();c.translate(q.x,q.y);
+  const scale=.6+hash(q.x|0,q.y|0)*.56;
+  c.scale(scale,scale);
+  const point=(x:number,y:number)=>({x,y});
+  c.fillStyle='rgba(69,35,34,.38)';
+  c.beginPath();c.ellipse(-5,2,14,3,-.21,0,Math.PI*2);c.fill();
+  for(let i=0;i<11;i++){
+    const x=(i%2?1:-1)*(4+hash(i,q.x|0)*11);
+    const h=5+hash(q.y|0,i*13)*13-Math.abs(x)*.23;
+    const tip=point(x,-h),root=point(x*.21,1),elbow=point(x*.54-1,-h*.58);
+    poly(c,[root,elbow,tip,point(x*.55+2,-h*.52),point(x*.22+1,.6)],
+      ['#aa612c','#b58034','#da9d3c'][i%3],'#76422a',.75);
+    line(c,point(x*.48,-h*.42),tip,'#f5c668',.92);
+  }
+  c.restore();
+}
+
+function liftSurround(c:CanvasRenderingContext2D,project:Project,center:Point){
+  const q=(x:number,y:number)=>project(center.x+x,center.y+y);
+  const w=1.48;
+  poly(c,[q(-w,-w),q(w,-w),q(w,w),q(-w,w)],'#59403d');
+  for(const x of [-1,1])for(const y of [-1,1]){
+    for(let i=0;i<10;i++){
+      const a=1.63-i*.09;
+      c.globalAlpha=hash(i+x*7,23*y)*.48+.32;
+      line(c,q(a*x,1.63*y),q((a-.08)*x,1.63*y),'#f8b944',3.4);
+      line(c,q(1.63*x,a*y),q(1.63*x,(a-.08)*y),'#f8b944',3.4);
+    }
+  }
+  c.globalAlpha=1;
+}
+
+// A single nonzero winding fill produces one cast shadow across connected
+// tiles. Contacts are local to the footprint. No per-frame shadow objects.
+function castShadows(c:CanvasRenderingContext2D,p:Project,m:GameMap,building?:Building) {
+  const cast=new Path2D();
+  for(let y=0;y<m.h;y++)for(let x=0;x<m.w;x++){
+    const i=y*m.w+x;
+    if(!m.island![i]||!m.blocked[i]||!m.height[i])continue;
+    if(building ? x<building.x || y<building.y || x>=building.x+building.w || y>=building.y+building.d : m.height[i]===3)continue;
+    const rise=DESERT_COVER_PX[Math.min(3,m.height[i]) as 1|2|3];
+    const q=p(x+.5,y+.5),dx=-rise*.76,dy=rise*.29;
+    const gap=m.height[i]===1?.061:.024;
+    const a=p(x+gap,y+gap),b=p(x+1-gap,y+gap),d=p(x+1-gap,y+1-gap),e=p(x+gap,y+1-gap);
+    cast.moveTo(a.x,a.y);cast.lineTo(b.x,b.y);cast.lineTo(d.x,d.y);
+    cast.lineTo(d.x+dx,d.y+dy);cast.lineTo(e.x+dx,e.y+dy);cast.lineTo(a.x+dx,a.y+dy);cast.closePath();
+    c.save();c.translate(q.x-2,q.y+1);c.scale(1,.53);
+    const shade=c.createRadialGradient(0,0,3,0,0,42);
+    shade.addColorStop(0,'rgba(35,18,29,.75)');shade.addColorStop(.55,'rgba(43,19,24,.48)');
+    shade.addColorStop(1,'rgba(64,32,24,0)');
+    c.fillStyle=shade;c.fillRect(-43,-43,86,86);c.restore();
+  }
+  c.fillStyle='rgba(35,21,50,.42)';c.fill(cast);
+}
+
+
+// The depot can collapse. Its clipped shadow has its own small texture,
+// so removing it never requires repainting the ground during combat.
+export function desertBuildingShadow(scene:Phaser.Scene,m:GameMap,b:Building){
+  const origin=toScreen(b.x,b.y);
+  const x0=origin.x-b.d*TW/2-96,y0=origin.y-16;
+  const key=`depot-shadow-${m.desert?.key}-${b.x}-${b.y}-${b.w}-${b.d}`;
+  if(!scene.textures.exists(key)){
+    const tex=scene.textures.createCanvas(key,(b.w+b.d)*TW/2+128,(b.w+b.d)*TH/2+64)!;
+    const c=tex.context;
+    const p=(x:number,y:number)=>{const q=toScreen(x,y);return {x:q.x-x0,y:q.y-y0};};
+    c.save();c.beginPath();
+    for(let y=0;y<m.h;y++)for(let x=0;x<m.w;x++)if(m.island![y*m.w+x]){
+      const q=p(x,y);
+      c.moveTo(q.x,q.y);c.lineTo(q.x+TW/2,q.y+TH/2);
+      c.lineTo(q.x,q.y+TH);c.lineTo(q.x-TW/2,q.y+TH/2);c.closePath();
+    }
+    c.clip();castShadows(c,p,m,b);c.restore();tex.refresh();
+  }
+  return scene.add.image(x0,y0,key).setOrigin(0).setDepth(-98);
+}
 
 // Single static canvas texture. Continuous world-space material sampling avoids
 // checkerboard seams. It is baked once, never recalculated during a fight.
@@ -61,7 +177,7 @@ export function desertFloor(scene:Phaser.Scene,m:GameMap) {
     for(const p of [toScreen(x,y),toScreen(x+1,y),toScreen(x+1,y+1),toScreen(x,y+1)]){x0=Math.min(x0,p.x);x1=Math.max(x1,p.x);y0=Math.min(y0,p.y);y1=Math.max(y1,p.y);}
   }
   x0=Math.floor(x0)-2;y0=Math.floor(y0)-2;
-  const w=Math.ceil(x1-x0)+3,h=Math.ceil(y1-y0)+34,key='desert-island-v5-'+(m.desert?.key ?? 'default');
+  const w=Math.ceil(x1-x0)+3,h=Math.ceil(y1-y0)+34,key='desert-island-v6-'+(m.desert?.key ?? 'default');
   const has=(x:number,y:number)=>x>=0&&y>=0&&x<m.w&&y<m.h&&!!mask[y*m.w+x];
   if(!scene.textures.exists(key)){
     const tex=scene.textures.createCanvas(key,w,h)!;const ctx=tex.context;
@@ -89,28 +205,29 @@ export function desertFloor(scene:Phaser.Scene,m:GameMap) {
       const a=(x0+px+.5-OX)/(TW/2),b=(y0+py+.5-OY)/(TH/2);
       const x=(a+b)/2,y=(b-a)/2,tx=Math.floor(x),ty=Math.floor(y);if(!has(tx,ty))continue;
       const n=noise(x*.47,y*.47), detail=noise(x*4.7,y*4.7), fine=hash(px+x0,py+y0);
-      let main=Infinity,track=Infinity;for(const [ax,ay,bx,by] of lanes) {
-        const d=dist(x,y,ax,ay,bx,by);main=Math.min(main,d);
-        track=Math.min(track,Math.abs(d-.66),Math.abs(d-1.12));
-      }
-      const pad=Math.hypot(x-m.playerStart.x,y-m.playerStart.y);let apron=0;for(const a of aprons)apron=Math.max(apron,smooth((a.radius-Math.hypot((x-a.x)/1.3,y-a.y))*2)*.7);
-      // Weathered slabs break through windblown sand. High-frequency noise chips
-      // the material boundary; the world-space sampling never moves with camera.
-      const paved=smooth((3.27-main+(n-.5)*3+(detail-.5)*.68)/1.1);
-      const steel=smooth((2.63-pad)*10), hatch=apron;
-      const t=Math.max(paved,steel,hatch);
-      const f1=x-Math.floor(x),f2=y-Math.floor(y);
-      const seam=Math.min(f1,1-f1,f2,1-f2);
-      const patch=hash(tx,ty);
-      const edge=!has(tx-1,ty)||!has(tx+1,ty)||!has(tx,ty-1)||!has(tx,ty+1);
-      const grout=(t>.35||edge) && seam<.018?(t>.35?8+(patch*5):6):0;
-      const lip=(t>.45||edge)&&seam>.018&&seam<.038?3:0;
-      const ruts=paved>.25 && track<.025 && hash(Math.floor(x*9),Math.floor(y*9))>.22 ? 10 : 0;
-      const ripple=noise(x*1.9+y*.8,y*6.2-x*.7);
-      const grit=fine>.979&&detail>.51 ? -17 : fine<.009?12:0;
-      const grain=(n-.5)*19+(detail-.5)*12+(fine-.5)*7+(ripple-.5)*(1-t)*9+(patch-.5)*7*t-grout+lip-ruts+grit;
+      let main=Infinity;
+      for(const [ax,ay,bx,by] of lanes) main=Math.min(main,dist(x,y,ax,ay,bx,by));
+      const pad=Math.hypot(x-m.playerStart.x,y-m.playerStart.y);
+      let apron=0;
+      for(const a of aprons)apron=Math.max(apron,smooth((a.radius-Math.hypot((x-a.x)/1.3,y-a.y))*2)*.7);
+      // Wind-streaked sand advances over expansion joints and breaks into
+      // thinner islands. Only the exposed portions of a slab have a hard lip.
+      const wind=noise(x*1.34+y*.61,y*4.7-x*1.62);
+      const cloud=noise(x*1.19-y*.87,x*.98+y*1.17);
+      const bank=3.01-main+(n-.5)*2.55+(cloud-.5)*1.18+(wind-.5)*.94+(detail-.5)*.68+(fine-.5)*.26;
+      const t=Math.max(.65*smooth(bank+.33)+.35*smooth((bank-.18)*5),smooth((2.63-pad)*10),apron);
+      const sx=Math.floor(x*.5),sy=Math.floor(y*.5),u=x-sx*2,v=y-sy*2;
+      const joint=Math.min(u,v,2-u,2-v),chip=hash(Math.floor(x*9),Math.floor(y*9));
+      const grout=joint<.021+(chip>.9 ? .023 : 0) ? (17+12*chip) :
+        (Math.min(u,v)<.064? -14*chip : 0);
+      const pitting=fine>.976&&detail>.52?-21:fine<.007?14:0;
+      const grain=(n-.5)*22+(detail-.5)*17+(fine-.5)*12+(wind-.5)*(17-11*t)
+        +(cloud-.5)*14+((hash(sx,sy)-.5)*13-grout)*t+pitting;
       const k=(py*w+px)*4;
-      data.data[k]=mix(209,125,t)+grain;data.data[k+1]=mix(145,110,t)+grain;data.data[k+2]=mix(87,105,t)+grain;data.data[k+3]=255;
+      data.data[k]=mix(242,151,t)+grain;
+      data.data[k+1]=mix(166,113,t)+grain;
+      data.data[k+2]=mix(97,98,t)+grain;
+      data.data[k+3]=255;
     }
     tc.putImageData(data,0,0);
     // All secondary art is clipped to traversable island material; tiny marks
@@ -119,19 +236,8 @@ export function desertFloor(scene:Phaser.Scene,m:GameMap) {
     for(let y=0;y<m.h;y++)for(let x=0;x<m.w;x++)if(has(x,y)){
       const i=y*m.w+x,edge=!has(x-1,y)||!has(x+1,y)||!has(x,y-1)||!has(x,y+1);
       const q=p(x+.5,y+.5),r=hash(x+77,y+19);
-      if(m.blocked[i]){
-        // contact darkening and a short directional cast shadow.
-        const rise=DESERT_COVER_PX[Math.min(3,m.height[i]) as 1|2|3]??0;
-        const dx=-rise*.29,dy=rise*.17;
-        const A=p(x,y),B=p(x+1,y),C=p(x+1,y+1),D=p(x,y+1);
-        const shadow=(a:Point)=>({x:a.x+dx,y:a.y+dy});
-        poly(tc,[A,B,C,shadow(C),shadow(D),shadow(A)],'rgba(51,36,28,.16)');
-        const shade=tc.createRadialGradient(q.x-5,q.y+5,2,q.x-6,q.y+5,35);
-        shade.addColorStop(0,'rgba(44,29,25,.51)');shade.addColorStop(.59,'rgba(50,33,29,.22)');shade.addColorStop(1,'rgba(50,33,29,0)');
-        tc.fillStyle=shade;tc.fillRect(q.x-45,q.y-32,84,65);
-        continue;
-      }
-      if(r>.56){
+      if(m.blocked[i])continue;
+      if(r>.82){
         // Chipped slab fissures, deliberately fine and short.
         const a=p(x+.11+r*.19,y+.12),b=p(x+.27+r*.17,y+.38),c=p(x+.18+r*.20,y+.49),d=p(x+.43+r*.15,y+.73);
         line(tc,a,b,'rgba(73,52,42,.23)',.8);line(tc,b,c,'rgba(73,52,42,.23)',.9);line(tc,c,d,'rgba(73,52,42,.2)',.75);
@@ -151,32 +257,38 @@ export function desertFloor(scene:Phaser.Scene,m:GameMap) {
         }
       }
     }
-    // Twin worn haul treads on the two long approach lanes. These read as
-    // a vehicle route, without adding navigational markup or collision.
-    for(const [ax,ay,bx,by] of lanes.filter((_,i)=>i===0||i===2)){
-      const dx=bx-ax,dy=by-ay,len=Math.hypot(dx,dy),nx=-dy/len,ny=dx/len;
-      for(const side of [-1,1]){
-        for(let t=.12;t<len-.15;t+=.13){
-          const drift=Math.sin(t*.46)*.12,off=side*.47+drift;
-          const x=ax+dx*t/len+nx*off,y=ay+dy*t/len+ny*off;
-          if(!has(Math.floor(x),Math.floor(y))||m.blocked[Math.floor(y)*m.w+Math.floor(x)])continue;
-          const a=p(x+nx*.09,y+ny*.09),b=p(x-nx*.09,y-ny*.09);
-          line(tc,a,b,'rgba(71,53,43,.19)',1.35);
+    // Stained aggregate, clustered near slab corners. Restrict broad stains
+    // to the receiving lanes so the sand keeps its warmer, quieter value.
+    for(const [ax,ay,bx,by] of lanes){
+      for(let j=0;j<15;j++){
+        const t=hash(j,ax*3+by),x=mix(ax,bx,t),y=mix(ay,by,t);
+        if(!has(Math.floor(x),Math.floor(y)))continue;
+        const q=p(x,y);
+        for(let k=0;k<22;k++){
+          const r=hash(k+j*5,by+j),angle=hash(j+ay,ax+k)*Math.PI*2;
+          const size=.32+hash(k+ax,j+ay)**4*5;
+          tc.beginPath();
+          tc.ellipse(q.x+Math.cos(angle)*r*21,q.y+Math.sin(angle)*r*11,size*1.25,size*.58,-.46,0,Math.PI*2);
+          tc.fillStyle=k%3===0?'rgba(255,203,152,.105)':'rgba(67,38,36,.09)';tc.fill();
         }
       }
     }
+    for(const path of m.desert?.tracks??[]) haulMarks(tc,p,path);
+    for(const plant of m.desert?.scrub??[]) dryGrass(tc,p(plant.x,plant.y));
+    if(m.hatch) liftSurround(tc,p,m.hatch);
+    castShadows(tc,p,m);
     // Arrival aprons: steel/concrete threshold, paired inset rails, and
     // worn inward chevrons. Exactly the same 2x2 module for all orientations.
     // The mouth is open, no props or simulated collision on the four tiles.
     for(const inlet of m.approaches??[]){
       const [dx,dy]=inlet.inward,cx=inlet.x+1,cy=inlet.y+1;
       const q=(u:number,v:number)=>p(cx+dx*u-dy*v,cy+dy*u+dx*v);
-      poly(tc,[q(-1,-1),q(1,-1),q(1,1),q(-1,1)],'#64635a');
-      poly(tc,[q(-.92,-.86),q(.98,-.86),q(.98,.86),q(-.92,.86)],'#827d70');
+      poly(tc,[q(-1,-1),q(1,-1),q(1,1),q(-1,1)],'#433439');
+      poly(tc,[q(-.92,-.86),q(.98,-.86),q(.98,.86),q(-.92,.86)],'#796059');
       for(const side of [-1,1]){
         const inner=.77*side,outer=.94*side;
-        poly(tc,[q(-.94,inner),q(.98,inner),q(.98,outer),q(-.94,outer)],'#4e514d');
-        line(tc,q(-.92,inner),q(.98,inner),'#b4a88d',1.2);
+        poly(tc,[q(-.94,inner),q(.98,inner),q(.98,outer),q(-.94,outer)],'#443c41');
+        line(tc,q(-.92,inner),q(.98,inner),'#d99b53',1.2);
         for(let t=-.82;t<.95;t+=.34){
           const a=q(t,side*.86);
           tc.fillStyle='#b5a68d';tc.fillRect(a.x-1,a.y-1,2,2);
@@ -186,7 +298,7 @@ export function desertFloor(scene:Phaser.Scene,m:GameMap) {
       line(tc,q(-.97,-.77),q(-.97,.77),'#514d42',2.5);
       line(tc,q(.02,-.76),q(.02,.76),'rgba(65,59,51,.52)',1.3);
       for(const z of [-.48,.36]){
-        poly(tc,[q(z-.22,-.51),q(z+.22,0),q(z-.22,.51),q(z-.37,.51),q(z+.06,0),q(z-.37,-.51)],'#c59654');
+        poly(tc,[q(z-.22,-.51),q(z+.22,0),q(z-.22,.51),q(z-.37,.51),q(z+.06,0),q(z-.37,-.51)],'#edaa45');
       }
       // Dust scuff marks break up the freshly painted look without reducing
       // the graphic recognition of the identical inlet shape at phone scale.

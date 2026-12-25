@@ -10,7 +10,7 @@ cover, line of sight, and level sequence; this kit is a visual consumer of that 
 | low | one tile | 64 × 68 | 36 | 1 |
 | wall | one tile | 64 × 86 | 54 | 2 |
 | scrap | one tile | 64 × 86 | 54 | 2 |
-| workshop | 2 × 2 tiles | 136 × 182 | 106 | 3 |
+| workshop | 2 × 2 tiles | 136 × 198 | 106 | 3 |
 
 Projection is orthographic, 2:1 ground diamonds (64 × 32). Blender camera elevation
 is 30 degrees and azimuth 45 degrees. Actual sprite files are 2x resolution; the
@@ -38,12 +38,13 @@ npm run build
 node scripts/run-first-contact-layout-test.mjs
 ```
 
+The full rebuild continues through the landmark and depot passes below.
 The Python source generates the editable geometry and materials; no proprietary
 DCC file or hand-painted atlas is needed to reproduce the shipped sprites.
 For a new zone, reuse the module selection with existing map walls, rocks and
 buildings. Ground lanes and apron positions are configurable via the desert map
 metadata. The floor bake includes deterministic worn paving, sand, edge detail
-and grounded contact shadows; no extra live objects or collision cells are added.
+and grounded contact shadows; no extra collision cells are added.
 
 ## Landmark and ground dressing extension
 
@@ -76,3 +77,34 @@ Fixed enemies already stationed inside the arena (the first sentry and heavy
 tank) are not entry points. The adaptive Warlord reuses the raider, raid and
 light-tank inlets, with one additional dedicated southern option. Both waves
 of the finale stage on the west-wave inlet, using two diagonal cells.
+
+## Reclamation depot pass
+
+For a full rebuild run the base kit, then landmarks, then this pass. The last
+pass replaces the walls, barricades, depot, part of the salvage family,
+loose parts and lift doors. Use a Blender build with Freestyle for outlines.
+The deck, garage door and bracing share the same lighting and paint palette.
+
+```bash
+mkdir -p /tmp/yard-kit
+blender -b -t 7 --python-exit-code 1 -P art/desert/render_reclamation.py -- /tmp/yard-kit
+for name in wall-{0,1,2} low-{0,1,2} workshop scrap-{1,4,5,6} dressing-{0,1,2}; do
+  magick "/tmp/yard-kit/$name.png" -define webp:lossless=true "src/assets/desert/$name.webp"
+done
+magick montage /tmp/yard-kit/hatch-{00,01,02,03,04,05,06,07,08}.png -tile 3x3 -geometry +0+0 -background none -quality 90 src/assets/desert/hatch.webp
+npm run build
+node scripts/run-first-contact-layout-test.mjs
+```
+
+The 136 × 198 depot image is anchored at bottom center. All additional
+headroom is above its original 182 px tap area. The roof stays at 106 px.
+The depot shadow is clipped to the island and removed with the building.
+Permanent cover shadows are drawn into the ground once at map creation.
+
+For another layout, place the desired wall tiers as usual. Adjacent tiles
+alternate cap designs through the variant seed. Use scrap style 6 for the
+salvaged gear. Each optional `tracks` entry contains four world-space cubic
+Bézier control points, starting at a threshold and ending where the prints
+fade. Place `scrub` on the shoulders. These are floor art. Keep the mouth of
+each inlet and the lift surround clear of loose parts. Give each changed
+layout a unique desert key so cached terrain matches the placements.
