@@ -11,10 +11,9 @@ export interface Item {
   research: number; // salvage to unlock; 0 = available from the start
   blurb: string;
 }
-// Heat (2026-12-22, Brent: heat should matter more): set so a stock player mech firing everything without a break reaches the
-// limit in 10 to 15 seconds and shuts down (OVERHEAT in src/sim.ts). Cooling per second is `sink` in CHASSIS (src/sim.ts).
+// Heat: reduce energy weapon heat by 20%, other weapons by 15%. Keep catalog values in sync with the simulation and refit UI.
 const it = (id: string, name: string, short: string, type: SlotType, size: 1 | 2 | 3, tons: number, range: number, cd: number, dmg: number, shots: number, heat: number, arc: number, research: number, blurb: string, min = 0): Item =>
-  ({ id, name, short, type, size, tons, kind: type === 'B' ? 'ballistic' : type === 'E' ? 'energy' : 'missile', range, cd, dmg, shots, heat, arc, min, research, blurb });
+  ({ id, name, short, type, size, tons, kind: type === 'B' ? 'ballistic' : type === 'E' ? 'energy' : 'missile', range, cd, dmg, shots, heat: Math.round(heat * (type === 'E' ? 0.8 : 0.85) * 10) / 10, arc, min, research, blurb });
 
 export const ITEMS: Record<string, Item> = Object.fromEntries([
   it('lac', 'Light autocannon', 'LAC', 'B', 1, 4, 6.5, 0.5, 4, 1, 3, 45, 0, 'Fast, light and cool. Chips away all day.'),

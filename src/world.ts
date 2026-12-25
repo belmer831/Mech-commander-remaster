@@ -777,6 +777,9 @@ export class World extends Phaser.Scene {
         // a hit from behind: a short call-out over the target (at most a couple a second per unit)
         const now = this.time.now;
         if ((this.rearT.get(ev.u.id) ?? 0) < now) { this.rearT.set(ev.u.id, now + 600); const s = toScreen(ev.u.x, ev.u.y); this.floatText(s.x, s.y - 96, 'REAR HIT', '#ffb050', 14, 900); }
+      } else if (ev.e === 'vent') {
+        const s = toScreen(ev.u.x, ev.u.y); this.floatText(s.x, s.y - 110, 'EMERGENCY VENT', '#90d8f4', 16, 1300);
+        for (const dx of [-24, 24]) this.puffs(s.x + dx, s.y - 36, 5, 0xd1edf5);
       } else if (ev.e === 'overheat' || ev.e === 'shutdown') {
         // over the mech for everyone in view; the portrait HUD also has its own alert above the squad cards, other layouts a toast
         const down = ev.e === 'shutdown', mine = ev.u.team === 'player', s = toScreen(ev.u.x, ev.u.y);

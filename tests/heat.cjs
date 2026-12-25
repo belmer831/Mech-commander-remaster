@@ -1,4 +1,4 @@
-// Headless checks for heat: a stock mech firing non-stop is warned, then shuts down after 10-15s and
+// Headless checks for heat: a stock mech firing non-stop is warned, then shuts down after sustained fire and
 // restarts by itself; Wait silences its guns and cools it faster than the shutdown would; the portrait HUD shows all of it.
 // Torso damage weakens cooling, and single weapons switched off stay quiet and keep a damaged mech running. Build, run `npx vite preview --port 4173`, then `node tests/heat.cjs`.
 const { chromium } = require('playwright');
@@ -37,10 +37,27 @@ const { chromium } = require('playwright');
   });
   let bad = 0; const rec = (n, ok, d) => { if (!ok) bad++; console.log(`${ok ? 'PASS' : 'FAIL'}  ${n}: ${d}`); };
   for (const r of out) {
-    rec(`${r.name} is warned, then shuts down under steady fire`, r.down >= 8 && r.down <= 17 && r.down - r.warn >= 1.5, `warned at ${r.warn}s, down at ${r.down}s`);
+    rec(`${r.name} is warned, then shuts down under steady fire`, r.down >= 10 && r.down <= 25 && r.down - r.warn >= 1.5, `warned at ${r.warn}s, down at ${r.down}s`);
     rec(`${r.name} is locked while down, then restarts cooler`, Math.abs(r.up - r.down - 5) < 0.2 && !r.fired && r.moved < 0.01 && r.after <= 55, `${(r.up - r.down).toFixed(1)}s, ${r.fired} shots, moved ${r.moved.toFixed(2)}, heat ${r.after.toFixed(0)}`);
     rec(`${r.name} waiting: guns quiet, cools fast, resumes`, !r.quiet && r.cool !== null && r.cool < 5 && r.again > 0, `${r.quiet} shots waiting, under 30 after ${r.cool}s, ${r.again} shots after Resume`);
   }
+  // Voluntary vent uses the same movement and firing lock as shutdown, but cools from current heat to 40.
+  const vent = await p.evaluate(() => {
+    const s = new window.__Sim(window.__mkSandbox()); s.updateMission = () => {}; s.map.height.fill(0); s.map.blocked.fill(0);
+    const u = s.player[0]; u.beh = null; u.heat = 69;
+    const early = s.ventHeat(u); u.heat = 92; const late = s.ventHeat(u);
+    u.heat = 80; const route = [{x: u.x+4,y:u.y}]; u.path = route; u.order = 'move';
+    const started = s.ventHeat(u), initial = u.heat, duration = u.shutdown, x = u.x, y = u.y;
+    let fired = 0, moved = 0;
+    while (u.shutdown > 0 && u.alive) { s.think(u); moved += Math.hypot(u.x-x,u.y-y); fired += s.events.filter(v=>v.e==='fire'&&v.u===u).length; s.events.length=0; }
+    const after = u.heat, kept = u.path===route, ready = s.canVent(u); u.heat=80; const repeat=s.ventHeat(u);
+    const save = s.save(); const loaded = new window.__Sim(window.__mkSandbox()); loaded.load(save);
+    const cooldownSaved = loaded.player[0].ventCD > 0;
+    return {early, late, started, initial, duration, after, moved, fired, kept, ready, repeat, cooldownSaved};
+  });
+  rec('Emergency vent only works in the warning window', !vent.early && !vent.late && vent.started, JSON.stringify(vent));
+  rec('Vent holds orders, stops movement and fire, then returns to 40 heat in 2s', vent.initial===80 && Math.abs(vent.duration-2)<0.01 && vent.after===40 && !vent.moved && !vent.fired && vent.kept, JSON.stringify(vent));
+  rec('Vent cannot be spammed; recharge survives mission save', !vent.repeat && vent.cooldownSaved, JSON.stringify(vent));
   // HUD, in Execute with the battle frozen by hand so the states hold still
   await p.click('#combat [data-cmd=mode]'); await p.waitForSelector('#combat:not(.plan)');
   const set = f => p.evaluate(f).then(() => p.waitForTimeout(250));
@@ -55,6 +72,10 @@ const { chromium } = require('playwright');
     rec(`${w}px: alert names both mechs and the card counts down`, r.alerts.length === 2 && /Kestrel overheating/i.test(r.alerts[0]) && /Warden shut down Back in 4s/i.test(r.alerts[1]) && r.cooling && r.cards[0].includes('shut') && r.cards[1].includes('hot') && r.fits && r.above, JSON.stringify(r));
   }
   await p.setViewportSize({ width: 390, height: 844 }); await p.click('#combat [data-cmd=mode]'); await p.waitForSelector('#combat.plan'); await p.waitForTimeout(300); await p.screenshot({ path: '/tmp/heat-plan.png' });
+  const ventButton = p.locator('#combat [data-cmd=vent-1]');
+  await ventButton.click(); await p.waitForTimeout(250);
+  rec('Vent alert button acts on the overheating mech in Plan', await p.evaluate(() => { const [a,k]=window.game.scene.getScene('world').sim.player; return a.ventFrom===undefined && k.ventFrom===82 && k.shutdown>0; }), JSON.stringify(await hud()));
+  await set(() => { const k=window.game.scene.getScene('world').sim.player[1]; k.ventFrom=undefined; k.ventCD=0; k.shutdown=0; k.heat=82; k.hot=true; });
   const lane = await p.evaluate(() => document.querySelector('#combat .track b').textContent); rec('Plan lane shows the shutdown', /Shut down/.test(lane), lane);
   await p.click('#combat [data-cmd=card1]'); await p.click('#combat [data-cmd=pause]'); await p.waitForTimeout(250);
   const w1 = await hud(); rec('Tapping Wait answers the alert', w1.alerts.length === 1 && await p.evaluate(() => window.game.scene.getScene('world').sim.player[1].held), JSON.stringify(w1.alerts));
@@ -67,7 +88,7 @@ const { chromium } = require('playwright');
       const u = s.player.find(q => q.alive); u.x = u.px = 20; u.y = u.py = 20; u.beh = null; u.parts.t.hp *= f; if (rest) s.setRest(u.weapons[1], true);
       const e = s.mech('Raider', 'enemy', 25.3, 20); e.weapons = []; e.speed = 0; e.hp = e.maxHp = 1e9; for (const l in e.parts) e.parts[l].hp = 1e9;
       s.orderAttack(u, e); let down = null, up = null; const shots = [0, 0, 0];
-      for (let i = 0; i < 25 * 20; i++) { s.step(); for (const v of s.events) if (v.u === u) { if (v.e === 'shutdown') down ??= i / 20; if (v.e === 'restart') up ??= i / 20; if (v.e === 'fire') shots[u.weapons.indexOf(v.w)]++; } s.events.length = 0; }
+      for (let i = 0; i < 35 * 20; i++) { s.step(); for (const v of s.events) if (v.u === u) { if (v.e === 'shutdown') down ??= i / 20; if (v.e === 'restart') up ??= i / 20; if (v.e === 'fire') shots[u.weapons.indexOf(v.w)]++; } s.events.length = 0; }
       return { cool: s.cooling(u) / u.sink, down, lasted: up - down, shots };
     };
     // armor dropping past half says so once
