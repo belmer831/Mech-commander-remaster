@@ -51,7 +51,8 @@ export function clearLine(m: GameMap, ax: number, ay: number, bx: number, by: nu
 const N8 = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
 
 // A* on the tile grid, 8 directions without corner cutting, then string-pulled.
-export function findPath(m: GameMap, sx: number, sy: number, gx: number, gy: number): { x: number; y: number }[] {
+export function findPath(m: GameMap, sx: number, sy: number, gx: number, gy: number,
+  clearStep?: (ax: number, ay: number, bx: number, by: number) => boolean): { x: number; y: number }[] {
   const goal = nearestFree(m, gx, gy);
   const st = nearestFree(m, sx, sy);
   if (!goal || !st) return [];
@@ -72,7 +73,10 @@ export function findPath(m: GameMap, sx: number, sy: number, gx: number, gy: num
       if (isBlocked(m, nx, ny)) continue;
       if (dx && dy && (isBlocked(m, cx + dx, cy) || isBlocked(m, cx, cy + dy))) continue;
       const ni = ny * W + nx, ng = g[c] + (dx && dy ? 1.414 : 1) + (isHot(m, nx, ny) ? FIRE_COST : 0);
-      if (ng < g[ni]) { g[ni] = ng; came[ni] = c; f[ni] = ng + hcost(ni); open.push(ni); }
+      if (ng >= g[ni] || closed[ni]) continue;
+      // The first edge starts at the actual position, which may lie against a moving obstacle.
+      if (clearStep && !clearStep(c === s ? sx : cx+.5, c === s ? sy : cy+.5, nx+.5, ny+.5)) continue;
+      g[ni] = ng; came[ni] = c; f[ni] = ng + hcost(ni); open.push(ni);
     }
   }
   if (came[t] === -1 && s !== t) return [];
@@ -80,14 +84,17 @@ export function findPath(m: GameMap, sx: number, sy: number, gx: number, gy: num
   for (let c = t, k = 0; c !== s && c !== -1 && k < n; c = came[c], k++) raw.push({ x: (c % W) + 0.5, y: ((c / W) | 0) + 0.5 });
   raw.reverse();
   // final point: exact goal if it was a free spot
-  if (raw.length && Math.floor(gx) === goal.x && Math.floor(gy) === goal.y) raw[raw.length - 1] = { x: gx, y: gy };
+  if (raw.length && Math.floor(gx) === goal.x && Math.floor(gy) === goal.y) {
+    const prev = raw[raw.length - 2] ?? { x: sx, y: sy };
+    if (!clearStep || clearStep(prev.x, prev.y, gx, gy)) raw[raw.length - 1] = { x: gx, y: gy };
+  }
   // string pulling
   const out: { x: number; y: number }[] = [];
   let ax = sx, ay = sy, i = 0;
   while (i < raw.length) {
     let j = raw.length - 1;
     // a short cut may not cross fire the tile route went round
-    while (j > i && (!clearLine(m, ax, ay, raw[j].x, raw[j].y) || crossesFire(m, ax, ay, raw[j].x, raw[j].y))) j--;
+    while (j > i && ((clearStep && !clearStep(ax, ay, raw[j].x, raw[j].y)) || !clearLine(m, ax, ay, raw[j].x, raw[j].y) || crossesFire(m, ax, ay, raw[j].x, raw[j].y))) j--;
     out.push(raw[j]); ax = raw[j].x; ay = raw[j].y; i = j + 1;
   }
   return out;
