@@ -19,7 +19,7 @@ export function polar(c: Point, radius: number, angle: number) {
   return onPlane(c, radius * Math.cos(angle), radius * Math.sin(angle));
 }
 
-export function planeArc(g: Graphics, c: Point, r: number, start: number, end: number) {
+export function planeArc(g: { beginPath(): void; moveTo(x:number,y:number): void; lineTo(x:number,y:number): void; strokePath(): void }, c: Point, r: number, start: number, end: number) {
   // Use a similar chord length on the short selection arcs and long weapon arcs.
   const count = Math.max(6, Math.ceil((end - start) * Math.sqrt(r)));
   g.beginPath();

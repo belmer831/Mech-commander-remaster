@@ -1,4 +1,4 @@
-import type Phaser from 'phaser';
+import type { CoverPen } from './coverOverlay';
 import type { Sim, Unit } from './sim';
 
 type Point = { x: number; y: number };
@@ -19,7 +19,7 @@ export function detection(sim: Sim, u: Unit) {
 
 // An upright status glyph like the adjacent health bar. The dark keyline
 // follows the eyelids, leaving the inside transparent over the terrain.
-export function drawEye(g: Phaser.GameObjects.Graphics, x: number, y: number, px: number, forecast=false) {
+export function drawEye(g: CoverPen, x: number, y: number, px: number, forecast=false) {
   const alpha=forecast ? .63 : 1;
   const amber=0xffcd79;
   for (const [width,color,opacity] of [[3.3,0x151c1c,.78],[1.45,amber,1]]) {

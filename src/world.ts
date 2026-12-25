@@ -16,6 +16,7 @@ import { forecastAll, type Forecast } from './forecast';
 import { Routes } from './routes';
 import { GroundGuides } from './ground';
 import { CoverGuide } from './coverGuide';
+import { CoverOverlay } from './coverOverlay';
 import { detection, drawEye, exposedAt } from './visibility';
 
 const SAVE_KEY = 'mech-proto-mission-v1';
@@ -88,7 +89,7 @@ export class World extends Phaser.Scene {
   private routes!: Routes;
   private guides = new GroundGuides();
   private coverGuide = new CoverGuide();
-  paid = false; hoverTile: { x: number; y: number } | null = null; fc: Forecast[] = []; fcKey = ''; fcClock = 0; fcHold = false; fcSpan = 0; fcTxt: Phaser.GameObjects.Text[] = []; private coverLayers = new Map<number, Phaser.GameObjects.Graphics>(); hover: Unit | null = null; hoverT = 0; resumed = false; saveT = 5; acc = 0; speed = 1; fxNow = 0; slow = 1; slowT = 0; finale = false; paused = false; alpha = 0; zoom = 1;
+  paid = false; hoverTile: { x: number; y: number } | null = null; fc: Forecast[] = []; fcKey = ''; fcClock = 0; fcHold = false; fcSpan = 0; fcTxt: Phaser.GameObjects.Text[] = []; private coverOverlay!: CoverOverlay; hover: Unit | null = null; hoverT = 0; resumed = false; saveT = 5; acc = 0; speed = 1; fxNow = 0; slow = 1; slowT = 0; finale = false; paused = false; alpha = 0; zoom = 1;
   selected: Unit[] = []; beams: { punch?: Punch; source?: View; arm: number; x1: number; y1: number; x2: number; y2: number; t: number; c: number }[] = [];
   markers: { x: number; y: number; t: number; c: number }[] = [];
   // gesture state
@@ -118,7 +119,7 @@ export class World extends Phaser.Scene {
     this.views = []; this.projViews.clear(); this.smokeViews = []; this.fireViews.clear(); this.crateViews.clear(); this.beams = []; this.markers = []; this.acc = 0;
     // every level opens in Plan: nothing moves until the player taps Execute. The clock hasn't run yet, so light up what the squad sees now
     sim.updateVision();
-    this.coverLayers.clear();
+    this.coverOverlay = new CoverOverlay(this);
     this.paused = true; this.planned.clear(); this.speed = 1; this.resumed = resumed;
     this.fxNow = 0; this.slow = 1; this.slowT = 0; this.finale = false; this.tweens.timeScale = 1; this.time.timeScale = 1;
     // bake the ground into one texture
@@ -859,15 +860,9 @@ export class World extends Phaser.Scene {
     for (const bl of this.blds) this.tintBld(bl);
     for (const r of this.rocks) { const st = this.tileState(r.x, r.y); r.img.setTint(st === 2 ? 0xffffff : st === 1 ? 0x9a9a9a : 0x4a4a4a); }
   }
-  // Phaser's isometric sprites sort by the world position of their feet.
-  // Split the ground guide into short depth-sorted strokes, rather than one
-  // always-on-top graphic. Rear strokes disappear behind units and walls.
-  private coverLayer(y: number) {
-    const depth = Math.floor(y / 4) * 4 + 2;
-    let g = this.coverLayers.get(depth);
-    if (!g) { g = this.add.graphics().setDepth(depth); this.coverLayers.set(depth,g); }
-    return g;
-  }
+  // Overlay depth is resolved against visible unit silhouettes independently
+  // of terrain, which keeps the cover annotation legible over the wall itself.
+  private coverLayer(y:number) { return this.coverOverlay.layer(y); }
   drawCoverPreviews(g: Phaser.GameObjects.Graphics, blend: number) {
     const sel=this.live(), lead=sel[0], px=1/(this.zoom*UIS), covered=new Set<Unit>();
     const dragging=this.g==='path' && this.drawn.length>0;
@@ -883,18 +878,24 @@ export class World extends Phaser.Scene {
       const end=selected && this.paused && this.planned.has(u) ? this.planEnd(u) : null;
       const cursor=u===lead && (dragging || (this.paused && !end && !u.moving && !u.path.length)) ? aim : null;
       const goal=cursor ?? end;
-      const preview=!!goal && !sameTile(u,goal) &&
-        this.coverGuide.draw(g,this.sim,u,goal,px,radius,true,true,y=>this.coverLayer(y));
+      let preview=false;
+      if (goal && !sameTile(u,goal)) {
+        this.coverOverlay.begin(toScreen(goal.x,goal.y),radius,px);
+        preview=this.coverGuide.draw(g,this.sim,u,goal,px,radius,true,true,y=>this.coverLayer(y));
+      }
       // A future sighting belongs to the actual stop or active drag. Passive
       // mouse movement should not leave an eye floating over open ground.
       if (goal && (dragging || end) && !sameTile(u,goal) && exposedAt(this.sim,goal)) {
         const q=toScreen(goal.x,goal.y);
         drawEye(this.coverLayer(q.y),q.x,q.y-14*px,px,true);
       }
+      if (goal && !sameTile(u,goal)) this.coverOverlay.end();
       // Incoming fire always belongs to the live position.
       const rendered = { x: u.px+(u.x-u.px)*blend, y: u.py+(u.y-u.py)*blend };
+      this.coverOverlay.begin(toScreen(rendered.x,rendered.y),radius,px);
       if (this.coverGuide.draw(g,this.sim,u,u,px,radius,
           this.coach?.shield===u || (selected && !preview),false,y=>this.coverLayer(y),rendered)) covered.add(u);
+      this.coverOverlay.end();
     }
     return covered;
   }
@@ -1240,7 +1241,17 @@ export class World extends Phaser.Scene {
     // The hull drives the selection index; the independently rotating torso drives weapon limits.
     if (this.hoverT > 0) { this.hoverT -= dt; if (this.hoverT <= 0) this.hover = null; }
     if (this.hover && (!this.hover.alive || !this.seen(this.hover))) this.hover = null;
-    for (const g of this.coverLayers.values()) g.clear();
+    this.coverOverlay.frame([
+      ...this.rocks.map(r=>({img:r.img,unit:false})),
+      ...this.blds.map(b=>({img:b.img,unit:false})),
+      ...this.props.filter(p=>!p.down).map(p=>({img:p.img,unit:false})),
+      ...this.views.flatMap(v=>{
+        // The lift's geometry mask limits which part of a rising unit is visible.
+        const c=toScreen(v.u.x,v.u.y), rx=HATCH_R*TW, ry=rx/2;
+        const clip=v.pit?[{x:c.x-rx,y:c.y-400},{x:c.x+rx,y:c.y-400},{x:c.x+rx,y:c.y},{x:c.x,y:c.y+ry},{x:c.x-rx,y:c.y}]:undefined;
+        return [v.low,v.high].map(img=>({img,unit:true,clip}));
+      }),
+    ]);
     const covered=this.drawCoverPreviews(gg,a);
     const focused = this.live();
     for (const u of focused) {

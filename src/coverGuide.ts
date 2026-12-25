@@ -1,10 +1,10 @@
-import type Phaser from 'phaser';
+import type { CoverPen } from './coverOverlay';
 import type { Sim, Unit, CoverLvl } from './sim';
 import { toScreen } from './iso';
 import { planeArc, polar } from './ground';
 
 type Point = { x: number; y: number };
-type Graphics = Phaser.GameObjects.Graphics;
+type Graphics = CoverPen;
 type DepthLayer = (y: number) => Graphics;
 type Sector = { start: number; end: number; level: CoverLvl };
 type Bearing = { angle: number; level: CoverLvl; live: boolean; missile: boolean };
