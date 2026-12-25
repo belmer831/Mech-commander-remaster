@@ -514,9 +514,10 @@ export class World extends Phaser.Scene {
     else if (kind === 'move') { this.groupMove(w.x, w.y); this.mark(w.x, w.y, 0x8fe388); }
     else { this.groupMove(w.x, w.y, [], true); this.mark(w.x, w.y, 0xff7a4a); }
   }
-  // where a finger is aiming: on touch the aim point sits a little above the fingertip so the preview isn't hidden under it
-  // (guided training: with the finger or the aim point on the coach's marker, it aims at the marker)
+  // Jump jets target the ground directly under the tap or release. Smoke and
+  // scans keep the raised touch preview and guided marker assistance.
   aimPoint(p: Phaser.Input.Pointer) {
+    if (this.ui.mode === 'ability' && this.ui.abUnit?.ability === 'jump') return this.pickWorld(p.x, p.y);
     const a = this.pickWorld(p.x, p.y - (p.wasTouch ? 56 * DPR : 0)), at = this.coach?.at;
     if (!at) return a;
     const under = this.coachSnap(this.pickWorld(p.x, p.y)), above = this.coachSnap(a);
@@ -613,10 +614,21 @@ export class World extends Phaser.Scene {
       gg.fillStyle(lit ? 0xffc24a : up ? 0x8fe388 : 0x6b4a20, 1); gg.fillCircle(q.x, q.y - 3, 4);
     }
   }
+  private abilityOrigin(u: Unit) {
+    return this.paused && this.planned.has(u) ? { ...u, ...this.planEnd(u) } : u;
+  }
   // use an ability now, or in Plan add it to the mech's queue after what it already has planned
   castAt(u: Unit, x: number, y: number) {
-    if (this.paused && this.planned.has(u)) { this.sim.plan(u, { k: 'ability', x, y }); this.mark(x, y, 0x7fdcff); return true; }
-    const t = this.sim.abilityTarget(u, x, y);
+    const t = this.sim.abilityTarget(this.abilityOrigin(u), x, y);
+    if (u.ability === 'jump') {
+      if (!t.ok) { this.ui.toast('No clear landing nearby'); return false; }
+      // Reserve and mark the displayed pad, even if the tap was outside the ring.
+      x = t.x; y = t.y;
+    }
+    if (this.paused && this.planned.has(u)) {
+      this.sim.plan(u, { k: 'ability', x, y });
+      this.mark(x, y, 0x7fdcff); return true;
+    }
     if (!this.sim.useAbility(u, x, y)) return false;
     u.queue = []; if (this.paused) this.planned.add(u);
     this.mark(t.x, t.y, 0x7fdcff); return true;
@@ -696,7 +708,7 @@ export class World extends Phaser.Scene {
     for (const [i, st] of (u.queue ?? []).entries()) {
       if (st.k === 'move') at = st;
       else if (st.k === 'attack') at = this.attackEnd(u, i) ?? at;
-      else if (u.ability === 'jump') { const t = this.sim.abilityTarget({ ...u, x: at.x, y: at.y } as Unit, st.x, st.y); at = { x: t.x, y: t.y }; }
+      else if (u.ability === 'jump') { const t = this.sim.abilityTarget({ ...u, x: at.x, y: at.y } as Unit, st.x, st.y); if (t.ok) at = { x: t.x, y: t.y }; }
     }
     return { x: at.x, y: at.y };
   }
@@ -1424,7 +1436,7 @@ export class World extends Phaser.Scene {
           const ab = u.ability; if (!ab) continue;
           if (ABILITY[ab].target) {
             const t = this.sim.abilityTarget({ ...u, x: at.x, y: at.y } as Unit, st.x, st.y);
-            if (ab === 'jump') { this.jumpArc(gg, at, t, 0x7fdcff, sel ? 1 : 0.55); at = { x: t.x, y: t.y }; }
+            if (ab === 'jump') { this.jumpArc(gg, at, t, t.ok ? 0x7fdcff : 0xff5a36, sel ? 1 : 0.55); if (t.ok) at = { x: t.x, y: t.y }; }
             else { const q1 = toScreen(t.x, t.y); if (sel) gg.lineStyle(1.5, 0xe9ecef, 0.5), gg.lineBetween(p0.x, p0.y - 40, q1.x, q1.y); this.smokeArea(gg, t, sel ? 1 : 0.55); }
           } else {
             gg.lineStyle(2.5, 0x7fdcff, sel ? 0.95 : 0.55); gg.strokeEllipse(p0.x, p0.y, 44, 22); gg.strokeEllipse(p0.x, p0.y, 30, 15);
@@ -1477,10 +1489,10 @@ export class World extends Phaser.Scene {
     // armed ability: reach ring, then a live preview of exactly what it will do at the aim point
     // in Plan, aim from where the mech will be once its queued orders are done
     const au0 = this.ui.mode === 'ability' ? this.ui.abUnit : null;
-    const au = au0 && this.paused && this.planned.has(au0) ? { ...au0, ...this.planEnd(au0) } as Unit : au0;
+    const au = au0 && this.abilityOrigin(au0);
     if (au?.ability) {
       const R = ABILITY[au.ability].range, c = toScreen(au.x, au.y);
-      gg.lineStyle(2, 0x7fdcff, 0.6); gg.strokeEllipse(c.x, c.y, R * 2 * 45.25, R * 2 * 22.63);
+      gg.lineStyle(2, 0x7fdcff, 0.6); gg.strokeEllipse(c.x, c.y, R * TW * Math.SQRT2, R * TH * Math.SQRT2);
       const aim = this.ui.aim ?? this.coach?.at; // guided training shows what the marked spot would do
       if (aim) {
         const t = this.sim.abilityTarget(au, aim.x, aim.y), q = toScreen(t.x, t.y), col = t.ok ? 0x7fdcff : 0xff5a36;
