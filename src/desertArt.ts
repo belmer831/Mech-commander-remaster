@@ -3,6 +3,25 @@ import { OX, OY, TW, TH, toScreen } from './iso';
 import type { GameMap, Building } from './map';
 import { DESERT_COVER_PX } from './desertLayout';
 
+const DESERT_SPRITES = {
+  'desert-mesh-wall-0': new URL('./assets/desert/wall-0.webp',import.meta.url).href,
+  'desert-mesh-wall-1': new URL('./assets/desert/wall-1.webp',import.meta.url).href,
+  'desert-mesh-wall-2': new URL('./assets/desert/wall-2.webp',import.meta.url).href,
+  'desert-mesh-low-0': new URL('./assets/desert/low-0.webp',import.meta.url).href,
+  'desert-mesh-low-1': new URL('./assets/desert/low-1.webp',import.meta.url).href,
+  'desert-mesh-low-2': new URL('./assets/desert/low-2.webp',import.meta.url).href,
+  'desert-mesh-scrap-0': new URL('./assets/desert/scrap-0.webp',import.meta.url).href,
+  'desert-mesh-scrap-1': new URL('./assets/desert/scrap-1.webp',import.meta.url).href,
+  'desert-mesh-scrap-2': new URL('./assets/desert/scrap-2.webp',import.meta.url).href,
+  'desert-mesh-workshop': new URL('./assets/desert/workshop.webp',import.meta.url).href,
+} as const;
+export function preloadDesertKit(scene:Phaser.Scene) {
+  for (const [key,url] of Object.entries(DESERT_SPRITES)) if(!scene.textures.exists(key)) scene.load.image(key,url);
+}
+// Each rendered image has exactly twice the original logical dimensions.
+export function desertArtScale(key:string) {return key.startsWith('desert-mesh-') ? .5 : 1;}
+const variant=(seed:number)=>((seed%3)+3)%3;
+
 type Point = { x: number; y: number };
 const clamp = (v: number, a = 0, b = 1) => Math.max(a, Math.min(b,v));
 const mix = (a:number,b:number,t:number) => a+(b-a)*t;
@@ -32,7 +51,7 @@ export function desertFloor(scene:Phaser.Scene,m:GameMap) {
     for(const p of [toScreen(x,y),toScreen(x+1,y),toScreen(x+1,y+1),toScreen(x,y+1)]){x0=Math.min(x0,p.x);x1=Math.max(x1,p.x);y0=Math.min(y0,p.y);y1=Math.max(y1,p.y);}
   }
   x0=Math.floor(x0)-2;y0=Math.floor(y0)-2;
-  const w=Math.ceil(x1-x0)+3,h=Math.ceil(y1-y0)+23,key='desert-island-'+(m.desert?.key ?? 'default');
+  const w=Math.ceil(x1-x0)+3,h=Math.ceil(y1-y0)+34,key='desert-island-v3-'+(m.desert?.key ?? 'default');
   const has=(x:number,y:number)=>x>=0&&y>=0&&x<m.w&&y<m.h&&!!mask[y*m.w+x];
   if(!scene.textures.exists(key)){
     const tex=scene.textures.createCanvas(key,w,h)!;const ctx=tex.context;
@@ -44,10 +63,12 @@ export function desertFloor(scene:Phaser.Scene,m:GameMap) {
       const edges:[number,number,number,number,boolean,number][]=[
         [x+1,y,x+1,y+1,!has(x+1,y),0],[x+1,y+1,x,y+1,!has(x,y+1),1]];
       for(const [ax,ay,bx,by,open,side] of edges)if(open){
-        const a=p(ax,ay),b=p(bx,by),c=p(bx,by,16),d=p(ax,ay,16),v=hash(x,y)*12;
-        poly(ctx,[a,b,c,d],side?color(123+v,77+v,47+v):color(152+v,92+v,53+v));
-        poly(ctx,[p(ax,ay,5),p(bx,by,5),p(bx,by,9),p(ax,ay,9)],side?'#9d633b':'#bc8351');
-        poly(ctx,[p(ax,ay,12),p(bx,by,12),c,d],side?'#79513b':'#936143');
+        const a=p(ax,ay),b=p(bx,by),c=p(bx,by,27),d=p(ax,ay,27),v=hash(x,y)*12;
+        poly(ctx,[a,b,c,d],side?color(104+v,64+v,43+v):color(144+v,86+v,50+v));
+        poly(ctx,[p(ax,ay,3),p(bx,by,3),p(bx,by,7),p(ax,ay,7)],side?'#ac794b':'#cc9861');
+        poly(ctx,[p(ax,ay,11),p(bx,by,10),p(bx,by,14),p(ax,ay,16)],side?'#925c39':'#b87846');
+        poly(ctx,[p(ax,ay,21),p(bx,by,20),c,d],side?'#704731':'#8c5837');
+        line(ctx,a,d,'#61412c',.9);line(ctx,p(ax,ay,4),p(ax,ay,24),'#a06940',.65);
         line(ctx,a,b,side?'#d6a26a':'#e1b67f',1);
       }
     }
@@ -57,24 +78,91 @@ export function desertFloor(scene:Phaser.Scene,m:GameMap) {
     for(let py=0;py<h;py++)for(let px=0;px<w;px++){
       const a=(x0+px+.5-OX)/(TW/2),b=(y0+py+.5-OY)/(TH/2);
       const x=(a+b)/2,y=(b-a)/2,tx=Math.floor(x),ty=Math.floor(y);if(!has(tx,ty))continue;
-      const n=noise(x*.63,y*.63), detail=noise(x*3.7,y*3.7), fine=hash(px+x0,py+y0);
-      let main=Infinity;for(const [ax,ay,bx,by] of lanes) main=Math.min(main,dist(x,y,ax,ay,bx,by));
-      const pad=Math.hypot(x-m.playerStart.x,y-m.playerStart.y);let apron=0;for(const a of aprons)apron=Math.max(apron,smooth((a.radius-Math.hypot((x-a.x)/1.3,y-a.y))*1.8)*.5);
-      const paved=smooth((3.1-main+(n-.5)*2.8)/1.6);
-      const steel=smooth((2.65-pad)*7), hatch=apron;
+      const n=noise(x*.47,y*.47), detail=noise(x*4.7,y*4.7), fine=hash(px+x0,py+y0);
+      let main=Infinity,track=Infinity;for(const [ax,ay,bx,by] of lanes) {
+        const d=dist(x,y,ax,ay,bx,by);main=Math.min(main,d);
+        track=Math.min(track,Math.abs(d-.66),Math.abs(d-1.12));
+      }
+      const pad=Math.hypot(x-m.playerStart.x,y-m.playerStart.y);let apron=0;for(const a of aprons)apron=Math.max(apron,smooth((a.radius-Math.hypot((x-a.x)/1.3,y-a.y))*2)*.7);
+      // Weathered slabs break through windblown sand. High-frequency noise chips
+      // the material boundary; the world-space sampling never moves with camera.
+      const paved=smooth((3.27-main+(n-.5)*3+(detail-.5)*.68)/1.1);
+      const steel=smooth((2.63-pad)*10), hatch=apron;
       const t=Math.max(paved,steel,hatch);
-      const seam=Math.min(Math.abs((x+.013)%2),Math.abs((y+.013)%2));
-      const grout=t>.53&&seam<.025?7:0;
-      const ruts=paved>.2 && Math.abs(main-.64)<.035 ? 9 : 0;
-      const grit=fine>.981&&detail>.55 ? -13 : 0;
-      const grain=(n-.5)*16+(detail-.5)*13+(fine-.5)*9-grout-ruts+grit;
+      const f1=x-Math.floor(x),f2=y-Math.floor(y);
+      const seam=Math.min(f1,1-f1,f2,1-f2);
+      const patch=hash(tx,ty);
+      const edge=!has(tx-1,ty)||!has(tx+1,ty)||!has(tx,ty-1)||!has(tx,ty+1);
+      const grout=(t>.35||edge) && seam<.018?(t>.35?8+(patch*5):6):0;
+      const lip=(t>.45||edge)&&seam>.018&&seam<.038?3:0;
+      const ruts=paved>.25 && track<.025 && hash(Math.floor(x*9),Math.floor(y*9))>.22 ? 10 : 0;
+      const ripple=noise(x*1.9+y*.8,y*6.2-x*.7);
+      const grit=fine>.979&&detail>.51 ? -17 : fine<.009?12:0;
+      const grain=(n-.5)*19+(detail-.5)*12+(fine-.5)*7+(ripple-.5)*(1-t)*9+(patch-.5)*7*t-grout+lip-ruts+grit;
       const k=(py*w+px)*4;
-      data.data[k]=mix(199,125,t)+grain;data.data[k+1]=mix(147,113,t)+grain;data.data[k+2]=mix(91,103,t)+grain;data.data[k+3]=255;
+      data.data[k]=mix(209,125,t)+grain;data.data[k+1]=mix(145,110,t)+grain;data.data[k+2]=mix(87,105,t)+grain;data.data[k+3]=255;
     }
-    tc.putImageData(data,0,0);ctx.drawImage(top,0,0);
+    tc.putImageData(data,0,0);
+    // All secondary art is clipped to traversable island material; tiny marks
+    // are strictly decoration, never additional cover or movement blockers.
+    tc.save();tc.globalCompositeOperation='source-atop';
+    for(let y=0;y<m.h;y++)for(let x=0;x<m.w;x++)if(has(x,y)){
+      const i=y*m.w+x,edge=!has(x-1,y)||!has(x+1,y)||!has(x,y-1)||!has(x,y+1);
+      const q=p(x+.5,y+.5),r=hash(x+77,y+19);
+      if(m.blocked[i]){
+        // contact darkening and a short directional cast shadow.
+        const rise=DESERT_COVER_PX[Math.min(3,m.height[i]) as 1|2|3]??0;
+        const dx=-rise*.29,dy=rise*.17;
+        const A=p(x,y),B=p(x+1,y),C=p(x+1,y+1),D=p(x,y+1);
+        const shadow=(a:Point)=>({x:a.x+dx,y:a.y+dy});
+        poly(tc,[A,B,C,shadow(C),shadow(D),shadow(A)],'rgba(51,36,28,.16)');
+        const shade=tc.createRadialGradient(q.x-5,q.y+5,2,q.x-6,q.y+5,35);
+        shade.addColorStop(0,'rgba(44,29,25,.51)');shade.addColorStop(.59,'rgba(50,33,29,.22)');shade.addColorStop(1,'rgba(50,33,29,0)');
+        tc.fillStyle=shade;tc.fillRect(q.x-45,q.y-32,84,65);
+        continue;
+      }
+      if(r>.56){
+        // Chipped slab fissures, deliberately fine and short.
+        const a=p(x+.11+r*.19,y+.12),b=p(x+.27+r*.17,y+.38),c=p(x+.18+r*.20,y+.49),d=p(x+.43+r*.15,y+.73);
+        line(tc,a,b,'rgba(73,52,42,.23)',.8);line(tc,b,c,'rgba(73,52,42,.23)',.9);line(tc,c,d,'rgba(73,52,42,.2)',.75);
+        if(r>.82)line(tc,b,p(x+.66,y+.37),'rgba(80,58,43,.25)',.6);
+      }
+      if(edge&&r>.32){
+        // Low surface rubble and sparse desert scrub, never taller than a mech's foot.
+        for(let j=0;j<4;j++){
+          const xx=x+.14+hash(x*13+j,y)*.72,yy=y+.14+hash(x,y*11+j)*.72,a=p(xx,yy),size=1.3+hash(x+j*29,y+j)*2.9;
+          tc.fillStyle='rgba(66,40,26,.25)';tc.beginPath();tc.ellipse(a.x-1,a.y+1,size*1.3,size*.63,0,0,Math.PI*2);tc.fill();
+          poly(tc,[{x:a.x-size,y:a.y},{x:a.x-size*.25,y:a.y-size*.85},{x:a.x+size*.7,y:a.y-size*.36},{x:a.x+size,y:a.y+size*.25},{x:a.x,y:a.y+size*.57}],'#a36c45','#80553a',.45);
+          poly(tc,[{x:a.x-size,y:a.y},{x:a.x-size*.25,y:a.y-size*.85},{x:a.x+size*.7,y:a.y-size*.36},{x:a.x,y:a.y}],'#d1a06a');
+        }
+        if(r>.76){
+          const a=p(x+.31,y+.65);
+          for(let j=0;j<7;j++){const jx=(hash(x+j,y)-.5)*8,jy=3+hash(x,y+j)*5;line(tc,a,{x:a.x+jx,y:a.y-jy},j%2?'#a99052':'#776b45',1);}
+        }
+      }
+    }
+    // Twin worn haul treads on the two long approach lanes. These read as
+    // a vehicle route, without adding navigational markup or collision.
+    for(const [ax,ay,bx,by] of lanes.filter((_,i)=>i===0||i===2)){
+      const dx=bx-ax,dy=by-ay,len=Math.hypot(dx,dy),nx=-dy/len,ny=dx/len;
+      for(const side of [-1,1]){
+        for(let t=.12;t<len-.15;t+=.13){
+          const drift=Math.sin(t*.46)*.12,off=side*.47+drift;
+          const x=ax+dx*t/len+nx*off,y=ay+dy*t/len+ny*off;
+          if(!has(Math.floor(x),Math.floor(y))||m.blocked[Math.floor(y)*m.w+Math.floor(x)])continue;
+          const a=p(x+nx*.09,y+ny*.09),b=p(x-nx*.09,y-ny*.09);
+          line(tc,a,b,'rgba(71,53,43,.19)',1.35);
+        }
+      }
+    }
+    tc.restore();ctx.drawImage(top,0,0);
     // Circular launch markings use the real start position.
     const c=p(m.playerStart.x,m.playerStart.y);ctx.save();ctx.translate(c.x,c.y);
-    ctx.scale(1,.5);ctx.strokeStyle='#e4b659';ctx.lineWidth=3;ctx.beginPath();ctx.arc(0,0,2.5*TW/Math.sqrt(2),0,Math.PI*2);ctx.stroke();
+    ctx.scale(1,.5);
+    ctx.fillStyle='rgba(86,76,65,.27)';ctx.beginPath();ctx.arc(0,0,2.53*TW/Math.sqrt(2),0,Math.PI*2);ctx.fill();
+    ctx.strokeStyle='#504c43';ctx.lineWidth=8;ctx.beginPath();ctx.arc(0,0,2.53*TW/Math.sqrt(2),0,Math.PI*2);ctx.stroke();
+    ctx.strokeStyle='#bfb29a';ctx.lineWidth=1.5;ctx.beginPath();ctx.arc(0,0,2.59*TW/Math.sqrt(2),0,Math.PI*2);ctx.stroke();
+    ctx.strokeStyle='#e4b659';ctx.lineWidth=3;ctx.beginPath();ctx.arc(0,0,2.5*TW/Math.sqrt(2),0,Math.PI*2);ctx.stroke();
     ctx.strokeStyle='#68594a';ctx.lineWidth=1;ctx.beginPath();ctx.arc(0,0,2.32*TW/Math.sqrt(2),0,Math.PI*2);ctx.stroke();
     ctx.strokeStyle='#e1ad45';ctx.lineWidth=5;for(let j=0;j<8;j++){const v=j*Math.PI/4;ctx.beginPath();ctx.arc(0,0,2.42*TW/Math.sqrt(2),v,v+.18);ctx.stroke();}ctx.restore();
     tex.refresh();
@@ -95,6 +183,8 @@ function prism(ctx:CanvasRenderingContext2D,cx:number,cy:number,x:number,y:numbe
   return {a,b,c,e,b0,c0,e0};
 }
 export function desertWallKey(scene:Phaser.Scene,h:1|2,seed:number){
+  const baked=`desert-mesh-${h===1?'low':'wall'}-${variant(seed)}`;
+  if(scene.textures.exists(baked))return baked;
   const v=((seed%4)+4)%4,key=`desert-cover-v2-${h}-${v}`,hh=DESERT_COVER_PX[h];
   return sprite(scene,key,64,32+hh,ctx=>{
     if(h===2){
@@ -130,6 +220,8 @@ export function desertWallKey(scene:Phaser.Scene,h:1|2,seed:number){
   });
 }
 export function desertRockKey(scene:Phaser.Scene,seed:number){
+  const baked=`desert-mesh-scrap-${variant(seed)}`;
+  if(scene.textures.exists(baked))return baked;
   const v=((seed%5)+5)%5,key=`desert-obstacle-v2-${v}`,hh=DESERT_COVER_PX[2];
   return sprite(scene,key,64,32+hh,ctx=>{
     // Every variant is a wall-tier obstruction, not small decorative rubble.
@@ -164,6 +256,7 @@ export function desertRockKey(scene:Phaser.Scene,seed:number){
   });
 }
 export function desertBuildingKey(scene:Phaser.Scene,b:Building,seed:number){
+  if(b.w===2&&b.d===2&&scene.textures.exists('desert-mesh-workshop'))return 'desert-mesh-workshop';
   const body=DESERT_COVER_PX[3],key=`desert-workshop-v2-${b.w}-${b.d}-${seed}`,w=(b.w+b.d)*TW/2+8,ht=(b.w+b.d)*TH/2+body+12;
   return sprite(scene,key,w,ht,ctx=>{
     const cx=w/2-(b.w-b.d)*TW/4,cy=ht-(b.w+b.d)*TH/2;
