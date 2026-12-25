@@ -5,6 +5,7 @@
 import { MW, MH } from './iso';
 import { rng, T, type GameMap, type Building, type Spawn, type Site } from './map';
 import { makeSandbox } from './map';
+import { desertIsland } from './desertLayout';
 import { findPath, nearestFree } from './path';
 import { CHASSIS, DT, LOCS, REAR, type Sim, type Loc, type Unit } from './sim';
 import { HARDPOINTS } from './items';
@@ -208,10 +209,10 @@ export const TUTS: Record<TutId, TutDef> = {
       const B = arena(22, 28, 20);
       B.pad(8, 25, 2.6); // the wall drops to sandbags in two places: a Light mech there has cover, and a line of fire to the other side
       for (const x of FIRST_LOW) B.wall(x, 9, 1);
-      B.line(3, 9, 18, 9, 2);
-      B.line(7, 13, 7, 15, 1); B.gate(8, 10, 7); B.wall(16, 22, 1); B.wall(3, 22, 1); B.bld(1, 1, 2, 2, 34);
+      B.line(3, 9, 4, 9, 2); B.line(8, 9, 10, 9, 2); B.line(14, 9, 16, 9, 2);
+      B.line(7, 13, 7, 15, 1); B.gate(8, 10, 7); B.wall(15, 23, 1); B.wall(4, 20, 1); B.bld(1, 1, 2, 2, 34);
       B.line(14, 4, 14, 6, 1);
-      return B.done({
+      return desertIsland(B.done({
         start: [8, 25],
         spawns: [{ type: 'turret', x: FIRST.turret[0], y: FIRST.turret[1], group: 'gun' }, { type: 'tank', x: FIRST.tank[0], y: FIRST.tank[1], group: 'tk' }],
         sites: [
@@ -225,7 +226,7 @@ export const TUTS: Record<TutId, TutDef> = {
           { id: 'Z', name: 'Collect what is left', kind: 'destroy', x: FIRST.hatch[0], y: FIRST.hatch[1] },
         ],
         extra: { noDrop: true, hatch: L(...FIRST.hatch) },
-      });
+      }), X0, Y0);
     },
     setup(s, st) {
       const k = s.player[0], [gun, tank] = s.enemies;
@@ -989,3 +990,4 @@ export function showTrainingList(onPick: (id: TutId) => void, onClose: () => voi
 }
 export const nextTut = (id: TutId): TutId | null => { const i = TUT_LIST.findIndex(t => t.id === id); return TUT_LIST[i + 1]?.id ?? null; };
 export type { Unit };
+
