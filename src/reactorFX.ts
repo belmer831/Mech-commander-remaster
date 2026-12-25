@@ -1,11 +1,11 @@
 import Phaser from 'phaser';
 import type {Hunter} from './hunter';
 import {rng} from './map';
-import {CEL_FRAME_TIMES,CEL_DURATION} from './reactorCel';
 
-import {ReactorCrown} from './reactorCrown';
+import {ReactorVolume} from './reactorBillows';
+import {ReactorCrown,type LegacyFrames} from './reactorCrown';
 import {BASTION_FRAGMENTS} from './bastionFracture';
-import {ChoreographyVisual,WAVES,type Sequence,type Wave} from './reactorChoreography';
+import {ChoreographyVisual,RUPTURE,WAVES,type Sequence,type Wave} from './reactorChoreography';
 
 const clamp=(v:number)=>Math.max(0,Math.min(1,v));
 type Fragment={image:Phaser.GameObjects.Image;key:string; x:number;y:number; vx:number;vy:number;z:number;vz:number;spin:number;angle:number;k:number;mass:number;landed:boolean;trail:boolean;bounces:number;born:number};
@@ -17,20 +17,21 @@ function rgb(r:number,g:number,b:number){return (Math.round(r)<<16)|(Math.round(
 export class ReactorFX {
   age=0; fragments:Fragment[]=[]; private sparks:Spark[]=[]; private chips:Chip[]=[];
   private effects:Phaser.GameObjects.Graphics; private scorch:Phaser.GameObjects.Graphics; private exposure:Phaser.GameObjects.Graphics;
-  private cloud:Phaser.GameObjects.Image;private flash=false;
+  private cloud?:Phaser.GameObjects.Image;private flash=false;
   private r:ReturnType<typeof rng>; private started=false;
   private crown?:ReactorCrown;
-  private choreo?:ChoreographyVisual; private waveIndex=0; private hunter?:Hunter;
+  private choreo?:ChoreographyVisual|ReactorVolume; private waveIndex=0; private hunter?:Hunter;
   private cameraMotion=false; private friendly=false;
-  constructor(private scene:Phaser.Scene,private x:number,private y:number,private k=1.18,private study:Sequence='classic',seed=221){
+  constructor(private scene:Phaser.Scene,private x:number,private y:number,private k:number,private study:Sequence,seed:number,private frames?:LegacyFrames){
     this.r=rng(seed);
     this.scorch=scene.add.graphics().setDepth(-49);
     this.effects=scene.add.graphics().setDepth(y+240);
     this.exposure=scene.add.graphics().setDepth(200000);
-    this.cloud=scene.add.image(x,y,'reactor-cel',0).setOrigin(.5,.95).setDisplaySize(155,155)
+    if(frames)this.cloud=scene.add.image(x,y,'reactor-cel',0).setOrigin(.5,.95).setDisplaySize(155,155)
       .setDepth(y+125).setAlpha(0).setName('reactor-cel');
-    if(study==='reactor')this.crown=new ReactorCrown(scene,x,y,this.cloud,seed%2?1:-1);
-    if(study!=='classic')this.choreo=new ChoreographyVisual(scene,x,y,study);
+    if(study==='reactor')this.crown=new ReactorCrown(scene,x,y,this.cloud,seed%2?1:-1,frames);
+    if(!frames)this.choreo=new ReactorVolume(scene,x,y,seed);
+    else if(study!=='classic')this.choreo=new ChoreographyVisual(scene,x,y,study);
   }
   blast(hunter:Hunter,friendly:boolean,cameraMotion=true){
     if(this.started)return;
@@ -66,18 +67,25 @@ export class ReactorFX {
         vy:this.crown?speed*Math.sin(pitch)*.62:(r()-.5)*mix(115,52,mass)*k,z,vz:up,spin:sign*mix(650,165,mass)*(0.8+r()*.45),
         angle:0,k:p.image.scaleX*size,mass,landed:false,trail:mass<.5,bounces:0,born:w.at});
     });
+    // Keep the RNG stream identical across versions. Discard every third
+    // small particle after sampling so later armor follows the same paths.
+    const thin=this.choreo instanceof ReactorVolume;
     for(let i=0;i<w.sparks;i++){
       const a=r()*Math.PI*2,late=i>=w.sparks*.68;
       const v=(late?85+r()*125:160+r()*270)*k*w.force;
-      this.sparks.push({x:this.x+ox+(r()-.5)*13,y:this.y+(r()-.5)*9,
+      const spark:Spark={x:this.x+ox+(r()-.5)*13,y:this.y+(r()-.5)*9,
         vx:Math.cos(a)*v,vy:Math.sin(a)*v*.44,z:(w.oz-6+r()*12)*k,
-        vz:(late?40+r()*120:95+r()*220)*k*w.up,life:late?.55+r()*.85:.27+r()*.67,size:.52+r()*1.08,born:w.at+(late?.07+r()*.23:0)});
+        vz:(late?40+r()*120:95+r()*220)*k*w.up,life:late?.55+r()*.85:.27+r()*.67,size:.52+r()*1.08,born:w.at+(late?.07+r()*.23:0)};
+      if(!thin||i%3!==2)this.sparks.push(spark);
     }
     for(let i=0;i<w.chips;i++){
       const a=r()*Math.PI*2,v=(95+r()*175)*k*w.force;
-      this.chips.push({x:this.x+ox+(r()-.5)*22,y:this.y+(r()-.5)*13,z:(w.oz-5+r()*16)*k,
+      const chip:Chip={x:this.x+ox+(r()-.5)*22,y:this.y+(r()-.5)*13,z:(w.oz-5+r()*16)*k,
         vx:Math.cos(a)*v,vy:Math.sin(a)*v*.48,vz:(105+r()*200)*k*w.up,spin:(r()-.5)*13,
-        angle:a,size:1.4+r()*2.5,color:[0xd77a32,0xe9d4a6,0x56524c][i%3],landed:false});
+        angle:a,size:1.4+r()*2.5,color:[0xd77a32,0xe9d4a6,0x56524c][i%3],landed:false};
+      // Rotate the dropped color across complete trios of chips.
+      const group=Math.floor(i/3);
+      if(!thin||i%3!==group%3||group>=Math.floor(w.chips/3))this.chips.push(chip);
     }
     if(this.cameraMotion&&this.study==='cookoff'&&w.at===.32)this.scene.cameras.main.shake(this.friendly?175:100,this.friendly?.004:.002);
   }
@@ -106,8 +114,10 @@ export class ReactorFX {
     }
     // Graphic anime impact: sharply tapered, asymmetrical silhouettes.
     // One brief bright pulse, layered ink/amber/cream shapes, not soft glow.
-    if(this.study==='classic'&&t<.20){
-      const q=t/.20,a=1-clamp((q-.24)/.76),cy=y-40*k;
+    const volume=this.choreo instanceof ReactorVolume;
+    const hit=volume?t-RUPTURE:t;
+    if((this.study==='classic'||volume)&&hit>=0&&hit<.20){
+      const q=hit/.20,a=1-clamp((q-.24)/.76),cy=y-(volume?51:40)*k;
       const rays=[[-166,25],[-146,45],[-123,72],[-102,46],[-82,110],[-58,62],[-31,87],[-8,38],[15,63],[48,37],[84,28],[127,41],[162,58]];
       const burst=(scale:number,color:number,opacity:number)=>{
         const pts:{x:number;y:number}[]=[];
@@ -128,7 +138,8 @@ export class ReactorFX {
     }
     // Authored flipbook: quick ignition and a sculptural rolling cap,
     // then smoke curls lift and break up. Sample as animation cels.
-    if(this.study==='classic'&&t<CEL_DURATION){
+    if(this.cloud&&this.frames&&this.study==='classic'&&t<this.frames.CEL_DURATION){
+      const {CEL_FRAME_TIMES,CEL_DURATION}=this.frames;
       let frame=0;
       for(let i=1;i<CEL_FRAME_TIMES.length;i++)if(t>=CEL_FRAME_TIMES[i])frame=i;
       const start=CEL_FRAME_TIMES[frame],end=CEL_FRAME_TIMES[frame+1]??CEL_DURATION;
@@ -137,7 +148,7 @@ export class ReactorFX {
       // Subtle growth within each held cel, to preserve hand-drawn timing.
       const size=155*(1+.025*within);
       this.cloud.setDisplaySize(size,size).setPosition(x+mix(0,5,clamp(t/2.4)),y-37*k);
-    }else this.cloud.setAlpha(0);
+    }else this.cloud?.setAlpha(0);
     this.choreo?.update(t,g);
     this.crown?.update(t,this.scorch);
     for(const f of this.fragments){
@@ -201,6 +212,6 @@ export class ReactorFX {
   }
   destroy(){
     for(const f of this.fragments){f.image.destroy();this.scene.textures.remove(f.key);}
-    this.fragments=[];this.crown?.destroy();this.choreo?.destroy();this.cloud.destroy();this.effects.destroy();this.scorch.destroy();this.exposure.destroy();
+    this.fragments=[];this.crown?.destroy();this.choreo?.destroy();this.cloud?.destroy();this.effects.destroy();this.scorch.destroy();this.exposure.destroy();
   }
 }

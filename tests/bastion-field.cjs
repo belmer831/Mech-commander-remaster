@@ -11,17 +11,20 @@ const base=process.env.URL || 'http://127.0.0.1:4173/';
     page.on('pageerror',e=>errors.push(e.message));
     await page.route('https://fonts.googleapis.com/**',r=>r.fulfill({contentType:'text/css',body:''}));
     await page.addInitScript(()=>{
-      if(location.search.includes('v=6'))localStorage.setItem('mech-proto-mission-v1','preserve');
+      if(location.search.includes('v=7'))localStorage.setItem('mech-proto-mission-v1','preserve');
     });
-    await page.goto(base+'?vfx=bastion&v=6');
-    await page.waitForFunction(()=>window.game?.scene.keys.world?.ready,null,{timeout:45000});
+
     // Drive the same scene clock in fixed increments to inspect individual
     // bursts even on software WebGL. Each checkpoint renders a real frame.
-    await page.evaluate(()=>{
-      game.loop.sleep();
-      window.field=game.scene.keys.world;
-      window.now=performance.now();
-    });
+    const open=async version=>{
+      await page.goto(base+'?vfx=bastion&v='+version);
+      await page.waitForFunction(()=>window.game?.scene.keys.world?.ready,null,{timeout:45000});
+      await page.evaluate(()=>{
+        game.loop.sleep();
+        window.field=game.scene.keys.world;
+        window.now=performance.now();
+      });
+    };
     const tap=name=>page.tap('#bastion-field [data-action='+name+']');
     const advance=t=>page.evaluate(target=>{
       const s=window.field;
@@ -39,7 +42,18 @@ const base=process.env.URL || 'http://127.0.0.1:4173/';
         parts:loss.map(l=>l.fx.fragments.length),
         remaining:loss.map(l=>l.v.hunter.visibleTriangles?.reduce((sum,r)=>sum+r[1],0)),
         sparks:loss.map(l=>l.fx.sparks.length),
-        clouds:loss.map(l=>l.fx.cloud.alpha),
+        chips:loss.map(l=>l.fx.chips.length),
+        clouds:loss.map(l=>l.fx.cloud?.alpha),
+        trajectories:loss.map(l=>l.fx.fragments.map(f=>[f.x,f.y,f.z,f.vx,f.vy,f.vz,f.angle])),
+        volumes:game.textures.getTextureKeys().filter(key=>key.startsWith('reactor-volume-')).length,
+        // Look only at the crown above the wreck, excluding the lingering smoke.
+        coverage:loss.map(l=>{
+          const data=l.fx.choreo?.pixels?.data;
+          if(!data)return 0;
+          let n=0;
+          for(let i=3;i<208*144*4;i+=4)if(data[i]>80)n++;
+          return n;
+        }),
         landed:loss.every(l=>l.fx.fragments.every(f=>f.landed&&f.z===0)),
         positions:loss.map(l=>l.fx.fragments.map(f=>Math.round(f.x-l.fx.x))),
         textures:game.textures.getTextureKeys().filter(t=>t.includes('-fragment-')).length,
@@ -47,6 +61,17 @@ const base=process.env.URL || 'http://127.0.0.1:4173/';
         restored:s.losses.every(l=>!l.v.hunter.visibleTriangles&&l.v.u.alive)
       };
     },t);
+    await open(6);
+    await tap('friendly');
+    for(const t of [1.45,1.55,1.68,1.72])await advance(t);
+    const reference=await advance(2.16);
+    assert.deepEqual(reference.sparks,[215]);
+    assert.deepEqual(reference.chips,[26]);
+    assert.deepEqual(reference.clouds,[1]);
+    assert.equal(reference.volumes,0);
+    await open(7);
+    assert.equal(await page.evaluate(()=>game.textures.exists('reactor-cel')||game.textures.exists('reactor-studies')),false);
+    assert.equal(await page.evaluate(()=>performance.getEntriesByType('resource').some(r=>r.name.includes('/reactorStudies-'))),false);
     await tap('friendly');
     const ready=await advance(1.45);
     assert.equal(ready.map,'desert');
@@ -70,18 +95,23 @@ const base=process.env.URL || 'http://127.0.0.1:4173/';
     assert.deepEqual(peak.camera,ready.camera);
     assert.deepEqual(peak.parts,[25]);
     assert.deepEqual(peak.remaining,[9092]);
-    assert.deepEqual(peak.sparks,[215]);
-    assert.deepEqual(peak.clouds,[1]);
-    await page.screenshot({path:'/tmp/bastion-v6-friendly.png'});
+    assert.deepEqual(peak.sparks,[145]);
+    assert.deepEqual(peak.chips,[19]);
+    assert.deepEqual(peak.trajectories,reference.trajectories);
+    assert.equal(peak.volumes,1);
+    assert.ok(peak.coverage[0]>3800);
+    console.log('PASS same 25 armor trajectories as V6, thinner sparks and chips, live cloud without atlases');
+    await page.screenshot({path:'/tmp/bastion-v7-friendly.png'});
     const wreck=await advance(5);
     assert.ok(wreck.hidden&&wreck.landed&&wreck.pilots===0);
-    assert.deepEqual(wreck.clouds,[0]);
-    await page.screenshot({path:'/tmp/bastion-v6-wreck.png'});
+    assert.deepEqual(wreck.coverage,[0]);
+    await page.screenshot({path:'/tmp/bastion-v7-wreck.png'});
     console.log('PASS staged armor, pilot, synchronized rupture, pause, cap and wreck');
     await tap('speed'); await tap('motion'); await tap('both');
     const reset=await advance(.2);
     assert.equal(reset.speed,.5);
     assert.equal(reset.textures,0);
+    assert.equal(reset.volumes,0);
     assert.ok(reset.restored);
     const pair=await advance(1.72);
     assert.equal(pair.pilots,2);
@@ -91,10 +121,15 @@ const base=process.env.URL || 'http://127.0.0.1:4173/';
     const pairPeak=await advance(2.17);
     assert.deepEqual(pairPeak.parts,[25,25]);
     assert.equal(pairPeak.textures,50);
+    assert.equal(pairPeak.volumes,2);
+    assert.ok(pairPeak.coverage.every(n=>n>3800));
+    assert.notEqual(pairPeak.coverage[0],pairPeak.coverage[1]);
     assert.notDeepEqual(pairPeak.positions[0],pairPeak.positions[1]);
-    await page.screenshot({path:'/tmp/bastion-v6-both.png'});
+    await page.screenshot({path:'/tmp/bastion-v7-both.png'});
     await tap('speed');await tap('hostile');
-    assert.equal((await advance(.25)).textures,0);
+    const restart=await advance(.25);
+    assert.equal(restart.textures,0);
+    assert.equal(restart.volumes,0);
     const hostile=await advance(1.74);
     assert.equal(hostile.message,'Hostile Bastion destroyed');
     assert.equal(hostile.dead,1);
@@ -110,7 +145,7 @@ const base=process.env.URL || 'http://127.0.0.1:4173/';
     assert.equal(await page.getAttribute('#bastion-field [data-action=motion]','aria-pressed'),'false');
     await page.tap('[data-action=both]');
     await page.waitForFunction(()=>game.scene.keys.world.age>=1.72);
-    await page.screenshot({path:'/tmp/bastion-v6-landscape.png',scale:'css'});
+    await page.screenshot({path:'/tmp/bastion-v7-landscape.png',scale:'css'});
     await page.goto(base+'?vfx=bastion&v=5');
     await page.waitForFunction(()=>window.game?.scene.keys.destructionLab?.hunter?.modelReady,null,{timeout:45000});
     assert.equal(await page.locator('#bastion-field').count(),0);

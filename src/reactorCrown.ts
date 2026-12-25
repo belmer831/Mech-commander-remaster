@@ -1,7 +1,7 @@
 import type Phaser from 'phaser';
-import { CEL_FRAME_TIMES, CEL_DURATION } from './reactorCel';
 import { RUPTURE } from './reactorChoreography';
 
+export type LegacyFrames=Pick<typeof import('./reactorCel'),'CEL_FRAME_TIMES'|'CEL_DURATION'>;
 const clamp = (x:number) => Math.max(0,Math.min(x,1));
 const ease = (x:number) => 1-(1-clamp(x))**3;
 const IMAGE = 'reactor-studies';
@@ -13,13 +13,13 @@ export class ReactorCrown {
   private lobes: Phaser.GameObjects.Image[];
   private smoke: Phaser.GameObjects.Image[];
   constructor(scene:Phaser.Scene, private x:number, private y:number,
-              private cap:Phaser.GameObjects.Image, private wind:number) {
-    this.cap.setFlipX(wind<0);
+              private cap:Phaser.GameObjects.Image|undefined, private wind:number, private frames?:LegacyFrames) {
+    this.cap?.setFlipX(wind<0);
     this.jet=scene.add.graphics().setDepth(y+126);
     const sprite=(frame:number,depth:number) => scene.add.image(x,y,IMAGE,frame)
       .setVisible(false).setDepth(y+depth);
-    this.lobes=[sprite(0,123),sprite(0,123),sprite(15,127)];
-    this.smoke=[sprite(15,50),sprite(15,51),sprite(15,52)];
+    this.lobes=cap?[sprite(0,123),sprite(0,123),sprite(15,127)]:[];
+    this.smoke=cap?[sprite(15,50),sprite(15,51),sprite(15,52)]:[];
   }
 
   update(t:number,ground:Phaser.GameObjects.Graphics) {
@@ -51,7 +51,7 @@ export class ReactorCrown {
 
     // A short, white-hot spike opens the cap. Rip away the outer edges
     // first, then narrow the stem as the jet cools.
-    if(u<.83) {
+    if(cap && u<.83) {
       const lift=ease(u/.29), heat=1-clamp((u-.29)/.54);
       const bottom=y-51+32*ease(u/.66), top=y-77-43*lift;
       const width=6+9*heat, lean=wind*4+Math.sin(19*u)*3;
@@ -70,14 +70,15 @@ export class ReactorCrown {
     // Read the luminous crown for a beat, then each rim rolls past the
     // hot center. The smoke keeps rising after the fuel cuts out.
     const c=(u-.065)*(1+.095*wind);
-    if(c>=0 && c<CEL_DURATION) {
+    if(cap && this.frames && c>=0 && c<this.frames.CEL_DURATION) {
+      const {CEL_FRAME_TIMES}=this.frames;
       let frame=0;
       while(frame+1<CEL_FRAME_TIMES.length && c>=CEL_FRAME_TIMES[frame+1]) frame++;
       const size=90+65*ease(c/.52)+6*clamp(c/1.1);
       const drift=wind*17*clamp((c-.47)/1.85);
       cap.setFrame(frame).setRotation(wind*.065*ease(c/.52)).setPosition(x+drift,y-45-12*ease(c/.55)-14*clamp(c/2))
          .setDisplaySize(size,size*.90).setAlpha(1-clamp((c-1.87)/.58));
-    } else cap.setAlpha(0);
+    } else cap?.setAlpha(0);
     this.lobes.forEach((image,i)=>{
       const side=i===0?-1:1;
       const q=(u-[.18,.235,.94][i]+side*wind*.048)/[1.15,.99,1.52][i];

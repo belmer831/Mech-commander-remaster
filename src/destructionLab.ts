@@ -6,7 +6,7 @@ import {makeMap,rng} from './map';
 import {TW,TH} from './iso';
 import {DPR,UIS,ZOOM} from './world';
 import {ReactorFX} from './reactorFX';
-import {celAtlas,CEL_W,CEL_H} from './reactorCel';
+import * as cels from './reactorCel';
 import {STUDY_LABELS,type Study} from './reactorChoreography';
 import {studyAtlas,STUDY_CELL} from './reactorStudies';
 
@@ -30,7 +30,7 @@ export class DestructionLab extends Phaser.Scene {
   private lastZoom=0;
   private study:Study='cookoff';
   constructor(){super('destructionLab');const v=new URLSearchParams(location.search).get('v');const mode=new URLSearchParams(location.search).get('study');if(mode&&Object.prototype.hasOwnProperty.call(STUDY_LABELS,mode))this.study=mode as Study;else if(v==='4')this.study='classic';}
-  preload(){this.load.spritesheet('reactor-cel',celAtlas,{frameWidth:CEL_W,frameHeight:CEL_H});this.load.spritesheet('reactor-studies',studyAtlas,{frameWidth:STUDY_CELL,frameHeight:STUDY_CELL});}
+  preload(){this.load.spritesheet('reactor-cel',cels.celAtlas,{frameWidth:cels.CEL_W,frameHeight:cels.CEL_H});this.load.spritesheet('reactor-studies',studyAtlas,{frameWidth:STUDY_CELL,frameHeight:STUDY_CELL});}
   create(){
     makeArt(this);
     const r=rng(76);
@@ -112,7 +112,7 @@ export class DestructionLab extends Phaser.Scene {
       if(prev<.34&&this.age>=.34){
         // Capture the intact current pose, remove those triangle ranges from the
         // model, and run the authored collapse underneath the plume.
-        this.effect=new ReactorFX(this,0,0,1.18,this.study);
+        this.effect=new ReactorFX(this,0,0,1.18,this.study,221,cels);
         this.effect.blast(this.hunter,this.team,this.motion);
         this.unit.alive=false;
         this.status.className='labstatus '+(this.team?'loss':'kill');

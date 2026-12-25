@@ -11,8 +11,7 @@ import { AutocannonFX } from './autocannon';
 import { MissileFX } from './missiles';
 import { ReactorFX } from './reactorFX';
 import { RUPTURE } from './reactorChoreography';
-import { celAtlas, CEL_W, CEL_H } from './reactorCel';
-import { studyAtlas, STUDY_CELL } from './reactorStudies';
+import type { LegacyFrames } from './reactorCrown';
 import './bastionField.css';
 
 type Mode = 'friendly'|'hostile'|'both';
@@ -27,6 +26,7 @@ const pos = (u:Unit) => toScreen(u.x,u.y);
 // Share World terrain, models, and weapon renderers. This scene never starts
 // the mission, steps combat AI, registers save handlers, or awards salvage.
 export class BastionField extends World {
+  protected frames?:LegacyFrames;
   private mode:Mode='friendly';
   private origin!:Point;
   private losses:Loss[]=[];
@@ -44,8 +44,6 @@ export class BastionField extends World {
 
   preload() {
     preloadDesertKit(this);
-    this.load.spritesheet('reactor-cel',celAtlas,{frameWidth:CEL_W,frameHeight:CEL_H});
-    this.load.spritesheet('reactor-studies',studyAtlas,{frameWidth:STUDY_CELL,frameHeight:STUDY_CELL});
   }
 
   create() {
@@ -56,6 +54,8 @@ export class BastionField extends World {
     this.origin=toScreen(start.x+3.5,start.y-8.5);
     this.cameras.main.setBackgroundColor('#262e36');
     this.ground=this.add.graphics().setDepth(-52);
+    this.sim.vis.fill(1);
+    this.drawHatch(this.ground);
     this.top=this.add.graphics().setDepth(200010);
     this.fx=this.add.graphics().setDepth(200000);
     this.missiles=new MissileFX(this,this.sim.scars);
@@ -134,7 +134,7 @@ export class BastionField extends World {
     const panel=document.createElement('section');
     panel.id='bastion-field';
     panel.innerHTML=`
-      <header><div><small>FIRST CONTACT &nbsp; / &nbsp; V6</small><strong>Bastion reactor failure</strong></div>
+      <header><div><small>FIRST CONTACT &nbsp; / &nbsp; ${this.frames?'V6':'V7'}</small><strong>Bastion reactor failure</strong></div>
         <button data-action="motion" aria-label="Screen flash and camera shake"></button></header>
       <aside role="status" hidden></aside>
       <footer>
@@ -315,7 +315,7 @@ export class BastionField extends World {
       v.high.setVisible(true);
       if(t>=0&&!l.fx) {
         const {x,y}=pos(v.u);
-        l.fx=new ReactorFX(this,x,y,this.scaleOf(v.u),'reactor',this.take*113+i*79);
+        l.fx=new ReactorFX(this,x,y,this.scaleOf(v.u),'reactor',this.take*113+i*79,this.frames);
         l.fx.blast(v.hunter!,v.u.team==='player',false);
       }
       if(l.fx&&dt>0)l.fx.update(Math.max(0,t-l.fx.age));

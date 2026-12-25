@@ -54,7 +54,8 @@ async function start() {
   const s = size();
   const query = new URLSearchParams(location.search);
   const scenes = query.get('vfx') !== 'bastion' ? [Hangar, World, UI]
-    : query.get('v') === '6' ? [(await import('./bastionField')).BastionField]
+    : query.get('v') === '7' ? [(await import('./bastionField')).BastionField]
+    : query.get('v') === '6' ? [(await import('./bastionV6')).BastionV6]
     : [(await import('./destructionLab')).DestructionLab];
   const game = new Phaser.Game({
     type: Phaser.AUTO, parent: 'game', width: s.w, height: s.h, zoom: 1 / RES,
