@@ -1318,7 +1318,7 @@ export class World extends Phaser.Scene {
           if (wk) at = wk[wk.length - 1];
         } else if (st.k === 'move') {
           if (!this.sim.result && (sel || this.paused) && !this.fc.find(f => f.u === u)?.moves.has(i)) {
-            this.routes.queuedMove(at, st, !!st.atk, sel);
+            this.routes.queuedMove(u, at, st, !!st.atk, sel);
           }
           at = st;
         } else {

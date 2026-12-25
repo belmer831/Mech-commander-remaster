@@ -6,7 +6,6 @@ import type { World } from './world';
 import { HORIZON, patrolReturn, posAt, type Forecast } from './forecast';
 import { toScreen } from './iso';
 import { onPlane, planeArc, polar, slope } from './ground';
-import { findPath } from './path';
 
 type Point = { x: number; y: number };
 const project = (p: Point) => toScreen(p.x,p.y);
@@ -206,14 +205,14 @@ export class Routes {
   }
 
   // Execute and orders beyond the forecast window still show queued destinations.
-  queuedMove(from: Point, to: Point, attack: boolean, selected: boolean) {
+  queuedMove(u: Unit, from: Point, to: Point, attack: boolean, selected: boolean) {
     const c = attack ? attackMove : chalk;
     if (selected) {
       const sim = this.w.sim;
       let cached = this.queued.get(to);
       if (!cached || cached.until <= sim.time || dist(from, cached.start) > .01) {
         const start = { x: from.x, y: from.y };
-        cached = { start, path: [start, ...findPath(sim.map, from.x, from.y, to.x, to.y)], until: sim.time + 1 };
+        cached = { start, path: [start, ...sim.movePath(u, from.x, from.y, to.x, to.y)], until: sim.time + 1 };
         this.queued.set(to, cached);
       }
       this.line(cached.path, c, true);

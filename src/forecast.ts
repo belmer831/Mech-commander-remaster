@@ -2,7 +2,6 @@
 // as planned, so a ghost pip can walk the route in real time and show when each mech should come into range of a known
 // enemy. It replays the orders without running the battle: enemies stay where the squad last saw them, and the walk
 // uses the mech's own speed (squad pace, leg damage, turning on the spot at sharp corners).
-import { findPath } from './path';
 import { ABILITY, Sim, Unit, type Threat } from './sim';
 
 type P = { x: number; y: number };
@@ -25,7 +24,7 @@ export function patrolReturn(sim: Sim, u: Unit) {
   const path: P[] = [u.dest], remaining = sim.routePts(u);
   for (const point of u.loop) {
     const prev = path[path.length - 1], to = sim.cool(point);
-    const leg = findPath(sim.map, prev.x, prev.y, to.x, to.y);
+    const leg = sim.movePath(u, prev.x, prev.y, to.x, to.y);
     if (!leg.length && sim.dist(prev, to) > 1) break;
     path.push(...leg);
     if (sim.dist(u, to) < .05 || remaining.some(p => sim.dist(p, to) < .05)) break;
@@ -116,7 +115,7 @@ export function forecast(sim: Sim, u: Unit, claim: P[] = []): Forecast {
     if (stay && inReach(tgt, at.x, at.y, rng)) return;
     // the nearest spot it can fire from (missiles: this side of a wall will do), or the target itself when there is none
     const s = sim.firingSpot(u, at, tu, tgt, want, true) ?? tgt;
-    walk(findPath(sim.map, at.x, at.y, s.x, s.y), (x, y) => inReach(tgt, x, y, want));
+    walk(sim.movePath(u, at.x, at.y, s.x, s.y), (x, y) => inReach(tgt, x, y, want));
   };
   const jump = (tx: number, ty: number, dur: number) => {
     segs.push({ ax: at.x, ay: at.y, bx: tx, by: ty, t0: t, t1: t + dur, arc: true }); t += dur; at = { x: tx, y: ty };
@@ -146,7 +145,7 @@ export function forecast(sim: Sim, u: Unit, claim: P[] = []): Forecast {
   // then everything queued behind it
   for (const [i, st] of (u.queue ?? []).entries()) {
     if (t >= HORIZON) break;
-    if (st.k === 'move') { const pth = findPath(sim.map, at.x, at.y, st.x, st.y); moves.set(i, [at, ...pth]); walk(pth, undefined, pth.slice(-1)); }
+    if (st.k === 'move') { const pth = sim.movePath(u, at.x, at.y, st.x, st.y); moves.set(i, [at, ...pth]); walk(pth, undefined, pth.slice(-1)); }
     else if (st.k === 'attack') { if (st.t.alive) closeOn(st.t, sim.sticks(u) && sim.hasCover(at, sim.size(u)), i); }
     else ability(st.x, st.y);
   }

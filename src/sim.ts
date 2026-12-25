@@ -26,7 +26,7 @@ export const ABILITY = {
 // Overheating (Brent, 2026-12-22): guns fire freely until heat reaches 100; then the mech shuts down for `secs`, longer with a damaged torso (it can't move,
 // turn, shoot or use its ability) while its heat drains to `to`. The squad is warned from `warn` up, until heat drops below `calm`.
 // Wait retains its old boosted cooling rate; passive cooling is slower. Emergency vent is a proactive, short shutdown.
-export const OVERHEAT = { warn: 70, calm: 50, secs: 5, to: 50, passive: 0.85, vent: 2, ventMin: 70, ventMax: 92, ventSecs: 2, ventTo: 40, ventCD: 25 } as const;
+export const OVERHEAT = { warn: 70, calm: 50, secs: 5, to: 0, passive: 0.85, vent: 2, ventMin: 70, ventMax: 92, ventSecs: 2, ventTo: 0, ventCD: 25 } as const;
 // The heat sinks sit in the torso (Brent, 2026-12-23): cooling falls in step with torso armor, from all of `sink` down to this
 // share of it. Same for enemy mechs. The answer is to switch single weapons off (Weapon.rest) or to Wait.
 export const TORSO_COOL = 0.4;
@@ -319,13 +319,112 @@ export class Sim {
   get enemies() { return this.units.filter(u => u.team === 'enemy'); }
   dist(a: { x: number; y: number }, b: { x: number; y: number }) { return Math.hypot(a.x - b.x, a.y - b.y); }
 
+  // Previews use the same visibility rules as targeting. Physical steps always check every ground unit.
+  private opposing(u: Unit) {
+    return this.units.filter(o => o.alive && o.team !== u.team && !o.jump && !o.rise &&
+      (u.team !== 'player' || this.map.reveal || this.teamSees(u.team, o) || this.dist(u, o) < 2));
+  }
+  private occupied(u: Unit, x: number, y: number, foes: Unit[]) {
+    return foes.some(o => Math.hypot(o.x - x, o.y - y) < u.radius + o.radius - 1e-6);
+  }
+  // Only route searches get the temporary grid. Leave sight, cover and permanent terrain alone.
+  private movementMap(u: Unit, sx = u.x, sy = u.y, base = this.map, foes = this.opposing(u)): GameMap {
+    if (!foes.length) return base;
+    const m = { ...base, blocked: base.blocked.slice() };
+    for (const o of foes) {
+      const r = u.radius + o.radius;
+      for (let y = Math.max(0, Math.floor(o.y-r)); y <= Math.min(m.h-1, Math.floor(o.y+r)); y++)
+        for (let x = Math.max(0, Math.floor(o.x-r)); x <= Math.min(m.w-1, Math.floor(o.x+r)); x++)
+          if ((x === Math.floor(o.x) && y === Math.floor(o.y)) || Math.hypot(x+.5-o.x, y+.5-o.y) < r)
+            m.blocked[y*m.w+x] = 1;
+    }
+    const x = Math.floor(sx), y = Math.floor(sy);
+    if (x >= 0 && y >= 0 && x < m.w && y < m.h) m.blocked[y*m.w+x] = base.blocked[y*m.w+x];
+    return m;
+  }
+  movePath(u: Unit, sx: number, sy: number, gx: number, gy: number, base = this.map) {
+    const foes = this.opposing(u);
+    if (!foes.length) return findPath(base, sx, sy, gx, gy);
+    const m = this.movementMap(u, sx, sy, base, foes);
+    const clear = (ax: number, ay: number, bx: number, by: number) =>
+      this.stepClear(u, bx, by, ax, ay, foes, .04);
+    const tx = Math.floor(gx), ty = Math.floor(gy);
+    if (this.occupied(u, gx, gy, foes) || (!isBlocked(base, tx, ty) && isBlocked(m, tx, ty))) {
+      const p = nearestTile(m, sx, sy, (x,y) => Math.hypot(x-gx,y-gy) <= 1.65 && !this.occupied(u,x,y,foes));
+      if (p) return findPath(m, sx, sy, p.x, p.y, clear);
+    } else {
+      const path = findPath(m, sx, sy, gx, gy, clear);
+      if (path.length || (Math.floor(sx) === tx && Math.floor(sy) === ty)) return path;
+    }
+    // A sealed passage: keep the reachable prefix and stop before the first collision.
+    const prefix: Unit['path'] = [];
+    for (const p of findPath(base, sx, sy, gx, gy)) {
+      if (!clear(sx, sy, p.x, p.y)) {
+        const length = Math.hypot(p.x-sx, p.y-sy);
+        let lo = 0, hi = 1;
+        for (let i=0; i<12; i++) {
+          const t = (lo+hi)/2;
+          if (clear(sx, sy, sx+(p.x-sx)*t, sy+(p.y-sy)*t)) lo = t;
+          else hi = t;
+        }
+        if (lo*length > .08) prefix.push({ x: sx+(p.x-sx)*lo, y: sy+(p.y-sy)*lo });
+        break;
+      }
+      prefix.push(p); sx = p.x; sy = p.y;
+    }
+    return prefix;
+  }
+  // Sweep the full segment. When already touching, allow movement away from contact.
+  private stepClear(u: Unit, x: number, y: number, sx = u.x, sy = u.y, foes = this.units, margin = 0) {
+    const dx = x-sx, dy = y-sy, len = dx*dx+dy*dy;
+    for (const o of foes) {
+      if (!o.alive || o.team === u.team || o.jump || o.rise) continue;
+      const ax = sx-o.x, ay = sy-o.y, r = u.radius+o.radius+margin;
+      const dot = ax*dx+ay*dy;
+      if (dot >= 0) continue;
+      const t = Math.min(1, -dot/len);
+      if ((ax+t*dx)**2 + (ay+t*dy)**2 < (r-1e-6)**2) return false;
+    }
+    return true;
+  }
+  private stepWalk(u: Unit, x: number, y: number, stride: number) {
+    if (this.stepClear(u,x,y)) { u.x=x; u.y=y; u.stride+=stride; u.moving=true; return; }
+    this.reroute(u);
+  }
+  private reroute(u: Unit) {
+    u.moving = false;
+    // Preserve remaining waypoints when a moving unit blocks the current leg.
+    const route = !!u.dest && (u.order === 'move' || u.order === 'attackmove');
+    const stops = route ? [...(u.wps ?? []), u.dest!] : u.path.slice();
+    const path: Unit['path'] = [], ends: Unit['path'] = [];
+    let at: {x:number;y:number} = u;
+    for (const p of stops) {
+      const seg = this.movePath(u,at.x,at.y,p.x,p.y);
+      if (!seg.length) continue;
+      path.push(...seg); at=seg[seg.length-1]; ends.push(at);
+    }
+    // If no detour exists, stop safely. A patrol can try the next leg on its next lap.
+    u.path=path;
+    if (route) {
+      u.dest=ends.pop() ?? null; u.wps=ends; u.ask=u.dest ? {...u.dest} : undefined;
+      if (!path.length && !u.loop?.length) this.settle(u);
+    }
+  }
+
   // ---- orders ----
   orderMove(u: Unit, x: number, y: number, via: { x: number; y: number }[] = []) {
     const pts = [...via, { x, y }];
     let path: { x: number; y: number }[] = [], cx = u.x, cy = u.y;
-    for (const p of pts) { const seg = findPath(this.map, cx, cy, p.x, p.y); if (seg.length) { path = path.concat(seg); const l = seg[seg.length - 1]; cx = l.x; cy = l.y; } }
+    const stops: Unit['path'] = [];
+    for (const p of pts) {
+      const seg = this.movePath(u, cx, cy, p.x, p.y);
+      if (!seg.length) continue;
+      path.push(...seg);
+      const end = seg[seg.length - 1];
+      stops.push(end); cx = end.x; cy = end.y;
+    }
     u.path = path; u.order = path.length ? 'move' : 'idle'; u.target = null; u.fire = null; u.pace = 0; u.auto = false; u.mv = '';
-    u.dest = path.length ? path[path.length - 1] : null; u.wps = []; u.loop = null; u.rs = { x: u.x, y: u.y }; u.held = false; u.post = null;
+    u.dest = stops.pop() ?? null; u.wps = stops; u.loop = null; u.rs = { x: u.x, y: u.y }; u.held = false; u.post = null;
     this.asked(u);
   }
   // the points of its current route: waypoints, then the end
@@ -351,14 +450,14 @@ export class Sim {
   // one lap: from where it stands through every loop point (each one but the last becomes a waypoint)
   lap(u: Unit) {
     const L = u.loop!; let cx = u.x, cy = u.y, path: { x: number; y: number }[] = []; const wps: { x: number; y: number }[] = [];
-    for (const p0 of L) { const p = this.cool(p0), seg = findPath(this.map, cx, cy, p.x, p.y); if (!seg.length) continue; path = path.concat(seg); const e = seg[seg.length - 1]; wps.push(e); cx = e.x; cy = e.y; }
+    for (const p0 of L) { const p = this.cool(p0), seg = this.movePath(u, cx, cy, p.x, p.y); if (!seg.length) continue; path = path.concat(seg); const e = seg[seg.length - 1]; wps.push(e); cx = e.x; cy = e.y; }
     if (!path.length) { u.loop = null; return false; }
     u.path = path; u.dest = wps.pop()!; u.wps = wps; return true;
   }
   // plan mode: extend the current route to a new point; the old end becomes a waypoint
   appendMove(u: Unit, x: number, y: number, attack = false) {
     if (!u.dest || !u.path.length || (u.order !== 'move' && u.order !== 'attackmove')) { if (attack) this.orderAttackMove(u, x, y); else this.orderMove(u, x, y); return; }
-    const seg = findPath(this.map, u.dest.x, u.dest.y, x, y); if (!seg.length) return;
+    const seg = this.movePath(u, u.dest.x, u.dest.y, x, y); if (!seg.length) return;
     u.loop = null; (u.wps ??= []).push(u.dest); u.path = u.path.concat(seg); u.dest = seg[seg.length - 1];
     if (attack) u.order = 'attackmove';
     this.asked(u);
@@ -410,12 +509,13 @@ export class Sim {
   // spot asked for was, and on the mech's own side of it. now = the spot it has at present, kept unless another is clearly
   // better, so it doesn't change its mind on the way.
   private ownSpot(u: Unit, ask: { x: number; y: number }, taken: { x: number; y: number }[], now: { x: number; y: number } = ask) {
-    if (!taken.some(o => this.dist(o, ask) < CLASH)) return ask;
+    const foes = this.opposing(u);
+    if (!taken.some(o => this.dist(o, ask) < CLASH) && !this.occupied(u,ask.x,ask.y,foes)) return ask;
     const m = this.map, ax = Math.floor(ask.x), ay = Math.floor(ask.y), size = this.size(u), cover = this.hasCover(ask, size);
     let best = ask, bs = 1e9;
     for (let y = ay - 4; y <= ay + 4; y++) for (let x = ax - 4; x <= ax + 4; x++) {
       const c = { x: x + 0.5, y: y + 0.5 };
-      if (isBlocked(m, x, y) || isHot(m, x, y) || taken.some(o => this.dist(o, c) < BODY)) continue;
+      if (isBlocked(m, x, y) || isHot(m, x, y) || taken.some(o => this.dist(o, c) < BODY) || this.occupied(u,c.x,c.y,foes)) continue;
       const s = this.dist(c, ask) + (clearLine(m, ask.x, ask.y, c.x, c.y) ? 0 : 5) + (cover && !this.hasCover(c, size) ? 0.2 : 0) + 0.01 * this.dist(c, u) - (this.dist(c, now) < 0.05 ? 0.3 : 0);
       if (s < bs) { bs = s; best = c; }
     }
@@ -435,7 +535,7 @@ export class Sim {
     if (j.n === 1) {
       const stops = [...(u.wps ?? []), u.dest!], path: { x: number; y: number }[] = [], ends: { x: number; y: number }[] = []; let ok = true, from: { x: number; y: number } = u;
       for (const k of i) m.blocked[k] = 1;
-      for (const p of stops) { const seg = findPath(m, from.x, from.y, p.x, p.y), e = seg[seg.length - 1]; if (!e || this.dist(e, p) > 0.05) { ok = false; break; } path.push(...seg); ends.push(e); from = e; }
+      for (const p of stops) { const seg = this.movePath(u, from.x, from.y, p.x, p.y, m), e = seg[seg.length - 1]; if (!e || this.dist(e, p) > 0.05) { ok = false; break; } path.push(...seg); ends.push(e); from = e; }
       for (const k of i) m.blocked[k] = 0;
       if (ok) { u.path = path; u.dest = ends.pop()!; u.wps = ends; j.left = 1e9; return; }
     }
@@ -444,7 +544,7 @@ export class Sim {
   // move the end of a mech's route, keeping its waypoints
   private endAt(u: Unit, to: { x: number; y: number }) {
     const w = u.wps?.[u.wps.length - 1], i = w ? u.path.findIndex(p => this.dist(p, w) < 0.01) : -1, from = i >= 0 ? u.path[i] : u;
-    let seg = findPath(this.map, from.x, from.y, to.x, to.y);
+    let seg = this.movePath(u, from.x, from.y, to.x, to.y);
     // already on that tile
     if (!seg.length) { if (Math.floor(from.x) !== Math.floor(to.x) || Math.floor(from.y) !== Math.floor(to.y)) return; seg = [{ x: to.x, y: to.y }]; }
     u.path = [...u.path.slice(0, i + 1), ...seg]; u.dest = u.path[u.path.length - 1];
@@ -637,14 +737,22 @@ export class Sim {
       u.x = j.sx + (j.tx - j.sx) * k; u.y = j.sy + (j.ty - j.sy) * k; u.moving = false;
       this.reload(u);
       if (k >= 1) {
-        u.jump = null; this.settle(u); this.events.push({ e: 'land', u });
+        u.jump = null;
+        const foes = this.opposing(u);
+        if (this.occupied(u,u.x,u.y,foes)) {
+          const f = nearestTile(this.map,u.x,u.y,(x,y)=>!this.occupied(u,x,y,foes));
+          if (f) { u.x=f.x; u.y=f.y; }
+        }
+        this.settle(u); this.events.push({ e: 'land', u });
         for (const f of this.units) if (f.alive && f.team !== u.team && Math.hypot(f.x - u.x, f.y - u.y) < 1.4) { this.tally(f, 12, u.team, u, 'jump'); this.damage(f, 12); }
       }
       return;
     }
     if (u.parts) {
       if (u.shutdown > 0) {
-        u.shutdown = Math.max(0, u.shutdown - DT); u.moving = false; this.reload(u);
+        // End on the intended tick even when repeated subtraction leaves a tiny remainder.
+        u.shutdown = u.shutdown <= DT + 1e-9 ? 0 : u.shutdown - DT;
+        u.moving = false; this.reload(u);
         const from = u.ventFrom ?? 100, to = u.ventFrom === undefined ? OVERHEAT.to : OVERHEAT.ventTo;
         u.heat = to + (from - to) * u.shutdown / (u.down ?? OVERHEAT.secs);
         if (!u.shutdown) { u.hot = false; u.ventFrom = undefined; this.events.push({ e: 'restart', u }); }
@@ -696,7 +804,7 @@ export class Sim {
           if ((u.repath -= DT) <= 0) {
             const spotOk = (x: number, y: number) => { const r = Math.hypot(goal.x - x, goal.y - y); return r <= u.engage && r >= clear; };
             const p = (arc && nearestTile(this.map, u.x, u.y, spotOk)) || (back ? null : goal);
-            u.path = p ? findPath(this.map, u.x, u.y, p.x, p.y) : []; u.repath = 1;
+            u.path = p ? this.movePath(u, u.x, u.y, p.x, p.y) : []; u.repath = 1;
           }
         }
         else u.path = [];
@@ -858,7 +966,7 @@ export class Sim {
     if (isHot(this.map, p.x, p.y)) { u.path = []; u.mv = ''; return; }
     // a squadmate has taken the spot since, or there is no way back
     const taken = this.player.some(o => o !== u && o.alive && !(o.path.length && !o.post) && this.dist(o.post ?? o, p) < 0.9);
-    u.path = taken ? [] : findPath(this.map, u.x, u.y, p.x, p.y); u.mv = u.path.length ? 'spot' : '';
+    u.path = taken ? [] : this.movePath(u, u.x, u.y, p.x, p.y); u.mv = u.path.length ? 'spot' : '';
     if (!u.path.length) u.post = null;
   }
   playerAI(u: Unit, foes: Unit[]) {
@@ -983,7 +1091,7 @@ export class Sim {
       // hold: never moves on its own; an order to attack something out of reach or out of sight still walks it in
       if (u.auto) { u.path = []; return; }
     }
-    const go = (x: number, y: number, mv: 'close' | 'spot') => { const p = findPath(this.map, u.x, u.y, x, y); if (p.length) { u.path = p; u.mv = mv; return true; } return false; };
+    const go = (x: number, y: number, mv: 'close' | 'spot') => { const p = this.movePath(u, u.x, u.y, x, y); if (p.length) { u.path = p; u.mv = mv; return true; } return false; };
     if (u.mv === 'spot' && u.path.length && !this.kiteStale(u, want)) return; // already heading to a chosen spot
     // keep distance: whichever enemy has closed inside the range setting (not just the target), back away from it first
     const th = this.kites(u) ? this.threat(u) : null;
@@ -1042,7 +1150,7 @@ export class Sim {
   // (and a little more if nobody has scouted it), so routes bend around known fights instead of through them.
   // bar: tiles the route may not use at all.
   flood(u: Unit, R: number, th: Threat[], bar?: (x: number, y: number) => boolean) {
-    const m = this.map, S = 2 * R + 1, ox = Math.floor(u.x) - R, oy = Math.floor(u.y) - R, n = S * S;
+    const m = this.movementMap(u), S = 2 * R + 1, ox = Math.floor(u.x) - R, oy = Math.floor(u.y) - R, n = S * S;
     const cost = new Float32Array(n).fill(Infinity), came = new Int32Array(n).fill(-1), exp = new Float32Array(n).fill(-1), closed = new Uint8Array(n);
     const ex = (i: number) => exp[i] >= 0 ? exp[i] : (exp[i] = this.exposure(th, ox + (i % S) + 0.5, oy + ((i / S) | 0) + 0.5));
     const s = R * S + R, open: number[] = [s]; cost[s] = 0;
@@ -1294,13 +1402,13 @@ export class Sim {
     const ms = this.units.filter(u => u.alive && u.speed > 0 && !u.jump && !u.rise);
     for (let i = 0; i < ms.length; i++) for (let j = i + 1; j < ms.length; j++) {
       const a = ms[i], b = ms[j], dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy) || 0.01, min = 0.9;
-      if (d >= min) continue;
+      if (a.team !== b.team || d >= min) continue;
       const k = (min - d) * 0.25 / d;
       const free = (x: number, y: number) => !this.map.blocked[Math.floor(y) * this.map.w + Math.floor(x)];
       // a mech holding its spot stays put and the other one gives way by the whole amount
       const ha = this.anchored(a), hb = this.anchored(b), ka = ha && !hb ? 0 : hb && !ha ? 2 * k : k, kb = hb && !ha ? 0 : ha && !hb ? 2 * k : k;
-      if (ka && free(a.x - dx * ka, a.y - dy * ka)) { a.x -= dx * ka; a.y -= dy * ka; }
-      if (kb && free(b.x + dx * kb, b.y + dy * kb)) { b.x += dx * kb; b.y += dy * kb; }
+      if (ka && free(a.x - dx * ka, a.y - dy * ka) && this.stepClear(a,a.x-dx*ka,a.y-dy*ka)) { a.x -= dx * ka; a.y -= dy * ka; }
+      if (kb && free(b.x + dx * kb, b.y + dy * kb) && this.stepClear(b,b.x+dx*kb,b.y+dy*kb)) { b.x += dx * kb; b.y += dy * kb; }
       // a mech walking into one that holds its spot slides round it, on the side it is already leaning to, rather than jam against it
       if (ha !== hb) {
         const m = ha ? b : a, o = ha ? a : b, g = m.path[0]; if (!g) continue;
@@ -1309,7 +1417,7 @@ export class Sim {
         const gx = g.x - m.x, gy = g.y - m.y, gl = Math.hypot(gx, gy) || 1, nx = -gy / gl, ny = gx / gl;
         if ((o.x - m.x) * gx + (o.y - m.y) * gy <= 0) continue; // already past it
         const side = (m.x - o.x) * nx + (m.y - o.y) * ny < 0 ? -0.06 : 0.06;
-        for (const q of [side, -side]) if (free(m.x + nx * q, m.y + ny * q)) { m.x += nx * q; m.y += ny * q; break; }
+        for (const q of [side, -side]) if (free(m.x + nx * q, m.y + ny * q) && this.stepClear(m,m.x+nx*q,m.y+ny*q)) { m.x += nx * q; m.y += ny * q; break; }
       }
     }
   }
@@ -1360,6 +1468,11 @@ export class Sim {
     const arrived = d < 0.08 && (u.path.length > 1 ||
       (Math.floor(wp.x)===Math.floor(u.x) && Math.floor(wp.y)===Math.floor(u.y)));
     if (arrived || there) { const r = u.path.shift(); if (r && u.wps?.length && u.wps[0] === r) u.wps.shift(); if (!u.path.length) { u.wps = []; if (!u.loop?.length && (u.order === 'move' || u.order === 'attackmove')) this.settle(u); } return; }
+    // Replan before contact so a turning mech has room to take the detour.
+    if (d > .1 && !this.stepClear(u, u.x+dx*Math.min(1,.65/d), u.y+dy*Math.min(1,.65/d))) {
+      this.reroute(u);
+      return;
+    }
     const want = Math.atan2(dy, dx), mx = u.turn * DT;
     const spd = this.walkSpeed(u);
     if (u.watch != null && u.arc < Math.PI) {
@@ -1376,7 +1489,7 @@ export class Sim {
       if (off > LEG_SLACK) return;
       // slower while the legs are still coming round, and 80% flat out going backward
       const step = Math.min(d, spd * DT * (backward ? 0.8 : 1) * (1 - 0.3 * off / LEG_SLACK));
-      u.x += dx / d * step; u.y += dy / d * step; u.stride += step; u.moving = true;
+      this.stepWalk(u,u.x+dx/d*step,u.y+dy/d*step,step);
       return;
     }
     const diff = angDiff(u.face, want);
@@ -1385,10 +1498,10 @@ export class Sim {
     const k = Math.max(0, Math.cos(diff)) ** 3;
     if (Math.abs(diff) < 0.9) {
       const step = Math.min(d, spd * DT * k);
-      u.x += Math.cos(u.face) * step; u.y += Math.sin(u.face) * step;
       // keep exact track when nearly aligned so mechs don't wobble off the path
-      if (Math.abs(diff) < 0.05) { u.x = wp.x - (dx / d) * (d - step); u.y = wp.y - (dy / d) * (d - step); }
-      u.stride += step; u.moving = true;
+      const x = Math.abs(diff) < .05 ? wp.x-dx/d*(d-step) : u.x+Math.cos(u.face)*step;
+      const y = Math.abs(diff) < .05 ? wp.y-dy/d*(d-step) : u.y+Math.sin(u.face)*step;
+      this.stepWalk(u,x,y,step);
     }
   }
 
@@ -1407,13 +1520,13 @@ export class Sim {
       if (u.approach) {
         if (this.dist(u,u.approach) < .15) { u.path = []; u.order = 'idle'; }
         else if (!u.path.length || (u.repath -= DT) <= 0) {
-          u.path = findPath(this.map,u.x,u.y,u.approach.x,u.approach.y);
+          u.path = this.movePath(u,u.x,u.y,u.approach.x,u.approach.y);
           u.repath = 1.5; u.order = 'move';
         }
         return;
       }
       if (u.flee && u.path === u.flee && u.path.length) return; // driving out of a fire
-      if (d > 5 || (u.hunts && !this.lof(u, u.x, u.y, near))) { if ((u.repath -= DT) <= 0) { u.path = findPath(this.map, u.x, u.y, near.x, near.y); u.repath = 1.5; u.order = 'move'; } }
+      if (d > 5 || (u.hunts && !this.lof(u, u.x, u.y, near))) { if ((u.repath -= DT) <= 0) { u.path = this.movePath(u, u.x, u.y, near.x, near.y); u.repath = 1.5; u.order = 'move'; } }
       else { u.path = []; u.order = 'idle'; }
     }
   }
@@ -1423,7 +1536,7 @@ export class Sim {
     if (!u.active) {
       if (u.patrol.length && !u.path.length) {
         const wp = u.patrol[u.patrolI % u.patrol.length]; u.patrolI++;
-        u.path = findPath(this.map, u.x, u.y, wp.x + (u.id % 2) * 0.8, wp.y + (u.id % 2) * 0.8); u.order = 'move';
+        u.path = this.movePath(u, u.x, u.y, wp.x + (u.id % 2) * 0.8, wp.y + (u.id % 2) * 0.8); u.order = 'move';
       }
       if (u.path.length) this.walk(u);
       this.turnTorso(u, this.travelHeading(u));
@@ -1435,7 +1548,7 @@ export class Sim {
     if (!u.retreated && u.hp / u.maxHp < 0.3) {
       u.retreated = true; u.retreatT = 5;
       const ax = u.x - near.x, ay = u.y - near.y, k = 6 / (Math.hypot(ax, ay) || 1);
-      u.target = null; u.path = findPath(this.map, u.x, u.y, u.x + ax * k, u.y + ay * k); u.order = 'move';
+      u.target = null; u.path = this.movePath(u, u.x, u.y, u.x + ax * k, u.y + ay * k); u.order = 'move';
       return;
     }
     if (lock) { if (u.target !== lock) this.orderAttack(u, lock); return; }
@@ -1486,8 +1599,14 @@ export class Sim {
     // every other rocket and don't touch the direct-fire random sequence.
     const wander = w.kind === 'missile' && Math.random() < 0.34
       ? Math.floor(Math.random() * w.shots) : -1;
+    // Allow a few midrange misses outside the .7 splash radius. Preserve the
+    // tighter grouping at the outer ring and the independent Sidewinder roll.
+    let spread = .55 * (d / w.range);
+    if (w.kind === 'missile') {
+      const t = Math.max(0, Math.min(1, (d - w.min) / Math.max(.01, w.range - w.min)));
+      spread = 1.2 - .48 * t ** 2.5;
+    }
     for (let i = 0; i < w.shots; i++) {
-      const spread = w.kind === 'missile' ? 0.9 : 0.55 * (d / w.range);
       let tx = t.x + (Math.random() - 0.5) * spread, ty = t.y + (Math.random() - 0.5) * spread;
       let sidewinder: Proj['sidewinder'];
       if (i === wander) {
@@ -1759,7 +1878,7 @@ export class Sim {
   dodgeFire(u: Unit) {
     if (u.flee) { if (u.path === u.flee && u.path.length && !u.held) return true; if (u.path === u.flee) u.mv = ''; u.flee = null; }
     if (u.path.length || u.speed <= 0 || u.held || u.order === 'move' || u.order === 'attackmove' || u.beh?.range === 'hold' || !this.inFire(u)) return false;
-    const c = this.cool(u, u), p = c === u ? [] : findPath(this.map, u.x, u.y, c.x, c.y);
+    const c = this.cool(u, u), p = c === u ? [] : this.movePath(u, u.x, u.y, c.x, c.y);
     if (!p.length) return false;
     u.path = u.flee = p; u.mv = 'spot'; return true;
   }
@@ -1771,7 +1890,7 @@ export class Sim {
     const route = (u.order === 'move' || u.order === 'attackmove') && !!u.dest, pts = [...(route ? u.wps ?? [] : []), u.path[u.path.length - 1]];
     const path: { x: number; y: number }[] = [], ends: { x: number; y: number }[] = []; let cx = u.x, cy = u.y;
     for (const p0 of pts) {
-      const p = this.cool(p0, u), seg = findPath(this.map, cx, cy, p.x, p.y); if (!seg.length) continue;
+      const p = this.cool(p0, u), seg = this.movePath(u, cx, cy, p.x, p.y); if (!seg.length) continue;
       path.push(...seg); const e = seg[seg.length - 1]; ends.push(e); cx = e.x; cy = e.y;
     }
     u.path = path;
