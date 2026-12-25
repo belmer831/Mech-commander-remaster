@@ -215,7 +215,7 @@ export class Portrait {
       }
       if (ping ? !w.sim.canPing() : !unit?.ability || !ABILITY[unit.ability].target || !w.sim.canUse(unit)) return;
       ui.mode = ping ? 'ping' : 'ability'; ui.abUnit = unit; ui.dragCast = true;
-      const offset = p.pointerType === 'touch' ? 44 : 0;
+      const offset = p.pointerType === 'touch' && unit?.ability !== 'jump' ? 44 : 0;
       ui.aim = over === ui.game.canvas ? w.pickWorld(p.clientX * RES, (p.clientY-offset) * RES) : null;
     };
     const cancel = () => {

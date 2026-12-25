@@ -18,10 +18,11 @@ export type Step = { k: 'move'; x: number; y: number; atk?: boolean; ask?: { x: 
 
 // one signature ability per chassis, on its own cooldown
 export type Ability = 'jump' | 'smoke' | 'overcharge';
+export const OVERCHARGE_SECONDS = 8;
 export const ABILITY = {
   jump: { name: 'Jump jets', cd: 14, range: 7, target: true, desc: 'Leap up to 7 tiles, over walls and buildings. The landing hits enemies close by.' },
   smoke: { name: 'Smoke', cd: 24, range: 8, target: true, desc: 'A smoke cloud for 12s. Nothing can see or shoot into or through it.' },
-  overcharge: { name: 'Overcharge', cd: 26, range: 0, target: false, desc: 'Weapons cycle twice as fast at half heat for 6s.' },
+  overcharge: { name: 'Overcharge', cd: 26, range: 0, target: false, desc: `Weapons cycle twice as fast at half heat for ${OVERCHARGE_SECONDS}s.` },
 } as const;
 // Overheating (Brent, 2026-12-22): guns fire freely until heat reaches 100; then the mech shuts down for `secs`, longer with a damaged torso (it can't move,
 // turn, shoot or use its ability) while its heat drains to `to`. The squad is warned from `warn` up, until heat drops below `calm`.
@@ -503,7 +504,9 @@ export class Sim {
         const to = this.ownSpot(u, ask, st ? near : [...taken, ...near], u.dest!);
         if (this.dist(to, u.dest!) > 0.05) this.endAt(u, to);
       }
-      if (st) { const to = this.ownSpot(u, st.ask ?? st, taken, st); if (this.dist(to, st) > 0.05) { st.ask ??= { x: st.x, y: st.y }; st.x = to.x; st.y = to.y; } }
+      // A planned jump already reserves its previewed pad. Walking rules may
+      // move it across the range limit or bias it toward cover.
+      if (st?.k === 'move') { const to = this.ownSpot(u, st.ask ?? st, taken, st); if (this.dist(to, st) > 0.05) { st.ask ??= { x: st.x, y: st.y }; st.x = to.x; st.y = to.y; } }
       taken.push(st ? { x: st.x, y: st.y } : { x: u.dest!.x, y: u.dest!.y });
     }
   }
@@ -638,20 +641,46 @@ export class Sim {
     this.events.push({ e: 'vent', u }); return true;
   }
   canUse(u: Unit) { return !!u.ability && u.alive && u.abT <= 0 && !u.jump && u.shutdown <= 0; }
-  // where a targeted ability would actually land for an aim point (shared by the preview and the real thing)
+  // Keep the exact point on open ground. Only search nearby tiles when the pad
+  // is obstructed. A jump can cross walls, so check the footprint at touchdown only.
+  private jumpPad(u: Unit, from: { x: number; y: number }, x: number, y: number, landing = false) {
+    const range = ABILITY.jump.range;
+    const foes = landing ? this.units.filter(o => o.team !== u.team && o.alive && !o.jump && !o.rise) : this.opposing(u);
+    const taken: { x: number; y: number }[] = [];
+    for (const o of this.player) {
+      if (o.id === u.id || !o.alive) continue;
+      if (landing) {
+        if (!o.jump) taken.push(o);
+      } else if (!o.loop?.length) {
+        const end = o.jump ? { x: o.jump.tx, y: o.jump.ty } : o.path[o.path.length - 1] ?? o.post ?? o;
+        taken.push(this.lastStop(o) ?? end);
+      }
+    }
+    const clear = (px: number, py: number) =>
+      clearLine(this.map, px, py, px, py) && !this.occupied(u, px, py, foes) &&
+      !taken.some(o => Math.hypot(px - o.x, py - o.y) < BODY);
+    if (clear(x, y)) return { x, y, ok: true };
+
+    // Reject distant substitutes at aim time. If a unit ran under us mid-flight,
+    // allow the whole original disk for an emergency landing.
+    let best = { x, y, ok: false }, distance = landing ? Infinity : 2.5;
+    for (let ix = Math.floor(from.x - range); ix <= from.x + range; ix++) {
+      for (let iy = Math.floor(from.y - range); iy <= from.y + range; iy++) {
+        const px = ix + .5, py = iy + .5, d = Math.hypot(px - x, py - y);
+        if (d >= distance || Math.hypot(px - from.x, py - from.y) > range || !clear(px, py)) continue;
+        best = { x: px, y: py, ok: true };
+        distance = d;
+      }
+    }
+    return best;
+  }
+  // Shared by the aiming reticle, forecast and cast.
   abilityTarget(u: Unit, x: number, y: number) {
     const A = ABILITY[u.ability!];
     const d = Math.hypot(x - u.x, y - u.y);
+    if (!Number.isFinite(d)) return { x: u.x, y: u.y, ok: false };
     if (d > A.range) { x = u.x + (x - u.x) / d * A.range; y = u.y + (y - u.y) / d * A.range; }
-    if (u.ability === 'jump') {
-      let f = nearestFree(this.map, x, y);
-      // not onto a squadmate, or where one is headed
-      if (f) {
-        const c = { x: f.x + 0.5, y: f.y + 0.5 }, p = this.ownSpot(u, c, this.player.filter(o => o.id !== u.id && o.alive && !o.loop?.length).map(o => this.lastStop(o) ?? (o.jump ? { x: o.jump.tx, y: o.jump.ty } : o.path.length ? o.path[o.path.length - 1] : o.post ?? o)));
-        if (Math.hypot(p.x - u.x, p.y - u.y) <= A.range + 0.8) f = { x: Math.floor(p.x), y: Math.floor(p.y) };
-      }
-      return f && Math.hypot(f.x + 0.5 - u.x, f.y + 0.5 - u.y) <= A.range + 0.8 ? { x: f.x + 0.5, y: f.y + 0.5, ok: true } : { x, y, ok: false };
-    }
+    if (u.ability === 'jump') return this.jumpPad(u, u, x, y);
     return { x, y, ok: x >= 0 && y >= 0 && x < this.map.w && y < this.map.h };
   }
   useAbility(u: Unit, x = u.x, y = u.y) {
@@ -666,7 +695,7 @@ export class Sim {
       u.face = Math.atan2(ty - u.y, tx - u.x);
     } else if (a === 'smoke') {
       this.smokes.push({ x, y, r: 2.3, t: 12 }); this.updateVision();
-    } else u.over = 6;
+    } else u.over = OVERCHARGE_SECONDS;
     u.abT = A.cd;
     this.events.push({ e: 'ability', u, a, x, y });
     return true;
@@ -715,7 +744,11 @@ export class Sim {
     for (const p of this.projs) { p.px = p.x; p.py = p.y; p.pz = p.z; }
     for (const u of this.units) if (u.rise && (u.rise -= DT) <= 0) { u.rise = undefined; this.events.push({ e: 'risen', u }); this.updateVision(); }
     if (this.tick % 4 === 0) { for (const u of this.player) if (u.alive) this.unjam(u); this.spread(); }
-    for (const u of this.units) if (u.alive && !u.rise) this.think(u);
+    for (const u of this.units) if (u.alive && !u.rise) {
+      this.think(u);
+      // Apply the boost through its last full tick, including queued activations.
+      if (u.active && u.over > 0) u.over = Math.max(0, Math.round(u.over * TICK) - 1) / TICK;
+    }
     this.separate();
     for (const p of this.projs) this.moveProj(p);
     this.projs = this.projs.filter(p => !p.done);
@@ -733,18 +766,14 @@ export class Sim {
     if (!u.active) return;
     if (u.abT > 0) u.abT -= DT;
     if ((u.ventCD ?? 0) > 0) u.ventCD = Math.max(0, u.ventCD! - DT);
-    if (u.over > 0) u.over -= DT;
     if (u.jump) {
       const j = u.jump; j.t += DT; const k = Math.min(1, j.t / j.dur);
       u.x = j.sx + (j.tx - j.sx) * k; u.y = j.sy + (j.ty - j.sy) * k; u.moving = false;
       this.reload(u);
       if (k >= 1) {
         u.jump = null;
-        const foes = this.opposing(u);
-        if (this.occupied(u,u.x,u.y,foes)) {
-          const f = nearestTile(this.map,u.x,u.y,(x,y)=>!this.occupied(u,x,y,foes));
-          if (f) { u.x=f.x; u.y=f.y; }
-        }
+        const pad = this.jumpPad(u, { x: j.sx, y: j.sy }, j.tx, j.ty, true);
+        if (pad.ok) { u.x = pad.x; u.y = pad.y; }
         this.settle(u); this.events.push({ e: 'land', u });
         for (const f of this.units) if (f.alive && f.team !== u.team && Math.hypot(f.x - u.x, f.y - u.y) < 1.4) { this.tally(f, 12, u.team, u, 'jump'); this.damage(f, 12); }
       }

@@ -7,7 +7,7 @@ import { rng, T, type GameMap, type Building, type Spawn, type Site } from './ma
 import { makeSandbox } from './map';
 import { approachSpawn, desertIsland, FIRST_CONTACT_INLETS } from './desertLayout';
 import { findPath, nearestFree } from './path';
-import { CHASSIS, DT, LOCS, REAR, type Sim, type Loc, type Unit } from './sim';
+import { CHASSIS, DT, LOCS, OVERCHARGE_SECONDS, REAR, type Sim, type Loc, type Unit } from './sim';
 import { HARDPOINTS } from './items';
 import { defaultBehavior } from './behavior';
 import type { RosterMech } from './campaign';
@@ -478,7 +478,7 @@ export const TUTS: Record<TutId, TutDef> = {
         }
         // it got in under the Bastion's missiles: a Bastion holding its spot won't step back unless it is told to
         if (b.over <= 0 && s.tooClose(b, dist(b, E))) return C(t, { ...(attacks(b, E) ? v.paused ? { text: RUN, btn: 'mode' } : { text: 'The Bastion is backing off to where its missiles can hit.' } : order(b, E, 'Too close! The Bastion\'s missiles can\'t hit anything at its feet. ', 'Tap the enemy, and the Bastion steps back to where its missiles can hit it.')), ...now });
-        if (v.paused) return C(t, { text: `Overcharged: for 6 seconds it reloads twice as fast, at half the heat. ${RUN}`, btn: 'mode', ...now });
+        if (v.paused) return C(t, { text: `For ${OVERCHARGE_SECONDS} seconds the Bastion reloads twice as fast at half heat. ${RUN}`, btn: 'mode', ...now });
         return C(t, { ...(b.over > 0 ? { text: 'Watch the pink bar now. It fills twice as fast.', point: 'gun-1-0' } : { text: 'Powers take a while to recharge, so save them for the moment that counts.' }), ...now });
       }
       if (part === 11) {
@@ -765,7 +765,7 @@ export const TUTS: Record<TutId, TutDef> = {
       'Two turrets cover the only gap in the wall. Drag the Warden\'s Smoke onto the gap: nothing sees or shoots through it for 12 s.',
       'Walk the Bastion through the gap inside the smoke.',
       'Jump the Kestrel over the wall and land it near the Warlord. The preview shows where it lands.',
-      'When the Warlord turns on the Kestrel, Overcharge the Bastion: its weapons cycle twice as fast for 6 s.',
+      `When the Warlord turns on the Kestrel, use Overcharge. The Bastion fires twice as fast for ${OVERCHARGE_SECONDS} seconds.`,
     ],
     hint: 'Smoke the gap before anyone crosses it, jump the Kestrel over the wall,\nand overcharge the Bastion once the Warlord has its back to it.',
     squad: [{ c: 'Warden', at: [4, 6] }, { c: 'Kestrel', at: [4, 9] }, { c: 'Bastion', at: [4, 12] }],
