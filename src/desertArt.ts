@@ -61,7 +61,7 @@ export function desertFloor(scene:Phaser.Scene,m:GameMap) {
     for(const p of [toScreen(x,y),toScreen(x+1,y),toScreen(x+1,y+1),toScreen(x,y+1)]){x0=Math.min(x0,p.x);x1=Math.max(x1,p.x);y0=Math.min(y0,p.y);y1=Math.max(y1,p.y);}
   }
   x0=Math.floor(x0)-2;y0=Math.floor(y0)-2;
-  const w=Math.ceil(x1-x0)+3,h=Math.ceil(y1-y0)+34,key='desert-island-v4-'+(m.desert?.key ?? 'default');
+  const w=Math.ceil(x1-x0)+3,h=Math.ceil(y1-y0)+34,key='desert-island-v5-'+(m.desert?.key ?? 'default');
   const has=(x:number,y:number)=>x>=0&&y>=0&&x<m.w&&y<m.h&&!!mask[y*m.w+x];
   if(!scene.textures.exists(key)){
     const tex=scene.textures.createCanvas(key,w,h)!;const ctx=tex.context;
@@ -163,6 +163,38 @@ export function desertFloor(scene:Phaser.Scene,m:GameMap) {
           const a=p(x+nx*.09,y+ny*.09),b=p(x-nx*.09,y-ny*.09);
           line(tc,a,b,'rgba(71,53,43,.19)',1.35);
         }
+      }
+    }
+    // Arrival aprons: steel/concrete threshold, paired inset rails, and
+    // worn inward chevrons. Exactly the same 2x2 module for all orientations.
+    // The mouth is open, no props or simulated collision on the four tiles.
+    for(const inlet of m.approaches??[]){
+      const [dx,dy]=inlet.inward,cx=inlet.x+1,cy=inlet.y+1;
+      const q=(u:number,v:number)=>p(cx+dx*u-dy*v,cy+dy*u+dx*v);
+      poly(tc,[q(-1,-1),q(1,-1),q(1,1),q(-1,1)],'#64635a');
+      poly(tc,[q(-.92,-.86),q(.98,-.86),q(.98,.86),q(-.92,.86)],'#827d70');
+      for(const side of [-1,1]){
+        const inner=.77*side,outer=.94*side;
+        poly(tc,[q(-.94,inner),q(.98,inner),q(.98,outer),q(-.94,outer)],'#4e514d');
+        line(tc,q(-.92,inner),q(.98,inner),'#b4a88d',1.2);
+        for(let t=-.82;t<.95;t+=.34){
+          const a=q(t,side*.86);
+          tc.fillStyle='#b5a68d';tc.fillRect(a.x-1,a.y-1,2,2);
+        }
+      }
+      // Outer threshold and a subtle interior expansion joint, not UI arrows.
+      line(tc,q(-.97,-.77),q(-.97,.77),'#514d42',2.5);
+      line(tc,q(.02,-.76),q(.02,.76),'rgba(65,59,51,.52)',1.3);
+      for(const z of [-.48,.36]){
+        poly(tc,[q(z-.22,-.51),q(z+.22,0),q(z-.22,.51),q(z-.37,.51),q(z+.06,0),q(z-.37,-.51)],'#c59654');
+      }
+      // Dust scuff marks break up the freshly painted look without reducing
+      // the graphic recognition of the identical inlet shape at phone scale.
+      for(let j=0;j<72;j++){
+        const u=hash(inlet.x+j*7,inlet.y)*1.92-.96,v=hash(inlet.x,inlet.y+j*19)*1.8-.9;
+        const a=q(u,v);
+        tc.fillStyle=j%3?'rgba(60,53,47,.14)':'rgba(212,164,104,.22)';
+        tc.fillRect(a.x,a.y,1.5+hash(j,3)*4,1);
       }
     }
     // Curated environmental storytelling. Tiny scrap is baked, not simulated:
@@ -299,3 +331,4 @@ export function desertBuildingKey(scene:Phaser.Scene,b:Building,seed:number){
     }
   });
 }
+

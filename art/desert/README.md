@@ -63,3 +63,16 @@ magick montage /tmp/desert-landmarks/hatch-{00,01,02,03,04,05,06,07,08}.png -til
 ```
 
 The hatch atlas contains 384 × 224 pixel frames in row-major order.
+
+
+## Perimeter / enemy arrival module
+
+A rectangular island is the default for First Contact. Its only extensions are
+six 2 × 2 tile entrance aprons. Each has an ID, grid position and inward unit
+vector in `FIRST_CONTACT_INLETS`. The same coordinates drive the solid island
+mask, the visual threshold and the tutorial's corresponding enemy spawns.
+The paired chevrons are painted ground art and introduce no collision or cover.
+Fixed enemies already stationed inside the arena (the first sentry and heavy
+tank) are not entry points. The adaptive Warlord reuses the raider, raid and
+light-tank inlets, with one additional dedicated southern option. Both waves
+of the finale stage on the west-wave inlet, using two diagonal cells.

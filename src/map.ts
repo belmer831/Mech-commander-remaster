@@ -9,6 +9,10 @@ export interface Building {
 }
 export type PKind = 'tree' | 'lamp' | 'crate' | 'barrier' | 'truck' | 'mast' | 'dish';
 export interface Prop { x: number; y: number; kind: PKind; rot: number; alive: boolean; id: number }
+// Reusable two-tile-wide/two-tile-deep enemy arrival platform. x/y is
+// its outermost rectangle's minimum world coordinate; inward is the unit vector
+// pointing into the arena. Both the floor art and spawn positions use this.
+export interface ApproachInlet { id: string; x: number; y: number; inward: [number,number] }
 export interface GameMap {
   w: number; h: number;
   ground: Uint8Array; blocked: Uint8Array; height: Uint8Array;
@@ -23,6 +27,7 @@ export interface GameMap {
   // An optional shaped terrain silhouette separate from collision and cover.
   island?: Uint8Array;
   theme?: 'desert';
+  approaches?: ApproachInlet[];
   desert?: {
     key: string; lanes: [number, number, number, number][]; aprons: { x: number; y: number; radius: number }[];
     // Visual-only kit configuration. Scrap styles refer to existing height-2 cells;
@@ -218,4 +223,5 @@ export function makeDrill(target: DrillTarget): GameMap {
 }
 export const MISSIONS = { dustline: () => makeMap(), sandbox: makeSandbox } as const;
 export type MissionId = keyof typeof MISSIONS;
+
 
