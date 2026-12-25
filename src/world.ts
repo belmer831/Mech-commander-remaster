@@ -2,6 +2,7 @@ import { guard } from './guard';
 import Phaser from 'phaser';
 import { PunchFX, type Punch } from './punch';
 import { MissileFX } from './missiles';
+import { AutocannonFX } from './autocannon';
 import { Hunter, jumpHeight, jumpPhase } from './hunter';
 import { footShadow, makeArt, buildingKey, siteKey, wallKey, mechKey, SPR_CX, SPR_CY, SPR } from './art';
 import { toScreen, toWorld, dirIndex, angDiff, lerpAng, TW, TH, MAP_PX_W, MAP_PX_H, DIRS } from './iso';
@@ -18,7 +19,7 @@ import type { UI } from './ui';
 import { recordRun } from './sandboxReport';
 import { TUTS, isTut, tutSquad, setupTut, takeCheckpoint, grade, recordTut, showBrief, hideBrief, type Coach, type TutDef, type TutId, type TutState, type TutResult } from './tutorials';
 import { campaign, finishMission, maxArmor, type RosterMech } from './campaign';
-import { LOCS, type Loc } from './sim';
+import { LOCS, type Loc, type Proj } from './sim';
 import { forecastAll, type Forecast } from './forecast';
 import { Routes } from './routes';
 import { GroundGuides } from './ground';
@@ -88,9 +89,10 @@ const FINALE_SLOW = 0.35, FINALE_MS = 2300;
 export class World extends Phaser.Scene {
   sim!: Sim; mission: Mid = 'dustline';
   // training: the vignette, its tracker's scratch state, its grade once over, and whether its brief is still up (the battle waits)
-  tut: TutDef | null = null; coach: Coach | null = null; tst: TutState = {}; tres: TutResult | null = null; briefing = false; rearT = new Map<number, number>(); limbAt = new Map<number, Partial<Record<Loc, number>>>(); views: View[] = []; blds: Bld[] = []; props: PropV[] = []; projViews = new Map<number, Phaser.GameObjects.Image>(); turretShots = new Map<number, { x: number; y: number }>();
+  tut: TutDef | null = null; coach: Coach | null = null; tst: TutState = {}; tres: TutResult | null = null; briefing = false; rearT = new Map<number, number>(); limbAt = new Map<number, Partial<Record<Loc, number>>>(); views: View[] = []; blds: Bld[] = []; props: PropV[] = []; turretShots = new Map<number, { x: number; y: number }>();
   missiles!: MissileFX;
   punch!: PunchFX;
+  autocannon!: AutocannonFX;
   crateViews = new Map<number, Phaser.GameObjects.Image>();
   fireViews = new Map<object, { lit: boolean; imgs: { img: Phaser.GameObjects.Image; s: number; ph: number }[] }>();
   smokeViews: { sm: Sim['smokes'][number]; imgs: Phaser.GameObjects.Image[]; gone: boolean }[] = [];
@@ -134,7 +136,7 @@ export class World extends Phaser.Scene {
       this.events.once('shutdown', hideBrief);
     } else this.briefing = false;
     this.limbAt.clear(); this.rearT.clear();
-    this.views = []; this.projViews.clear(); this.turretShots.clear(); this.smokeViews = []; this.fireViews.clear(); this.crateViews.clear(); this.beams = []; this.markers = []; this.acc = 0;
+    this.views = []; this.turretShots.clear(); this.smokeViews = []; this.fireViews.clear(); this.crateViews.clear(); this.beams = []; this.markers = []; this.acc = 0;
     // every level opens in Plan: nothing moves until the player taps Execute. The clock hasn't run yet, so light up what the squad sees now
     sim.updateVision();
     this.coverOverlay = new CoverOverlay(this);
@@ -206,6 +208,7 @@ export class World extends Phaser.Scene {
     this.fog = this.make.graphics({}, false); this.fogRT = this.add.renderTexture(0, 0, Math.ceil(MAP_PX_W / 2), Math.ceil(MAP_PX_H / 2)).setOrigin(0).setScale(2).setDepth(-40); this.fog.setScale(0.5); this.fogV = -1;
     this.missiles = new MissileFX(this, sim.scars);
     this.punch = new PunchFX(this);
+    this.autocannon = new AutocannonFX(this);
     this.fx = this.add.graphics().setDepth(1e5);
     this.top = this.add.graphics().setDepth(2e5);
     this.selected = this.tut?.coach ? [] : this.sim.player.slice();
@@ -723,7 +726,6 @@ export class World extends Phaser.Scene {
           const tip = this.muzzle(u, DRUM_RECOIL_TRAVEL);
           for (const p of this.sim.projs) if (p.src === u.id && p.kind === 'ballistic' && p.t <= DT + 1e-6)
             this.turretShots.set(p.id, tip);
-          if (this.seen(u)) this.flash(tip.x, tip.y, 0xffe08a, 0.8);
           continue;
         }
         if (u.team === 'player' && u.name === 'Kestrel' && ev.w.kind === 'energy') {
@@ -738,9 +740,10 @@ export class World extends Phaser.Scene {
           this.missiles.startVolley(u.id);
           continue; // light each tube on actual ejection, after the rack has tilted
         }
+        if (ev.w.kind === 'ballistic') continue; // each shell flashes on its actual ejection
         const offset = firing?.hunter?.muzzle(ev.w.kind, arm), pos = toScreen(u.x, u.y);
         const s = offset ? { x: pos.x+offset.x, y: pos.y+offset.y } : this.muzzle(u);
-        this.flash(s.x, s.y, ev.w.kind === 'energy' ? 0x9fe8ff : 0xffe08a, 0.5);
+        this.flash(s.x, s.y, 0x9fe8ff, 0.5);
       } else if (ev.e === 'beam') {
         if (punch) punch.hit = ev.hit;
         this.beams.push({ punch, arm, source: firing?.hunter ? firing : undefined, x1: ev.x1, y1: ev.y1, x2: ev.x2, y2: ev.y2, t: 0.14, c: ev.team === 'player' ? 0x7fdcff : 0xff6a50 });
@@ -748,7 +751,10 @@ export class World extends Phaser.Scene {
       } else if (ev.e === 'impact') {
         const s = toScreen(ev.x, ev.y);
         if (ev.kind === 'missile') { this.missiles.impact(s.x, s.y, ev.hit, this.sim.time); this.knockProps(ev.x, ev.y, 0.8); }
-        else this.sparks(s.x, s.y - (ev.hit ? 16 : 0), ev.hit ? 0xffd07a : 0xaaa08a, ev.hit ? 5 : 3);
+        else if (ev.kind === 'ballistic') {
+          const p=ev.projectile, end=this.ballisticPoint(p,ev.target,ev.obstacleHeight);
+          this.autocannon.impact(p,end,ev.target?'armor':ev.obstacleHeight||ev.hit?'solid':'ground',this.sim.time,this.ballisticOrigin(p));
+        }
       } else if (ev.e === 'death') {
         const s = toScreen(ev.u.x, ev.u.y), v = this.views.find(q => q.u === ev.u);
         if (v) v.dieAt = this.fxNow;
@@ -1000,6 +1006,30 @@ export class World extends Phaser.Scene {
     const s = toScreen(u.x + Math.cos(u.torso) * 0.35, u.y + Math.sin(u.torso) * 0.35);
     return { x: s.x, y: s.y - (u.kind === 'mech' ? 44 : u.kind === 'tank' ? 19 : 26) };
   }
+  // Match the model's muzzle socket and the actual material the shell struck.
+  private ballisticOrigin(p:Proj) {
+    const turretTip=this.turretShots.get(p.id);
+    if(turretTip)return turretTip;
+    const src=this.views.find(v=>v.u.id===p.src), pos=toScreen(p.sx,p.sy);
+    if(!src)return {x:pos.x,y:pos.y-22};
+    const mount=src.hunter?.muzzle('ballistic',p.sourceArm);
+    if(mount)return {x:pos.x+mount.x,y:pos.y+mount.y};
+    const muzzle=this.muzzle(src.u,src.u.kind==='turret'?DRUM_RECOIL_TRAVEL:0), base=toScreen(src.u.x,src.u.y);
+    return {x:pos.x+muzzle.x-base.x,y:pos.y+muzzle.y-base.y};
+  }
+  private ballisticPoint(p:Proj,target?:Unit,obstacleHeight?:number) {
+    const pt=toScreen(p.tx,p.ty);
+    if(target) {
+      const leg=target.id===p.tgt&&(p.loc==='ll'||p.loc==='rl');
+      pt.y-=target.kind==='mech'?(leg?15:45)*this.scaleOf(target):target.kind==='tank'?18:14*this.scaleOf(target);
+      return pt;
+    }
+    const ix=Math.floor(p.tx),iy=Math.floor(p.ty), map=this.sim.map;
+    const h=obstacleHeight??(ix>=0&&iy>=0&&ix<map.w&&iy<map.h?map.height[iy*map.w+ix]:0);
+    // Mid-face on cover, rather than a spark floating at the wall's roof.
+    if(h>0)pt.y-=map.desert ? (h===1?20:h===2?32:55) : (h===1?8:h===2?15:33);
+    return pt;
+  }
   // a mech going down: it shudders and sparks as internal fires reach the ammo, the pilot punches out, then the reactor
   // goes in a fireball that throws debris and scorches the ground, and the torso topples onto the wreck (see render)
   mechDeath(u: Unit, x: number, y: number) {
@@ -1191,7 +1221,6 @@ export class World extends Phaser.Scene {
       img.setVisible(this.tileState(c.x, c.y) > 0).setTint(Math.sin(this.time.now / 200) > 0 ? 0xffe6a0 : 0xffffff);
     }
     // projectiles
-    const live = new Set<number>();
     for (const p of this.sim.projs) {
       if (p.delay > 0) continue;
       if (p.kind === 'missile') {
@@ -1204,32 +1233,16 @@ export class World extends Phaser.Scene {
         }
         continue;
       }
-      live.add(p.id);
-      let img = this.projViews.get(p.id);
-      if (!img) { img = this.add.image(0, 0, 'tracer'); this.projViews.set(p.id, img); }
-      const x = p.px + (p.x - p.px) * a, y = p.py + (p.y - p.py) * a;
-      const s = toScreen(x, y), lift = 22;
-      // Follow the weapon socket at launch, then converge on the simulated path.
-      const mount = p.team === 'player' && p.t < .25 ? this.views.find(v => v.u.id === p.src)?.hunter?.muzzle(p.kind,p.sourceArm) : undefined;
-      if (mount) {
-        const blend = Math.max(0, 1 - p.t / Math.min(.25, p.dur || .25));
-        s.x += mount.x * blend; s.y += (mount.y + 22) * blend;
+      if(p.kind==='ballistic') {
+        const target=this.sim.units.find(u=>u.alive&&!u.rise&&u.team!==p.team&&Math.hypot(u.x-p.tx,u.y-p.ty)<=p.splash);
+        const end=this.ballisticPoint(p,target);
+        if(p.t>0&&!this.autocannon.has(p))this.autocannon.launch(p,this.ballisticOrigin(p),end,this.sim.time);
+        this.autocannon.aim(p,end);
       }
-      const e = toScreen(p.tx, p.ty), st = toScreen(p.sx, p.sy), launch = this.turretShots.get(p.id);
-      if (launch) {
-        // The simulated shell still owns timing and damage. Its visual path starts at the
-        // shot's fixed muzzle snapshot, not at the drum pivot or the live rotating barrel.
-        const dx = p.tx - p.sx, dy = p.ty - p.sy;
-        const progress = Phaser.Math.Clamp(((x - p.sx) * dx + (y - p.sy) * dy) / Math.max(1e-6, dx * dx + dy * dy), 0, 1);
-        s.x += (launch.x - st.x) * (1 - progress);
-        s.y += (launch.y - (st.y - lift)) * (1 - progress);
-      }
-      img.setPosition(s.x, s.y - lift).setDepth(s.y + 40);
-      img.setRotation(Math.atan2(e.y - lift - (launch?.y ?? st.y - lift), e.x - (launch?.x ?? st.x)));
     }
     this.missiles.draw(this.sim.time+this.acc);
-    for (const [id, img] of this.projViews) if (!live.has(id)) { img.destroy(); this.projViews.delete(id); }
-    for (const id of this.turretShots.keys()) if (!live.has(id) && !this.sim.projs.some(p => p.id === id)) this.turretShots.delete(id);
+    this.autocannon.draw(this.sim.time+this.acc);
+    for (const id of this.turretShots.keys()) if (!this.sim.projs.some(p => p.id === id)) this.turretShots.delete(id);
 
     // ground overlays: selection, path, markers
     const gg = this.ground; gg.clear();
