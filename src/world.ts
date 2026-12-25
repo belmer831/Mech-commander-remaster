@@ -58,8 +58,8 @@ export let DPR = RES * UIS;
 export function updateScale() { UIS = calcUIS(); DPR = RES * UIS; }
 // zoom is fixed: one tuned distance for every screen (tweak here)
 export const ZOOM = 0.99;
-// game clock at the 1x setting (Brent: the old 1x felt too fast; the new 1x is the old 0.75x and ½x is half of that)
-export const BASE_SPEED = 0.75;
+// Game clock at the 1× setting: 20% slower than the previous 0.75 baseline; ½× remains half of normal.
+export const BASE_SPEED = 0.60;
 const MOVE_PX = 10;
 
 interface Bld { img: Phaser.GameObjects.Image; b: Building; x: number; y: number; top: number; base: number; bx: number; l: number; r: number }
