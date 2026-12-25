@@ -26,7 +26,7 @@ export const ABILITY = {
 // Overheating (Brent, 2026-12-22): guns fire freely until heat reaches 100; then the mech shuts down for `secs`, longer with a damaged torso (it can't move,
 // turn, shoot or use its ability) while its heat drains to `to`. The squad is warned from `warn` up, until heat drops below `calm`.
 // Wait retains its old boosted cooling rate; passive cooling is slower. Emergency vent is a proactive, short shutdown.
-export const OVERHEAT = { warn: 70, calm: 50, secs: 5, to: 50, passive: 0.85, vent: 2, ventMin: 70, ventMax: 92, ventSecs: 2, ventTo: 0, ventCD: 25 } as const;
+export const OVERHEAT = { warn: 70, calm: 50, secs: 5, to: 0, passive: 0.85, vent: 2, ventMin: 70, ventMax: 92, ventSecs: 2, ventTo: 0, ventCD: 25 } as const;
 // The heat sinks sit in the torso (Brent, 2026-12-23): cooling falls in step with torso armor, from all of `sink` down to this
 // share of it. Same for enemy mechs. The answer is to switch single weapons off (Weapon.rest) or to Wait.
 export const TORSO_COOL = 0.4;
@@ -750,7 +750,9 @@ export class Sim {
     }
     if (u.parts) {
       if (u.shutdown > 0) {
-        u.shutdown = Math.max(0, u.shutdown - DT); u.moving = false; this.reload(u);
+        // End on the intended tick even when repeated subtraction leaves a tiny remainder.
+        u.shutdown = u.shutdown <= DT + 1e-9 ? 0 : u.shutdown - DT;
+        u.moving = false; this.reload(u);
         const from = u.ventFrom ?? 100, to = u.ventFrom === undefined ? OVERHEAT.to : OVERHEAT.ventTo;
         u.heat = to + (from - to) * u.shutdown / (u.down ?? OVERHEAT.secs);
         if (!u.shutdown) { u.hot = false; u.ventFrom = undefined; this.events.push({ e: 'restart', u }); }
