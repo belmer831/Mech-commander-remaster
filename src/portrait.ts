@@ -181,12 +181,14 @@ export class Portrait {
       if (picked.size > 1 && live.length) { w.selected = live; used = true; }
     };
     if (card) { ui.clearAim(); pick(id); }
-    const timer = card || gun ? window.setTimeout(() => {
+    const holdMs = 380;
+    const hold = () => {
       if (moved) return;
       used = true;
       if (gun) { this.inspect = ''; this.show(id); return; }
       ui.toggleCard(+id.slice(4));
-    },380) : 0;
+    };
+    const timer = card || gun ? window.setTimeout(hold, holdMs) : 0;
     const move = (p: PointerEvent) => {
       if (track) {
         if (!w.fcSpan) return;
@@ -218,6 +220,9 @@ export class Portrait {
     const up = (p: PointerEvent) => {
       move(p);
       const aim = ui.dragCast ? ui.aim : null;
+      // Drawing a full squad can delay the timer past pointerup. A held
+      // gun is still an inspection, even if both input events queued up.
+      if (gun && !used && p.timeStamp - e.timeStamp >= holdMs) hold();
       // A browser can omit the click on the first tap after a scrub. Handle taps on
       // release, retaining click for keyboards, assistive technology and mouse input.
       const tap = touch && !moved && !used && !track;
