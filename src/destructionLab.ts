@@ -6,6 +6,7 @@ import {makeMap,rng} from './map';
 import {TW,TH} from './iso';
 import {DPR,UIS,ZOOM} from './world';
 import {ReactorFX} from './reactorFX';
+import {reactorAtlas,REACTOR_W,REACTOR_H} from './reactorVolume';
 
 // This scene only runs when requested by the review URL. It owns its own
 // simulation and never touches campaign, salvage, local saves, or combat.
@@ -26,6 +27,7 @@ export class DestructionLab extends Phaser.Scene {
   private controls!:HTMLElement;
   private lastZoom=0;
   constructor(){super('destructionLab')}
+  preload(){this.load.spritesheet('reactor-volume',reactorAtlas,{frameWidth:REACTOR_W,frameHeight:REACTOR_H});}
   create(){
     makeArt(this);
     const r=rng(76);
@@ -66,7 +68,7 @@ export class DestructionLab extends Phaser.Scene {
       #destruction-lab-ui .loss{color:#ffac91} #destruction-lab-ui .kill{color:#b5e6bd}
       @media (max-height:480px){#destruction-lab-ui .labtop{padding:6px 10px}#destruction-lab-ui .labbottom{padding:13px 8px 6px;gap:4px}#destruction-lab-ui button{min-height:36px;padding:7px}}
       </style>
-      <div class="labtop"><div><div class="labtitle">BASTION · DESTRUCTION</div><div class="labsub">H1-07A / Live geometry / Gameplay camera</div></div><a href="./">Hangar</a></div>
+      <div class="labtop"><div><div class="labtitle">BASTION · DESTRUCTION</div><div class="labsub">H1-07A / Structural breakup / V2</div></div><a href="./">Hangar</a></div>
       <div class="labbottom"><div class="labstatus" role="status">Loading chassis…</div>
       <div class="labrow"><button data-action="friendly" class="primary" disabled>Destroy friendly</button><button data-action="hostile" disabled>Destroy hostile</button><button data-action="reset" disabled>Reset</button></div>
       <div class="labrow"><button data-action="pause" aria-pressed="false">Pause</button><button data-action="speed" aria-pressed="false">½ speed</button><button data-action="angle">Rotate</button><button data-action="motion" aria-pressed="true">Camera FX</button></div></div>`;
@@ -103,7 +105,7 @@ export class DestructionLab extends Phaser.Scene {
     const dt=this.hold?0:Math.min(delta/1000,.05)*this.speed;
     if(this.age>=0){
       const prev=this.age;this.age+=dt;
-      if(prev<.62&&this.age>=.62){
+      if(prev<.34&&this.age>=.34){
         // Capture the intact current pose, remove those triangle ranges from the
         // model, and run the authored collapse underneath the plume.
         this.effect=new ReactorFX(this,0,0);
@@ -112,10 +114,10 @@ export class DestructionLab extends Phaser.Scene {
         this.status.className='labstatus '+(this.team?'loss':'kill');
         this.status.textContent=this.team?'BASTION LOST':'HOSTILE DESTROYED';
       }
-      if(this.age<.62)this.high.setTint(Math.sin(this.age*35)>0?0xffc6a0:0xffffff);
+      if(this.age<.34)this.high.setTint(Math.sin(this.age*35)>0?0xffc6a0:0xffffff);
       else this.high.setTint(0x71685d);
     }
-    this.hunter.battle(this.sim,this.unit,dt,this.face,this.face,Math.max(0,this.age-.62),ZOOM*UIS*1.18);
+    this.hunter.battle(this.sim,this.unit,dt,this.face,this.face,Math.max(0,this.age-.34),ZOOM*UIS*1.18);
     if(this.hunter.modelReady){
       for(const name of ['friendly','hostile','reset'])this.controls.querySelector<HTMLButtonElement>('[data-action='+name+']')!.disabled=false;
       if(this.status.textContent==='Loading chassis…')this.status.textContent='Ready';
