@@ -400,7 +400,12 @@ export class UI extends Phaser.Scene {
     });
   }
   report = false;
-  toHangar() { hideReport(); saveStore.clear(); this.world.scene.stop(); this.scene.stop(); this.scene.start('hangar'); }
+  toHangar() {
+    hideReport();
+    if (missionStore.linkedTraining) missionStore.linkedTraining = null;
+    else saveStore.clear();
+    this.world.scene.stop(); this.scene.stop(); this.scene.start('hangar');
+  }
   showHint() { if (this.texts?.hint) this.hintT = 14; }
   restart() { hideReport(); saveStore.clear(); this.world.scene.restart(); this.scene.restart(); }
 
