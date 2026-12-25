@@ -16,6 +16,41 @@ const clamp = (v:number) => Math.min(1,Math.max(0,v));
 // Stable variations across frames. Visuals shouldn't consume the game's random numbers.
 const noise = (n:number) => { const v=Math.sin(n*17.17+3.5)*4817.23; return v-Math.floor(v); };
 
+// Sample an unstable rocket along the same curve as its wake. It leaves the
+// launcher cleanly, snakes out of formation, then dives to its actual impact.
+function flightPoint(f:Flight,k:number):Point {
+  const {p,origin:o,end,fan,loft}=f;
+  const dx=end.x-o.x, dy=end.y-o.y;
+  let x=o.x+dx*k+fan*Math.sin(Math.PI*k), y=o.y+dy*k-4*loft*k*(1-k);
+  if (!p.sidewinder) return {x,y};
+  const u=clamp((k-.12)/.78), envelope=Math.sin(Math.PI*u)**2;
+  // A projected spiral or wide dogleg, biased by the direction of travel.
+  const sign=noise(p.id+81)>.5?1:-1;
+  const span=Math.min(1,Math.hypot(dx,dy)/80+.28);
+  const magnitude=(24+noise(p.id+82)*14)*span;
+  const heading=Math.atan2(dy,dx), nx=-Math.sin(heading), ny=Math.cos(heading);
+  const alongX=Math.cos(heading), alongY=Math.sin(heading);
+  const phase=TAU*u*(1.35+noise(p.id+83)*.45);
+  const lateral=p.sidewinder==='corkscrew'
+    ? sign*magnitude*(Math.sin(phase)+.45)*envelope
+    : sign*magnitude*1.65*Math.sin(Math.PI*u)*envelope;
+  const roll=p.sidewinder==='corkscrew'
+    ? magnitude*.52*Math.cos(phase)*envelope
+    : -magnitude*.38*envelope;
+  x+=nx*lateral+alongX*roll*.45;
+  y+=ny*lateral+alongY*roll*.45+roll;
+  return {x,y};
+}
+function flightTangent(f:Flight,k:number):Point {
+  if (!f.p.sidewinder) return {
+    x:f.end.x-f.origin.x+f.fan*Math.PI*Math.cos(Math.PI*k),
+    y:f.end.y-f.origin.y-4*f.loft*(1-2*k),
+  };
+  const a=flightPoint(f,clamp(k-.001)), b=flightPoint(f,clamp(k+.001));
+  const step=clamp(k+.001)-clamp(k-.001);
+  return {x:(b.x-a.x)/step,y:(b.y-a.y)/step};
+}
+
 // Paint one shared sheet at startup. Each cell is drawn about its center.
 function makeSheet(scene:Phaser.Scene) {
   if (scene.textures.exists(atlas)) return;
@@ -193,7 +228,7 @@ export class MissileFX {
     // Interpolation renders from the previous sim tick. Reach the target
     // on the tick that removes the projectile, including fractional trips.
     const duration=Math.max(DT,(Math.ceil(p.dur/DT)-1)*DT);
-    const interval=duration*6/Math.max(40,Math.hypot(dx,dy)+loft*1.6);
+    const interval=duration*6/Math.max(40,Math.hypot(dx,dy)+loft*1.6+(p.sidewinder?170:0));
     this.flights.set(p.id,{p,start:time-p.t+DT,duration,origin,end,fan,loft,interval});
   }
   impact(x:number,y:number,hit:boolean,time:number) {
@@ -232,14 +267,14 @@ export class MissileFX {
     this.ground.finish(); this.smoke.finish(); this.light.finish(); this.body.finish();
   }
   private flight(f:Flight,t:number) {
-    const {p,origin:o,end,fan,loft,duration,interval}=f;
-    const dx=end.x-o.x, dy=end.y-o.y, friendly=p.team==='player';
+    const {p,origin:o,duration,interval}=f;
+    const friendly=p.team==='player';
     const warm=friendly?0xff982e:0xff4a28;
     // Sample the same curve for the centerline, its tangent and the wake.
     // Fix the origin on ejection so a turning launcher can't drag the trail.
     const k=clamp(t/duration);
-    const x=o.x+dx*k+fan*Math.sin(Math.PI*k), y=o.y+dy*k-4*loft*k*(1-k);
-    const a=Math.atan2(dy-4*loft*(1-2*k),dx+fan*Math.PI*Math.cos(Math.PI*k));
+    const {x,y}=flightPoint(f,k), v=flightTangent(f,k);
+    const a=Math.atan2(v.y,v.x);
     const c=Math.cos(a), s=Math.sin(a);
     if(t<.32) {
       const u=t/.32, flare=clamp(1-t/.115);
@@ -256,11 +291,11 @@ export class MissileFX {
     for(let i=Math.max(0,Math.ceil((t-life)/interval));i*interval<Math.min(t,duration);i++) {
       const age=(t-i*interval)/life, r=i*interval/duration;
       const drift=noise(p.id*17+i)-.5;
-      const px=o.x+dx*r+fan*Math.sin(Math.PI*r)+age*(6+drift*12);
-      const py=o.y+dy*r-4*loft*r*(1-r)-age*(13+drift*14);
+      const pos=flightPoint(f,r);
+      const px=pos.x+age*(6+drift*12), py=pos.y-age*(13+drift*14);
       // Stretch young puffs along the local tangent so even a steep dive
       // leaves a connected wake. Older smoke separates as it drifts up.
-      const vx=dx+fan*Math.PI*Math.cos(Math.PI*r), vy=dy-4*loft*(1-2*r);
+      const {x:vx,y:vy}=flightTangent(f,r);
       const size=(4.8+age*11)*(1+drift*.35);
       const length=size+Math.hypot(vx,vy)*interval/duration*(1-age)*1.18;
       this.smoke.put('cloud',px,py,length,size,.58*(1-age)**1.45,

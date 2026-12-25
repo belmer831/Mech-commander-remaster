@@ -146,6 +146,8 @@ export interface Proj {
   tgt?: number; loc?: Loc;
   // The firing arm is independent of the target location, even on a miss.
   sourceArm?: number;
+  // Rare missile guidance failure; the renderer uses the same committed destination.
+  sidewinder?: 'corkscrew' | 'swerve';
 }
 export type Ev =
   | { e: 'fire'; u: Unit; w: Weapon; target: Unit | null }
@@ -1480,9 +1482,27 @@ export class Sim {
       else this.hitBuilding(ex, ey, w.dmg, u.team);
       return;
     }
+    // At most one wandering rocket per salvo. Preserve the normal spread for
+    // every other rocket and don't touch the direct-fire random sequence.
+    const wander = w.kind === 'missile' && Math.random() < 0.34
+      ? Math.floor(Math.random() * w.shots) : -1;
     for (let i = 0; i < w.shots; i++) {
       const spread = w.kind === 'missile' ? 0.9 : 0.55 * (d / w.range);
       let tx = t.x + (Math.random() - 0.5) * spread, ty = t.y + (Math.random() - 0.5) * spread;
+      let sidewinder: Proj['sidewinder'];
+      if (i === wander) {
+        sidewinder = Math.random() < 0.65 ? 'corkscrew' : 'swerve';
+        const radius = 1.05 + Math.random() * 0.7, angle = Math.random() * Math.PI * 2;
+        // Aim for a genuine off-target impact, including when firing toward map edges.
+        // Rotate the outlier around the target until its destination is on the map.
+        for (let j = 0; j < 8; j++) {
+          const a = angle + j * Math.PI / 4;
+          const x = t.x + Math.cos(a) * radius, y = t.y + Math.sin(a) * radius;
+          if (x >= 0 && y >= 0 && x < this.map.w && y < this.map.h) {
+            tx = x; ty = y; break;
+          }
+        }
+      }
       // each shell is headed for one part of the target; one headed for a part the cover hides smacks into the cover
       let loc: Loc | undefined;
       if (unit && w.kind !== 'missile') {
@@ -1494,9 +1514,10 @@ export class Sim {
       const speed = w.kind === 'missile' ? 7 : 15;
       this.projs.push({
         id: this.nid++, kind: w.kind, team: u.team, x: u.x, y: u.y, px: u.x, py: u.y, z: 0, pz: 0,
-        sx: u.x, sy: u.y, tx, ty, t: 0, dur: Math.hypot(tx - u.x, ty - u.y) / speed, delay: i * 0.12,
+        sx: u.x, sy: u.y, tx, ty, t: 0, dur: Math.hypot(tx - u.x, ty - u.y) / speed * (sidewinder ? 1.16 : 1), delay: i * 0.12,
         dmg: w.dmg, splash: w.kind === 'missile' ? 0.7 : 0.5, arc: w.kind === 'missile' ? 1.4 + Math.random() * 0.6 : 0, done: false, src: u.id,
         tgt: loc ? unit!.id : undefined, loc,
+        sidewinder,
         sourceArm: w.kind === 'ballistic' ? (w.loc === 'ra' ? 1 : 0) : undefined,
       });
     }
