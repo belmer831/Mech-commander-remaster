@@ -183,7 +183,7 @@ export class Hunter {
   // triangles are also omitted from subsequent wreck draws, not duplicated.
   get modelReady() { return this.cached && !!this.rig; }
   restoreArmor() { this.visibleTriangles=undefined; this.next=-1; }
-  fracture(pieces: readonly {name:string; range:TriangleRange}[]) {
+  fracture(pieces: readonly {name:string; ranges:readonly TriangleRange[]}[]) {
     const rig=this.rig, model=rig?.model;
     if (!rig || !model || !this.cached) return [];
     const temp=this.scene.textures.createCanvas(this.key+'-fracture',256,256);
@@ -192,9 +192,8 @@ export class Hunter {
     const removed:TriangleRange[]=[];
     try {
       for (const part of pieces) {
-        const [first,count]=part.range;
-        if(first<0||count<=0||(first+count)*3>model.layout.indices)continue;
-        if(!model.draw(rig.world,temp,0,[part.range]))continue;
+        if(!part.ranges.length||part.ranges.some(([first,count])=>first<0||count<=0||(first+count)*3>model.layout.indices))continue;
+        if(!model.draw(rig.world,temp,0,part.ranges))continue;
         const data=temp.context.getImageData(0,0,256,256).data;
         let l=256,r=-1,t=256,b=-1;
         for(let y=0;y<256;y++)for(let x=0;x<256;x++)if(data[(y*256+x)*4+3]>24) {
@@ -211,7 +210,7 @@ export class Hunter {
         const image=this.scene.add.image(this.high.x+(l+w/2-256*this.high.originX)*k,
           this.high.y+(t+h/2-256*this.high.originY)*k,key)
           .setScale(k).setDepth(this.high.depth+1).setName(part.name);
-        out.push({name:part.name,image,key}); removed.push(part.range);
+        out.push({name:part.name,image,key}); removed.push(...part.ranges);
       }
     } finally { this.scene.textures.remove(temp.key); }
     const visible:TriangleRange[]=[];

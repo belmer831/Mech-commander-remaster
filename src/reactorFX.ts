@@ -2,145 +2,163 @@ import Phaser from 'phaser';
 import type {TriangleRange} from './hunterRenderer';
 import type {Hunter} from './hunter';
 import {rng} from './map';
+import {REACTOR_FRAMES,REACTOR_DURATION} from './reactorVolume';
 
-// Triangle spans from the committed Bastion H1-07A mesh (not substitute art).
-// The paired orange folded plates and ivory upper leg armor are distinct mesh islands.
-export const BASTION_FRAGMENTS: readonly {name:string;range:TriangleRange}[] = [
-  {name:'ivory crown',range:[1648,476]},
-  {name:'left signal plate',range:[5992,156]},
-  {name:'right signal plate',range:[9212,156]},
-  {name:'left upper armor',range:[14148,256]},
-  {name:'right upper armor',range:[20016,256]},
-  {name:'forward sill',range:[1244,156]},
-  {name:'left lower spar',range:[15944,92]},
-  {name:'right lower spar',range:[21812,92]},
+// Triangle spans from the committed H1-07A runtime mesh. No substitute
+// plates. Group noncontiguous islands into actual assemblies; the pressure
+// cell, missile cassette, cannons and one complete lower leg break away.
+type Piece={name:string;ranges:readonly TriangleRange[];mass:number};
+export const BASTION_FRAGMENTS:readonly Piece[]=[
+  {name:'ivory crown',ranges:[[1648,712]],mass:.45},
+  {name:'pressure cell',ranges:[[716,528],[1400,248],[2360,292],[5184,808],[8992,220]],mass:1},
+  {name:'missile cassette',ranges:[[2652,2532]],mass:.79},
+  {name:'left signal plate',ranges:[[5992,156]],mass:.17},
+  {name:'right signal plate',ranges:[[9212,156]],mass:.17},
+  {name:'left cannon assembly',ranges:[[6148,2844]],mass:.84},
+  {name:'right cannon assembly',ranges:[[9368,2844]],mass:.84},
+  {name:'left upper armor',ranges:[[14148,256]],mass:.28},
+  {name:'right upper armor',ranges:[[20016,256]],mass:.28},
+  {name:'forward sill',ranges:[[1244,156]],mass:.24},
+  {name:'left lower leg and foot',ranges:[[14628,1500],[16452,324],[17148,932]],mass:.9},
+  {name:'right lower spar',ranges:[[21812,92]],mass:.30},
 ];
 const clamp=(v:number)=>Math.max(0,Math.min(1,v));
-type Fragment={image:Phaser.GameObjects.Image;key:string; x:number;y:number; vx:number;vy:number;z:number;vz:number;spin:number;angle:number;k:number;ground:number;landed:boolean};
-type Puff={image:Phaser.GameObjects.Image;s:number;angle:number;radius:number;delay:number;stem:boolean;shade:number;rotation:number};
-type Spark={x:number;y:number;vx:number;vy:number;z:number;vz:number;life:number};
+type Fragment={image:Phaser.GameObjects.Image;key:string; x:number;y:number; vx:number;vy:number;z:number;vz:number;spin:number;angle:number;k:number;mass:number;landed:boolean;trail:boolean;bounces:number};
+type Spark={x:number;y:number;vx:number;vy:number;z:number;vz:number;life:number;size:number};
 function mix(a:number,b:number,t:number){return a+(b-a)*t}
-function rgba(r:number,g:number,b:number){return (Math.round(r)<<16)|(Math.round(g)<<8)|Math.round(b)}
-// An irregular, shaded density field with multi-scale billows. Render once
-// per variant, then re-use textures for overlapping cap and stem particles.
-function smokeTextures(scene:Phaser.Scene){
-  for(let v=0;v<5;v++){
-    const key='reactor-cloud-'+v;
-    if(scene.textures.exists(key))continue;
-    const t=scene.textures.createCanvas(key,96,96)!;
-    const ctx=t.context, pixels=ctx.createImageData(96,96), r=rng(199+v);
-    const lobes=Array.from({length:12},(_,i)=>({a:i*Math.PI/6+r()*.4,rad:.23+r()*.25,s:.31+r()*.15}));
-    for(let y=0;y<96;y++)for(let x=0;x<96;x++){
-      const dx=(x-48)/48,dy=(y-48)/48, a=Math.atan2(dy,dx);
-      const radius=Math.hypot(dx,dy);
-      const wobble=.045*Math.sin(8*a+v)+.026*Math.sin(17*a-v);
-      let density=(.76-radius+wobble)*1.35;
-      for(const l of lobes){const d=Math.hypot(dx-Math.cos(l.a)*l.rad,dy-Math.sin(l.a)*l.rad);density=Math.max(density,(l.s-d)*1.9)}
-      const grain=Math.sin(x*.43+y*.19+v)*Math.cos(y*.43-x*.17)*.06+Math.sin(x*1.41+y*1.09)*.023;
-      const alpha=clamp((density+grain)*3.2)*clamp((1-radius)*9);
-      const lighting=clamp(.69-dy*.23-dx*.13+grain+.10*Math.sin(x*.19+y*.23+v));
-      const i=(y*96+x)*4; pixels.data[i]=pixels.data[i+1]=pixels.data[i+2]=Math.round(128+lighting*127);pixels.data[i+3]=Math.round(alpha*255);
-    }
-    ctx.putImageData(pixels,0,0);t.refresh();
-  }
-}
+function rgb(r:number,g:number,b:number){return (Math.round(r)<<16)|(Math.round(g)<<8)|Math.round(b)}
 
 export class ReactorFX {
-  age=0; fragments:Fragment[]=[]; private puffs:Puff[]=[]; private sparks:Spark[]=[];
-  private effects:Phaser.GameObjects.Graphics; private scorch:Phaser.GameObjects.Graphics; private exposure:Phaser.GameObjects.Graphics; private flash=false;
+  age=0; fragments:Fragment[]=[]; private sparks:Spark[]=[];
+  private effects:Phaser.GameObjects.Graphics; private scorch:Phaser.GameObjects.Graphics; private exposure:Phaser.GameObjects.Graphics;
+  private cloud:Phaser.GameObjects.Image;private flash=false;
   private r=rng(221); private started=false;
   constructor(private scene:Phaser.Scene,private x:number,private y:number,private k=1.18){
-    smokeTextures(scene);
     this.scorch=scene.add.graphics().setDepth(-49);
     this.effects=scene.add.graphics().setDepth(y+240);
     this.exposure=scene.add.graphics().setDepth(200000);
+    this.cloud=scene.add.image(x,y,'reactor-volume',0).setOrigin(.5,.984).setDisplaySize(216,245)
+      .setDepth(y+125).setAlpha(0).setName('reactor-volume');
   }
-  blast(hunter:Hunter, friendly:boolean, cameraMotion=true){
+  blast(hunter:Hunter,friendly:boolean,cameraMotion=true){
     if(this.started)return;
     this.started=true;this.age=0;
-    const r=this.r, k=this.k;
-    this.scorch.fillStyle(0x171510,.42).fillEllipse(this.x,this.y+1,94*k,47*k)
-      .fillStyle(0x211b17,.58).fillEllipse(this.x,this.y+1,58*k,29*k);
+    const r=this.r,k=this.k;
     const pieces=hunter.fracture(BASTION_FRAGMENTS);
     pieces.forEach((p,i)=>{
-      const side=p.image.x<this.x?-1:1, sign=i===0?1:side;
-      const z=Math.max(17,this.y-p.image.y);
-      const launchY=this.y+(r()-.5)*17;
-      this.fragments.push({...p,x:p.image.x,y:launchY,vx:sign*(54+r()*58)*k,vy:(r()-.48)*68*k,z,ground:0,vz:75+r()*60,spin:sign*(190+r()*390),angle:0,k:p.image.scaleX,landed:false});
+      const mass=BASTION_FRAGMENTS.find(q=>q.name===p.name)!.mass;
+      // Lateral velocity points away from the actual mount. The central
+      // pressure hull breaks toward the ground; lighter plates launch hard.
+      const offset=p.image.x-this.x;
+      const sign=Math.abs(offset)>5?Math.sign(offset):(i%2?1:-1);
+      const speed=mix(205,55,mass)*(0.83+r()*.32)*k;
+      const z=Math.max(12,this.y-p.image.y);
+      const launchY=this.y+(r()-.5)*18;
+      const up=mix(225,90,mass)*(0.88+r()*.24)*k;
+      this.fragments.push({...p,x:p.image.x,y:launchY,vx:sign*speed,
+        vy:(r()-.5)*mix(115,52,mass)*k,z,vz:up,spin:sign*mix(650,165,mass)*(0.8+r()*.45),
+        angle:0,k:p.image.scaleX,mass,landed:false,trail:mass<.5,bounces:0});
     });
-    for(let i=0;i<31;i++){
+    for(let i=0;i<68;i++){
       const a=r()*Math.PI*2;
-      this.sparks.push({x:this.x,y:this.y,vx:Math.cos(a)*(45+r()*100)*k,vy:Math.sin(a)*(30+r()*65)*k,z:34*k,vz:20+r()*95,life:.4+r()*.85});
+      const v=(170+r()*260)*k;
+      this.sparks.push({x:this.x+(r()-.5)*13,y:this.y+(r()-.5)*9,
+        vx:Math.cos(a)*v,vy:Math.sin(a)*v*.44,z:(33+r()*12)*k,
+        vz:(95+r()*220)*k,life:.22+r()*.65,size:.6+r()*1.3});
     }
-    for(let i=0;i<29;i++){
-      const stem=i<8,a=r()*Math.PI*2, s=17+r()*15;
-      const image=this.scene.add.image(this.x,this.y,'reactor-cloud-'+i%5).setDepth(this.y+120+i*.02).setAlpha(0);
-      this.puffs.push({image,s,angle:a,radius:.25+r()*.75,delay:r()*.16,stem,shade:r(),rotation:(r()-.5)*80});
-    }
-    if(cameraMotion && !matchMedia('(prefers-reduced-motion: reduce)').matches){
-      this.scene.cameras.main.shake(friendly?240:150,friendly?.0048:.0027);
-      // A single restrained warm exposure lift; the view never whites out.
+    // One warm exposure pulse, never a repeated strobe or full-screen whiteout.
+    if(cameraMotion&&!matchMedia('(prefers-reduced-motion: reduce)').matches){
+      this.scene.cameras.main.shake(friendly?275:165,friendly?.0062:.0034);
       this.flash=true;
     }
   }
   update(dt:number){
     if(!this.started)return;
     this.age+=dt;
-    const t=this.age, k=this.k,g=this.effects, x=this.x,y=this.y;
+    const t=this.age,k=this.k,g=this.effects,x=this.x,y=this.y;
     g.clear();
-    this.scorch.clear().fillStyle(0x171510,.42).fillEllipse(x,y+1,94*k,47*k)
-      .fillStyle(0x211b17,.58).fillEllipse(x,y+1,58*k,29*k);
+    this.scorch.clear().fillStyle(0x171510,.42).fillEllipse(x,y+1,104*k,52*k)
+      .fillStyle(0x211b17,.58).fillEllipse(x,y+1,64*k,32*k);
     this.exposure.clear();
-    if(this.flash && t<.125) { const v=this.scene.cameras.main.worldView; this.exposure.fillStyle(0xffe9c8,.14*(1-t/.125)).fillRect(v.x-100,v.y-100,v.width+200,v.height+200); }
-    if(t<.45){
-      const f=clamp(t/.45), radius=(10+73*(1-(1-f)**2))*k;
-      g.lineStyle(2+(1-f)*2,0xe6b480,.75*(1-f)).strokeEllipse(x,y,radius*2,radius);
-      // Small luminous core, layered over the smoke for only the ignition.
-      const a=(1-f)**2;g.fillStyle(0xff8c37,.24*a).fillCircle(x,y-38*k,(22+24*f)*k);
-      g.fillStyle(0xffb84e,.72*a).fillCircle(x,y-38*k,24*k);
-      g.fillStyle(0xffffd6,.9*a).fillCircle(x,y-38*k,14*k);
+    if(this.flash&&t<.115){
+      const v=this.scene.cameras.main.worldView;
+      this.exposure.fillStyle(0xffe9c8,.17*(1-t/.115)).fillRect(v.x-100,v.y-100,v.width+200,v.height+200);
     }
+    // Very fast initial pressure front, then a secondary ground ripple.
+    for(let i=0;i<2;i++){
+      const q=clamp((t-i*.075)/.39);
+      if(t<i*.075||q>=1)continue;
+      const radius=(8+92*(1-(1-q)**3))*k;
+      g.lineStyle(1.3+2.3*(1-q),i?0x9c8972:0xffcb8a,(i?.28:.73)*(1-q)**1.4)
+        .strokeEllipse(x,y,radius*2,radius*.97);
+    }
+    // Short white-hot core and directional flash rays open the explosion;
+    // the authored volume then carries the silhouette.
+    if(t<.115){
+      const a=(1-t/.115)**1.8,cy=y-39*k;
+      g.fillStyle(0xff8d35,.22*a).fillCircle(x,cy,38*k);
+      g.fillStyle(0xffb94a,.7*a).fillCircle(x,cy,22*k);
+      g.fillStyle(0xffffdf,.93*a).fillCircle(x,cy,12*k);
+      for(let i=0;i<9;i++){
+        const angle=i*2.39996,dx=Math.cos(angle),dy=Math.sin(angle);
+        const l=(27+12*Math.sin(i*41)+t*200)*k;
+        g.lineStyle(2.2*a,0xffe5a2,a*.8).lineBetween(x+dx*12,cy+dy*12,x+dx*l,cy+dy*l);
+      }
+    }
+    // The baked volume is sampled densely at ignition and more slowly as it
+    // dissipates. It retains directional lighting, curls and interior fire.
+    if(t<REACTOR_DURATION){
+      const frame=Math.min(REACTOR_FRAMES-1,Math.floor((t/REACTOR_DURATION)**(1/1.65)*(REACTOR_FRAMES-1)));
+      this.cloud.setFrame(frame).setAlpha(1);
+      // Slight buoyant drift as smoke loses its initial impulse.
+      this.cloud.setPosition(x+mix(0,7,clamp(t/2.5)),y);
+    }else this.cloud.setAlpha(0);
     for(const f of this.fragments){
       if(!f.landed){
-        f.x+=f.vx*dt;f.y+=f.vy*dt;f.z+=f.vz*dt;f.vz-=330*dt;
-        f.angle+=f.spin*dt;
-        if(f.z<=0){
+        f.x+=f.vx*dt;f.y+=f.vy*dt;f.z+=f.vz*dt;
+        f.vx*=Math.max(0,1-.68*dt);f.vy*=Math.max(0,1-.55*dt);
+        f.vz-=mix(570,480,f.mass)*dt;f.angle+=f.spin*dt;
+        if(f.z<=0||t>=2.6){
           f.z=0;
-          if(Math.abs(f.vz)>55){f.vz=-f.vz*.17;f.vx*=.32;f.vy*=.35;f.spin*=.3;}
-          else f.landed=true;
+          if(f.vz < -65 && f.bounces<1 && t<2.6){f.bounces++;f.vz=-f.vz*mix(.24,.10,f.mass);f.vx*=.29;f.vy*=.35;f.spin*=.25;}
+          else if(f.vz<=0||t>=2.6){f.landed=true;f.vz=0;f.angle+=f.mass>.65?18:0;}
         }
         f.image.setPosition(f.x,f.y-f.z).setDepth(f.y+100)
-          .setAngle(f.angle).setScale(f.k*(.47+.53*Math.abs(Math.cos(f.angle*.020))),f.k);
+          .setAngle(f.angle).setScale(f.k*(.32+.68*Math.abs(Math.cos(f.angle*.026))),f.k);
+        const char=clamp((t-.13)/.55)*.68;f.image.setTint(rgb(mix(255,116,char),mix(255,98,char),mix(255,85,char)));
+        // The light plates carry short bright wakes during the initial pulse.
+        if(f.trail&&t<.34){
+          const a=clamp(1-t/.34),px=f.x-f.vx*.055,py=f.y-f.z-(f.vy-f.vz)*.055;
+          g.lineStyle(2.4,0xff7128,.56*a).lineBetween(px,py,f.x,f.y-f.z);
+          g.lineStyle(1,0xffd47e,.88*a).lineBetween(px,py,f.x,f.y-f.z);
+        }
       }
-      this.scorch.fillStyle(0x151410,.28/(1+f.z*.025)).fillEllipse(f.x,f.y,Math.min(25,f.image.displayWidth*.78),6);
-      if(f.landed)f.image.setDepth(f.y+.1).setTint(0x76665a).setScale(f.k,f.k*.7);
+      this.scorch.fillStyle(0x151410,.32/(1+f.z*.025)).fillEllipse(f.x,f.y,Math.min(37,f.image.displayWidth*.82),mix(5,10,f.mass));
+      if(f.landed){
+        // Light sheet armor rests low against the ground instead of
+        // retaining the vertical pose from its original mesh mount.
+        const a=((f.angle%180)+180)%180;
+        f.image.setDepth(f.y+.1).setTint(f.mass>.7?0x51473a:0x76665a)
+          .setAngle(f.mass<.5?(a-90)*.38:a-90)
+          .setScale(f.k,f.k*(f.mass<.5?.39:.62));
+      }
     }
     for(const s of this.sparks){
       if(t>=s.life)continue;
-      s.x+=s.vx*dt;s.y+=s.vy*dt;s.z+=s.vz*dt;s.vz-=220*dt;
+      s.x+=s.vx*dt;s.y+=s.vy*dt;s.z+=s.vz*dt;s.vz-=410*dt;
+      s.vx*=Math.max(0,1-1.9*dt);s.vy*=Math.max(0,1-1.9*dt);
       if(s.z<0)s.z=0;
-      g.lineStyle(1.5,0xffbd62,(1-t/s.life)*.95).lineBetween(s.x,s.y-s.z,s.x-s.vx*.025,s.y-s.z+s.vz*.025);
+      const a=clamp(1-t/s.life),xx=s.x-s.vx*.067,yy=s.y-s.z-(s.vy-s.vz)*.067;
+      g.lineStyle(s.size*2.3,0xff6b20,a*.40).lineBetween(xx,yy,s.x,s.y-s.z);
+      g.lineStyle(s.size,0xffd57b,a*.95).lineBetween(xx,yy,s.x,s.y-s.z);
     }
-    for(let i=0;i<this.puffs.length;i++){
-      const p=this.puffs[i], age=Math.max(0,t-p.delay), rise=1-Math.exp(-age*3.1), roll=p.angle+age*(p.stem?.25:.66), spread=(11+30*rise+age*8)*k;
-      const capY=y-(38+51*rise+8*age)*k, q=p.radius;
-      const px=p.stem? x+Math.cos(roll)*7*q*k+age*2:x+Math.cos(roll)*spread*q;
-      const py=p.stem?y-(8+((i+1)/8)*63*rise)*k:capY+Math.sin(roll)*spread*.43*q;
-      const size=p.s*(.65+rise*(p.stem?.62:1.04)+age*.11)*k;
-      const hot=clamp(1-age/(.38+p.shade*.96-q*.10)),fade=clamp((3.2-age)/1.25)*clamp(age/.10);
-      const shade= p.shade;
-      const cold=[mix(42,80,shade),mix(38,71,shade),mix(34,62,shade)];
-      const col=hot>.68?rgba(255,mix(226,110,1-hot),mix(140,36,1-hot)):rgba(mix(cold[0],244,hot),mix(cold[1],108,hot),mix(cold[2],26,hot));
-      p.image.setPosition(px,py).setDisplaySize(size,size).setRotation(p.rotation*.017+age*.5).setTint(col).setAlpha(fade*(p.stem?.48:.88));
-    }
-    if(t>1.2 && t<5.5){
-      const ember=1-clamp((t-2)/3.5);
-      g.fillStyle(0xe89943,.64*ember).fillCircle(x+Math.sin(t*10)*6,y-10,2.5+Math.sin(t*19)*1.2);
+    if(t>1.1&&t<6.2){
+      const a=1-clamp((t-2)/4.2);
+      g.fillStyle(0xe89943,.64*a).fillCircle(x+Math.sin(t*10)*6,y-10,2.5+Math.sin(t*19)*1.2);
     }
   }
   destroy(){
-    for(const p of this.puffs)p.image.destroy();
     for(const f of this.fragments){f.image.destroy();this.scene.textures.remove(f.key);}
-    this.puffs=[];this.fragments=[];this.effects.destroy();this.scorch.destroy();this.exposure.destroy();
+    this.fragments=[];this.cloud.destroy();this.effects.destroy();this.scorch.destroy();this.exposure.destroy();
   }
 }
