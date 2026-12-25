@@ -30,6 +30,14 @@ export class Hangar extends Phaser.Scene {
   constructor() { super('hangar'); }
 
   create() {
+    // Let the desert assets and tutorial load before the HUD reads the
+    // opening hint. A direct visit can start with an empty texture cache.
+    if (missionStore.linkedTraining) {
+      const world = this.scene.get('world');
+      world.events.once(Phaser.Scenes.Events.CREATE, () => world.scene.launch('ui'));
+      this.scene.start('world');
+      return;
+    }
     // a mission interrupted mid-fight picks straight back up
     if (saveStore.get()) { this.scene.start('world'); this.scene.launch('ui'); return; }
     const patched = serviceArms();

@@ -1,7 +1,7 @@
 import Phaser from 'phaser';
 import { preloadHunter } from './hunterRenderer';
 import { campaign, saveCampaign } from './campaign';
-import { World, RES, UIS, updateScale, uiSizePref } from './world';
+import { World, RES, UIS, updateScale, uiSizePref, missionStore } from './world';
 import { UI, SAFE } from './ui';
 import { Hangar } from './hangar';
 import { makeDrill, makeMap, makeSandbox } from './map';
@@ -53,6 +53,10 @@ async function start() {
   applySize();
   const s = size();
   const query = new URLSearchParams(location.search);
+  // Resolve the link once per page load, before the hangar checks for a save.
+  if (query.get('training') === 'first-contact' && query.get('vfx') !== 'bastion') {
+    missionStore.linkedTraining = 'tut0';
+  }
   const scenes = query.get('vfx') !== 'bastion' ? [Hangar, World, UI]
     : query.get('v') === '7' ? [(await import('./bastionField')).BastionField]
     : query.get('v') === '6' ? [(await import('./bastionV6')).BastionV6]

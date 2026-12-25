@@ -36,8 +36,17 @@ const SAVE_KEY = 'mech-proto-mission-v1';
 // which mission the squad is on (set by the hangar when it deploys; a resumed mission reads it back)
 const MISSION_KEY = 'mech-proto-mission-id';
 export const missionStore = {
-  get(): Mid { try { const v = localStorage.getItem(MISSION_KEY); return v && (v in MISSIONS || isTut(v)) ? v as Mid : 'dustline'; } catch { return 'dustline'; } },
-  set(v: Mid) { try { localStorage.setItem(MISSION_KEY, v); } catch { /* storage blocked */ } },
+  // A linked tutorial and its follow-ups live in this tab only. Keep the
+  // interrupted mission ID and its save together for the next normal launch.
+  linkedTraining: null as TutId | null,
+  get(): Mid {
+    if (this.linkedTraining) return this.linkedTraining;
+    try { const v = localStorage.getItem(MISSION_KEY); return v && (v in MISSIONS || isTut(v)) ? v as Mid : 'dustline'; } catch { return 'dustline'; }
+  },
+  set(v: Mid) {
+    if (this.linkedTraining && isTut(v)) { this.linkedTraining = v; return; }
+    try { localStorage.setItem(MISSION_KEY, v); } catch { /* storage blocked */ }
+  },
 };
 // the sandbox fields the hangar's mechs and loadouts at full armor, and nothing that happens there comes home
 // a mission, the sandbox, or a training vignette
@@ -56,7 +65,10 @@ export const drillStore = {
 export const saveStore = {
   get() { try { return localStorage.getItem(SAVE_KEY); } catch { return null; } },
   set(v: string) { try { localStorage.setItem(SAVE_KEY, v); } catch { /* storage blocked: no resume */ } },
-  clear() { try { localStorage.removeItem(SAVE_KEY); } catch { /* ignore */ } },
+  clear() {
+    if (missionStore.linkedTraining) return;
+    try { localStorage.removeItem(SAVE_KEY); } catch { /* ignore */ }
+  },
 };
 // RES: canvas pixels per CSS pixel (full phone density, up to 3x).
 // UIS: CSS pixels per layout pixel. Phones get a smaller UI so a short landscape screen still shows the map;
@@ -139,7 +151,8 @@ export class World extends Phaser.Scene {
     const sim = this.sim; map = sim.map; this.saveT = 5;
     if (this.tut) {
       saveStore.clear(); setupTut(sim, this.tut, this.tst);
-      this.briefing = !takeCheckpoint(sim, this.tut, this.tst);
+      // Land on the playable yard with the opening coach and fog intact.
+      this.briefing = !takeCheckpoint(sim, this.tut, this.tst) && missionStore.linkedTraining !== 'tut0';
       if (this.briefing) showBrief(this.tut, () => { this.briefing = false; this.ui?.showHint(); }, () => this.ui?.toHangar());
       this.events.once('shutdown', hideBrief);
     } else this.briefing = false;
