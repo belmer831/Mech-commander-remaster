@@ -20,6 +20,10 @@ export interface GameMap {
   spawns: Spawn[];
   sites: Site[];
   reveal?: boolean;
+  // An optional shaped terrain silhouette separate from collision and cover.
+  island?: Uint8Array;
+  theme?: 'desert';
+  desert?: { key: string; lanes: [number, number, number, number][]; aprons: { x: number; y: number; radius: number }[] };
   // tutorials: salvage crates lying on the map from the start, no dropship at extraction, extraction opening after this many
   // objectives (any of them, optional or not), and wrecks worth more for each limb still attached
   crates?: { x: number; y: number; v: number }[];
@@ -208,3 +212,4 @@ export function makeDrill(target: DrillTarget): GameMap {
 }
 export const MISSIONS = { dustline: () => makeMap(), sandbox: makeSandbox } as const;
 export type MissionId = keyof typeof MISSIONS;
+
