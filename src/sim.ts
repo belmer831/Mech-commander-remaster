@@ -152,7 +152,7 @@ export interface Proj {
 export type Ev =
   | { e: 'fire'; u: Unit; w: Weapon; target: Unit | null }
   | { e: 'beam'; x1: number; y1: number; x2: number; y2: number; hit: boolean; team: Team }
-  | { e: 'impact'; x: number; y: number; hit: boolean; kind: WKind }
+  | { e: 'impact'; x: number; y: number; hit: boolean; kind: WKind; projectile: Proj; target?: Unit; obstacleHeight: number }
   | { e: 'death'; u: Unit }
   | { e: 'wake'; u: Unit }
   | { e: 'collapse'; b: Building }
@@ -1530,18 +1530,20 @@ export class Sim {
     p.x = p.sx + (p.tx - p.sx) * k; p.y = p.sy + (p.ty - p.sy) * k; p.z = 4 * p.arc * k * (1 - k);
     if (k < 1) return;
     p.done = true;
-    let hit = false, struckUnit = false;
+    let hit = false, struckUnit = false, target: Unit | undefined;
     for (const u of this.units) {
       if (!u.alive || u.rise || u.team === p.team) continue;
       if (Math.hypot(u.x - p.x, u.y - p.y) <= p.splash) {
         // missiles drop in from above: a unit hugging a wall or building on that side takes less
         const dmg = p.kind === 'missile' && (this.coverInfo(u, p.sx, p.sy)?.h ?? 0) >= 2 ? p.dmg * (1 - MISSILE_COVER) : p.dmg;
-        const s = p.src != null ? this.units.find(o => o.id === p.src) : undefined; this.hurt(u, dmg, p.sx, p.sy, p.team, u.id === p.tgt ? p.loc : undefined, s); if (s) this.struck(u, s); hit = true; struckUnit = true; if (p.kind !== 'missile') break; }
+        const s = p.src != null ? this.units.find(o => o.id === p.src) : undefined; this.hurt(u, dmg, p.sx, p.sy, p.team, u.id === p.tgt ? p.loc : undefined, s); if (s) this.struck(u, s); hit = true; struckUnit = true; target = u; if (p.kind !== 'missile') break; }
     }
     this.shots[p.team]++; if (struckUnit) this.hits[p.team]++;
+    const ix = Math.floor(p.x), iy = Math.floor(p.y);
+    const obstacleHeight = ix >= 0 && iy >= 0 && ix < this.map.w && iy < this.map.h ? this.map.height[iy * this.map.w + ix] : 0;
     if (this.hitBuilding(p.x, p.y, p.dmg, p.team)) hit = true;
     if (p.kind === 'missile') this.markBlast(p.x, p.y);
-    this.events.push({ e: 'impact', x: p.x, y: p.y, hit, kind: p.kind });
+    this.events.push({ e: 'impact', x: p.x, y: p.y, hit, kind: p.kind, projectile: p, target, obstacleHeight });
   }
 
   // A tight salvo digs into a shared crater. Keep the most recent sites
