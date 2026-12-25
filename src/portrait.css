@@ -90,6 +90,7 @@
   font:800 14px/1 system-ui,sans-serif; letter-spacing:.13em; text-transform:uppercase;
   width:154px; height:34px; position:relative; isolation:isolate;
 }
+#combat.plan.contact .paused-flag span { width:min(285px,96vw); letter-spacing:.07em; font-size:13px }
 #combat.plan .paused-flag span::before {
   content:''; position:absolute; z-index:-1; inset:2px 3px 0; background:#111c20;
   clip-path:polygon(0 100%,15px 0,calc(100% - 15px) 0,100% 100%);
