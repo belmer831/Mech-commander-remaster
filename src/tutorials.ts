@@ -373,7 +373,7 @@ export const TUTS: Record<TutId, TutDef> = {
       const bound = (u: Unit, p: { x: number; y: number }) => there(u, p) || (!u.loop && !!u.dest && u.path.length > 0 && dist(u.dest, p) < 1.2);
       const attacks = (u: Unit, t: Unit) => u.target === t || !!u.queue?.some(q => q.k === 'attack' && q.t === t);
       const only = (u: Unit) => v.selected.length === 1 && v.selected[0] === u;
-      const RUN = 'Tap the gold PLAN MODE button to run it.', STOP = 'Tap EXECUTE MODE to stop time.';
+      const RUN = 'Tap EXECUTE to start time.', STOP = 'Tap PAUSE to plan.';
       // the steps to give one mech one order: stop time, select it, tap the target
       // (or none of that, while the mech is busy with an order no step has asked for: the player's own idea, which may work too)
       const asked: { x: number; y: number }[] = st.asked ??= [];
@@ -402,7 +402,7 @@ export const TUTS: Record<TutId, TutDef> = {
       if (part === 1) {
         const t = 'Your first mech';
         if (!bound(k, A)) return C(t, order(k, A, only(k) ? '' : 'This is your Kestrel, a fast scout. ', 'Time is stopped, so you can plan. Tap the gold marker to draw its route.'));
-        return C(t, v.paused ? { text: `That is its route, and the bar below shows how long it takes. ${RUN}`, btn: 'mode' } : { text: 'Time is running and the Kestrel follows your plan.' });
+        return C(t, v.paused ? { text: `The bar shows travel time. Tap EXECUTE to start. The same button becomes PAUSE.`, btn: 'mode' } : { text: 'Time is running and the Kestrel follows your plan.' });
       }
       if (part === 2) {
         const t = 'First kill', now = { pause: true, look: { x: (k.x + gun.x) / 2, y: (k.y + gun.y) / 2 } };
@@ -426,7 +426,7 @@ export const TUTS: Record<TutId, TutDef> = {
       }
       if (part === 5) {
         const t = 'Reinforcement';
-        if (!b) return C(t, { step: 'rise', run: true, look: H, text: v.paused ? 'The Bastion is on its way up. Tap PLAN MODE to let time run.' : tank.alive ? 'Hatch opening. The Bastion is on its way up: slow, heavy, and full of missiles.' : 'You got the tank on your own! The Bastion is coming up all the same: slow, heavy, and with missiles that fly over walls.', btn: v.paused ? 'mode' : undefined });
+        if (!b) return C(t, { step: 'rise', run: true, look: H, text: v.paused ? 'The Bastion is on its way up. Tap EXECUTE to let time run.' : tank.alive ? 'Hatch opening. The Bastion is on its way up: slow, heavy, and full of missiles.' : 'You got the tank on your own! The Bastion is coming up all the same: slow, heavy, and with missiles that fly over walls.', btn: v.paused ? 'mode' : undefined });
         const now = { step: 'up', pause: true, look: { x: (tank.x + H.x) / 2, y: (tank.y + H.y) / 2 } };
         // the spotter has wandered off: nobody sees the tank, so the missiles have no target
         if (!s.teamSees('player', tank)) return C(t, { ...(bound(k, W) ? { text: v.paused ? RUN : 'The Kestrel is on its way back to the wall.', btn: v.paused ? 'mode' : undefined } : order(k, W, 'Nobody can see the tank. ', 'Tap the marker to send the Kestrel back to the wall.')), ...now });
@@ -514,11 +514,11 @@ export const TUTS: Record<TutId, TutDef> = {
     id: 'tut1', n: 2, title: 'Pinned at the crossing', teaches: 'Selecting, Plan mode routes, and Wait so mechs arrive together',
     steps: [
       'Tap a card to select a mech, slide across cards to pick both, tap ground to move.',
-      'Start in Plan. Tap several points to chain a route. Tap the mode bar to execute or pause. Send the Warden by the north lane and the Bastion by the south.',
+      'Start in Plan. Tap several points to chain a route. Tap EXECUTE to start time. The same button becomes PAUSE. Send the Warden by the north lane and the Bastion by the south.',
       'The Warden is faster. When it reaches the corner of the building, select it and tap Wait until the Bastion is in place.',
       'Resume both together and destroy the two turrets pinning the Kestrel.',
     ],
-    hint: 'The Kestrel is pinned in the east. Send the Warden north and the Bastion south of the building.\nPause the first one to arrive, then resume both so they open fire together.',
+    hint: 'The Kestrel is pinned in the east. Send the Warden north and the Bastion south of the building.\nUse Wait on the first one to arrive, then resume both so they open fire together.',
     squad: [{ c: 'Warden', at: [3, 7] }, { c: 'Bastion', at: [3, 11] }, { c: 'Kestrel', at: [23, 10], hold: true, armor: { la: 0.6, ra: 0.6 } }],
     map: () => {
       const B = arena(30, 18, 21);
@@ -533,7 +533,7 @@ export const TUTS: Record<TutId, TutDef> = {
       });
     },
     ratio: 1.5,
-    lesson: { name: 'Arrive together', target: 'Warden and Bastion open fire within 3 s of each other', tip: 'Pause the mech that arrives first and resume both at once, so the turrets have to split their fire.' },
+    lesson: { name: 'Arrive together', target: 'Warden and Bastion open fire within 3 s of each other', tip: 'Use Wait on the mech that arrives first and resume both at once, so the turrets have to split their fire.' },
     track(s, st) {
       st.first ??= {};
       for (const ev of s.events) if (ev.e === 'fire' && ev.u.team === 'player' && ev.u.name !== 'Kestrel' && st.first[ev.u.name] == null) st.first[ev.u.name] = s.time;
@@ -671,7 +671,7 @@ export const TUTS: Record<TutId, TutDef> = {
     steps: [
       'The Warlord faces west. Its rear arc is the orange outline behind it.',
       'The Warden is the anvil: attack from the front, from cover, so the Warlord turns to face it.',
-      'The Kestrel is the hammer: send it round a side lane in Plan, and pause it behind a building until the Warlord is locked on the Warden.',
+      'The Kestrel is the hammer: send it round a side lane in Plan, and use Wait behind a building until the Warlord is locked on the Warden.',
       `Resume and hit its back for ${REAR}x damage. If the Warlord turns on the Kestrel, the Warden gets its back instead.`,
     ],
     hint: `One mech draws the Warlord's fire from the front while the other gets behind it.\nHits from inside the orange arc behind it do ${REAR}x damage.`,
