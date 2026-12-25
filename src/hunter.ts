@@ -169,6 +169,7 @@ export class Hunter {
   private cached=false;
   private radius=0;
   private visibleTriangles?: TriangleRange[];
+  private fractureRanges: TriangleRange[]=[];
   constructor(private scene:Phaser.Scene, private low:Phaser.GameObjects.Image,
     private high:Phaser.GameObjects.Image, private bay=false, private asset:ModelKey='hunter/d1') {
     preloadHunter(asset);
@@ -182,7 +183,7 @@ export class Hunter {
   // Extract textured, isolated geometry from the current pose. The selected
   // triangles are also omitted from subsequent wreck draws, not duplicated.
   get modelReady() { return this.cached && !!this.rig; }
-  restoreArmor() { this.visibleTriangles=undefined; this.next=-1; }
+  restoreArmor() { this.visibleTriangles=undefined; this.fractureRanges=[]; this.next=-1; }
   fracture(pieces: readonly {name:string; ranges:readonly TriangleRange[];split?:4}[]) {
     const rig=this.rig, model=rig?.model;
     if (!rig || !model || !this.cached) return [];
@@ -239,9 +240,10 @@ export class Hunter {
         if(out.length>first)removed.push(...part.ranges);
       }
     } finally { this.scene.textures.remove(temp.key); }
+    this.fractureRanges.push(...removed);
     const visible:TriangleRange[]=[];
     let at=0;
-    for(const [first,count] of removed.sort((a,b)=>a[0]-b[0])) {
+    for(const [first,count] of this.fractureRanges.sort((a,b)=>a[0]-b[0])) {
       if(first>at)visible.push([at,first-at]);
       at=Math.max(at,first+count);
     }

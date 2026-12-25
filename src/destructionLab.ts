@@ -7,6 +7,8 @@ import {TW,TH} from './iso';
 import {DPR,UIS,ZOOM} from './world';
 import {ReactorFX} from './reactorFX';
 import {celAtlas,CEL_W,CEL_H} from './reactorCel';
+import {STUDY_LABELS,type Study} from './reactorChoreography';
+import {studyAtlas,STUDY_CELL} from './reactorStudies';
 
 // This scene only runs when requested by the review URL. It owns its own
 // simulation and never touches campaign, salvage, local saves, or combat.
@@ -26,8 +28,9 @@ export class DestructionLab extends Phaser.Scene {
   private status!:HTMLElement;
   private controls!:HTMLElement;
   private lastZoom=0;
-  constructor(){super('destructionLab')}
-  preload(){this.load.spritesheet('reactor-cel',celAtlas,{frameWidth:CEL_W,frameHeight:CEL_H});}
+  private study:Study='cookoff';
+  constructor(){super('destructionLab');const v=new URLSearchParams(location.search).get('v');const mode=new URLSearchParams(location.search).get('study');if(mode&&Object.prototype.hasOwnProperty.call(STUDY_LABELS,mode))this.study=mode as Study;else if(v==='4')this.study='classic';}
+  preload(){this.load.spritesheet('reactor-cel',celAtlas,{frameWidth:CEL_W,frameHeight:CEL_H});this.load.spritesheet('reactor-studies',studyAtlas,{frameWidth:STUDY_CELL,frameHeight:STUDY_CELL});}
   create(){
     makeArt(this);
     const r=rng(76);
@@ -68,12 +71,13 @@ export class DestructionLab extends Phaser.Scene {
       #destruction-lab-ui .loss{color:#ffac91} #destruction-lab-ui .kill{color:#b5e6bd}
       @media (max-height:480px){#destruction-lab-ui .labtop{padding:6px 10px}#destruction-lab-ui .labbottom{padding:13px 8px 6px;gap:4px}#destruction-lab-ui button{min-height:36px;padding:7px}}
       </style>
-      <div class="labtop"><div><div class="labtitle">BASTION · DESTRUCTION</div><div class="labsub">H1-07A / Illustrated reactor burst / V4</div></div><a href="./">Hangar</a></div>
-      <div class="labbottom"><div class="labstatus" role="status">Loading chassis…</div>
+      <div class="labtop"><div><div class="labtitle">BASTION · DESTRUCTION</div><div class="labsub">H1-07A / Destruction studies / V5</div></div><a href="./">Hangar</a></div>
+      <div class="labbottom"><div class="labrow" role="group" aria-label="Destruction style"><button data-study="cookoff" aria-pressed="false">A · Chain</button><button data-study="vortex" aria-pressed="false">B · Vortex</button><button data-study="rupture" aria-pressed="false">C · Rupture</button><button data-study="classic" aria-pressed="false">V4</button></div><div class="labstatus" role="status">Loading chassis…</div>
       <div class="labrow"><button data-action="friendly" class="primary" disabled>Destroy friendly</button><button data-action="hostile" disabled>Destroy hostile</button><button data-action="reset" disabled>Reset</button></div>
       <div class="labrow"><button data-action="pause" aria-pressed="false">Pause</button><button data-action="speed" aria-pressed="false">½ speed</button><button data-action="angle">Rotate</button><button data-action="motion" aria-pressed="true">Camera FX</button></div></div>`;
     document.body.append(panel);this.controls=panel;this.status=panel.querySelector('.labstatus')!;
-    panel.querySelectorAll<HTMLButtonElement>('button').forEach(btn=>btn.addEventListener('click',()=>{
+    panel.querySelectorAll<HTMLButtonElement>('[data-study]').forEach(btn=>{btn.setAttribute('aria-pressed',String(btn.dataset.study===this.study));btn.addEventListener('click',()=>{this.study=btn.dataset.study as Study;this.reset();panel.querySelectorAll<HTMLButtonElement>('[data-study]').forEach(b=>b.setAttribute('aria-pressed',String(b===btn)));});});
+    panel.querySelectorAll<HTMLButtonElement>('[data-action]').forEach(btn=>btn.addEventListener('click',()=>{
       switch(btn.dataset.action){
         case 'friendly':this.trigger(true);break;
         case 'hostile':this.trigger(false);break;
@@ -95,7 +99,7 @@ export class DestructionLab extends Phaser.Scene {
     this.age=-1;this.hold=false;this.unit.alive=true;this.hunter.restoreArmor();this.high.clearTint();
     const pause=this.controls.querySelector<HTMLButtonElement>('[data-action=pause]')!;
     pause.textContent='Pause';pause.setAttribute('aria-pressed','false');
-    this.status.className='labstatus';this.status.textContent='Ready';
+    this.status.className='labstatus';this.status.textContent=STUDY_LABELS[this.study]+' · Ready';
   }
   update(_time:number,delta:number){
     const zoom=ZOOM*DPR;
@@ -108,7 +112,7 @@ export class DestructionLab extends Phaser.Scene {
       if(prev<.34&&this.age>=.34){
         // Capture the intact current pose, remove those triangle ranges from the
         // model, and run the authored collapse underneath the plume.
-        this.effect=new ReactorFX(this,0,0);
+        this.effect=new ReactorFX(this,0,0,1.18,this.study);
         this.effect.blast(this.hunter,this.team,this.motion);
         this.unit.alive=false;
         this.status.className='labstatus '+(this.team?'loss':'kill');
@@ -117,10 +121,10 @@ export class DestructionLab extends Phaser.Scene {
       if(this.age<.34)this.high.setTint(Math.sin(this.age*35)>0?0xffc6a0:0xffffff);
       else this.high.setTint(0x71685d);
     }
-    this.hunter.battle(this.sim,this.unit,dt,this.face,this.face,Math.max(0,this.age-.34),ZOOM*UIS*1.18);
+    this.hunter.battle(this.sim,this.unit,dt,this.face,this.face,Math.max(0,this.age-.34-(this.study==='cookoff'?.25:0)),ZOOM*UIS*1.18);
     if(this.hunter.modelReady){
       for(const name of ['friendly','hostile','reset'])this.controls.querySelector<HTMLButtonElement>('[data-action='+name+']')!.disabled=false;
-      if(this.status.textContent==='Loading chassis…')this.status.textContent='Ready';
+      if(this.status.textContent==='Loading chassis…')this.status.textContent=STUDY_LABELS[this.study]+' · Ready';
     }
     this.effect?.update(dt);
   }

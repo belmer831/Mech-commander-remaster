@@ -4,9 +4,10 @@ import {rng} from './map';
 import {CEL_FRAME_TIMES,CEL_DURATION} from './reactorCel';
 
 import {BASTION_FRAGMENTS} from './bastionFracture';
+import {ChoreographyVisual,WAVES,type Study,type Wave} from './reactorChoreography';
 
 const clamp=(v:number)=>Math.max(0,Math.min(1,v));
-type Fragment={image:Phaser.GameObjects.Image;key:string; x:number;y:number; vx:number;vy:number;z:number;vz:number;spin:number;angle:number;k:number;mass:number;landed:boolean;trail:boolean;bounces:number};
+type Fragment={image:Phaser.GameObjects.Image;key:string; x:number;y:number; vx:number;vy:number;z:number;vz:number;spin:number;angle:number;k:number;mass:number;landed:boolean;trail:boolean;bounces:number;born:number};
 type Chip={x:number;y:number;z:number;vx:number;vy:number;vz:number;spin:number;angle:number;size:number;color:number;landed:boolean};
 type Spark={x:number;y:number;vx:number;vy:number;z:number;vz:number;life:number;size:number;born:number};
 function mix(a:number,b:number,t:number){return a+(b-a)*t}
@@ -17,58 +18,69 @@ export class ReactorFX {
   private effects:Phaser.GameObjects.Graphics; private scorch:Phaser.GameObjects.Graphics; private exposure:Phaser.GameObjects.Graphics;
   private cloud:Phaser.GameObjects.Image;private flash=false;
   private r=rng(221); private started=false;
-  constructor(private scene:Phaser.Scene,private x:number,private y:number,private k=1.18){
+  private choreo?:ChoreographyVisual; private waveIndex=0; private hunter?:Hunter;
+  private cameraMotion=false; private friendly=false;
+  constructor(private scene:Phaser.Scene,private x:number,private y:number,private k=1.18,private study:Study='classic'){
     this.scorch=scene.add.graphics().setDepth(-49);
     this.effects=scene.add.graphics().setDepth(y+240);
     this.exposure=scene.add.graphics().setDepth(200000);
     this.cloud=scene.add.image(x,y,'reactor-cel',0).setOrigin(.5,.95).setDisplaySize(155,155)
       .setDepth(y+125).setAlpha(0).setName('reactor-cel');
+    if(study!=='classic')this.choreo=new ChoreographyVisual(scene,x,y,study);
   }
   blast(hunter:Hunter,friendly:boolean,cameraMotion=true){
     if(this.started)return;
     this.started=true;this.age=0;
-    const r=this.r,k=this.k;
-    const pieces=hunter.fracture(BASTION_FRAGMENTS);
-    pieces.forEach((p,i)=>{
-      const mass=BASTION_FRAGMENTS.find(q=>q.name===p.source)!.mass;
-      // Lateral velocity points away from the actual mount. The central
-      // pressure hull breaks toward the ground; lighter plates launch hard.
-      const offset=p.image.x-this.x;
-      const sign=Math.abs(offset)>5?Math.sign(offset):(i%2?1:-1);
-      const speed=mix(185,55,mass)*(0.83+r()*.32)*k;
-      const z=Math.max(12,this.y-p.image.y);
-      const launchY=this.y+(r()-.5)*18;
-      const up=mix(220,90,mass)*(0.88+r()*.24)*k;
-      this.fragments.push({...p,x:p.image.x,y:launchY,vx:sign*speed,
-        vy:(r()-.5)*mix(115,52,mass)*k,z,vz:up,spin:sign*mix(650,165,mass)*(0.8+r()*.45),
-        angle:0,k:p.image.scaleX*(mass>.58?.84:.74),mass,landed:false,trail:mass<.5,bounces:0});
-    });
-    for(let i=0;i<176;i++){
-      const a=r()*Math.PI*2;
-      const late=i>=120;
-      const v=(late?85+r()*125:160+r()*270)*k;
-      this.sparks.push({x:this.x+(r()-.5)*13,y:this.y+(r()-.5)*9,
-        vx:Math.cos(a)*v,vy:Math.sin(a)*v*.44,z:(33+r()*12)*k,
-        vz:(late?40+r()*120:95+r()*220)*k,life:late?.55+r()*.85:.27+r()*.67,size:.52+r()*1.08,born:late?.07+r()*.23:0});
-    }
-    // Tiny painted armor flecks: separate from the actual mesh fragments.
-    for(let i=0;i<24;i++){
-      const a=r()*Math.PI*2,v=(95+r()*175)*k;
-      this.chips.push({x:this.x+(r()-.5)*22,y:this.y+(r()-.5)*13,z:(34+r()*16)*k,
-        vx:Math.cos(a)*v,vy:Math.sin(a)*v*.48,vz:(105+r()*200)*k,spin:(r()-.5)*13,
-        angle:a,size:1.4+r()*2.5,color:[0xd77a32,0xe9d4a6,0x56524c][i%3],landed:false});
-    }
-    // One warm exposure pulse, never a repeated strobe or full-screen whiteout.
-    if(cameraMotion&&!matchMedia('(prefers-reduced-motion: reduce)').matches){
+    this.hunter=hunter;this.friendly=friendly;this.cameraMotion=cameraMotion&&!matchMedia('(prefers-reduced-motion: reduce)').matches;
+    this.launchWave(WAVES[this.study][0]);this.waveIndex=1;
+    if(this.cameraMotion){
       this.scene.cameras.main.shake(friendly?275:165,friendly?.0062:.0034);
       this.flash=true;
     }
+  }
+  private launchWave(w:Wave){
+    const r=this.r,k=this.k;
+    const pieces=w.parts.length?this.hunter!.fracture(w.parts):[];
+    if(this.study==='cookoff'&&w.at===0&&pieces.length&&this.choreo){
+      const center=pieces.reduce((sum,p)=>sum+p.image.x-this.x,0)/pieces.length;
+      this.choreo.side=center>0?-1:1;
+    }
+    const ox=w.ox*(this.choreo?.side??1);
+    pieces.forEach((p,i)=>{
+      const mass=BASTION_FRAGMENTS.find(q=>q.name===p.source)!.mass;
+      const offset=p.image.x-this.x;
+      const sign=Math.abs(offset)>5?Math.sign(offset):(i%2?1:-1);
+      const speed=mix(185,55,mass)*(0.83+r()*.32)*k*w.force;
+      const z=Math.max(12,this.y-p.image.y);
+      const launchY=this.y+(r()-.5)*18;
+      const up=mix(220,90,mass)*(0.88+r()*.24)*k*w.up;
+      const size=this.study==='classic'?(mass>.58?.84:.74):(mass>.58?.77:.67);
+      this.fragments.push({...p,x:p.image.x,y:launchY,vx:sign*speed,
+        vy:(r()-.5)*mix(115,52,mass)*k,z,vz:up,spin:sign*mix(650,165,mass)*(0.8+r()*.45),
+        angle:0,k:p.image.scaleX*size,mass,landed:false,trail:mass<.5,bounces:0,born:w.at});
+    });
+    for(let i=0;i<w.sparks;i++){
+      const a=r()*Math.PI*2,late=i>=w.sparks*.68;
+      const v=(late?85+r()*125:160+r()*270)*k*w.force;
+      this.sparks.push({x:this.x+ox+(r()-.5)*13,y:this.y+(r()-.5)*9,
+        vx:Math.cos(a)*v,vy:Math.sin(a)*v*.44,z:(w.oz-6+r()*12)*k,
+        vz:(late?40+r()*120:95+r()*220)*k*w.up,life:late?.55+r()*.85:.27+r()*.67,size:.52+r()*1.08,born:w.at+(late?.07+r()*.23:0)});
+    }
+    for(let i=0;i<w.chips;i++){
+      const a=r()*Math.PI*2,v=(95+r()*175)*k*w.force;
+      this.chips.push({x:this.x+ox+(r()-.5)*22,y:this.y+(r()-.5)*13,z:(w.oz-5+r()*16)*k,
+        vx:Math.cos(a)*v,vy:Math.sin(a)*v*.48,vz:(105+r()*200)*k*w.up,spin:(r()-.5)*13,
+        angle:a,size:1.4+r()*2.5,color:[0xd77a32,0xe9d4a6,0x56524c][i%3],landed:false});
+    }
+    if(this.cameraMotion&&this.study==='cookoff'&&w.at===.32)this.scene.cameras.main.shake(this.friendly?175:100,this.friendly?.004:.002);
   }
   update(dt:number){
     if(!this.started)return;
     this.age+=dt;
     const t=this.age,k=this.k,g=this.effects,x=this.x,y=this.y;
     g.clear();
+    const waves=WAVES[this.study];
+    while(this.waveIndex<waves.length&&t>=waves[this.waveIndex].at)this.launchWave(waves[this.waveIndex++]);
     this.scorch.clear().fillStyle(0x171510,.42).fillEllipse(x,y+1,104*k,52*k)
       .fillStyle(0x211b17,.58).fillEllipse(x,y+1,64*k,32*k);
     this.exposure.clear();
@@ -86,7 +98,7 @@ export class ReactorFX {
     }
     // Graphic anime impact: sharply tapered, asymmetrical silhouettes.
     // One brief bright pulse, layered ink/amber/cream shapes, not soft glow.
-    if(t<.20){
+    if(this.study==='classic'&&t<.20){
       const q=t/.20,a=1-clamp((q-.24)/.76),cy=y-40*k;
       const rays=[[-166,25],[-146,45],[-123,72],[-102,46],[-82,110],[-58,62],[-31,87],[-8,38],[15,63],[48,37],[84,28],[127,41],[162,58]];
       const burst=(scale:number,color:number,opacity:number)=>{
@@ -108,7 +120,7 @@ export class ReactorFX {
     }
     // Authored flipbook: quick ignition and a sculptural rolling cap,
     // then smoke curls lift and break up. Sample as animation cels.
-    if(t<CEL_DURATION){
+    if(this.study==='classic'&&t<CEL_DURATION){
       let frame=0;
       for(let i=1;i<CEL_FRAME_TIMES.length;i++)if(t>=CEL_FRAME_TIMES[i])frame=i;
       const start=CEL_FRAME_TIMES[frame],end=CEL_FRAME_TIMES[frame+1]??CEL_DURATION;
@@ -118,6 +130,7 @@ export class ReactorFX {
       const size=155*(1+.025*within);
       this.cloud.setDisplaySize(size,size).setPosition(x+mix(0,5,clamp(t/2.4)),y-37*k);
     }else this.cloud.setAlpha(0);
+    this.choreo?.update(t,g);
     for(const f of this.fragments){
       if(!f.landed){
         f.x+=f.vx*dt;f.y+=f.vy*dt;f.z+=f.vz*dt;
@@ -130,10 +143,10 @@ export class ReactorFX {
         }
         f.image.setPosition(f.x,f.y-f.z).setDepth(f.y+100)
           .setAngle(f.angle).setScale(f.k*(.32+.68*Math.abs(Math.cos(f.angle*.026))),f.k);
-        const char=clamp((t-.13)/.55)*.68;f.image.setTint(rgb(mix(255,116,char),mix(255,98,char),mix(255,85,char)));
+        const char=clamp((t-f.born-.13)/.55)*.68;f.image.setTint(rgb(mix(255,116,char),mix(255,98,char),mix(255,85,char)));
         // The light plates carry short bright wakes during the initial pulse.
-        if(f.trail&&t<.34){
-          const a=clamp(1-t/.34),px=f.x-f.vx*.055,py=f.y-f.z-(f.vy-f.vz)*.055;
+        if(f.trail&&t-f.born<.34){
+          const a=clamp(1-(t-f.born)/.34),px=f.x-f.vx*.055,py=f.y-f.z-(f.vy-f.vz)*.055;
           g.lineStyle(2.4,0xff7128,.56*a).lineBetween(px,py,f.x,f.y-f.z);
           g.lineStyle(1,0xffd47e,.88*a).lineBetween(px,py,f.x,f.y-f.z);
         }
@@ -179,6 +192,6 @@ export class ReactorFX {
   }
   destroy(){
     for(const f of this.fragments){f.image.destroy();this.scene.textures.remove(f.key);}
-    this.fragments=[];this.cloud.destroy();this.effects.destroy();this.scorch.destroy();this.exposure.destroy();
+    this.fragments=[];this.choreo?.destroy();this.cloud.destroy();this.effects.destroy();this.scorch.destroy();this.exposure.destroy();
   }
 }

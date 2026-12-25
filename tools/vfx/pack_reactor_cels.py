@@ -32,7 +32,14 @@ for i in range(16):
 buf=io.BytesIO()
 out.save(buf,format='WEBP',quality=92,method=6,exact=True)
 payload=base64.b64encode(buf.getvalue()).decode()
-target=Path(__file__).resolve().parents[2]/'src/reactorCel.ts'
+root=Path(__file__).resolve().parents[2]
+if '--studies' in sys.argv:
+    target=root/'src/reactorStudies.ts'
+    target.write_text('// Packed from original illustrated study atlas.\nexport const STUDY_CELL=160;\n'
+                      'export const studyAtlas="data:image/webp;base64,'+payload+'";\n')
+    print(target,len(buf.getvalue()),'bytes')
+    sys.exit(0)
+target=root/'src/reactorCel.ts' 
 target.write_text('// Packed by tools/vfx/pack_reactor_cels.py from original illustrated cels.\n'
                   'export const CEL_W=160,CEL_H=160,CEL_DURATION=2.45;\n'
                   'export const CEL_FRAME_TIMES=[0,.035,.075,.125,.18,.28,.40,.54,.70,.86,1.03,1.19,1.40,1.65,1.88,2.10];\n'

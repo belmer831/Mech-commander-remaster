@@ -32,6 +32,14 @@ alter or save the campaign. Rotate, play at half speed, pause, replay,
 or toggle camera effects. The hostile/friendly choice compares response
 messaging and shake; both use the same Bastion mesh.
 
+V5 offers three original destruction choreographies, plus V4 as a reference.
+Choose A (chain reaction; four successive mesh fracture events), B (rolling
+vortex; roof ejection, sideways curling fire and rolling smoke), or C
+(graphic rupture; single high-energy breakup with a sharp pressure ring).
+Their actual fracture masks accumulate across phases and reset on replay.
+A and B use offset, overlapping cel bursts, C uses a short graphic impact.
+The original study cels are imported with pack_reactor_cels.py --studies.
+
 V4 retains the 25 real-mesh armor shards from V3
 (tools/vfx/split_bastion.py), with their projected geometry scaled down
 after fracture, and adds 24 small painted chips plus 176 tapered sparks.
