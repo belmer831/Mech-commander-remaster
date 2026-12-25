@@ -149,7 +149,7 @@ function finale(s: Sim, st: TutState) {
   if (!st.mark) {
     // no more training wheels: parts can be lost now. The squad is patched up first, so that earlier mistakes don't decide this.
     for (const u of s.player) {
-      u.guard = undefined; u.abT = 0; u.heat = u.shutdown = 0; u.hot = false; u.sink = CHASSIS[u.name as Chassis].sink;
+      u.guard = undefined; u.abT = 0; u.heat = u.shutdown = 0; u.ventFrom = undefined; u.ventCD = 0; u.hot = false; u.sink = CHASSIS[u.name as Chassis].sink;
       if (u.alive) { for (const l of LOCS) { const q = u.parts![l]; q.hp = Math.max(q.hp, q.max * 0.8); } u.hp = LOCS.reduce((a, l) => a + u.parts![l].hp, 0); }
     }
     W.x = GATE.x; W.y = GATE.y;
@@ -348,7 +348,7 @@ export const TUTS: Record<TutId, TutDef> = {
         if (ev.e === 'restart' && ev.u === k) st.cooled = true;
       }
       if (st.brawl) st.bout = (st.bout ?? 0) + DT;
-      if (k.shutdown > 0 && !st.cooled) st.down = true;
+      if (k.shutdown > 0 && k.ventFrom === undefined && !st.cooled) st.down = true;
       if (k.hot && !st.hot) { st.hot = true; st.held = 0; }
       if (st.hot && k.held) st.held += DT;
       // cooled off: long enough to read about it, and well below the warning (or, for a player who never gets there, move on)
@@ -483,11 +483,12 @@ export const TUTS: Record<TutId, TutDef> = {
         const t = 'Heat', W = boss!;
         if (!st.brawl) return C(t, { text: v.paused ? RUN : 'One more on the way, and it is a big one.', btn: v.paused ? 'mode' : undefined });
         const now = { step: st.hot ? 'hot' : 'boss', pause: true, heat: !!st.hot, look: { x: (k.x + W.x) / 2, y: (k.y + W.y) / 2 } };
+        if (k.shutdown > 0 && k.ventFrom !== undefined) return C(t, { ...(v.paused ? { text: `Emergency vent: the Kestrel stops briefly, sheds heat, then automatically resumes. ${RUN}`, btn: 'mode' } : { text: 'Venting coolant. It will be back in the fight shortly.', point: 'heat-0' }), ...now });
         if (k.shutdown > 0) return C(t, { ...(v.paused ? { text: RUN, btn: 'mode' } : { text: `Shut down. For ${Math.round(k.down ?? 5)} seconds it can\'t move or shoot. Next time, tap Wait before the bar is full.`, point: 'heat-0' }), ...now });
-        if (st.hot && k.held) return C(t, { ...(v.paused ? { text: `Waiting: it stands still, holds its fire and cools twice as fast. ${RUN}`, btn: 'mode' } : { text: 'Cooling down. Its next order, or Resume, puts it back in the fight.', point: 'heat-0' }), ...now });
+        if (st.hot && k.held) return C(t, { ...(v.paused ? { text: `Waiting: it stands still, holds its fire and cools much faster. ${RUN}`, btn: 'mode' } : { text: 'Cooling down. Its next order, or Resume, puts it back in the fight.', point: 'heat-0' }), ...now });
         if (st.hot && !st.down) {
           const o = order(k, k, 'The Kestrel is overheating! ', '');
-          return C(t, { ...(o.text ? o : { text: `The Kestrel is overheating! When the heat bar is full, it shuts down for ${Math.round(s.downTime(k))} seconds. Tap Wait to let it cool.`, btn: 'pause' }), ...now });
+          return C(t, { ...(o.text ? o : { text: `The Kestrel is overheating! When the heat bar is full, it shuts down for ${Math.round(s.downTime(k))} seconds. Tap Wait to let it cool, or VENT to flush coolant before it reaches 92%.`, btn: 'pause' }), ...now });
         }
         if (!attacks(k, W) && !st.hot) return C(t, { ...order(k, W, 'A Warlord, a heavy mech, is going for the Bastion. ', 'A Warlord, a heavy mech, is going for the Bastion. Tap it to send the Kestrel in.'), ...now });
         return C(t, { ...(v.paused ? { text: RUN, btn: 'mode' } : { text: 'See the orange bar on the Kestrel\'s card? That is heat. Every shot adds some, and lasers run hot.', point: 'heat-0' }), ...now });

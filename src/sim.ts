@@ -25,9 +25,8 @@ export const ABILITY = {
 } as const;
 // Overheating (Brent, 2026-12-22): guns fire freely until heat reaches 100; then the mech shuts down for `secs`, longer with a damaged torso (it can't move,
 // turn, shoot or use its ability) while its heat drains to `to`. The squad is warned from `warn` up, until heat drops below `calm`.
-// Mechs never manage heat themselves; Wait (setHeld) is how the player quiets the guns, and a waiting mech cools `vent` times as
-// fast, so waiting in time always beats taking the shutdown.
-export const OVERHEAT = { warn: 70, calm: 50, secs: 5, to: 50, vent: 2 } as const;
+// Wait retains its old boosted cooling rate; passive cooling is slower. Emergency vent is a proactive, short shutdown.
+export const OVERHEAT = { warn: 70, calm: 50, secs: 5, to: 50, passive: 0.85, vent: 2, ventMin: 70, ventMax: 92, ventSecs: 2, ventTo: 40, ventCD: 25 } as const;
 // The heat sinks sit in the torso (Brent, 2026-12-23): cooling falls in step with torso armor, from all of `sink` down to this
 // share of it. Same for enemy mechs. The answer is to switch single weapons off (Weapon.rest) or to Wait.
 export const TORSO_COOL = 0.4;
@@ -102,6 +101,8 @@ export interface Unit {
   held?: boolean; // held: told to wait by the player: keeps its orders but neither walks nor shoots until resumed
   hot?: boolean; // heat warning on (see OVERHEAT)
   down?: number; // how long the current shutdown lasts in all
+  ventFrom?: number; // starting heat of a voluntary coolant flush; absent for forced shutdown
+  ventCD?: number; // remaining emergency valve recharge, in simulation seconds
   // watch: the bearing it keeps its guns on while walking // kt: when it last planned a back-off
   // facing point: where the torso keeps turning. Set when the unit engages an enemy (fires at it or is ordered to attack it), follows
   // that enemy while it is in sight, freezes where it was last seen, and is let go once the unit is FACE_RELEASE tiles from it.
@@ -159,6 +160,7 @@ export type Ev =
   | { e: 'limb'; u: Unit; loc: Loc }
   | { e: 'overheat'; u: Unit } // heat warning
   | { e: 'shutdown'; u: Unit }
+  | { e: 'vent'; u: Unit }
   | { e: 'cooling'; u: Unit } // torso armor has just dropped below half
   | { e: 'restart'; u: Unit } // running again after a shutdown
   | { e: 'ability'; u: Unit; a: Ability; x: number; y: number }
@@ -519,10 +521,18 @@ export class Sim {
   setRest(w: Weapon, on: boolean) { w.rest = on; }
   // has it a working weapon, but every one of them switched off?
   silent(u: Unit) { const ws = u.weapons.filter(w => !w.off); return ws.length > 0 && ws.every(w => w.rest); }
-  // heat lost per second right now
+  // cooling capacity (relative torso health); passive and Wait rates are applied separately
   cooling(u: Unit) { return u.sink * (u.parts ? coolShare(u.parts.t.hp / u.parts.t.max) : 1); }
   // how long a shutdown lasts it: longer with a damaged torso
   downTime(u: Unit) { return OVERHEAT.secs * u.sink / this.cooling(u); }
+  canVent(u: Unit) { return u.team === 'player' && u.alive && u.active && !!u.parts && !u.rise && !u.jump && u.shutdown <= 0 && (u.ventCD ?? 0) <= 0 && u.heat >= OVERHEAT.ventMin && u.heat < OVERHEAT.ventMax; }
+  ventHeat(u: Unit) {
+    if (!this.canVent(u)) return false;
+    u.ventFrom = u.heat; u.ventCD = OVERHEAT.ventCD;
+    u.shutdown = u.down = OVERHEAT.ventSecs * u.sink / Math.max(0.01, this.cooling(u));
+    u.moving = false; u.over = 0; u.hot = true;
+    this.events.push({ e: 'vent', u }); return true;
+  }
   canUse(u: Unit) { return !!u.ability && u.alive && u.abT <= 0 && !u.jump && u.shutdown <= 0; }
   // where a targeted ability would actually land for an aim point (shared by the preview and the real thing)
   abilityTarget(u: Unit, x: number, y: number) {
@@ -618,6 +628,7 @@ export class Sim {
     if (u.team === 'enemy') this.enemyAI(u, foes);
     if (!u.active) return;
     if (u.abT > 0) u.abT -= DT;
+    if ((u.ventCD ?? 0) > 0) u.ventCD = Math.max(0, u.ventCD! - DT);
     if (u.over > 0) u.over -= DT;
     if (u.jump) {
       const j = u.jump; j.t += DT; const k = Math.min(1, j.t / j.dur);
@@ -632,12 +643,13 @@ export class Sim {
     if (u.parts) {
       if (u.shutdown > 0) {
         u.shutdown = Math.max(0, u.shutdown - DT); u.moving = false; this.reload(u);
-        u.heat = OVERHEAT.to + (100 - OVERHEAT.to) * u.shutdown / (u.down ?? OVERHEAT.secs);
-        if (!u.shutdown) { u.hot = false; this.events.push({ e: 'restart', u }); }
+        const from = u.ventFrom ?? 100, to = u.ventFrom === undefined ? OVERHEAT.to : OVERHEAT.ventTo;
+        u.heat = to + (from - to) * u.shutdown / (u.down ?? OVERHEAT.secs);
+        if (!u.shutdown) { u.hot = false; u.ventFrom = undefined; this.events.push({ e: 'restart', u }); }
         return;
       }
       if (this.checkHeat(u)) return; // a jump can push it over; it shuts down once it lands
-      u.heat = Math.max(0, u.heat - this.cooling(u) * DT * (u.held ? OVERHEAT.vent : 1));
+      u.heat = Math.max(0, u.heat - this.cooling(u) * DT * (u.held ? OVERHEAT.vent : OVERHEAT.passive));
     }
     if (u.target && !u.target.alive) { u.target = null; u.mv = ''; if (u.order === 'attack' && !u.fire) u.order = 'idle'; }
     if (u.fire?.b && !u.fire.b.alive) { u.fire = null; if (u.order === 'attack') u.order = 'idle'; }
@@ -732,7 +744,7 @@ export class Sim {
   // heat warning and shutdown; true if the mech has just shut down
   checkHeat(u: Unit) {
     if (u.heat >= 100) {
-      u.heat = 100; u.shutdown = u.down = this.downTime(u); u.over = 0; u.hot = true; u.moving = false;
+      u.heat = 100; u.ventFrom = undefined; u.shutdown = u.down = this.downTime(u); u.over = 0; u.hot = true; u.moving = false;
       this.events.push({ e: 'shutdown', u }); return true;
     }
     if (!u.hot && u.heat >= OVERHEAT.warn) { u.hot = true; this.events.push({ e: 'overheat', u }); }
@@ -1746,7 +1758,7 @@ export class Sim {
   save() {
     const ref = (u: Unit | null) => u ? u.id : null;
     return JSON.stringify({
-      v: 1, time: this.time, nid: this.nid, tick: this.tick, salvage: this.salvage, reinforced: this.reinforced, dealt: this.dealt, rearDealt: this.rearDealt, taken: this.taken, log: this.log, losses: this.losses, shots: this.shots, hits: this.hits,
+      v: 1, heatTuning: 2, time: this.time, nid: this.nid, tick: this.tick, salvage: this.salvage, reinforced: this.reinforced, dealt: this.dealt, rearDealt: this.rearDealt, taken: this.taken, log: this.log, losses: this.losses, shots: this.shots, hits: this.hits,
       units: this.units.map(u => ({ ...u, target: ref(u.target), aim: ref(u.aim), queue: (u.queue ?? []).map(s => s.k === 'attack' ? { k: 'attack', t: s.t.id } : s), fire: u.fire ? { x: u.fire.x, y: u.fire.y, b: u.fire.b ? this.map.buildings.indexOf(u.fire.b) : -1 } : null })),
       blds: this.map.buildings.map(b => [b.hp, b.alive ? 1 : 0]),
       explored: Array.from(this.explored.reduce<number[]>((a, v, i) => (v && a.push(i), a), [])),
@@ -1772,6 +1784,10 @@ export class Sim {
       u.target = byId.get(u.target as unknown as number) ?? null; u.aim = byId.get(u.aim as unknown as number) ?? null; u.queue = ((u.queue ?? []) as unknown as ({ k: string; t?: number })[]).map(s => s.k === 'attack' ? { k: 'attack', t: byId.get(s.t as number) } : s).filter(s => s.k !== 'attack' || s.t) as Step[];
       const f = u.fire as unknown as { x: number; y: number; b: number } | null;
       u.fire = f ? { x: f.x, y: f.y, b: f.b >= 0 ? this.map.buildings[f.b] : null } : null;
+    }
+    // Existing saves have the old per-shot catalog heat values. Refresh them once on load.
+    if (d.heatTuning !== 2) for (const u of this.units) for (const w of u.weapons) {
+      const item = Object.values(ITEMS).find(i => i.short === w.short); if (item) w.heat = item.heat;
     }
     // missions saved before minimum ranges existed: take them from the catalog
     for (const u of this.units) for (const w of u.weapons) w.min ??= Object.values(ITEMS).find(i => i.short === w.short)?.min ?? 0;
