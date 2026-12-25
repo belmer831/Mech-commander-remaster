@@ -494,6 +494,9 @@ export class World extends Phaser.Scene {
     const low = this.add.image(0, 0, lowKey, drum ? DIRS : undefined).setOrigin(SPR_CX / SPR, SPR_CY / SPR);
     const high = this.add.image(0, 0, highKey, drum ? 0 : undefined).setOrigin(SPR_CX / SPR, SPR_CY / SPR);
     const k = this.scaleOf(u); low.setScale(k); high.setScale(k); shadow.setScale(shadow.scaleX * k);
+    // The drum sits directly on its footing. Keep the contact patch close to
+    // the casting and match the warm, light shadow of the surrounding cover.
+    if (u.kind === 'turret') shadow.setScale(.93 * k, 1.04 * k).setTintFill(0x35251d).setAlpha(.48);
     const hunter = u.team !== 'player' ? undefined
       : u.name === 'Warden' ? new Hunter(this, low, high)
       : u.name === 'Kestrel' ? new Hunter(this, low, high, false, 'kestrel/k02')

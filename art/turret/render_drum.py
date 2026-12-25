@@ -13,14 +13,14 @@ def srgb(h):
 def mat(name,color):
  m=bpy.data.materials.new(name);m.use_nodes=True;m.diffuse_color=(*srgb(color),1)
  nt=m.node_tree;nt.nodes.clear();o=nt.nodes.new('ShaderNodeOutputMaterial');e=nt.nodes.new('ShaderNodeEmission')
- g=nt.nodes.new('ShaderNodeNewGeometry');dot=nt.nodes.new('ShaderNodeVectorMath');dot.operation='DOT_PRODUCT';dot.inputs[1].default_value=Vector((.1,-.55,1)).normalized();nt.links.new(g.outputs['Normal'],dot.inputs[0])
+ g=nt.nodes.new('ShaderNodeNewGeometry');dot=nt.nodes.new('ShaderNodeVectorMath');dot.operation='DOT_PRODUCT';dot.inputs[1].default_value=Vector((.35,-.65,1)).normalized();nt.links.new(g.outputs['Normal'],dot.inputs[0])
  mx=nt.nodes.new('ShaderNodeMath');mx.operation='MAXIMUM';mx.inputs[1].default_value=0;nt.links.new(dot.outputs['Value'],mx.inputs[0])
- mul=nt.nodes.new('ShaderNodeMath');mul.operation='MULTIPLY_ADD';mul.inputs[1].default_value=.61;mul.inputs[2].default_value=.57;nt.links.new(mx.outputs[0],mul.inputs[0])
+ mul=nt.nodes.new('ShaderNodeMath');mul.operation='MULTIPLY_ADD';mul.inputs[1].default_value= .81;mul.inputs[2].default_value=.57;nt.links.new(mx.outputs[0],mul.inputs[0])
  noise=nt.nodes.new('ShaderNodeTexNoise');noise.inputs['Scale'].default_value=20;noise.inputs['Detail'].default_value=2
  n=nt.nodes.new('ShaderNodeMath');n.operation='MULTIPLY_ADD';n.inputs[1].default_value=.13;n.inputs[2].default_value=.94;nt.links.new(noise.outputs['Fac'],n.inputs[0])
  sh=nt.nodes.new('ShaderNodeMath');sh.operation='MULTIPLY';nt.links.new(n.outputs[0],sh.inputs[0]);nt.links.new(mul.outputs[0],sh.inputs[1])
  mix=nt.nodes.new('ShaderNodeVectorMath');mix.operation='SCALE';mix.inputs[0].default_value=srgb(color);nt.links.new(sh.outputs[0],mix.inputs[3]);nt.links.new(mix.outputs['Vector'],e.inputs['Color']);nt.links.new(e.outputs[0],o.inputs[0]);return m
-sand=mat('P2 desert enamel','B59B77');cap=mat('P2 roof sand','CDB28F');graphite=mat('P2 graphite armor','5A504B');red=mat('P2 oxide flank accent','A34B3B');plinth=mat('P2 foundation cast steel','776252');joint=mat('dark traverse joint','282424');barrel=mat('cannon graphite','76665B');black=mat('optic/muzzle recess','19191C');edge=mat('subtle machined edges','A28D75')
+sand=mat('P2 desert enamel','DCB77D');cap=mat('P2 roof sand','F6D99F');graphite=mat('P2 graphite armor','414455');red=mat('P2 oxide flank accent','FF4F30');plinth=mat('P2 foundation cast steel','787681');joint=mat('dark traverse joint','2A2932');barrel=mat('cannon graphite','626172');black=mat('optic/muzzle recess','12141C');edge=mat('subtle machined edges','B3B0A6')
 base=[];head=[]
 def mesh(name,verts,faces,ma,group,bevel=.25,smooth=False):
  me=bpy.data.meshes.new(name);me.from_pydata([v(p) for p in verts],[],faces);me.update()
@@ -62,12 +62,62 @@ p0=(-9.7,-13.1);p1=(-3.5,-15.3)
 dx,dy=p1[0]-p0[0],p1[1]-p0[1];ln=math.hypot(dx,dy);nx,ny=dy/ln,-dx/ln
 p=[(p0[0]+dx*t+nx*.10,p0[1]+dy*t+ny*.10) for t in (.10,.93)]
 rings('oxide red side identification panel', [[(p[0][0],p[0][1],8.5),(p[1][0],p[1][1],8.5),(p[1][0]-nx*.12,p[1][1]-ny*.12,8.5),(p[0][0]-nx*.12,p[0][1]-ny*.12,8.5)],[(p[0][0],p[0][1],18.4),(p[1][0],p[1][1],18.4),(p[1][0]-nx*.12,p[1][1]-ny*.12,18.4),(p[0][0]-nx*.12,p[0][1]-ny*.12,18.4)]],red,head,.045)
+# Broad service details stay legible at the battlefield's portrait zoom.
+# The rear cassette projects slightly beyond the cylinder, inside the base radius.
+cool=mat('Cold metal fins','84939B')
+ivory=mat('Wear edges','F8E4B0')
+def boxring(x0,x1,y0,y1,c,z):
+ return [(x0+c,y0,z),(x1-c,y0,z),(x1,y0+c,z),(x1,y1-c,z),
+         (x1-c,y1,z),(x0+c,y1,z),(x0,y1-c,z),(x0,y0+c,z)]
+def plate(name,x0,x1,y0,y1,c,lo,hi,ma,group=head):
+ return rings(name,[boxring(x0,x1,y0,y1,c,lo),boxring(x0,x1,y0,y1,c,hi)],ma,group,.13)
+rings('cast rear service hood',[
+ boxring(-14.5,-8.5,-7,7,1.25,8.7),
+ boxring(-15.4,-8.5,-7.6,7.6,1.35,10),
+ boxring(-15.4,-8.5,-7.6,7.6,1.35,17.8),
+ boxring(-13.75,-8.5,-7.1,7.1,1.15,20.5)],graphite,head,.23)
+block('inset radiator',(-15.42,0,14.0),(.32,10.6,6.75),black,b=.14)
+for i in range(3):
+ louver=block('sloped cooling louver',(-15.86,0,11.75+2.22*i),(1.25,9.8,.9),cool,b=.12)
+ louver.rotation_euler.y=-.24
+for side in (-1,1):
+ block('sand enamel rear guard',(-14.6,side*6.65,14),(2.55,1.85,9.6),sand,b=.35)
+# Offset panel on the previously bare flank with an enamel stripe carried up onto the roof.
+def band(name,levels,a0,a1,ma):
+ def row(r,z):
+  return [(r*cos(a),r*sin(a),z) for a in [a0+(a1-a0)*i/12 for i in range(13)]]
+ vertices=[];faces=[]
+ for j,(r,z) in enumerate(levels):
+  vertices.extend(row(r,z))
+  if j:
+   for i in range(12):
+    k=(j-1)*13+i
+    faces.append((k,k+1,k+14,k+13))
+ return mesh(name,vertices,faces,ma,head,0)
+band('oxide identification sash',[(12.96,8.3),(12.96,20.1),(11.97,22.5),(11.73,22.80),(10.66,23.16)],1.36,1.92,red)
+# Painted continuation on the roof. Flank band is centered slightly aft of the pivot.
+mesh('roof identification panel',[(-3.65,10.07,23.18),(2.19,10.45,23.18),(2.32,4.4,23.18),(-3.65,4.4,23.18)],[(0,1,2,3)],red,head,0)
+plate('recess around upper hatch',-7.9,4.5,-5.4,5.4,2.3,22.85,23.42,graphite)
+plate('armored roof hatch',-7.1,3.9,-4.65,4.65,1.95,23.35,24.05,sand)
+block('raised hatch hinge',(-6.25,0,24.3),(1.65,6.55,1.05),cool,b=.25)
+# Low opposed hold-down shoes reinforce the stationary footing.
+for i in range(4):
+ a=i*pi/2
+ shoe=plate('base anchor shoe',13.65,17.8,-3.05,3.05,.85,2.45,5.95,graphite,base)
+ shoe.rotation_euler.z=a
+ lid=plate('anchor wear plate',14.2,17.45,-2.62,2.62,.66,5.86,6.26,edge,base)
+ lid.rotation_euler.z=a
+
 # Simple recess, weapon jacket and opening, matching the concept's short fictional autocannon silhouette.
 block('recessed optic housing',(12.05,0,18.65),(1.7,5.8,2.5),joint,b=.35)
 block('dark optic slit',(12.97,0,18.65),(.2,4.55,1.38),black,b=.15)
 block('square gun mantle',(12.65,0,12.6),(4.1,6.6,5.9),graphite,b=.38)
 gun=block('rectangular cannon jacket',(19.1,0,12.6),(10.3,4.8,4.5),barrel,b=.35)
 tip=block('recessed dark muzzle',(24.31,0,12.6),(.18,3.15,2.85),black,b=.17)
+# Carry the unit color through the shoulder and add a single sight highlight.
+block('amber lens',(13.12,0,18.65),(.20,3.15,.81),ivory,b=.08)
+plate('oxide upper shoulder',-6.8,3.55,-14.05,-9.2,.8,19.8,20.52,red)
+block('shoulder identification tab',(.55,-15.22,14.0),(4.5,.36,9.7),red,b=.13)
 # Set a pivot at the bearing center; render the exact game projection.
 root=bpy.data.objects.new('S3 revolving head',None);bpy.context.collection.objects.link(root)
 for o in head:o.parent=root
