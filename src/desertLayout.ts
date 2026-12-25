@@ -31,7 +31,9 @@ export function desertIsland(m: GameMap, ox: number, oy: number) {
   for (let i = 0; i < mask.length; i++) if (!mask[i]) { m.blocked[i] = 1; m.height[i] = 0; }
   // A handful of real rock obstacles, clustered at the periphery rather than
   // an invisible collision rim. Don't place cosmetic colliders inside lanes.
-  for (const [x,y] of [[0,3],[-1,4],[7,-1],[8,-1],[22,6],[21,6],[22,16],[21,16],[-1,18],[0,18],[3,28],[4,28],[17,28],[-6,7],[-4,11]]) {
+  // Leave the first sentry's southeast foreground open: tall scrap here
+  // hides its one-tile silhouette at the fixed isometric camera angle.
+  for (const [x,y] of [[0,3],[-1,4],[7,-1],[8,-1],[22,6],[21,6],[-1,18],[0,18],[3,28],[4,28],[17,28],[-6,7],[-4,11]]) {
     const i = at(x,y);
     if (!mask[i] || m.blocked[i]) continue;
     m.blocked[i] = 1; m.height[i] = 2; m.rocks.push({x:x+ox,y:y+oy});
