@@ -13,9 +13,9 @@ export class ReactorCrown {
   private lobes: Phaser.GameObjects.Image[];
   private smoke: Phaser.GameObjects.Image[];
   constructor(scene:Phaser.Scene, private x:number, private y:number,
-              private cap:Phaser.GameObjects.Image|undefined, private wind:number, private frames?:LegacyFrames) {
+              private cap:Phaser.GameObjects.Image|undefined, private wind:number, private frames?:LegacyFrames, private size=1) {
     this.cap?.setFlipX(wind<0);
-    this.jet=scene.add.graphics().setDepth(y+126);
+    this.jet=scene.add.graphics().setDepth(y+126).setPosition(x*(1-size),y*(1-size)).setScale(size);
     const sprite=(frame:number,depth:number) => scene.add.image(x,y,IMAGE,frame)
       .setVisible(false).setDepth(y+depth);
     this.lobes=cap?[sprite(0,123),sprite(0,123),sprite(15,127)]:[];
@@ -36,6 +36,7 @@ export class ReactorCrown {
       return;
     }
 
+    if(this.size!==1)ground.save().translateCanvas(x,y).scaleCanvas(this.size,this.size).translateCanvas(-x,-y);
     const burn=clamp(u/.23);
     ground.fillStyle(0x352623,.37*burn).fillEllipse(x,y+2,111,52);
     for(let i=0;i<14;i++) {
@@ -49,6 +50,7 @@ export class ReactorCrown {
       ground.lineStyle(3-2*q,0xffe7a5,1-q).strokeEllipse(x,y,radius*2,radius);
     }
 
+    if(this.size!==1)ground.restore();
     // A short, white-hot spike opens the cap. Rip away the outer edges
     // first, then narrow the stem as the jet cools.
     if(cap && u<.83) {

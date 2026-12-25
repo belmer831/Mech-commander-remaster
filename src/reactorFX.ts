@@ -4,7 +4,7 @@ import {rng} from './map';
 
 import {ReactorVolume} from './reactorBillows';
 import {ReactorCrown,type LegacyFrames} from './reactorCrown';
-import {BASTION_FRAGMENTS} from './bastionFracture';
+import {bastion,type ReactorProfile} from './reactorProfiles';
 import {ChoreographyVisual,RUPTURE,WAVES,type Sequence,type Wave} from './reactorChoreography';
 
 const clamp=(v:number)=>Math.max(0,Math.min(1,v));
@@ -21,23 +21,25 @@ export class ReactorFX {
   private r:ReturnType<typeof rng>; private started=false;
   private crown?:ReactorCrown;
   private choreo?:ChoreographyVisual|ReactorVolume; private waveIndex=0; private hunter?:Hunter;
+  private waves:readonly Wave[];
   private cameraMotion=false; private friendly=false;
-  constructor(private scene:Phaser.Scene,private x:number,private y:number,private k:number,private study:Sequence,seed:number,private frames?:LegacyFrames){
+  constructor(private scene:Phaser.Scene,private x:number,private y:number,private k:number,private study:Sequence,seed:number,private frames?:LegacyFrames,private profile:ReactorProfile=bastion){
+    this.waves=study==='reactor'?profile.waves:WAVES[study];
     this.r=rng(seed);
     this.scorch=scene.add.graphics().setDepth(-49);
     this.effects=scene.add.graphics().setDepth(y+240);
     this.exposure=scene.add.graphics().setDepth(200000);
     if(frames)this.cloud=scene.add.image(x,y,'reactor-cel',0).setOrigin(.5,.95).setDisplaySize(155,155)
       .setDepth(y+125).setAlpha(0).setName('reactor-cel');
-    if(study==='reactor')this.crown=new ReactorCrown(scene,x,y,this.cloud,seed%2?1:-1,frames);
-    if(!frames)this.choreo=new ReactorVolume(scene,x,y,seed);
+    if(study==='reactor')this.crown=new ReactorCrown(scene,x,y,this.cloud,seed%2?1:-1,frames,profile.size);
+    if(!frames)this.choreo=new ReactorVolume(scene,x,y,seed,profile.size);
     else if(study!=='classic')this.choreo=new ChoreographyVisual(scene,x,y,study);
   }
   blast(hunter:Hunter,friendly:boolean,cameraMotion=true){
     if(this.started)return;
     this.started=true;this.age=0;
     this.hunter=hunter;this.friendly=friendly;this.cameraMotion=cameraMotion&&!matchMedia('(prefers-reduced-motion: reduce)').matches;
-    this.launchWave(WAVES[this.study][0]);this.waveIndex=1;
+    this.launchWave(this.waves[0]);this.waveIndex=1;
     if(this.cameraMotion){
       this.scene.cameras.main.shake(friendly?275:165,friendly?.0062:.0034);
       this.flash=true;
@@ -52,7 +54,7 @@ export class ReactorFX {
     }
     const ox=w.ox*(this.choreo?.side??1);
     pieces.forEach((p,i)=>{
-      const mass=BASTION_FRAGMENTS.find(q=>q.name===p.source)!.mass;
+      const mass=w.parts.find(q=>q.name===p.source)!.mass;
       const offset=p.image.x-this.x;
       const sign=Math.abs(offset)>5?Math.sign(offset):(i%2?1:-1);
       // Spread each assembly through a fan in ground space, weighted by
@@ -89,12 +91,12 @@ export class ReactorFX {
     }
     if(this.cameraMotion&&this.study==='cookoff'&&w.at===.32)this.scene.cameras.main.shake(this.friendly?175:100,this.friendly?.004:.002);
   }
-  update(dt:number){
+  update(dt:number,renderCloud=true){
     if(!this.started)return;
     this.age+=dt;
     const t=this.age,k=this.k,g=this.effects,x=this.x,y=this.y;
     g.clear();
-    const waves=WAVES[this.study];
+    const waves=this.waves;
     while(this.waveIndex<waves.length&&t>=waves[this.waveIndex].at)this.launchWave(waves[this.waveIndex++]);
     this.scorch.clear();
     if(!this.crown)this.scorch.fillStyle(0x171510,.42).fillEllipse(x,y+1,104*k,52*k)
@@ -117,6 +119,7 @@ export class ReactorFX {
     const volume=this.choreo instanceof ReactorVolume;
     const hit=volume?t-RUPTURE:t;
     if((this.study==='classic'||volume)&&hit>=0&&hit<.20){
+      const k=volume?1.18*this.profile.size:this.k;
       const q=hit/.20,a=1-clamp((q-.24)/.76),cy=y-(volume?51:40)*k;
       const rays=[[-166,25],[-146,45],[-123,72],[-102,46],[-82,110],[-58,62],[-31,87],[-8,38],[15,63],[48,37],[84,28],[127,41],[162,58]];
       const burst=(scale:number,color:number,opacity:number)=>{
@@ -149,7 +152,7 @@ export class ReactorFX {
       const size=155*(1+.025*within);
       this.cloud.setDisplaySize(size,size).setPosition(x+mix(0,5,clamp(t/2.4)),y-37*k);
     }else this.cloud?.setAlpha(0);
-    this.choreo?.update(t,g);
+    if(renderCloud)this.choreo?.update(t,g);
     this.crown?.update(t,this.scorch);
     for(const f of this.fragments){
       if(!f.landed){
@@ -210,8 +213,14 @@ export class ReactorFX {
       g.fillStyle(0xe89943,.64*a).fillCircle(x+Math.sin(t*10)*6,y-10,2.5+Math.sin(t*19)*1.2);
     }
   }
-  destroy(){
-    for(const f of this.fragments){f.image.destroy();this.scene.textures.remove(f.key);}
-    this.fragments=[];this.crown?.destroy();this.choreo?.destroy();this.cloud?.destroy();this.effects.destroy();this.scorch.destroy();this.exposure.destroy();
+  fadeDebris(alpha:number) {
+    for(const f of this.fragments)f.image.setAlpha(clamp(alpha));
+  }
+  destroy(keepScorch=false){
+    for(const f of this.fragments){
+      f.image.destroy();
+      if(this.scene.textures.exists(f.key))this.scene.textures.remove(f.key);
+    }
+    this.fragments=[];this.crown?.destroy();this.choreo?.destroy();this.cloud?.destroy();this.effects.destroy();if(!keepScorch)this.scorch.destroy();this.exposure.destroy();
   }
 }

@@ -100,6 +100,7 @@ export class UI extends Phaser.Scene {
       this.texts[k] = this.add.text(0, 0, '', { fontFamily: FONT, fontSize: `${size}px`, color, align, fontStyle: '600' }).setResolution(this.game.renderer.type === Phaser.WEBGL ? DPR * 1.5 : 1);
       return this.texts[k];
     };
+    t('reactor', 16, '#ff9578').setOrigin(.5,0).setPadding(13,7).setBackgroundColor('#10191e').setDepth(10).setVisible(false);
     t('fps', 12, '#9ba5af'); t('sal', 12, '#ffd07a'); t('toast', 15).setOrigin(0.5);
     for (let i = 0; i < 8; i++) { t(`ob${i}`, 12); t(`pin${i}`, 13, '#0b0d0f').setOrigin(0.5); }
     for (let i = 0; i < 3; i++) { t(`cn${i}`, 12); t(`cc${i}`, 10, '#9ba5af'); }
@@ -410,6 +411,13 @@ export class UI extends Phaser.Scene {
     const panel = (x: number, y: number, ww: number, h: number, a = 0.84) => { g.fillStyle(0x0f1215, a); g.fillRoundedRect(x, y, ww, h, 6); g.lineStyle(1, 0x2f363d, 1); g.strokeRoundedRect(x, y, ww, h, 6); };
     // the HUD clears as soon as the mission is decided; the end screen waits for the outro
     const end = sim.result;
+    // A dedicated notice avoids overwriting mission objectives or heat warnings.
+    const notice=T.reactor;
+    notice.setVisible(w.reactorNoticeTime>0&&!sim.over);
+    if(notice.visible) {
+      notice.setText(w.reactorNotice.toUpperCase()).setX(this.W/2)
+        .setAlpha(Math.min(1,w.reactorNoticeTime/.32)).setScale(Math.min(1,(this.W-28)/notice.width));
+    }
     // paused banner
     if (this.mode === 'ability' && (!this.abUnit?.alive || !sim.canUse(this.abUnit))) { this.mode = 'move'; this.abUnit = null; this.aim = null; this.dragCast = false; }
     if (this.mode === 'ping' && !sim.canPing()) { this.mode = 'move'; this.aim = null; this.dragCast = false; }
@@ -418,6 +426,7 @@ export class UI extends Phaser.Scene {
     const prompt = this.mode === 'ping' ? `${PING.name} (${sim.ping.left} left): ${PING.desc}\n${how}` : this.mode === 'ability' && AB ? `${AB.name}: ${AB.desc}\n${how}` : this.mode === 'fire' ? 'Force fire: tap a building or the ground' : this.mode === 'attackmove' ? 'Attack-move: tap where to go' : '';
     if (this.portrait) {
       this.portrait.frame(_t, dms / 1000, prompt);
+      if(notice.visible)notice.setY(this.portrait.lossNoticeTop());
       this.battlefield(this.portrait.mapTop, 0, 0, 0, 0, panel);
       this.finish();
       return;
@@ -456,6 +465,8 @@ export class UI extends Phaser.Scene {
     const under = this.W < 600 || this.btn('tl').show(), bL = this.W < 600 ? 14 + SAFE.l : under ? this.tl.x : 14 + SAFE.l + 240 + 12, bR = this.W < 600 ? this.W - 14 : under ? this.tl.x + this.tl.w : this.W - 14 - SAFE.r - 268;
     T.banner.setWordWrapWidth(Math.min(560, bR - bL - 28)).setFontSize(this.mode === 'ability' || this.mode === 'ping' ? 14 : 16).setX((bL + bR) / 2).setY(T.banner.y + T.banner.height / 2 - 18);
     if (T.banner.visible) { panel(T.banner.x - T.banner.width / 2 - 14, T.banner.y - T.banner.height / 2 - 9, T.banner.width + 28, T.banner.height + 18, 0.9); }
+    if(notice.visible)notice.setY(Math.max(70+SAFE.t, T.toast.visible ? T.toast.y+23 : 0,
+      T.banner.visible ? T.banner.y+T.banner.height/2+15 : 0));
     // debug button (small circle, top right) and its menu
     const db = this.btn('debug');
     T.dbg.setVisible(!end).setText('⋯').setPosition(db.x + db.w / 2, db.y + db.h / 2 - 2).setColor(this.dbgOpen ? '#0b0d0f' : '#9ba5af');

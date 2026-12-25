@@ -240,6 +240,15 @@ export class Hunter {
         if(out.length>first)removed.push(...part.ranges);
       }
     } finally { this.scene.textures.remove(temp.key); }
+    this.removeArmor(removed);
+    return out;
+  }
+  // A resumed, unseen or late-loading wreck needs the same missing armor
+  // without re-emitting the fragments or replaying the death.
+  removeArmor(removed:readonly TriangleRange[],replace=false) {
+    const model=renderer(this.asset);
+    if(!model||!removed.length)return false;
+    if(replace)this.fractureRanges=[];
     this.fractureRanges.push(...removed);
     const visible:TriangleRange[]=[];
     let at=0;
@@ -248,9 +257,9 @@ export class Hunter {
       at=Math.max(at,first+count);
     }
     if(at<model.layout.indices/3)visible.push([at,model.layout.indices/3-at]);
-    if(removed.length)this.visibleTriangles=visible;
+    this.visibleTriangles=visible;
     this.next=-1;
-    return out;
+    return true;
   }
   muzzle(kind:WKind,slot?:number) { return this.cached && renderer(this.asset)===this.rig?.model ? this.rig?.muzzle(kind,slot) : undefined; }
   // The roof can sit well above the original sprite hit radius. Reuse the

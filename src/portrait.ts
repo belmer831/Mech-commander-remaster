@@ -101,6 +101,11 @@ export class Portrait {
     return !!document.elementFromPoint(x * UIS, y * UIS)?.closest('#combat');
   }
   mapTop = 0;
+  lossNoticeTop() {
+    const coach=this.find('.coach').getBoundingClientRect();
+    const toast=this.find('.notice').getBoundingClientRect();
+    return Math.max(this.mapTop, coach.bottom/UIS, toast.bottom/UIS)+7;
+  }
   coachBottom() { return this.find('.coach').getBoundingClientRect().bottom || this.find('header').getBoundingClientRect().bottom + 90; }
   private measure() {
     this.ui.stackTop = this.find('footer').getBoundingClientRect().top / UIS;

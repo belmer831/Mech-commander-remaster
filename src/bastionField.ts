@@ -10,6 +10,7 @@ import { PunchFX } from './punch';
 import { AutocannonFX } from './autocannon';
 import { MissileFX } from './missiles';
 import { ReactorFX } from './reactorFX';
+import { drawPilot, reactorTint } from './combatReactor';
 import { RUPTURE } from './reactorChoreography';
 import type { LegacyFrames } from './reactorCrown';
 import './bastionField.css';
@@ -250,26 +251,6 @@ export class BastionField extends World {
     this.top.fillStyle(color).fillRect(s.x-21,barY+1,heavy?9:34,4);
   }
 
-  private eject(l:Loss,t:number) {
-    // Use the game's pilot art on the replay clock so the entire trail
-    // freezes and resumes with the fracture, including in a double KO.
-    const {pilot,v}=l, {x,y}=pos(v.u);
-    const q=t-.075;
-    const side=v.u.team==='player'?-1:1;
-    pilot.setVisible(q>=0&&q<1.48);
-    if(!pilot.visible)return;
-    const px=x+side*q*112, py=y-77-145*q-290*q*q;
-    pilot.setPosition(px,py).setAngle(side*12);
-    for(let i=1;i<=9;i++) {
-      const prev=q-i*.02;
-      if(prev<0)break;
-      this.fx.fillStyle(0xf2e9d2,.45*(1-i/10)).fillCircle(x+side*prev*112,y-74-145*prev-290*prev*prev,1+i*.25);
-    }
-    this.fx.lineStyle(3,0x504449,.48).lineBetween(px,py,px-side*10,py+15+q*38);
-    this.fx.lineStyle(2,0xfff1bb,.96).lineBetween(px,py,px-side*5,py+10+q*17);
-    this.fx.fillStyle(0xff9234).fillCircle(px,py+2,2.6);
-  }
-
   private feedback(t:number) {
     const cam=this.cameras.main, {x,y}=this.origin;
     const elapsed=t-RUPTURE;
@@ -320,9 +301,9 @@ export class BastionField extends World {
       }
       if(l.fx&&dt>0)l.fx.update(Math.max(0,t-l.fx.age));
       v.u.alive=t<RUPTURE;
-      v.high.setTint(t<0?0xffffff:t<RUPTURE?Math.cos(44*t)>.1?0xffbe8a:0xffffff:t<.74?0x987566:0x665c54);
+      v.high.setTint(reactorTint(t));
       this.paint(v,dt,Math.max(0,t-RUPTURE));
-      this.eject(l,t);
+      drawPilot(l.pilot,this.fx,v.high.x,v.high.y,t,v.u.team==='player',1);
     }
     if(dt>0)this.crossfire(prev);
     this.feedback(t);

@@ -4,6 +4,9 @@ import { PunchFX, type Punch } from './punch';
 import { MissileFX } from './missiles';
 import { AutocannonFX } from './autocannon';
 import { Hunter, jumpHeight, jumpPhase } from './hunter';
+import { CombatReactor, reactorTint } from './combatReactor';
+import { profileFor } from './reactorProfiles';
+import { RUPTURE } from './reactorChoreography';
 import { footShadow, makeArt, buildingKey, siteKey, wallKey, mechKey, SPR_CX, SPR_CY, SPR } from './art';
 import { toScreen, toWorld, dirIndex, angDiff, lerpAng, TW, TH, MAP_PX_W, MAP_PX_H, DIRS } from './iso';
 
@@ -74,12 +77,12 @@ const MOVE_PX = 10;
 
 interface Bld { img: Phaser.GameObjects.Image; b: Building; x: number; y: number; top: number; base: number; bx: number; l: number; r: number }
 interface PropV { p: Prop; img: Phaser.GameObjects.Image; down: boolean }
-interface View { hunter?: Hunter; jets?: Phaser.GameObjects.Graphics; u: Unit; shadow: Phaser.GameObjects.Image; low: Phaser.GameObjects.Image; high: Phaser.GameObjects.Image; smokeT: number; recoilAt?: number; dieAt?: number; pit?: Phaser.GameObjects.Graphics }
+interface View { reactor?: CombatReactor; wreckMasked?: boolean; hunter?: Hunter; jets?: Phaser.GameObjects.Graphics; u: Unit; shadow: Phaser.GameObjects.Image; low: Phaser.GameObjects.Image; high: Phaser.GameObjects.Image; smokeT: number; recoilAt?: number; dieAt?: number; pit?: Phaser.GameObjects.Graphics }
 type Gesture = 'none' | 'pending' | 'pan' | 'pinch' | 'path' | 'aim';
 
 // seconds a freshly destroyed limb smokes heavily before settling to a thin wisp
 const LIMB_SMOKE_S = 4;
-// a mech's death, on the effects clock (ms): death throes (jitter, flicker, internal pops), then the reactor blows at
+// Legacy sprite mech death, on the effects clock (ms): death throes (jitter, flicker, internal pops), then the reactor blows at
 // BLAST_MS and the torso topples onto the wreck over TOPPLE_MS. The wreck burns for BURN_MS after the blast.
 const BLAST_MS = 620, TOPPLE_MS = 520, BURN_MS = 9000;
 // the kill that decides a mission plays in slow motion for this long (real ms), with the camera swung onto it
@@ -90,6 +93,11 @@ export class World extends Phaser.Scene {
   sim!: Sim; mission: Mid = 'dustline';
   // training: the vignette, its tracker's scratch state, its grade once over, and whether its brief is still up (the battle waits)
   tut: TutDef | null = null; coach: Coach | null = null; tst: TutState = {}; tres: TutResult | null = null; briefing = false; rearT = new Map<number, number>(); limbAt = new Map<number, Partial<Record<Loc, number>>>(); views: View[] = []; blds: Bld[] = []; props: PropV[] = []; turretShots = new Map<number, { x: number; y: number }>();
+  reactorNotice = '';
+  reactorNoticeTime = 0;
+  private lastImpulse = -1000;
+  private reactorFlash!: Phaser.GameObjects.Graphics;
+  private readonly reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
   missiles!: MissileFX;
   punch!: PunchFX;
   autocannon!: AutocannonFX;
@@ -158,6 +166,11 @@ export class World extends Phaser.Scene {
     this.autocannon = new AutocannonFX(this);
     this.fx = this.add.graphics().setDepth(1e5);
     this.top = this.add.graphics().setDepth(2e5);
+    this.reactorFlash = this.add.graphics().setDepth(200010);
+    this.reactorNotice = ''; this.reactorNoticeTime = 0; this.lastImpulse = -1000;
+    this.events.once('shutdown', () => {
+      for (const v of this.views) { v.reactor?.destroy(); v.reactor = undefined; }
+    });
     this.selected = this.tut?.coach ? [] : this.sim.player.slice();
 
     // camera
@@ -708,6 +721,7 @@ export class World extends Phaser.Scene {
       this.settle();
     }
     this.alpha = this.acc / DT;
+    this.updateReactors(dt);
     this.render(dt);
   }
 
@@ -773,7 +787,11 @@ export class World extends Phaser.Scene {
       } else if (ev.e === 'death') {
         const s = toScreen(ev.u.x, ev.u.y), v = this.views.find(q => q.u === ev.u);
         if (v) v.dieAt = this.fxNow;
-        if (ev.u.kind === 'mech') this.mechDeath(ev.u, s.x, s.y);
+        // Only the three articulated squad rigs have fracture geometry.
+        if (v?.hunter) {
+          const seed=ev.u.id*113+this.sim.tick*79;
+          v.reactor ??= new CombatReactor(this,ev.u,v.hunter,s.x,s.y,this.scaleOf(ev.u),seed);
+        } else if (ev.u.kind === 'mech') this.mechDeath(ev.u, s.x, s.y);
         else {
           this.flash(s.x, s.y - 14, 0xffb050, 3); this.flash(s.x + 10, s.y - 6, 0xff7030, 2);
           this.puffs(s.x, s.y - 10, 8, 0x4a4540); this.scorch(s.x, s.y, 0.8);
@@ -787,7 +805,10 @@ export class World extends Phaser.Scene {
         if (this.selected.includes(ev.u) && this.ui.mode === 'fire') this.ui.clearAim();
         if (this.selected.includes(ev.u)) { this.selected = this.selected.filter(q => q !== ev.u); if (!this.selected.length) this.selected = this.sim.player.filter(q => q.alive); }
       } else if (ev.e === 'limb') {
-        this.views.find(v => v.u === ev.u)?.hunter?.lose(ev.loc);
+        const rig = this.views.find(v => v.u === ev.u)?.hunter;
+        // A fatal hit can queue both limb and death in the same tick.
+        if(rig && !ev.u.alive)continue;
+        rig?.lose(ev.loc);
         const s = toScreen(ev.u.x, ev.u.y);
         this.limbAt.set(ev.u.id, { ...this.limbAt.get(ev.u.id), [ev.loc]: this.time.now });
         this.flash(s.x, s.y - 30, 0xffb050, 1.6); this.sparks(s.x, s.y - 30, 0xffd07a, 10); this.puffs(s.x, s.y - 20, 3, 0x4a4540);
@@ -1045,6 +1066,43 @@ export class World extends Phaser.Scene {
     if(h>0)pt.y-=map.desert ? (h===1?20:h===2?32:55) : (h===1?8:h===2?15:33);
     return pt;
   }
+  // The pilot, breakup and collapse share a clock. HUD feedback is brief
+  // in real time so a slow-motion finale cannot hold a full-screen flash.
+  private updateReactors(dt:number) {
+    const cam=this.cameras.main;
+    const step=this.paused||this.briefing?0:dt*this.slow*this.speed;
+    const lost:string[]=[];
+    let size=0;
+    for(const v of this.views){
+      const r=v.reactor;
+      if(!r)continue;
+      if(r.advance(step)){
+        lost.push(v.u.name);
+        if(cam.worldView.contains(r.x,r.y-45*r.profile.size))size=Math.max(size,r.profile.size);
+      }
+      if(r.done){ r.destroy(true); v.reactor=undefined; }
+    }
+    this.reactorNoticeTime=Math.max(0,this.reactorNoticeTime-dt);
+    if(lost.length){
+      // A light and a heavy can rupture a few frames apart from one hit.
+      if(this.reactorNoticeTime>1.48)lost.unshift(this.reactorNotice.slice(0,-5));
+      this.reactorNotice=lost.join(' + ')+' LOST';
+      this.reactorNoticeTime=1.75;
+    }
+    if(size && !this.reducedMotion.matches && this.time.now-this.lastImpulse>=235) {
+      this.lastImpulse=this.time.now;
+      const kick=4.2*DPR*size;
+      cam.shake(235,new Phaser.Math.Vector2(kick/cam.width,kick/cam.height));
+    }
+    const elapsed=this.time.now-this.lastImpulse;
+    this.reactorFlash.clear();
+    if(elapsed>=0 && elapsed<105 && !this.reducedMotion.matches) {
+      const v=cam.worldView;
+      this.reactorFlash.fillStyle(0xfff3d9,.17*(1-elapsed/105))
+        .fillRect(v.x-64,v.y-64,v.width+128,v.height+128);
+    }
+  }
+
   // a mech going down: it shudders and sparks as internal fires reach the ammo, the pilot punches out, then the reactor
   // goes in a fireball that throws debris and scorches the ground, and the torso topples onto the wreck (see render)
   mechDeath(u: Unit, x: number, y: number) {
@@ -1144,7 +1202,20 @@ export class World extends Phaser.Scene {
       const face = lerpAng(u.pface, u.face, a), torso = lerpAng(u.ptorso, u.torso, a);
       const fi = dirIndex(face), ti = dirIndex(torso);
       const age = v.dieAt === undefined ? 1e9 : this.fxNow - v.dieAt;
-      const hunter = v.hunter?.battle(this.sim, u, this.briefing ? 0 : sec*this.slow, face, torso, age/1000, this.zoom*UIS*this.scaleOf(u), a);
+      const wreck=!u.alive && !!v.hunter;
+      const reactorAge=v.reactor?.age??10.4;
+      // A save contains the destroyed chassis, never a pending cinematic.
+      // Reapply its stripped geometry once the model is available.
+      if(wreck && !v.wreckMasked && v.hunter) {
+        const {waves}=profileFor(u);
+        if(reactorAge>=waves[waves.length-1].at)
+          v.wreckMasked=v.hunter.removeArmor(waves.flatMap(w=>w.parts.flatMap(p=>p.ranges)),true);
+      }
+      const collapse=wreck?Math.max(0,reactorAge-RUPTURE):age/1000;
+      // Keep the pre-rupture pose during the two vent bursts, as in the V7 scene.
+      // Gameplay still treats the mech as destroyed from the lethal hit onwards.
+      const pose=v.reactor && reactorAge<RUPTURE ? {...u,alive:true} : u;
+      const hunter = v.hunter?.battle(this.sim, pose, this.briefing ? 0 : sec*this.slow, face, torso, collapse, this.zoom*UIS*this.scaleOf(u), a);
       let bob = 0;
       if (u.kind === 'mech') {
         // lost limbs stay visible: charred stumps on the sprite, and a thin smoke trail from a mech that has lost one
@@ -1194,7 +1265,10 @@ export class World extends Phaser.Scene {
       v.low.setPosition(s.x, s.y - lift).setDepth(s.y + (lift > 0 ? 60 : 0));
       v.high.setPosition(s.x, s.y - bob - lift).setDepth(s.y + 0.5 + (lift > 0 ? 60 : 0));
       if (u.alive && u.parts) { if (u.over > 0) v.high.setTint(Math.sin(this.time.now / 90) > 0 ? 0xbfefff : 0xffffff); else v.high.clearTint(); }
-      if (!u.alive) {
+      if (wreck && hunter) {
+        v.shadow.setVisible(false);
+        v.high.setTint(reactorTint(reactorAge));
+      } else if (!u.alive) {
         if (u.kind === 'mech' && age < BLAST_MS) {
           // death throes: the mech shudders and flickers hot until the reactor goes
           const j = (Math.random() - 0.5) * 3.5, hot = Math.sin(age / 35) > 0;

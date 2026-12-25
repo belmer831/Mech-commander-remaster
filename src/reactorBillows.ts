@@ -47,7 +47,7 @@ export class ReactorVolume {
   private wind:number;
   private phase:number[];
   side=1;
-  constructor(scene:Phaser.Scene,x:number,y:number,seed:number) {
+  constructor(scene:Phaser.Scene,x:number,y:number,seed:number,size=1) {
     this.seed=seed;
     this.wind=seed%2?1:-1;
     this.phase=Array.from({length:48},rng(seed*19));
@@ -55,7 +55,7 @@ export class ReactorVolume {
     this.tex.setFilter(Phaser.Textures.FilterMode.LINEAR);
     this.pixels=this.tex.context.createImageData(W,H);
     this.image=scene.add.image(x,y,this.tex.key).setName('reactor-volume')
-      .setOrigin(.5,BASE/H).setDepth(y+125).setVisible(false);
+      .setOrigin(.5,BASE/H).setScale(size).setDepth(y+125).setVisible(false);
   }
 
   // x = crosswind, h = projected elevation, z = horizontal distance toward
