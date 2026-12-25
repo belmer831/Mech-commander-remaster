@@ -328,6 +328,9 @@ export class Hunter {
       } else if(Math.abs(delta)>.00001) {
         this.turn+=delta;
         clip(delta>0?'Pivot_Right':'Pivot_Left',Math.abs(this.turn)/(PI/2)%1);
+        // Live steering already leads the legs. Cancel the extra yaw in the pivot clip.
+        const t=id.Torso_Yaw*12;
+        rig.yaw(id.Torso_Yaw,-Math.atan2(rig.local[t+2],rig.local[t]));
       } else {
         this.turn=0;
         clip('Ready',(now%2)/2);

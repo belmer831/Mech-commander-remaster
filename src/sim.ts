@@ -7,6 +7,7 @@ import type { RosterMech } from './campaign';
 import { defaultBehavior, normBeh, type Behavior, type Range } from './behavior';
 
 export const TICK = 20, DT = 1 / TICK;
+const TRAVERSE_RATIO = 2; // mobile weapons traverse twice as fast as the chassis
 export type Team = 'player' | 'enemy';
 export type Kind = 'mech' | 'turret' | 'tank';
 export type WKind = 'ballistic' | 'energy' | 'missile';
@@ -275,7 +276,7 @@ export class Sim {
       hp: 160, speed: 0, turn: 0, torsoTurn: 1.6, arc: 9, radius: 0.45, weapons: [W('Cannon', 'ballistic', 7.5, 1.5, 7)],
     });
     else if (sp.type === 'tank') { u = this.add('tank', 'enemy', 'Tank', sp.x, sp.y, {
-      hp: 240, speed: 1.5, turn: 1.6, torsoTurn: 2, arc: 9, radius: 0.5, weapons: [W('Tank gun', 'ballistic', 6.5, 2, 15)],
+      hp: 240, speed: 1.5, turn: 1.6, arc: 9, radius: 0.5, weapons: [W('Tank gun', 'ballistic', 6.5, 2, 15)],
     }); u.face = u.pface = u.torso = u.ptorso = Math.PI; }
     else u = this.mech(sp.type, 'enemy', sp.x, sp.y);
     u.group = sp.group;
@@ -292,6 +293,7 @@ export class Sim {
       pace: 0, parts: null, heat: 0, sink: 0, shutdown: 0, cls: '', patrol: [], patrolI: 0, retreatT: 0, retreated: false,
       roster: -1, beh: null, auto: false, holdT: 0, fellBack: false, mv: '', group: '', ability: null, abT: 0, over: 0, jump: null, target: null, aim: null, fire: null, repath: 0, moving: false, stride: 0, ...o,
     } as Unit;
+    if (u.turn) u.torsoTurn = u.turn * TRAVERSE_RATIO;
     u.ptorso = u.torso = u.pface = u.face;
     this.units.push(u);
     return u;
@@ -300,7 +302,7 @@ export class Sim {
     const c = CHASSIS[name];
     const parts = Object.fromEntries(LOCS.map(l => [l, { hp: c.parts[l], max: c.parts[l] }])) as Record<Loc, Part>;
     const hp = LOCS.reduce((a, l) => a + c.parts[l], 0);
-    const u = this.add('mech', team, name, x, y, { hp, speed: c.speed, turn: c.turn, torsoTurn: c.turn * 1.5, arc: 1.9, radius: 0.45, weapons: c.weapons() as Weapon[], sink: c.sink, cls: c.cls });
+    const u = this.add('mech', team, name, x, y, { hp, speed: c.speed, turn: c.turn, arc: 1.9, radius: 0.45, weapons: c.weapons() as Weapon[], sink: c.sink, cls: c.cls });
     u.parts = parts; u.ability = c.ability as Ability | null;
     if (team === 'player') u.beh = defaultBehavior(name);
     u.face = team === 'player' ? 0 : Math.PI; u.pface = u.torso = u.ptorso = u.face;
@@ -688,9 +690,8 @@ export class Sim {
       else if (!u.path.length && (u.order === 'move' || u.order === 'attackmove') && !(u.loop?.length && this.lap(u))) { u.order = 'idle'; u.dest = null; }
     }
     // torso aim, limited to its twist arc around the legs
-    let want = u.face;
+    const want = look ? Math.atan2(look.y - u.y, look.x - u.x) : this.travelHeading(u);
     const tgt = aim ?? spot;
-    if (look) want = Math.atan2(look.y - u.y, look.x - u.x);
     // standing still (no move order in progress) with its facing point outside the torso twist: turn the legs to face it.
     // While walking, the legs follow the path as far as the twist allows, so a mech can back away from a fight.
     // It turns far enough that every working weapon in reach of its target has it inside that weapon's own firing arc.
@@ -709,11 +710,7 @@ export class Sim {
       let dd = relW; if (u.tdir && Math.sign(dd) !== u.tdir) dd += u.tdir * Math.PI * 2;
       const mt = u.turn * DT; u.face += Math.max(-mt, Math.min(mt, dd));
     }
-    // the torso twists on the legs, never round through the back: its angle on the legs moves straight to the goal
-    // (the target, or as near as the twist allows on the side the mech is turning toward)
-    const relG = angDiff(u.face, want), rel = Math.abs(relG) <= u.arc ? relG : (u.tdir || Math.sign(relG)) * u.arc;
-    const tr = Math.max(-u.arc - 0.3, Math.min(u.arc + 0.3, angDiff(u.face, u.torso))), mx = u.torsoTurn * DT;
-    u.torso = u.face + tr + Math.max(-mx, Math.min(mx, rel - tr));
+    this.turnTorso(u, want);
     // fire
     this.reload(u, u.over > 0 ? 2 : 1);
     for (const w of u.weapons) {
@@ -1297,6 +1294,43 @@ export class Sim {
       }
     }
   }
+  private walkSpeed(u: Unit) {
+    const legs = u.parts ? (u.parts.ll.hp > 0 ? 0.5 : 0) + (u.parts.rl.hp > 0 ? 0.5 : 0) : 1;
+    return (u.pace ? Math.min(u.speed, u.pace) : u.speed) * (0.35 + 0.65 * legs);
+  }
+
+  // Read the route without setting watch: a travel heading must never make the legs backpedal.
+  private travelHeading(u: Unit) {
+    const [wp, next] = u.path;
+    if (!wp || u.held) return u.face;
+    const dx = wp.x - u.x, dy = wp.y - u.y, d = Math.hypot(dx, dy);
+    const heading = d < .08 ? u.face : Math.atan2(dy, dx);
+    if (!next || Math.abs(angDiff(u.face, heading)) > .35) return heading;
+    // Ease into a bend over the last fifth of a second, independent of stride phase.
+    const lead = this.walkSpeed(u) * .2;
+    if (d >= lead) return heading;
+    const bend = angDiff(heading, Math.atan2(next.y - wp.y, next.x - wp.x));
+    // For a reversal, wait for the legs to choose their side of the turn.
+    if (Math.abs(bend) > Math.PI * .85) return heading;
+    const t = 1 - d / lead;
+    return heading + bend * t*t*(3 - 2*t);
+  }
+
+  private turnTorso(u: Unit, want: number) {
+    const mx = u.torsoTurn * DT;
+    if (u.arc >= Math.PI) {
+      // A free turret can cross the rear of the hull on the short path.
+      u.torso += Math.max(-mx, Math.min(mx, angDiff(u.torso, want)));
+      return;
+    }
+    // A mech must twist through the front, staying inside its mechanical stops.
+    const goal = angDiff(u.face, want);
+    const rel = Math.abs(goal) <= u.arc ? goal : (u.tdir || Math.sign(goal)) * u.arc;
+    const twist = angDiff(u.face, u.torso);
+    const step = Math.max(-mx, Math.min(mx, rel - twist));
+    u.torso = u.face + Math.max(-u.arc, Math.min(u.arc, twist + step));
+  }
+
   walk(u: Unit) {
     const wp = u.path[0];
     const dx = wp.x - u.x, dy = wp.y - u.y, d = Math.hypot(dx, dy);
@@ -1308,8 +1342,7 @@ export class Sim {
       (Math.floor(wp.x)===Math.floor(u.x) && Math.floor(wp.y)===Math.floor(u.y)));
     if (arrived || there) { const r = u.path.shift(); if (r && u.wps?.length && u.wps[0] === r) u.wps.shift(); if (!u.path.length) { u.wps = []; if (!u.loop?.length && (u.order === 'move' || u.order === 'attackmove')) this.settle(u); } return; }
     const want = Math.atan2(dy, dx), mx = u.turn * DT;
-    const legs = u.parts ? (u.parts.ll.hp > 0 ? 0.5 : 0) + (u.parts.rl.hp > 0 ? 0.5 : 0) : 1;
-    const spd = (u.pace ? Math.min(u.speed, u.pace) : u.speed) * (0.35 + 0.65 * legs);
+    const spd = this.walkSpeed(u);
     if (u.watch != null && u.arc < Math.PI) {
       // An enemy to keep the guns on: the torso twists to stay on it, but the legs always point along the line of travel,
       // either forward or backward, whichever keeps them nearer the enemy. A mech walks only within LEG_SLACK of where its
@@ -1366,8 +1399,7 @@ export class Sim {
         u.path = findPath(this.map, u.x, u.y, wp.x + (u.id % 2) * 0.8, wp.y + (u.id % 2) * 0.8); u.order = 'move';
       }
       if (u.path.length) this.walk(u);
-      // nothing engaged yet: the torso follows the legs
-      { const dd = angDiff(u.torso, u.face), mx = u.torsoTurn * DT; u.torso += Math.max(-mx, Math.min(mx, dd)); }
+      this.turnTorso(u, this.travelHeading(u));
       if (d < 9 && this.los(u.x, u.y, near.x, near.y, this.eye(u))) this.alertLance(u.group);
       return;
     }
@@ -1722,6 +1754,7 @@ export class Sim {
     this.units = d.units;
     const byId = new Map(this.units.map(u => [u.id, u]));
     for (const u of this.units as (Unit & { target: unknown; aim: unknown })[]) {
+      if (u.turn) u.torsoTurn = u.turn * TRAVERSE_RATIO; // refresh pre-lead saves
       u.target = byId.get(u.target as unknown as number) ?? null; u.aim = byId.get(u.aim as unknown as number) ?? null; u.queue = ((u.queue ?? []) as unknown as ({ k: string; t?: number })[]).map(s => s.k === 'attack' ? { k: 'attack', t: byId.get(s.t as number) } : s).filter(s => s.k !== 'attack' || s.t) as Step[];
       const f = u.fire as unknown as { x: number; y: number; b: number } | null;
       u.fire = f ? { x: f.x, y: f.y, b: f.b >= 0 ? this.map.buildings[f.b] : null } : null;
