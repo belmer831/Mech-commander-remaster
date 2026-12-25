@@ -71,7 +71,7 @@ def pose(clip,q):
   cycle=a-pi*(support-.5)
   shift=.148*sin(cycle)*stride
   compression=cos(2*cycle-.32)*stride
-  bob=-.095*stride-.064*compression
+  bob=-.095*stride-.124*compression
   trav=(.038+.022*sin(2*cycle))*stride
  elif clip.startswith('Pivot'):
   pivot=1 if clip.endswith('Right') else -1

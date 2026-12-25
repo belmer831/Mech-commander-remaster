@@ -32,10 +32,12 @@ for clip in ("Patrol", "Reverse", "Limp_Left", "Limp_Right", "Start", "Stop"):
     world = transforms(clip)
     phase = np.linspace(0, 1, len(world["Pelvis"]))
     cockpit = world["Torso_Yaw"][:, 1, 3]
-    assert .19 < np.ptp(cockpit) < .22, (clip, "cockpit travel")
+    pelvis = world["Pelvis"][:, 1, 3]
+    assert .24 < np.ptp(pelvis) < .26, (clip, "pelvis travel", np.ptp(pelvis))
+    assert .31 < np.ptp(cockpit) < .34, (clip, "cockpit travel", np.ptp(cockpit))
     if clip not in ("Start", "Stop"):
-        assert np.ptp(cockpit[:len(cockpit)//2]) > .19, (clip, "first step")
-        assert np.ptp(cockpit[len(cockpit)//2:]) > .19, (clip, "second step")
+        assert np.ptp(cockpit[:len(cockpit)//2]) > .31, (clip, "first step")
+        assert np.ptp(cockpit[len(cockpit)//2:]) > .31, (clip, "second step")
     for side in ("R", "L"):
         gun = world[side+"_Muzzle"]
         assert np.max(np.abs(gun[:, 1, 2])) < .001, (clip, side, "barrel pitch")
