@@ -264,7 +264,7 @@ export class HunterRenderer {
   }
 }
 
-export type ModelKey = 'hunter/d1' | 'kestrel/k02';
+export type ModelKey = 'hunter/d1' | 'kestrel/k02' | 'bastion/h1-07a';
 const models = new Map<ModelKey,HunterRenderer>();
 const pending = new Set<ModelKey>();
 const wanted = new Set<ModelKey>();

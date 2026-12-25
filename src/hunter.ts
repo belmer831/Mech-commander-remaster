@@ -5,6 +5,7 @@ import { angDiff } from './iso';
 import { preloadHunter, renderer, type HunterRenderer, type ModelKey } from './hunterRenderer';
 
 const PI = Math.PI;
+const BASTION = 'bastion/h1-07a';
 const clamp = (x:number) => Math.max(0, Math.min(1,x));
 let serial=0;
 
@@ -117,6 +118,10 @@ class Rig {
   }
   muzzle(kind:WKind,slot?:number) {
     const m=this.world, id=this.model.id;
+    if (id.Missile_Bay!==undefined) {
+      const joint=kind==='missile' ? id['Cell'+((slot??0)%6)] : slot===1 ? id.R_Muzzle : id.L_Muzzle;
+      return this.socket(joint,1.18);
+    }
     if (id.L_Muzzle!==undefined) return this.socket(slot===1?id.R_Muzzle:id.L_Muzzle,.85);
     // Cell origins remain on the four tube mouths even after their tips
     // are hidden. Match the ejection order of the authored SRM4 clip.
@@ -154,7 +159,7 @@ export class Hunter {
   private restart=-100;
   private rack=0;
   private shot:Record<WKind,number>={ballistic:-100,energy:-100,missile:-100};
-  private lasers=[-100,-100];
+  private armShot=[-100,-100];
   private landing=-100;
   private airborne=false;
   private debris:Debris[]=[];
@@ -174,8 +179,19 @@ export class Hunter {
     });
   }
   muzzle(kind:WKind,slot?:number) { return this.cached && renderer(this.asset)===this.rig?.model ? this.rig?.muzzle(kind,slot) : undefined; }
+  // The roof can sit well above the original sprite hit radius. Reuse the
+  // alpha channel already uploaded by the renderer, with no WebGL readback.
+  covers(x:number,y:number) {
+    const image=this.high;
+    if(!this.cached || !this.texture || image.texture!==this.texture)return false;
+    const src=this.texture.source[0], pixels=src.glTexture?.pixels;
+    if(!(pixels instanceof Uint8Array))return false;
+    const i=Math.floor((x-image.x)/image.scaleX+image.originX*src.width);
+    const j=Math.floor((y-image.y)/image.scaleY+image.originY*src.height);
+    return i>=0 && j>=0 && i<src.width && j<src.height && pixels[(j*src.width+i)*4+3]>127;
+  }
   fire(kind:WKind,arm=0) {
-    if(kind==='energy')this.lasers[arm]=this.elapsed;
+    if(kind!=='missile')this.armShot[arm]=this.elapsed;
     this.shot[kind]=this.elapsed;
     // A new target can be acquired and fired upon within the same sim tick.
     if (kind==='missile') this.rack=1;
@@ -183,9 +199,9 @@ export class Hunter {
   }
   lose(loc:Loc) {
     this.lost[loc]=this.elapsed;
-    if(this.asset!=='kestrel/k02'||(loc!=='la'&&loc!=='ra')||!this.rig||!this.cached)return;
+    if(this.asset==='hunter/d1'||(loc!=='la'&&loc!=='ra')||!this.rig||!this.cached)return;
     // The severed arm gets its own world anchor. It cannot follow a running
-    // scout or swing around the chassis when the pilot turns to track a foe.
+    // mech or swing around the chassis when the pilot turns to track a foe.
     const model=this.rig.model, left=loc==='la', side=left?'Left':'Right';
     const texture=this.scene.textures.createCanvas(this.key+'-'+side,256,256);
     if(!texture)return;
@@ -193,7 +209,7 @@ export class Hunter {
       .setOrigin(this.high.originX,this.high.originY).setScale(this.high.scaleX)
       .setDepth(this.high.depth+.1).setVisible(false);
     const m=this.rig.world, t=model.id.Torso_Yaw*16;
-    const gun=(left?model.id.L_Laser:model.id.R_Laser)*16;
+    const gun=model.id[(left?'L_':'R_')+(this.asset===BASTION?'Cannon':'Laser')]*16;
     this.debris.push({image,texture,rig:new Rig(model),time:this.elapsed,side,next:0,
       heading:Math.atan2(m[t+2],m[t]),armed:Math.hypot(m[gun],m[gun+1],m[gun+2])>.1});
     this.next=-1;
@@ -211,9 +227,10 @@ export class Hunter {
       r.reset(); r.clip(name,clamp(age/.555)*(model.layout.clips[name][1]-1));
       r.yaw(0,d.heading); r.compose();
       // Mask after composing so the shoulder retains its original transform.
+      const weapon=this.asset===BASTION?'Cannon':'Laser';
       model.layout.names.forEach((bone,j)=>{
-        if(!bone.startsWith(prefix)||!['Shoulder','Weapon_Hardpoint','Laser'].includes(bone.slice(2))
-           ||(!d.armed&&bone.endsWith('_Laser'))) r.world.fill(0,j*16,j*16+16);
+        if(!bone.startsWith(prefix)||!['Shoulder','Weapon_Hardpoint',weapon].includes(bone.slice(2))
+           ||(!d.armed&&(bone.endsWith(weapon)||this.asset===BASTION&&bone.endsWith('Hardpoint')))) r.world.fill(0,j*16,j*16+16);
       });
       if(model.draw(r.world,d.texture,this.radius)) d.image.setVisible(true);
       d.next=age+(age>=.555?1:.032);
@@ -228,13 +245,14 @@ export class Hunter {
     const {x,y}=this.high;
     // Feather each boot separately in the live ankle frame. No fixed pool
     // under the body. Raised soles leave less contact on the ground.
-    const scout=this.asset==='kestrel/k02', k=scout ? .85 : 1;
+    const scout=this.asset==='kestrel/k02', heavy=this.asset===BASTION, k=scout ? .85 : heavy ? 1.18 : 1;
     const m=this.rig.world,id=this.rig.model.id;
     for (const ankle of [id.L_Ankle,id.R_Ankle]) {
       const i=16*ankle;
       const contact=1-.94*clamp((m[i+13]-(scout ? .30 : .37))/.47);
       for (const [pad,opacity] of [[.29,.08],[.15,.16],[.02,.31]]) {
-        const half=(scout ? .38 : .55)+pad, heel=(scout ? -.75 : -.66)-pad, toe=(scout ? 1.14 : 1.07)+pad;
+        const half=(scout ? .38 : heavy ? .61 : .55)+pad;
+        const heel=(scout ? -.75 : heavy ? -1.25 : -.66)-pad, toe=(scout ? 1.14 : heavy ? 1.47 : 1.07)+pad;
         const corners=[[-half,heel],[half,heel],[half,toe-.23],[half-.2,toe],[-half+.2,toe],[-half,toe-.23]];
         const pts=corners.map(([side,fwd])=>{
           const a=m[i+12]+side*m[i]+fwd*m[i+8], b=m[i+14]+side*m[i+2]+fwd*m[i+10];
@@ -285,7 +303,7 @@ export class Hunter {
       this.failed=0;
       // Respect the stepped rate at rest. A moving scout needs more than
       // 20 draws/s to show the short swing and both contact intervals.
-      const fps=this.bay?19:this.asset==='kestrel/k02' && this.inMotion?36:27;
+      const fps=this.bay?19:this.asset!=='hunter/d1' && this.inMotion?36:27;
       this.next=this.elapsed+1/fps-.002;
       this.cached=true;
     }
@@ -306,16 +324,23 @@ export class Hunter {
         if(!slots[1])rig.hide(id.R_Laser);
         return;
       }
+      if(this.asset===BASTION) {
+        if(!slots[0])rig.hide(id.R_Weapon_Hardpoint);
+        if(!slots[1])rig.hide(id.L_Weapon_Hardpoint);
+        if(!slots[2])rig.hide(id.Missile_Bay);
+        return;
+      }
       if(!slots[0])rig.hide(id.R_Autocannon_Module);
       if(!slots[1])rig.hide(id.L_A2_Laser_Module);
     });
   }
-  private scoutPose(rig:Rig,u:Unit,face:number,torso:number,deathAge:number,delta:number,distance:number,flight:number) {
+  private articulatedPose(rig:Rig,u:Unit,face:number,torso:number,deathAge:number,delta:number,distance:number,flight:number) {
     const id=rig.model.id, now=this.elapsed, parts=u.parts!, age=now-this.change;
+    const heavy=this.asset===BASTION;
     const clip=(name:string,phase:number,weight=1)=>rig.clip(name,clamp(phase)*(rig.model.layout.clips[name][1]-1),weight);
     if(!u.alive) clip('Collapse',deathAge/1.35);
     else if(this.cold) clip('Shutdown',((u.down??5)-u.shutdown)/.7);
-    else if(u.jump) clip('Jump',flight);
+    else if(u.jump&&!heavy) clip('Jump',flight);
     else if(u.rise) clip('Power_Up',(.7-u.rise)/.7);
     else if(now-this.restart<.85&&!u.moving) clip('Restart',(now-this.restart)/.85);
     else {
@@ -340,19 +365,33 @@ export class Hunter {
         } else this.walkWeight=0;
       }
       const settle=(now-this.landing)/.42;
-      if(settle<1) clip('Land',settle,clamp((1-settle)/(u.moving ? .66 : .21)));
+      if(!heavy&&settle<1) clip('Land',settle,clamp((1-settle)/(u.moving ? .66 : .21)));
     }
     if(u.alive && !this.cold && now-this.hitAt<.52)
       rig.clip(this.hitClip,(now-this.hitAt)*36,1,id.Torso_Yaw);
     rig.yaw(0,face);
     // The wreck spreads in chassis space. Release aim before the arms break free.
     rig.yaw(id.Torso_Yaw,angDiff(face,torso)*(u.alive?1:clamp(1-deathAge/.2)));
+    // The bay lives under the turret. Losing either gun leaves it intact.
+    if(heavy) {
+      const rack=u.weapons.find(w=>w.kind==='missile');
+      if(!rack)rig.hide(id.Missile_Bay);
+      else if(u.alive && now-this.shot.missile<1.12) {
+        const t=now-this.shot.missile;
+        // Keep the ports on the face. Retract only caps for actual launches.
+        rig.clip('SRM6',clamp((t+.14)/1.26)*30,1,id.Missile_Bay);
+        for(let i=0;i<Math.min(rack.shots,6);i++)
+          if(t>=i*.12 && t<.85)rig.hide(id['Cell'+i]);
+      }
+    }
     for(const loc of ['la','ra'] as const) {
       const left=loc==='la', side=left?'Left':'Right';
-      const fire=now-this.lasers[left?0:1];
+      const fire=now-this.armShot[left?0:1], duration=heavy ? .44 : .31;
       if(parts[loc].hp<=0)rig.hide(left?id.L_Shoulder:id.R_Shoulder);
-      else if(fire<.31&&u.alive)clip('Laser_'+side,fire/.31);
-      if(!u.weapons.some(w=>w.loc===loc))rig.hide(left?id.L_Laser:id.R_Laser);
+      else if(fire<duration&&u.alive)clip((heavy?'Cannon_':'Laser_')+side,fire/duration);
+      if(!u.weapons.some(w=>w.loc===loc)) {
+        rig.hide(heavy ? (left?id.L_Weapon_Hardpoint:id.R_Weapon_Hardpoint) : (left?id.L_Laser:id.R_Laser));
+      }
     }
   }
   battle(sim:Sim,u:Unit,dt:number,face:number,torso:number,deathAge:number,screenScale:number,alpha=1) {
@@ -367,7 +406,7 @@ export class Hunter {
       this.reverse=(u.x-u.px)*Math.cos(face)+(u.y-u.py)*Math.sin(face)<0;
     if(this.cold && !u.shutdown) this.restart=this.elapsed;
     this.cold=u.shutdown>0;
-    if(scout) {
+    if(scout || this.asset===BASTION) {
       if(this.airborne&&!u.jump) this.landing=this.elapsed;
       if(this.airborne!==!!u.jump || (!u.alive&&deathAge<1.4)) this.next=-1;
       this.airborne=!!u.jump;
@@ -376,7 +415,7 @@ export class Hunter {
       const step=u.moving ? Math.hypot(u.x-u.px,u.y-u.py) : 0;
       const distance=Math.max(0,u.stride-(1-clamp(alpha))*step);
       const flight=u.jump?jumpPhase(u.jump,alpha):0;
-      const ready=this.paint(dt,rig=>this.scoutPose(rig,u,face,torso,deathAge,delta,distance,flight));
+      const ready=this.paint(dt,rig=>this.articulatedPose(rig,u,face,torso,deathAge,delta,distance,flight));
       if(this.debris.length)this.drawDebris();
       return ready;
     }

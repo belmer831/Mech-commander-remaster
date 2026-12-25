@@ -53,7 +53,14 @@ const assert = require('node:assert/strict');
     assert.equal(await gun('0-0').locator('em').innerText(),'Blocked');
     assert.equal((await footer()).height,height);
     assert.equal(await p.locator('article.selected').count(),3);
+    // Inspect Bastion with the hold timer deliberately delayed past release.
+    await p.evaluate(()=>{
+      const schedule=window.setTimeout;
+      window.setTimeout=(fn,ms,...args)=>schedule(fn,ms===380?5000:ms,...args);
+      window.restoreTimer=()=>{window.setTimeout=schedule;};
+    });
     await hold('gun-2-0');
+    await p.evaluate(()=>window.restoreTimer());
     await p.waitForSelector('[data-cmd=gun-2-0].inspect');
     assert.equal(await gun('2-0').locator('em').innerText(),'Out of range');
     await p.evaluate(()=>{

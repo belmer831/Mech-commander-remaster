@@ -143,6 +143,8 @@ export interface Proj {
   dmg: number; splash: number; arc: number; done: boolean; src?: number;
   // a direct-fire shell aimed at a unit: which unit, and the part it will strike if it lands on it
   tgt?: number; loc?: Loc;
+  // The firing arm is independent of the target location, even on a miss.
+  sourceArm?: number;
 }
 export type Ev =
   | { e: 'fire'; u: Unit; w: Weapon; target: Unit | null }
@@ -1483,6 +1485,7 @@ export class Sim {
         sx: u.x, sy: u.y, tx, ty, t: 0, dur: Math.hypot(tx - u.x, ty - u.y) / speed, delay: i * 0.12,
         dmg: w.dmg, splash: w.kind === 'missile' ? 0.7 : 0.5, arc: w.kind === 'missile' ? 1.4 + Math.random() * 0.6 : 0, done: false, src: u.id,
         tgt: loc ? unit!.id : undefined, loc,
+        sourceArm: w.kind === 'ballistic' ? (w.loc === 'ra' ? 1 : 0) : undefined,
       });
     }
   }
