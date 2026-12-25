@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import { OX, OY, TW, TH, toScreen } from './iso';
 import type { GameMap, Building } from './map';
+import { DESERT_COVER_PX } from './desertLayout';
 
 type Point = { x: number; y: number };
 const clamp = (v: number, a = 0, b = 1) => Math.max(a, Math.min(b,v));
@@ -94,69 +95,88 @@ function prism(ctx:CanvasRenderingContext2D,cx:number,cy:number,x:number,y:numbe
   return {a,b,c,e,b0,c0,e0};
 }
 export function desertWallKey(scene:Phaser.Scene,h:1|2,seed:number){
-  const v=((seed%4)+4)%4,key=`desert-cover-${h}-${v}`,hh=h===2?24:14;
+  const v=((seed%4)+4)%4,key=`desert-cover-v2-${h}-${v}`,hh=DESERT_COVER_PX[h];
   return sprite(scene,key,64,32+hh,ctx=>{
     if(h===2){
-      const p=prism(ctx,32,hh,0.035,0.035,.93,.93,23, v===1?'#826c54':'#82786d','#4e4944','#63564a');
-      // structural frame, recessed side panels and diagonal bracing
+      // Upright scrap bulkhead, continuous solid panel from ground to crest.
+      const p=prism(ctx,32,hh,.045,.045,.91,.91,hh, v===1?'#91806a':'#88877d','#514d46','#6e6254');
       for(const [a,b,d,e] of [[p.e,p.c,p.c0,p.e0],[p.b,p.c,p.c0,p.b0]]){
-        line(ctx,a,d,'#9a7e5c',2);line(ctx,b,e,'#74614f',1.5);
-        line(ctx,a,b,'#d3a450',3);line(ctx,a,e,'#78634c',2);line(ctx,b,d,'#665649',2);
-        line(ctx,e,d,'#352f2d',2);
+        const q=(u:number,t:number)=>({x:mix(mix(a.x,b.x,u),mix(e.x,d.x,u),t),y:mix(mix(a.y,b.y,u),mix(e.y,d.y,u),t)});
+        poly(ctx,[q(.12,.13),q(.88,.13),q(.88,.86),q(.12,.86)],'#514a42','#302e2b',1);
+        for(let j=1;j<5;j++)line(ctx,q(j/5,.19),q(j/5,.80),'#786958',2);
+        line(ctx,q(.13,.84),q(.87,.16),'#a28b71',3);
+        line(ctx,a,b,'#d2a257',3);line(ctx,a,e,'#927d63',3);line(ctx,b,d,'#796b5a',3);
+        line(ctx,e,d,'#352f2d',3);
+        for(let j=0;j<5;j++){const u=(j+.5)/5;line(ctx,q(u,.02),q(u+.07,.05),'#514a3f',2);}
+        for(const u of [.09,.91])for(const t of [.15,.5,.84]){
+          const c=q(u,t);ctx.fillStyle='#b6a285';ctx.fillRect(c.x-1,c.y-1,2,2);
+        }
       }
-      line(ctx,p.a,p.b,'#c59c5e',2);line(ctx,p.a,p.e,'#c59c5e',2);
-      for(let j=0;j<3;j++){const t=(j+.3)/3;const a={x:mix(p.e.x,p.c.x,t),y:mix(p.e.y,p.c.y,t)};line(ctx,a,{x:a.x+3,y:a.y+1.5},'#503d2e',2);}
+      line(ctx,p.a,p.b,'#c8b293',1.5);line(ctx,p.a,p.e,'#c8b293',1.5);
     }else{
-      // Low concrete salvage barricades, matching the existing cover tier.
-      const p=prism(ctx,32,hh,.12,.12,.76,.76,12,'#b2a594','#796e62','#958471');
-      const a={x:mix(p.e.x,p.c.x,.20),y:mix(p.e.y,p.c.y,.20)+4},b={x:mix(p.e.x,p.c.x,.40),y:mix(p.e.y,p.c.y,.40)+4};
-      line(ctx,a,b,'#d99c40',4);const c={x:mix(p.e.x,p.c.x,.62),y:mix(p.e.y,p.c.y,.62)+4},d={x:mix(p.e.x,p.c.x,.80),y:mix(p.e.y,p.c.y,.80)+4};line(ctx,c,d,'#d99c40',4);
-      line(ctx,p.a,p.b,'#d2c5ae',1.5);
+      // Low stacked concrete/metal revetment, no spurious tall protrusions.
+      prism(ctx,32,hh,.06,.06,.88,.88,5,'#938572','#6a5b4b','#7b6c58');
+      const p=prism(ctx,32,hh,.14,.14,.72,.72,hh-5,'#b0a38d','#766b5d','#938271',5);
+      for(const [a,b,c,d] of [[p.e,p.c,p.c0,p.e0],[p.b,p.c,p.c0,p.b0]]){
+        const q=(u:number,t:number)=>({x:mix(mix(a.x,b.x,u),mix(d.x,c.x,u),t),y:mix(mix(a.y,b.y,u),mix(d.y,c.y,u),t)});
+        line(ctx,q(0,.48),q(1,.48),'#5d5346',1.5);
+        line(ctx,q(.45,.05),q(.45,.48),'#63594c',1);
+        line(ctx,q(.67,.48),q(.67,.96),'#63594c',1);
+        poly(ctx,[q(.13,.16),q(.31,.16),q(.24,.42),q(.06,.42)],'#d29c4a');
+        poly(ctx,[q(.49,.16),q(.67,.16),q(.60,.42),q(.42,.42)],'#d29c4a');
+        line(ctx,q(0,.08),q(1,.08),'#d4c5ad',1);
+      }
     }
   });
 }
 export function desertRockKey(scene:Phaser.Scene,seed:number){
-  const v=((seed%5)+5)%5,key=`desert-rock-${v}`;
-  return sprite(scene,key,64,56,ctx=>{
-    // Irregular faceted boulders with a sunlit cap and shaded faces.
-    const q=(x:number,y:number)=>({x,y});
+  const v=((seed%5)+5)%5,key=`desert-obstacle-v2-${v}`,hh=DESERT_COVER_PX[2];
+  return sprite(scene,key,64,32+hh,ctx=>{
+    // Every variant is a wall-tier obstruction, not small decorative rubble.
+    const q=(x:number,y:number,z=0)=>{const p=local(x,y,z);return{x:32+p.x,y:hh+p.y};};
     if(v===2 || v===4){
-      // Collapsed pipe bundles and industrial salvage. Same footprint/cover
-      // tier as rock modules, so dressing cannot lie about collision.
-      prism(ctx,32,42,.05,.1,.82,.78,4,'#8d735c','#674d36','#7b5a3e');
+      const p=prism(ctx,32,hh,.045,.045,.91,.91,hh,'#8e7660','#654c3c','#88664c');
       if(v===2){
-        for(const [dx,dy] of [[-7,-3],[3,1],[-3,7]]){
-          ctx.save();ctx.translate(32+dx,34+dy);ctx.rotate(-.47);
-          ctx.fillStyle='#775144';ctx.fillRect(-13,-5,25,10);
-          ctx.fillStyle='#a2775d';ctx.fillRect(-12,-5,23,3);
-          ctx.fillStyle='#443d36';ctx.beginPath();ctx.ellipse(12,0,4,5,0,0,Math.PI*2);ctx.fill();
-          ctx.strokeStyle='#b18a6b';ctx.lineWidth=1.4;ctx.stroke();ctx.restore();
+        // Compressed salvage bale, wrapped in thick steel binding.
+        for(const [a,b,c,d] of [[p.e,p.c,p.c0,p.e0],[p.b,p.c,p.c0,p.b0]]){
+          const pt=(u:number,t:number)=>({x:mix(mix(a.x,b.x,u),mix(d.x,c.x,u),t),y:mix(mix(a.y,b.y,u),mix(d.y,c.y,u),t)});
+          for(let j=0;j<14;j++){const u=hash(j,v)*.7+.06,t=hash(v,j)*.8+.04;line(ctx,pt(u,t),pt(Math.min(.97,u+.22),Math.min(.98,t+.13)),j%2?'#4e4b45':'#b58d6d',3);}
+          for(const u of [.23,.77])line(ctx,pt(u,0),pt(u,1),'#adada0',3);
         }
+        for(const u of [.23,.77])line(ctx,q(u,.045,hh),q(u,.955,hh),'#c3baa5',3);
       }else{
-        prism(ctx,32,42,.11,.10,.43,.67,11,'#9b7652','#735840','#896747',4);
-        prism(ctx,32,42,.58,.12,.26,.35,7,'#72675c','#50483e','#625549',4);
+        // stacked industrial block with corrugated salvaged sheet panels
+        for(const [a,b,c,d] of [[p.e,p.c,p.c0,p.e0],[p.b,p.c,p.c0,p.b0]]){
+          for(let j=1;j<6;j++){const t=j/6;line(ctx,{x:mix(a.x,d.x,t),y:mix(a.y,d.y,t)},{x:mix(b.x,c.x,t),y:mix(b.y,c.y,t)},'#4c4741',2);}
+          line(ctx,a,d,'#a88b67',2);line(ctx,b,c,'#a88b67',2);
+        }
       }
       return;
     }
-    const a=q(16+v,31),b=q(27,17-v),c=q(43-v,20),d=q(51-v,31),e=q(39,41),f=q(21,42);
-    poly(ctx,[a,b,c,d,e,f],'#9e643e','#62442f');
-    poly(ctx,[a,b,c,q(34,29),f],'#cb945b');poly(ctx,[q(34,29),c,d,e],'#a67047');poly(ctx,[a,q(34,29),e,f],'#8c5839');
-    poly(ctx,[q(5,38),q(11,31),q(22,35),q(25,44),q(14,48),q(5,45)],'#aa7447','#785039');
-    poly(ctx,[q(39,40),q(49,32),q(59,37),q(58,46),q(45,49)],'#bd8854','#785039');
+    // Broad, steep sandstone buttress with a crest at the shared tier.
+    const a=q(.10,.12,hh-9),b=q(.76,.10,hh-4),c=q(.89,.78,hh-10),d=q(.22,.90,hh-7),e=q(.43,.40,hh);
+    const A=q(.035,.035),B=q(.965,.035),C=q(.965,.965),D=q(.035,.965);
+    poly(ctx,[d,c,C,D],'#976440','#66482f');poly(ctx,[b,c,C,B],'#a9764e','#694b36');
+    poly(ctx,[a,b,e],'#d19b67');poly(ctx,[b,c,e],'#be8958');poly(ctx,[c,d,e],'#b48051');poly(ctx,[d,a,e],'#d8a573');
+    poly(ctx,[d,q(.72,.90,hh-19),C,D],'#865a3e');
+    line(ctx,q(.10,.965,16),q(.94,.965,16),'#bd8c62',1.5);
+    line(ctx,q(.965,.09,25),q(.965,.91,21),'#cc9766',1);
   });
 }
 export function desertBuildingKey(scene:Phaser.Scene,b:Building,seed:number){
-  const key=`desert-workshop-${b.w}-${b.d}-${seed}`,w=(b.w+b.d)*TW/2+8,ht=(b.w+b.d)*TH/2+b.h+30;
+  const body=DESERT_COVER_PX[3],key=`desert-workshop-v2-${b.w}-${b.d}-${seed}`,w=(b.w+b.d)*TW/2+8,ht=(b.w+b.d)*TH/2+body+12;
   return sprite(scene,key,w,ht,ctx=>{
     const cx=w/2-(b.w-b.d)*TW/4,cy=ht-(b.w+b.d)*TH/2;
-    const q=prism(ctx,cx,cy,.025,.025,b.w-.05,b.d-.05,b.h,'#83776b','#504b48','#64584e');
+    const q=prism(ctx,cx,cy,.025,.025,b.w-.05,b.d-.05,body,'#83776b','#504b48','#64584e');
     // roof seam, ribbed walls, frame, warm hazard accents
     for(const [a,z,c,d] of [[q.e,q.c,q.c0,q.e0],[q.b,q.c,q.c0,q.b0]]){
       for(let t=.18;t<1;t+=.24)line(ctx,{x:mix(a.x,z.x,t),y:mix(a.y,z.y,t)},{x:mix(d.x,c.x,t),y:mix(d.y,c.y,t)},'#918071',2);
       line(ctx,a,z,'#c89951',4);line(ctx,d,c,'#443b34',3);
     }
-    prism(ctx,cx,cy,.2,.20,.65,.55,7,'#9b8d78','#5b5147','#776957',b.h);
-    const a=local(.55,.55,b.h+8);const x=cx+a.x,y=cy+a.y;line(ctx,{x,y},{x:x-2,y:y-14},'#554b42',2);
-    ctx.fillStyle='#bfb0a0';ctx.beginPath();ctx.ellipse(x-1,y-15,8,5,-.65,0,Math.PI*2);ctx.fill();ctx.strokeStyle='#6e6257';ctx.stroke();
+    prism(ctx,cx,cy,.2,.20,.65,.55,7,'#9b8d78','#5b5147','#776957',body);
+    for(let x=.15;x<b.w-.1;x+=.45){
+      const a=local(x,.15,body+1),z=local(x,b.d-.15,body+1);
+      line(ctx,{x:cx+a.x,y:cy+a.y},{x:cx+z.x,y:cy+z.y},'#645c51',1.5);
+    }
   });
 }

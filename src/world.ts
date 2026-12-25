@@ -22,6 +22,7 @@ import { GroundGuides } from './ground';
 import { CoverGuide } from './coverGuide';
 import { CoverOverlay } from './coverOverlay';
 import { detection, drawEye, exposedAt } from './visibility';
+import { DESERT_COVER_PX } from './desertLayout';
 import { desertFloor, desertWallKey, desertRockKey, desertBuildingKey } from './desertArt';
 
 const SAVE_KEY = 'mech-proto-mission-v1';
@@ -147,11 +148,17 @@ export class World extends Phaser.Scene {
       const edge = this.add.graphics().setDepth(-99);
       edge.lineStyle(2, 0x000000, 0.4); edge.strokePoints([toScreen(0, 0), toScreen(map.w, 0), toScreen(map.w, map.h), toScreen(0, map.h)], true, true);
     }
-    this.rocks = map.rocks.map(r => { const s = toScreen(r.x + 0.5, r.y + 0.5); return { img: this.add.image(s.x, s.y + 12, desert ? desertRockKey(this, r.x*7+r.y) : 'rock').setOrigin(0.5, 46 / 56).setDepth(s.y), x: r.x, y: r.y }; });
+    this.rocks = map.rocks.map(r => {
+      const s = toScreen(r.x + 0.5, r.y + 0.5);
+      const img = desert
+        ? this.add.image(s.x, s.y - 16 - DESERT_COVER_PX[2], desertRockKey(this, r.x*7+r.y)).setOrigin(0.5,0)
+        : this.add.image(s.x, s.y + 12, 'rock').setOrigin(0.5,46/56);
+      return {img:img.setDepth(s.y),x:r.x,y:r.y};
+    });
     // walls and barricades share the rock list so fog of war tints them the same way
     for (const wl of map.walls) {
-      const q = toScreen(wl.x, wl.y);
-      this.rocks.push({ img: this.add.image(q.x, q.y - (wl.h === 2 ? 24 : 14), (desert ? desertWallKey(this, wl.h, wl.x*3+wl.y) : wallKey(this, wl.h, wl.x * 3 + wl.y))).setOrigin(0.5, 0).setDepth(q.y + 16), x: wl.x, y: wl.y });
+      const q = toScreen(wl.x, wl.y), hh=desert ? DESERT_COVER_PX[wl.h] : wl.h===2 ? 24 : 14;
+      this.rocks.push({ img: this.add.image(q.x, q.y - hh, (desert ? desertWallKey(this, wl.h, wl.x*3+wl.y) : wallKey(this, wl.h, wl.x * 3 + wl.y))).setOrigin(0.5, 0).setDepth(q.y + 16), x: wl.x, y: wl.y });
     }
     // buildings already flattened in a resumed mission are rubble
     for (const b of map.buildings) if (!b.alive) for (let yy = b.y; yy < b.y + b.d; yy++) for (let xx = b.x; xx < b.x + b.w; xx++) {

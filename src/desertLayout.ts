@@ -3,6 +3,14 @@
 // but void is never traversable or a source of cover.
 import type { GameMap } from './map';
 
+// Projected vertical rise in world pixels at zoom=1 (not sprite-box height).
+// Measured from the approved mesh/rigs at the battle renderer's scale:
+// Kestrel pelvis 36, gun sockets 44, canopy 64; Bastion pelvis 55,
+// gun sockets 69, roof 96. Cover rules stay in Sim.COVER_PARTS/los.
+// Warden's current arm sockets are lower than the Kestrel's; art for that
+// chassis must be reconciled separately, not by shrinking these obstacles.
+export const DESERT_COVER_PX = { 1: 36, 2: 54, 3: 106 } as const;
+
 export function desertIsland(m: GameMap, ox: number, oy: number) {
   const mask = new Uint8Array(m.w * m.h);
   const at = (x: number, y: number) => (y + oy) * m.w + x + ox;
