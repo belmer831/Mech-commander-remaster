@@ -137,10 +137,11 @@ def flat_scrap(i):
             rod('fallen pipe',(x,-.28,.065),(x,.18,.065),.061,rust,12)
             for y in [-.21,.13]:rod('small pipe clamp',(x,y-.025,.065),(x,y+.025,.065),.075,edge,12)
         box('discarded gasket',(.27,.18,.033),(.15,.16,.045),dark,.009)
-clear();deployment();render('deployment',246,132,68)
-for i in range(9):
-    clear();hatch(i/8);render('hatch-%02d'%i,192,112,58)
-for i,fn in enumerate([tracked,tank,sheetstack],3):
-    clear();fn(54/Z);render('scrap-'+str(i),64,86,70)
-for i in range(3):
-    clear();flat_scrap(i);render('dressing-'+str(i),58,36,20)
+if __name__=="__main__":
+    clear();deployment();render('deployment',246,132,68)
+    for i in range(9):
+        clear();hatch(i/8);render('hatch-%02d'%i,192,112,58)
+    for i,fn in enumerate([tracked,tank,sheetstack],3):
+        clear();fn(54/Z);render('scrap-'+str(i),64,86,70)
+    for i in range(3):
+        clear();flat_scrap(i);render('dressing-'+str(i),58,36,20)

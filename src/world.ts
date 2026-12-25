@@ -27,7 +27,7 @@ import { CoverGuide } from './coverGuide';
 import { CoverOverlay } from './coverOverlay';
 import { detection, drawEye, exposedAt } from './visibility';
 import { DESERT_COVER_PX } from './desertLayout';
-import { desertFloor, desertWallKey, desertRockKey, desertBuildingKey, preloadDesertKit, desertArtScale, DESERT_HATCH_KEY } from './desertArt';
+import { desertFloor, desertBuildingShadow, desertWallKey, desertRockKey, desertBuildingKey, preloadDesertKit, desertArtScale, DESERT_HATCH_KEY } from './desertArt';
 
 const SAVE_KEY = 'mech-proto-mission-v1';
 // which mission the squad is on (set by the hangar when it deploys; a resumed mission reads it back)
@@ -216,7 +216,7 @@ export class World extends Phaser.Scene {
     // walls and barricades share the rock list so fog of war tints them the same way
     for (const wl of map.walls) {
       const q = toScreen(wl.x, wl.y), hh=desert ? DESERT_COVER_PX[wl.h] : wl.h===2 ? 24 : 14;
-      const k=desert ? desertWallKey(this,wl.h,wl.x*3+wl.y) : wallKey(this,wl.h,wl.x*3+wl.y);
+      const k=desert ? desertWallKey(this,wl.h,wl.x*5+wl.y) : wallKey(this,wl.h,wl.x*3+wl.y);
       this.rocks.push({ img:this.add.image(q.x,q.y-hh,k).setOrigin(.5,0).setDepth(q.y+16).setScale(desert?desertArtScale(k):1),x:wl.x,y:wl.y });
     }
     // buildings already flattened in a resumed mission are rubble
@@ -227,7 +227,13 @@ export class World extends Phaser.Scene {
       const cen = toScreen(b.x + b.w / 2, b.y + b.d / 2), bot = toScreen(b.x + b.w, b.y + b.d);
       const key = desert ? desertBuildingKey(this, b, i) : b.kind === 'fuel' || b.kind === 'obelisk' ? siteKey(this, b.kind) : buildingKey(this, b.h, i);
       const img = this.add.image(cen.x, bot.y, key).setOrigin(0.5, 1).setDepth(cen.y).setScale(desert?desertArtScale(key):1);
-      return { img, b, x: cen.x, y: cen.y, top: bot.y - img.displayHeight, base: bot.y, bx: bot.x, l: cen.x - 32 * b.w, r: cen.x + 32 * b.w };
+      if(desert){
+        const shadow=desertBuildingShadow(this,map,b);
+        img.once('destroy',()=>shadow.destroy());
+      }
+      // Antennas above the old depot roof stay outside its tap box.
+      const hitH=key==='desert-mesh-workshop' ? 182 : img.displayHeight;
+      return { img, b, x: cen.x, y: cen.y, top: bot.y - hitH, base: bot.y, bx: bot.x, l: cen.x - 32 * b.w, r: cen.x + 32 * b.w };
     });
     for (const o of map.sites) if (o.kind === 'hold') { const q = toScreen(o.x, o.y); this.add.image(q.x, q.y + 8, siteKey(this, 'core')).setOrigin(0.5, 0.75).setDepth(q.y); }
     this.props = map.props.map(p => {

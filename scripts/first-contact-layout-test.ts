@@ -34,6 +34,17 @@ for(const a of m.approaches!){
   assert(Math.hypot(x1-x0,y1-y0)>1,'paired enemy positions never overlap');
 }
 assert((m.desert?.scrap?.length??0)>0 && (m.desert?.dressing?.length??0)>0,'curated scrapyard dressing present');
+// These are ground details. A track pair originates at the open side of an
+// inlet, and loose parts leave room for the lift and its painted surround.
+for(const path of m.desert!.tracks??[]){
+  assert(path.length===4,'haul tracks have four cubic controls');
+  const start=path[0];
+  assert(m.approaches!.some(a=>Math.hypot(start.x-a.x-1-a.inward[0],start.y-a.y-1-a.inward[1])<.15),'tracks start at an inlet mouth');
+}
+for(const d of [...m.desert!.dressing!,...(m.desert!.scrub??[])]){
+  assert(Math.max(Math.abs(d.x-m.hatch!.x),Math.abs(d.y-m.hatch!.y))>2,'keep salvage clear of moving lift and its surround');
+  assert(!m.approaches!.some(a=>d.x>=a.x&&d.x<a.x+2&&d.y>=a.y&&d.y<a.y+2),'inlets stay free of loose parts');
+}
 for(const d of m.desert!.scrap!) {
   assert(m.rocks.some(r=>r.x===d.x&&r.y===d.y)&&m.height[d.y*m.w+d.x]===2,'scrap variations only replace existing full-cover obstacles');
 }
