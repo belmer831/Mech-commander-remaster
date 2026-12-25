@@ -6,7 +6,7 @@ import {makeMap,rng} from './map';
 import {TW,TH} from './iso';
 import {DPR,UIS,ZOOM} from './world';
 import {ReactorFX} from './reactorFX';
-import {reactorAtlas,REACTOR_W,REACTOR_H} from './reactorVolume';
+import {celAtlas,CEL_W,CEL_H} from './reactorCel';
 
 // This scene only runs when requested by the review URL. It owns its own
 // simulation and never touches campaign, salvage, local saves, or combat.
@@ -27,7 +27,7 @@ export class DestructionLab extends Phaser.Scene {
   private controls!:HTMLElement;
   private lastZoom=0;
   constructor(){super('destructionLab')}
-  preload(){this.load.spritesheet('reactor-volume',reactorAtlas,{frameWidth:REACTOR_W,frameHeight:REACTOR_H});}
+  preload(){this.load.spritesheet('reactor-cel',celAtlas,{frameWidth:CEL_W,frameHeight:CEL_H});}
   create(){
     makeArt(this);
     const r=rng(76);
@@ -68,7 +68,7 @@ export class DestructionLab extends Phaser.Scene {
       #destruction-lab-ui .loss{color:#ffac91} #destruction-lab-ui .kill{color:#b5e6bd}
       @media (max-height:480px){#destruction-lab-ui .labtop{padding:6px 10px}#destruction-lab-ui .labbottom{padding:13px 8px 6px;gap:4px}#destruction-lab-ui button{min-height:36px;padding:7px}}
       </style>
-      <div class="labtop"><div><div class="labtitle">BASTION · DESTRUCTION</div><div class="labsub">H1-07A / Turbulent fireball / V3</div></div><a href="./">Hangar</a></div>
+      <div class="labtop"><div><div class="labtitle">BASTION · DESTRUCTION</div><div class="labsub">H1-07A / Illustrated reactor burst / V4</div></div><a href="./">Hangar</a></div>
       <div class="labbottom"><div class="labstatus" role="status">Loading chassis…</div>
       <div class="labrow"><button data-action="friendly" class="primary" disabled>Destroy friendly</button><button data-action="hostile" disabled>Destroy hostile</button><button data-action="reset" disabled>Reset</button></div>
       <div class="labrow"><button data-action="pause" aria-pressed="false">Pause</button><button data-action="speed" aria-pressed="false">½ speed</button><button data-action="angle">Rotate</button><button data-action="motion" aria-pressed="true">Camera FX</button></div></div>`;

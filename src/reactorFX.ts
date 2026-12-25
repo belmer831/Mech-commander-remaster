@@ -1,18 +1,19 @@
 import Phaser from 'phaser';
 import type {Hunter} from './hunter';
 import {rng} from './map';
-import {REACTOR_FRAMES,REACTOR_DURATION} from './reactorVolume';
+import {CEL_FRAME_TIMES,CEL_DURATION} from './reactorCel';
 
 import {BASTION_FRAGMENTS} from './bastionFracture';
 
 const clamp=(v:number)=>Math.max(0,Math.min(1,v));
 type Fragment={image:Phaser.GameObjects.Image;key:string; x:number;y:number; vx:number;vy:number;z:number;vz:number;spin:number;angle:number;k:number;mass:number;landed:boolean;trail:boolean;bounces:number};
+type Chip={x:number;y:number;z:number;vx:number;vy:number;vz:number;spin:number;angle:number;size:number;color:number;landed:boolean};
 type Spark={x:number;y:number;vx:number;vy:number;z:number;vz:number;life:number;size:number;born:number};
 function mix(a:number,b:number,t:number){return a+(b-a)*t}
 function rgb(r:number,g:number,b:number){return (Math.round(r)<<16)|(Math.round(g)<<8)|Math.round(b)}
 
 export class ReactorFX {
-  age=0; fragments:Fragment[]=[]; private sparks:Spark[]=[];
+  age=0; fragments:Fragment[]=[]; private sparks:Spark[]=[]; private chips:Chip[]=[];
   private effects:Phaser.GameObjects.Graphics; private scorch:Phaser.GameObjects.Graphics; private exposure:Phaser.GameObjects.Graphics;
   private cloud:Phaser.GameObjects.Image;private flash=false;
   private r=rng(221); private started=false;
@@ -20,8 +21,8 @@ export class ReactorFX {
     this.scorch=scene.add.graphics().setDepth(-49);
     this.effects=scene.add.graphics().setDepth(y+240);
     this.exposure=scene.add.graphics().setDepth(200000);
-    this.cloud=scene.add.image(x,y,'reactor-volume',0).setOrigin(.5,.984).setDisplaySize(216,245)
-      .setDepth(y+125).setAlpha(0).setName('reactor-volume');
+    this.cloud=scene.add.image(x,y,'reactor-cel',0).setOrigin(.5,.95).setDisplaySize(155,155)
+      .setDepth(y+125).setAlpha(0).setName('reactor-cel');
   }
   blast(hunter:Hunter,friendly:boolean,cameraMotion=true){
     if(this.started)return;
@@ -40,15 +41,22 @@ export class ReactorFX {
       const up=mix(220,90,mass)*(0.88+r()*.24)*k;
       this.fragments.push({...p,x:p.image.x,y:launchY,vx:sign*speed,
         vy:(r()-.5)*mix(115,52,mass)*k,z,vz:up,spin:sign*mix(650,165,mass)*(0.8+r()*.45),
-        angle:0,k:p.image.scaleX,mass,landed:false,trail:mass<.5,bounces:0});
+        angle:0,k:p.image.scaleX*(mass>.58?.84:.74),mass,landed:false,trail:mass<.5,bounces:0});
     });
-    for(let i=0;i<132;i++){
+    for(let i=0;i<176;i++){
       const a=r()*Math.PI*2;
-      const late=i>=92;
+      const late=i>=120;
       const v=(late?85+r()*125:160+r()*270)*k;
       this.sparks.push({x:this.x+(r()-.5)*13,y:this.y+(r()-.5)*9,
         vx:Math.cos(a)*v,vy:Math.sin(a)*v*.44,z:(33+r()*12)*k,
-        vz:(late?40+r()*120:95+r()*220)*k,life:late?.45+r()*.85:.20+r()*.64,size:.45+r()*1.05,born:late?.07+r()*.23:0});
+        vz:(late?40+r()*120:95+r()*220)*k,life:late?.55+r()*.85:.27+r()*.67,size:.52+r()*1.08,born:late?.07+r()*.23:0});
+    }
+    // Tiny painted armor flecks: separate from the actual mesh fragments.
+    for(let i=0;i<24;i++){
+      const a=r()*Math.PI*2,v=(95+r()*175)*k;
+      this.chips.push({x:this.x+(r()-.5)*22,y:this.y+(r()-.5)*13,z:(34+r()*16)*k,
+        vx:Math.cos(a)*v,vy:Math.sin(a)*v*.48,vz:(105+r()*200)*k,spin:(r()-.5)*13,
+        angle:a,size:1.4+r()*2.5,color:[0xd77a32,0xe9d4a6,0x56524c][i%3],landed:false});
     }
     // One warm exposure pulse, never a repeated strobe or full-screen whiteout.
     if(cameraMotion&&!matchMedia('(prefers-reduced-motion: reduce)').matches){
@@ -76,26 +84,39 @@ export class ReactorFX {
       g.lineStyle(1.3+2.3*(1-q),i?0x9c8972:0xffcb8a,(i?.28:.73)*(1-q)**1.4)
         .strokeEllipse(x,y,radius*2,radius*.97);
     }
-    // Short white-hot core and directional flash rays open the explosion;
-    // the authored volume then carries the silhouette.
-    if(t<.115){
-      const a=(1-t/.115)**1.8,cy=y-39*k;
-      g.fillStyle(0xff8d35,.22*a).fillCircle(x,cy,38*k);
-      g.fillStyle(0xffb94a,.7*a).fillCircle(x,cy,22*k);
-      g.fillStyle(0xffffdf,.93*a).fillCircle(x,cy,12*k);
-      for(let i=0;i<9;i++){
-        const angle=i*2.39996,dx=Math.cos(angle),dy=Math.sin(angle);
-        const l=(27+12*Math.sin(i*41)+t*200)*k;
-        g.lineStyle(2.2*a,0xffe5a2,a*.8).lineBetween(x+dx*12,cy+dy*12,x+dx*l,cy+dy*l);
-      }
+    // Graphic anime impact: sharply tapered, asymmetrical silhouettes.
+    // One brief bright pulse, layered ink/amber/cream shapes, not soft glow.
+    if(t<.20){
+      const q=t/.20,a=1-clamp((q-.24)/.76),cy=y-40*k;
+      const rays=[[-166,25],[-146,45],[-123,72],[-102,46],[-82,110],[-58,62],[-31,87],[-8,38],[15,63],[48,37],[84,28],[127,41],[162,58]];
+      const burst=(scale:number,color:number,opacity:number)=>{
+        const pts:{x:number;y:number}[]=[];
+        rays.forEach(([deg,len],i)=>{
+          const rad=deg*Math.PI/180,prev=(rays[(i+rays.length-1)%rays.length][0]-(i===0?360:0))*Math.PI/180;
+          const root=(rad+prev)/2,r=(12+(i%3)*3)*k*scale;
+          pts.push({x:x+Math.cos(root)*r,y:cy+Math.sin(root)*r});
+          const l=len*k*scale*(.74+.47*Math.min(1,q*4));
+          pts.push({x:x+Math.cos(rad)*l,y:cy+Math.sin(rad)*l});
+        });
+        g.fillStyle(color,opacity).fillPoints(pts,true);
+      };
+      burst(1.07,0x362322,a*.95);
+      burst(.92,0xf25b23,a);
+      burst(.78,0xffbd49,a);
+      burst(.60,0xfff6c4,a);
+      g.fillStyle(0xfff8db,a).fillEllipse(x,cy,20*k,25*k);
     }
-    // The baked volume is sampled densely at ignition and more slowly as it
-    // dissipates. It retains directional lighting, curls and interior fire.
-    if(t<REACTOR_DURATION){
-      const frame=Math.min(REACTOR_FRAMES-1,Math.floor((t/REACTOR_DURATION)**(1/1.6)*(REACTOR_FRAMES-1)));
-      this.cloud.setFrame(frame).setAlpha(1);
-      // Slight buoyant drift as smoke loses its initial impulse.
-      this.cloud.setPosition(x+mix(0,7,clamp(t/2.5)),y);
+    // Authored flipbook: quick ignition and a sculptural rolling cap,
+    // then smoke curls lift and break up. Sample as animation cels.
+    if(t<CEL_DURATION){
+      let frame=0;
+      for(let i=1;i<CEL_FRAME_TIMES.length;i++)if(t>=CEL_FRAME_TIMES[i])frame=i;
+      const start=CEL_FRAME_TIMES[frame],end=CEL_FRAME_TIMES[frame+1]??CEL_DURATION;
+      const within=clamp((t-start)/(end-start));
+      this.cloud.setFrame(frame).setAlpha(t<2.05?1:1-clamp((t-2.05)/(CEL_DURATION-2.05)));
+      // Subtle growth within each held cel, to preserve hand-drawn timing.
+      const size=155*(1+.025*within);
+      this.cloud.setDisplaySize(size,size).setPosition(x+mix(0,5,clamp(t/2.4)),y-37*k);
     }else this.cloud.setAlpha(0);
     for(const f of this.fragments){
       if(!f.landed){
@@ -127,6 +148,19 @@ export class ReactorFX {
           .setScale(f.k,f.k*(f.mass<.5?.39:.62));
       }
     }
+    for(const c of this.chips){
+      if(!c.landed){
+        c.x+=c.vx*dt;c.y+=c.vy*dt;c.z+=c.vz*dt;c.angle+=c.spin*dt;
+        c.vx*=Math.max(0,1-.8*dt);c.vy*=Math.max(0,1-.8*dt);c.vz-=530*dt;
+        if(c.z<=0){c.z=0;c.landed=true;}
+      }
+      const cy=c.y-c.z,w=c.size*(.45+.55*Math.abs(Math.cos(c.angle*1.7))),h=c.size*.65;
+      const co=Math.cos(c.angle),si=Math.sin(c.angle);
+      const pts=[[-w,-h*.4],[-w*.35,-h],[w,-h*.5],[w*.55,h],[-w*.55,h*.45]].map(([px,py])=>({x:c.x+px*co-py*si,y:cy+px*si+py*co}));
+      const target=c.landed?this.scorch:g;
+      target.fillStyle(c.landed?0x726251:c.color,1).fillPoints(pts,true);
+      target.lineStyle(.8,0x3b2924,.9).strokePoints(pts,true);
+    }
     for(const s of this.sparks){
       const age=t-s.born;
       if(age<0||age>=s.life)continue;
@@ -134,8 +168,9 @@ export class ReactorFX {
       s.vx*=Math.max(0,1-1.9*dt);s.vy*=Math.max(0,1-1.9*dt);
       if(s.z<0)s.z=0;
       const a=clamp(1-age/s.life),xx=s.x-s.vx*.067,yy=s.y-s.z-(s.vy-s.vz)*.067;
-      g.lineStyle(s.size*2.3,0xff6b20,a*.40).lineBetween(xx,yy,s.x,s.y-s.z);
-      g.lineStyle(s.size,0xffd57b,a*.95).lineBetween(xx,yy,s.x,s.y-s.z);
+      const sy=s.y-s.z,dx=s.x-xx,dy=sy-yy,l=Math.max(1,Math.hypot(dx,dy)),nx=-dy/l*s.size,ny=dx/l*s.size;
+      g.fillStyle(0xff6526,a*.86).fillPoints([{x:xx,y:yy},{x:s.x+nx*1.6,y:sy+ny*1.6},{x:s.x+dx*.12,y:sy+dy*.12},{x:s.x-nx*1.6,y:sy-ny*1.6}],true);
+      g.fillStyle(0xffe9a3,a).fillPoints([{x:xx+dx*.18,y:yy+dy*.18},{x:s.x+nx*.65,y:sy+ny*.65},{x:s.x+dx*.10,y:sy+dy*.10},{x:s.x-nx*.65,y:sy-ny*.65}],true);
     }
     if(t>1.1&&t<6.2){
       const a=1-clamp((t-2)/4.2);

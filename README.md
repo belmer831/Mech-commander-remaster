@@ -32,17 +32,17 @@ alter or save the campaign. Rotate, play at half speed, pause, replay,
 or toggle camera effects. The hostile/friendly choice compares response
 messaging and shake; both use the same Bastion mesh.
 
-The third prototype splits the original fracture mask into
-25 smaller shards (tools/vfx/split_bastion.py; oversized textured
-projections are cut into compact irregular fragments), maintaining structural
-breakup while avoiding oversized flying components. It adds two waves of
-132 sparks. A 42-frame advected pyro-tracer simulation
-(tools/vfx/bake_reactor.py), rendered as a lit volume, supplies the
-rolling fireball and rising smoke instead of a predetermined mushroom
-profile. The atlas is loaded only by this review scene. The triangle ranges in `reactorFX.ts` must
-be regenerated if the Bastion runtime mesh is rebuilt. Production combat
-still uses the prior death effect; this study is an approval gate before
-integration, audio and performance tuning.
+V4 retains the 25 real-mesh armor shards from V3
+(tools/vfx/split_bastion.py), with their projected geometry scaled down
+after fracture, and adds 24 small painted chips plus 176 tapered sparks.
+Instead of realistic pyro, an original 16-cel illustrated flipbook features
+graphic flame contours and sculptural stepped shading; it is packed to a
+compact transparent atlas by tools/vfx/pack_reactor_cels.py. An inked
+directional impact shape, shock rings, and the existing limited camera
+pulse reinforce the initial blast. The atlas loads only in this review
+scene. Rebuild the fracture ranges if the Bastion runtime mesh changes.
+Regular combat still uses its existing death effect; this study is the
+approval gate before integration, audio and performance tuning.
 
 Build and serve `dist` on port 4173, then run
 `node tests/destruction-lab.cjs` with Playwright (optional `CHROME` path).
