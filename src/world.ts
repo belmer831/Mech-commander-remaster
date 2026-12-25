@@ -6,9 +6,12 @@ import { Hunter, jumpHeight, jumpPhase } from './hunter';
 import { footShadow, makeArt, buildingKey, siteKey, wallKey, mechKey, SPR_CX, SPR_CY, SPR } from './art';
 import { toScreen, toWorld, dirIndex, angDiff, lerpAng, TW, TH, MAP_PX_W, MAP_PX_H, DIRS } from './iso';
 
-// S3 / P2 drum sentry: Blender-baked 16-way rotating head + fixed foundation (16).
+// S3 / P2 drum sentry: rest 0..15, fixed foundation 16, barrel-only recoil poses 17..64.
 const DRUM_TURRET = 'drum-s3-p2';
 const DRUM_ATLAS_URL = new URL('./assets/drum-s3-p2.png', import.meta.url).href;
+const DRUM_SCALE = 1.18;
+const DRUM_RECOIL_TRAVEL = 4.5; // model units, matches the deepest baked pose
+function drumRecoilPose(ms: number) { return ms < 45 ? 3 : ms < 95 ? 2 : ms < 155 ? 1 : 0; }
 import { MISSIONS, makeDrill, DRILL_TARGETS, type DrillTarget, type MissionId, type Building, type Prop } from './map';
 import { Sim, DT, Unit, ABILITY, REAR_ARC, PING, PING_COL, RISE, coolShare } from './sim';
 import type { UI } from './ui';
@@ -70,7 +73,7 @@ const MOVE_PX = 10;
 
 interface Bld { img: Phaser.GameObjects.Image; b: Building; x: number; y: number; top: number; base: number; bx: number; l: number; r: number }
 interface PropV { p: Prop; img: Phaser.GameObjects.Image; down: boolean }
-interface View { hunter?: Hunter; jets?: Phaser.GameObjects.Graphics; u: Unit; shadow: Phaser.GameObjects.Image; low: Phaser.GameObjects.Image; high: Phaser.GameObjects.Image; smokeT: number; dieAt?: number; pit?: Phaser.GameObjects.Graphics }
+interface View { hunter?: Hunter; jets?: Phaser.GameObjects.Graphics; u: Unit; shadow: Phaser.GameObjects.Image; low: Phaser.GameObjects.Image; high: Phaser.GameObjects.Image; smokeT: number; recoilAt?: number; dieAt?: number; pit?: Phaser.GameObjects.Graphics }
 type Gesture = 'none' | 'pending' | 'pan' | 'pinch' | 'path' | 'aim';
 
 // seconds a freshly destroyed limb smokes heavily before settling to a thin wisp
@@ -85,7 +88,7 @@ const FINALE_SLOW = 0.35, FINALE_MS = 2300;
 export class World extends Phaser.Scene {
   sim!: Sim; mission: Mid = 'dustline';
   // training: the vignette, its tracker's scratch state, its grade once over, and whether its brief is still up (the battle waits)
-  tut: TutDef | null = null; coach: Coach | null = null; tst: TutState = {}; tres: TutResult | null = null; briefing = false; rearT = new Map<number, number>(); limbAt = new Map<number, Partial<Record<Loc, number>>>(); views: View[] = []; blds: Bld[] = []; props: PropV[] = []; projViews = new Map<number, Phaser.GameObjects.Image>();
+  tut: TutDef | null = null; coach: Coach | null = null; tst: TutState = {}; tres: TutResult | null = null; briefing = false; rearT = new Map<number, number>(); limbAt = new Map<number, Partial<Record<Loc, number>>>(); views: View[] = []; blds: Bld[] = []; props: PropV[] = []; projViews = new Map<number, Phaser.GameObjects.Image>(); turretShots = new Map<number, { x: number; y: number }>();
   missiles!: MissileFX;
   punch!: PunchFX;
   crateViews = new Map<number, Phaser.GameObjects.Image>();
@@ -131,7 +134,7 @@ export class World extends Phaser.Scene {
       this.events.once('shutdown', hideBrief);
     } else this.briefing = false;
     this.limbAt.clear(); this.rearT.clear();
-    this.views = []; this.projViews.clear(); this.smokeViews = []; this.fireViews.clear(); this.crateViews.clear(); this.beams = []; this.markers = []; this.acc = 0;
+    this.views = []; this.projViews.clear(); this.turretShots.clear(); this.smokeViews = []; this.fireViews.clear(); this.crateViews.clear(); this.beams = []; this.markers = []; this.acc = 0;
     // every level opens in Plan: nothing moves until the player taps Execute. The clock hasn't run yet, so light up what the squad sees now
     sim.updateVision();
     this.coverOverlay = new CoverOverlay(this);
@@ -581,7 +584,7 @@ export class World extends Phaser.Scene {
   }
   mark(x: number, y: number, c: number) { this.markers.push({ x, y, t: 0.9, c }); }
   live() { return this.selected.filter(u => u.alive); }
-  scaleOf(u: Unit) { return u.cls === 'Light' ? 0.85 : u.cls === 'Heavy' ? 1.18 : 1; }
+  scaleOf(u: Unit) { return u.kind === 'turret' ? DRUM_SCALE : u.cls === 'Light' ? 0.85 : u.cls === 'Heavy' ? 1.18 : 1; }
   // squad moves keep a loose wedge around the tapped point
   groupMove(x: number, y: number, via: { x: number; y: number }[] = [], attack = false) {
     const sel = this.live(), offs = [[0, 0], [-1.2, 1.2], [1.2, -1.2], [1.3, 1.3]];
@@ -714,6 +717,15 @@ export class World extends Phaser.Scene {
         arm = ev.w.loc === 'ra' ? 1 : 0;
         firing?.hunter?.fire(ev.w.kind, arm);
         punch = undefined;
+        if (firing && u.kind === 'turret' && ev.w.kind === 'ballistic' && this.textures.exists(DRUM_TURRET)) {
+          // Use the same quantized direction and retracted tip as the first visible recoil frame.
+          firing.recoilAt = this.fxNow;
+          const tip = this.muzzle(u, DRUM_RECOIL_TRAVEL);
+          for (const p of this.sim.projs) if (p.src === u.id && p.kind === 'ballistic' && p.t <= DT + 1e-6)
+            this.turretShots.set(p.id, tip);
+          if (this.seen(u)) this.flash(tip.x, tip.y, 0xffe08a, 0.8);
+          continue;
+        }
         if (u.team === 'player' && u.name === 'Kestrel' && ev.w.kind === 'energy') {
           // Sim.fire emits the resolved beam immediately after the fire event.
           const target = ev.target;
@@ -974,14 +986,15 @@ export class World extends Phaser.Scene {
     const o = { k: 0 }, gr = this.add.graphics().setDepth(y + 1);
     this.tweens.add({ targets: o, k: 1, duration: 650, ease: 'Cubic.easeOut', onUpdate: () => { gr.clear(); gr.lineStyle(4 * (1 - o.k) + 1, c, 1 - o.k); gr.strokeEllipse(x, y, 30 + o.k * 150, 15 + o.k * 75); }, onComplete: () => gr.destroy() });
   }
-  muzzle(u: Unit) {
+  muzzle(u: Unit, recoil = 0) {
     // The S3 baked cannon tip is x=24.4, y=0, z=12.6 in model units.
     // Match the displayed 16-way head and its centered barrel.
     if (u.kind === 'turret' && this.textures.exists(DRUM_TURRET)) {
       const th = dirIndex(u.torso) * 2 * Math.PI / DIRS;
       const c = Math.cos(th), n = Math.sin(th);
       const k = this.scaleOf(u);
-      const s = toScreen(u.x + 0.652 * c * k, u.y + 0.652 * n * k);
+      const reach = 0.652 - recoil * (0.652 / 24.4);
+      const s = toScreen(u.x + reach * c * k, u.y + reach * n * k);
       return { x: s.x, y: s.y - 13.20 * k };
     }
     const s = toScreen(u.x + Math.cos(u.torso) * 0.35, u.y + Math.sin(u.torso) * 0.35);
@@ -1109,7 +1122,11 @@ export class World extends Phaser.Scene {
         }
         bob = !hunter && u.moving ? Math.abs(Math.sin(u.stride * 3.2)) * 3 : 0;
       } else if (u.kind === 'tank') { v.low.setTexture(`hull_${fi}`); v.high.setTexture(`tturret_${ti}`); }
-      else if (this.textures.exists(DRUM_TURRET)) v.high.setTexture(DRUM_TURRET, ti);
+      else if (this.textures.exists(DRUM_TURRET)) {
+        const direction = dirIndex(u.torso); // match muzzle direction even between simulation ticks
+        const pose = u.alive && v.recoilAt !== undefined ? drumRecoilPose(this.fxNow - v.recoilAt) : 0;
+        v.high.setTexture(DRUM_TURRET, pose ? DIRS + 1 + (pose - 1) * DIRS + direction : direction);
+      }
       else v.high.setTexture(`tgun_${ti}`);
       // jump jets: an arc above the ground with a jet trail; the shadow stays on the ground
       let lift = 0;
@@ -1198,12 +1215,21 @@ export class World extends Phaser.Scene {
         const blend = Math.max(0, 1 - p.t / Math.min(.25, p.dur || .25));
         s.x += mount.x * blend; s.y += (mount.y + 22) * blend;
       }
+      const e = toScreen(p.tx, p.ty), st = toScreen(p.sx, p.sy), launch = this.turretShots.get(p.id);
+      if (launch) {
+        // The simulated shell still owns timing and damage. Its visual path starts at the
+        // shot's fixed muzzle snapshot, not at the drum pivot or the live rotating barrel.
+        const dx = p.tx - p.sx, dy = p.ty - p.sy;
+        const progress = Phaser.Math.Clamp(((x - p.sx) * dx + (y - p.sy) * dy) / Math.max(1e-6, dx * dx + dy * dy), 0, 1);
+        s.x += (launch.x - st.x) * (1 - progress);
+        s.y += (launch.y - (st.y - lift)) * (1 - progress);
+      }
       img.setPosition(s.x, s.y - lift).setDepth(s.y + 40);
-      const e = toScreen(p.tx, p.ty), st = toScreen(p.sx, p.sy);
-      img.setRotation(Math.atan2(e.y - st.y, e.x - st.x));
+      img.setRotation(Math.atan2(e.y - lift - (launch?.y ?? st.y - lift), e.x - (launch?.x ?? st.x)));
     }
     this.missiles.draw(this.sim.time+this.acc);
     for (const [id, img] of this.projViews) if (!live.has(id)) { img.destroy(); this.projViews.delete(id); }
+    for (const id of this.turretShots.keys()) if (!live.has(id) && !this.sim.projs.some(p => p.id === id)) this.turretShots.delete(id);
 
     // ground overlays: selection, path, markers
     const gg = this.ground; gg.clear();

@@ -66,8 +66,8 @@ rings('oxide red side identification panel', [[(p[0][0],p[0][1],8.5),(p[1][0],p[
 block('recessed optic housing',(12.05,0,18.65),(1.7,5.8,2.5),joint,b=.35)
 block('dark optic slit',(12.97,0,18.65),(.2,4.55,1.38),black,b=.15)
 block('square gun mantle',(12.65,0,12.6),(4.1,6.6,5.9),graphite,b=.38)
-block('rectangular cannon jacket',(19.1,0,12.6),(10.3,4.8,4.5),barrel,b=.35)
-block('recessed dark muzzle',(24.31,0,12.6),(.18,3.15,2.85),black,b=.17)
+gun=block('rectangular cannon jacket',(19.1,0,12.6),(10.3,4.8,4.5),barrel,b=.35)
+tip=block('recessed dark muzzle',(24.31,0,12.6),(.18,3.15,2.85),black,b=.17)
 # Set a pivot at the bearing center; render the exact game projection.
 root=bpy.data.objects.new('S3 revolving head',None);bpy.context.collection.objects.link(root)
 for o in head:o.parent=root
@@ -85,9 +85,15 @@ bpy.ops.object.camera_add();cam=bpy.context.object;scene.camera=cam;cam.data.typ
 eye=Vector((math.sqrt(3/8),-math.sqrt(3/8),.5));rot=(-eye).to_track_quat('-Z','Y');up=rot@Vector((0,1,0));cam.rotation_euler=rot.to_euler();cam.location=up*(32/scale)+eye*20
 bpy.ops.wm.save_as_mainfile(filepath=os.path.join(out,'Drum-S3-P2.blend'))
 for o in base:o.hide_render=True
-for i in range(16):
- root.rotation_euler.z=-i*2*pi/16
- scene.render.filepath=os.path.join(out,f'head{i:02}.png');bpy.ops.render.render(write_still=True)
+# Rest pose plus three barrel-only recoil poses. The mantle, drum and base never slide.
+# Each pose is baked from the same model and camera so occlusion is correct in all directions.
+for pose,travel in enumerate((0,1.5,3.0,4.5)):
+ gun.location.x=(19.1-travel)*S
+ tip.location.x=(24.31-travel)*S
+ for i in range(16):
+  root.rotation_euler.z=-i*2*pi/16
+  name=f'head{i:02}.png' if pose==0 else f'recoil{pose}_{i:02}.png'
+  scene.render.filepath=os.path.join(out,name);bpy.ops.render.render(write_still=True)
 for o in head:o.hide_render=True
 for o in base:o.hide_render=False
 scene.render.filepath=os.path.join(out,'base.png');bpy.ops.render.render(write_still=True)
