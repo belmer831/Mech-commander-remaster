@@ -126,6 +126,7 @@ export class Portrait {
       return;
     }
     this.inspect = '';
+    if (id.startsWith('vent-')) { const u = w.sim.player[+id.slice(5)]; if (u) ui.emergencyVent([u]); return; }
     if (id === 'menu' || id === 'goals') return this.open(this.panel === id ? '' : id);
     if (id === 'sys') return this.open('systems');
     if (id.startsWith('sysgun-')) {
@@ -336,7 +337,7 @@ export class Portrait {
     row.classList.toggle('dead',!u.alive);
     const frac = u.alive ? u.hp / u.maxHp : 0;
     const off = u.weapons.some(wp=>wp.off);
-    const warning = !u.alive ? 'Destroyed' : u.shutdown>0 ? `Down ${Math.ceil(u.shutdown)}s` : u.hot ? 'Overheat' : u.held ? 'Waiting' : off && w.paused ? 'Wpn down' : '';
+    const warning = !u.alive ? 'Destroyed' : u.shutdown>0 ? `${u.ventFrom === undefined ? 'Down' : 'Vent'} ${Math.ceil(u.shutdown)}s` : u.hot ? 'Overheat' : u.held ? 'Waiting' : off && w.paused ? 'Wpn down' : '';
     const rested = w.paused ? u.weapons.filter(wp=>wp.rest && !wp.off) : [];
     const sub = card.querySelector('small')!;
     setText(sub, warning || (rested.length===1 ? `${rested[0].short} off` : rested.length ? `${rested.length} guns off` : '') || (w.sim.sticking(u) && w.sim.atPost(u) ? 'In cover' : u.cls));
@@ -348,6 +349,7 @@ export class Portrait {
     card.querySelector('.heat')!.classList.toggle('hot',u.alive && (!!u.hot || u.shutdown > 0));
     row.classList.toggle('hot',u.alive && !!u.hot);
     row.classList.toggle('shut',u.alive && u.shutdown > 0);
+    row.classList.toggle('venting',u.alive && u.ventFrom !== undefined && u.shutdown > 0);
     row.style.setProperty('--cool',pct(1 - u.shutdown / (u.down ?? OVERHEAT.secs)));
     card.querySelectorAll<SVGPathElement>('[data-loc]').forEach(p=>{
       const part = u.parts?.[p.dataset.loc as Loc];
@@ -356,7 +358,7 @@ export class Portrait {
     });
     if (!w.paused) {
       if (!u.alive) return;
-      setText(row.querySelector('.cooling b')!, u.shutdown > 0 ? `Cooling ${u.shutdown.toFixed(1)}s` : '');
+      setText(row.querySelector('.cooling b')!, u.shutdown > 0 ? `${u.ventFrom === undefined ? 'Cooling' : 'Venting'} ${u.shutdown.toFixed(1)}s` : '');
       const target = this.currentTarget(u);
       row.querySelectorAll<HTMLButtonElement>('.guns button').forEach((el,j)=>{
         const wp = u.weapons[j], state = this.weaponState(u,wp,target);
@@ -374,7 +376,7 @@ export class Portrait {
     }
     // Idle and destroyed mechs still own a lane. Forecast omits stationary units, so join by identity.
     const f = w.fc.find(f=>f.u===u), span = w.fcSpan || 1;
-    const label = !u.alive ? 'Offline' : u.shutdown > 0 ? `Shut down · ${u.shutdown.toFixed(1)}s` : u.held ? 'Wait' : u.fire ? 'Force fire' : !f ? 'Idle' :
+    const label = !u.alive ? 'Offline' : u.shutdown > 0 ? `${u.ventFrom === undefined ? 'Shut down' : 'Venting'} · ${u.shutdown.toFixed(1)}s` : u.held ? 'Wait' : u.fire ? 'Force fire' : !f ? 'Idle' :
       (f.segs.some(s=>s.arc) ? 'Jump' : u.order==='attack'?'Attack':'Move') + ' · ' + f.end.toFixed(1)+'s';
     const marks = f?.marks.filter(m=>m.k!=='end').map(m=>`<i class="${m.k}" style="left:${pct(m.t/span)}"></i>`).join('') ?? '';
     setHTML(row.querySelector<HTMLElement>('.track div')!,
@@ -420,9 +422,13 @@ export class Portrait {
     });
     // the loudest thing on screen when it matters: who is about to shut down, and who has
     const rank = (u: Unit) => u.shutdown > 0 ? 1 : 0;
-    setHTML(this.find('.alerts'), sim.player.filter(u=>u.alive && !u.held && (u.hot || u.shutdown>0)).sort((a,b)=>rank(a)-rank(b)).map(u=>
-      u.shutdown>0 ? `<div class="down"><strong>${u.name} shut down</strong><span>Back in ${Math.ceil(u.shutdown)}s</span></div>`
-        : `<div><strong>${u.name} overheating</strong><span>${w.tut?.coach && !w.coach?.heat ? 'Shuts down at 100%' : (w.tut?.coach || w.paused ? this.cool(u)<85 ? `Cooling ${this.cool(u)}%: tap Wait` : 'Tap Wait to cool' : this.cool(u)<85 ? `Cooling ${this.cool(u)}%: guns off or Wait` : 'Tap guns off, or Wait')}</span></div>`).join(''));
+    setHTML(this.find('.alerts'), sim.player.filter(u=>u.alive && (u.shutdown>0 || (!u.held && u.hot))).sort((a,b)=>rank(a)-rank(b)).map(u=>{
+      if (u.shutdown>0) return `<div class="${u.ventFrom === undefined ? 'down' : 'venting'}"><strong>${u.name} ${u.ventFrom === undefined ? 'shut down' : 'venting'}</strong><span>Back in ${Math.ceil(u.shutdown)}s</span></div>`;
+      const ready = ui.ventAllowed() && sim.canVent(u);
+      const advice = this.cool(u)<85 ? `Cooling ${this.cool(u)}%: tap Wait` : 'Tap Wait to cool';
+      const status = !ui.ventAllowed() ? (this.locked() ? 'Shuts down at 100%' : advice) : u.heat >= OVERHEAT.ventMax ? 'Too hot to vent · Wait' : (u.ventCD ?? 0)>0 ? `Valve recharge · ${Math.ceil(u.ventCD!)}s` : advice;
+      return `<div class="${ready ? 'vent-ready' : ''}"><strong>${u.name} overheating</strong><span>${status}</span>${ready ? button('vent-'+sim.player.indexOf(u), 'Emergency coolant flush for '+u.name, 'VENT') : ''}</div>`;
+    }).join(''));
     const fire = this.control('fire'), armed = ui.mode === 'fire';
     fire.setAttribute('aria-pressed', String(armed));
     fire.toggleAttribute('disabled', !w.selected.some(u=>u.alive));

@@ -103,7 +103,7 @@ export class UI extends Phaser.Scene {
     t('fps', 12, '#9ba5af'); t('sal', 12, '#ffd07a'); t('toast', 15).setOrigin(0.5);
     for (let i = 0; i < 8; i++) { t(`ob${i}`, 12); t(`pin${i}`, 13, '#0b0d0f').setOrigin(0.5); }
     for (let i = 0; i < 3; i++) { t(`cn${i}`, 12); t(`cc${i}`, 10, '#9ba5af'); }
-    t('all', 12).setOrigin(0.5);
+    t('all', 12).setOrigin(0.5); t('vent', 11, '#d7f5ff').setOrigin(0.5);
     // Plan timeline: lane names, the 0 and end times, the playhead time and an empty-plan note
     for (let i = 0; i < 3; i++) t(`tlN${i}`, 10, '#b6bfc8').setOrigin(0, 0.5);
     t('tlA', 9, '#8f99a3').setOrigin(0, 0); t('tlB', 9, '#8f99a3').setOrigin(1, 0); t('tlC', 10, '#ffc24a').setOrigin(0.5, 0); t('tlE', 11, '#b6bfc8').setOrigin(0.5);
@@ -211,6 +211,7 @@ export class UI extends Phaser.Scene {
       ...CMDS.map(c => ({ id: c, x: 0, y: 0, w: 0, h: 0, on: () => this.cmd(c), show: () => !end() })),
       // ability buttons follow the commands: only the selected mechs' abilities (laid out each frame)
       ...[0, 1, 2].map(i => ({ id: `ab${i}`, x: 0, y: 0, w: 0, h: 0, on: () => this.onAbility(i), show: () => { const u = this.world.sim?.player[i]; return !end() && !!u?.alive && !!u.ability && this.world.selected.includes(u); } })),
+      { id: 'vent', x: 0, y: 0, w: 0, h: 0, on: () => this.emergencyVent(this.world.live()), show: () => !end() && this.ventAllowed() && this.world.live().some(u => this.world.sim.canVent(u)) },
       // satellite ping: a squad ability, always at the end of the row (not on maps without fog)
       { id: 'ping', x: 0, y: 0, w: 0, h: 0, on: () => this.onPing(), show: () => !end() && !!this.world.sim && !this.world.sim.map.reveal },
     ];
@@ -226,8 +227,8 @@ export class UI extends Phaser.Scene {
   // only a screen too narrow for that (a portrait phone) puts the buttons on a second row above the cards.
   row() {
     const W = this.W, m = 10, l = m + SAFE.l, r = W - m - SAFE.r, b = this.H - m - SAFE.b, gap = 4, aw = 40;
-    const ids = [...CMDS, 'ab0', 'ab1', 'ab2', 'ping', 'sys', 'beh'].filter(id => this.btn(id).show());
-    for (const id of ['ab0', 'ab1', 'ab2', 'ping', 'sys', 'beh']) if (!ids.includes(id)) this.btn(id).w = 0;
+    const ids = [...CMDS, 'vent', 'ab0', 'ab1', 'ab2', 'ping', 'sys', 'beh'].filter(id => this.btn(id).show());
+    for (const id of ['vent', 'ab0', 'ab1', 'ab2', 'ping', 'sys', 'beh']) if (!ids.includes(id)) this.btn(id).w = 0;
     const n = ids.length, extra = 10; // a little more space between the squad and the commands
     const cwFor = (s: number) => Math.min(108, (r - l - 3 * gap - aw - extra - n * (s + gap)) / 3);
     let s = 48; while (s > 38 && cwFor(s) < 92) s -= 2;
@@ -351,6 +352,14 @@ export class UI extends Phaser.Scene {
     const sim = this.world.sim;
     if (!sim.canPing()) { this.toast(sim.ping.left <= 0 ? 'No satellite pings left this mission' : `Satellite ping recharging: ${Math.ceil(sim.ping.cd)}s`); return; }
     this.mode = 'ping'; this.abUnit = null; this.aim = null;
+  }
+  // Do not introduce thermal controls before the guided heat lesson.
+  ventAllowed() { return !this.world.tut?.coach || !!this.world.coach?.heat || !!this.world.coach?.free; }
+  emergencyVent(mechs: Unit[]) {
+    const w = this.world;
+    if (!this.ventAllowed() || w.briefing || w.sim.result) return;
+    const vented = mechs.filter(u => w.sim.ventHeat(u));
+    if (vented.length) { this.clearAim(); this.mode = 'move'; this.toast(`${vented.length > 1 ? 'Squad' : vented[0].name}: emergency vent. Resuming automatically.`); }
   }
   allHeld() { const sel = this.world.live(); return sel.length > 0 && sel.every(u => u.held); }
   cmd(c: Cmd) {
@@ -477,7 +486,7 @@ export class UI extends Phaser.Scene {
       T[`cn${i}`].setPosition(tx, cb.y + 3).setText(u.name).setAlpha(u.alive ? 1 : 0.5);
       // a lost weapon replaces the class line: "AC OFF" (what used to sit in the weapon strip)
       const offW = u.weapons.filter(wp => wp.off || wp.rest).map(wp => `${wp.short ?? SH[wp.name] ?? wp.name.slice(0, 3)} OFF`).join(' ');
-      T[`cc${i}`].setPosition(tx, cb.y + 17).setText(!u.alive ? 'Destroyed' : u.shutdown > 0 ? `Shutdown ${Math.ceil(u.shutdown)}s` : u.hot ? 'Overheating' : u.held ? 'Paused' : offW || (w.sim.sticking(u) && w.sim.atPost(u) ? 'In cover' : u.cls)).setColor(!u.alive ? '#ff5a36' : u.held ? '#ffc24a' : offW ? '#ff7a5a' : '#9ba5af');
+      T[`cc${i}`].setPosition(tx, cb.y + 17).setText(!u.alive ? 'Destroyed' : u.shutdown > 0 ? `${u.ventFrom === undefined ? 'Shutdown' : 'Vent'} ${Math.ceil(u.shutdown)}s` : u.hot ? 'Overheating' : u.held ? 'Paused' : offW || (w.sim.sticking(u) && w.sim.atPost(u) ? 'In cover' : u.cls)).setColor(!u.alive ? '#ff5a36' : u.held ? '#ffc24a' : offW ? '#ff7a5a' : '#9ba5af');
       if (u.parts) {
         const dx = cb.x + 6, dy = cb.y + (cb.h - 35 * k) / 2;
         const box: Record<string, number[]> = { la: [0, 3, 6, 14], t: [7, 0, 10, 18], ra: [18, 3, 6, 14], ll: [6, 19, 5, 16], rl: [13, 19, 5, 16] };
@@ -535,6 +544,8 @@ export class UI extends Phaser.Scene {
       g.lineStyle(on ? 2 : 1, on ? (c === 'move' ? 0x8fe388 : 0xff5a36) : 0x3a424b); g.strokeRoundedRect(b.x, b.y, b.w, b.h, 10);
       icon(g, c, b.x + b.w / 2, b.y + b.h / 2, on ? 0xffffff : 0xc9cfd4);
     }
+    const vent = this.btn('vent'); T.vent.setVisible(vent.show() && !end).setPosition(vent.x + vent.w / 2, vent.y + vent.h / 2).setText('VENT');
+    if (vent.show() && !end) { g.fillStyle(0x15485b, 0.95); g.fillRoundedRect(vent.x, vent.y, vent.w, vent.h, 8); g.lineStyle(2, 0x90d8f4); g.strokeRoundedRect(vent.x, vent.y, vent.w, vent.h, 8); }
     // ability buttons: same size as the commands. Using one flashes the button; while it runs it shows a draining
     // cyan bar and the seconds left, then it refills from the bottom with the recharge countdown
     for (let i = 0; i < 3; i++) {
@@ -602,7 +613,7 @@ export class UI extends Phaser.Scene {
         T.sysC.setVisible(true).setPosition(px + pw - 16, py + 14).setText('▾');
         // heat bar in the header
         const hf = Math.min(1, u.heat / 100), hx = px + pw - 116;
-        T.sysH.setVisible(true).setPosition(hx - 6, py + 8).setText(u.shutdown > 0 ? 'SHUTDOWN' : 'Heat').setColor(u.shutdown > 0 ? '#ff7a5a' : '#b6bfc8');
+        T.sysH.setVisible(true).setPosition(hx - 6, py + 8).setText(u.shutdown > 0 ? (u.ventFrom === undefined ? 'SHUTDOWN' : 'VENTING') : 'Heat').setColor(u.shutdown > 0 ? '#ff7a5a' : '#b6bfc8');
         g.fillStyle(0x000000, 0.6); g.fillRect(hx, py + 12, 80, 6); g.fillStyle(hf > 0.8 ? 0xff5a36 : 0xff9a40); g.fillRect(hx, py + 12, 80 * hf, 6);
         g.fillStyle(0x2f363d); g.fillRect(px + 8, py + 27, pw - 16, 1);
         const tgt = u.target?.alive ? u.target : u.aim?.alive ? u.aim : null;
