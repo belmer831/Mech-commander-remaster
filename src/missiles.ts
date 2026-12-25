@@ -6,40 +6,74 @@ import { toScreen } from './iso';
 type Point = { x:number; y:number };
 type Flight = {
   p:Proj; start:number; duration:number; origin:Point; end:Point;
-  fan:number; loft:number; interval:number;
+  fan:number; loft:number; interval:number; path?:Point[];
 };
 type Burst = Point & { hit:boolean; start:number; seed:number };
 const craterVariants = 5;
 const TAU = Math.PI * 2;
+const pathSteps = 160;
+const wakeLife = (p:Proj) => p.sidewinder ? .51 : .39;
 const atlas = 'rocket-fx';
 const clamp = (v:number) => Math.min(1,Math.max(0,v));
 // Stable variations across frames. Visuals shouldn't consume the game's random numbers.
 const noise = (n:number) => { const v=Math.sin(n*17.17+3.5)*4817.23; return v-Math.floor(v); };
 
-// Sample an unstable rocket along the same curve as its wake. It leaves the
-// launcher cleanly, snakes out of formation, then dives to its actual impact.
+// Hold formation initially. Make the spiral legible from every camera bearing
+// by orienting its axes along the local arc and across it.
+function sidePath(f:Flight, aim:Point) {
+  const {origin, end, p, fan, loft} = f;
+  const dx = aim.x-origin.x, dy = aim.y-origin.y;
+  const size = Math.min(1, Math.hypot(dx,dy)/185, f.duration/1.05);
+  // If the projected flight is too short for a loop, use a compact dogleg.
+  const loop = p.sidewinder === 'corkscrew' && size > .48;
+  const mid = .47 + .075*noise(p.id+33);
+  const vx = dx + fan*Math.PI*Math.cos(Math.PI*mid), vy = dy-4*loft*(1-2*mid);
+  const speed = Math.hypot(vx,vy) || 1, c = vx/speed, s = vy/speed;
+  const missX = end.x-aim.x, missY = end.y-aim.y;
+  const side = Math.sign(-s*missX + c*missY) || 1;
+  const radius = (22 + noise(p.id+50)*5)*size;
+  const samples:Point[] = [origin], lengths = [0];
+  let length = 0;
+  for (let j=1; j<=pathSteps; j++) {
+    const k = j/pathSteps, z = (k-mid)/.295;
+    const envelope = Math.abs(z)<1 ? Math.cos(z*Math.PI/2)**2 : 0;
+    const u = clamp((k-.23)/.64), mix = u*u*(3-2*u);
+    const phase = z*4.65;
+    const lateral = side*radius*(loop
+      ? (1.27 + .92*Math.cos(phase))*envelope
+      : 1.98*Math.sin(Math.PI*u)**2);
+    const along = loop ? -(radius*1.35 + speed*.051)*envelope*Math.sin(phase) : 0;
+    const x = origin.x + dx*k + fan*Math.sin(Math.PI*k) + mix*missX - s*lateral + c*along;
+    const y = origin.y + dy*k - 4*loft*k*(1-k) + mix*missY + c*lateral + s*along;
+    const last = samples[j-1];
+    length += Math.hypot(x-last.x, y-last.y);
+    samples.push({x,y});
+    lengths.push(length);
+  }
+
+  // Resample by distance once at launch so tight turns don't stall or whip.
+  const path = [origin];
+  let j = 1;
+  for (let i=1; i<pathSteps; i++) {
+    const distance = i*length/pathSteps;
+    while (j<pathSteps && lengths[j]<distance) j++;
+    const a = samples[j-1], b = samples[j];
+    const u = (distance-lengths[j-1])/(lengths[j]-lengths[j-1] || 1);
+    path.push({x:a.x+(b.x-a.x)*u, y:a.y+(b.y-a.y)*u});
+  }
+  path.push(end);
+  f.path = path;
+  f.interval = f.duration*4.3/Math.max(40,length);
+}
+
 function flightPoint(f:Flight,k:number):Point {
-  const {p,origin:o,end,fan,loft}=f;
-  const dx=end.x-o.x, dy=end.y-o.y;
-  let x=o.x+dx*k+fan*Math.sin(Math.PI*k), y=o.y+dy*k-4*loft*k*(1-k);
-  if (!p.sidewinder) return {x,y};
-  const u=clamp((k-.12)/.78), envelope=Math.sin(Math.PI*u)**2;
-  // A projected spiral or wide dogleg, biased by the direction of travel.
-  const sign=noise(p.id+81)>.5?1:-1;
-  const span=Math.min(1,Math.hypot(dx,dy)/80+.28);
-  const magnitude=(24+noise(p.id+82)*14)*span;
-  const heading=Math.atan2(dy,dx), nx=-Math.sin(heading), ny=Math.cos(heading);
-  const alongX=Math.cos(heading), alongY=Math.sin(heading);
-  const phase=TAU*u*(1.35+noise(p.id+83)*.45);
-  const lateral=p.sidewinder==='corkscrew'
-    ? sign*magnitude*(Math.sin(phase)+.45)*envelope
-    : sign*magnitude*1.65*Math.sin(Math.PI*u)*envelope;
-  const roll=p.sidewinder==='corkscrew'
-    ? magnitude*.52*Math.cos(phase)*envelope
-    : -magnitude*.38*envelope;
-  x+=nx*lateral+alongX*roll*.45;
-  y+=ny*lateral+alongY*roll*.45+roll;
-  return {x,y};
+  if (f.path) {
+    const z = pathSteps*k, j = Math.min(pathSteps-1, Math.floor(z));
+    const u = z-j, a = f.path[j], b = f.path[j+1];
+    return {x:a.x+(b.x-a.x)*u, y:a.y+(b.y-a.y)*u};
+  }
+  const {origin:o,end,fan,loft}=f;
+  return {x:o.x+(end.x-o.x)*k+fan*Math.sin(Math.PI*k),y:o.y+(end.y-o.y)*k-4*loft*k*(1-k)};
 }
 function flightTangent(f:Flight,k:number):Point {
   if (!f.p.sidewinder) return {
@@ -228,8 +262,13 @@ export class MissileFX {
     // Interpolation renders from the previous sim tick. Reach the target
     // on the tick that removes the projectile, including fractional trips.
     const duration=Math.max(DT,(Math.ceil(p.dur/DT)-1)*DT);
-    const interval=duration*6/Math.max(40,Math.hypot(dx,dy)+loft*1.6+(p.sidewinder?170:0));
-    this.flights.set(p.id,{p,start:time-p.t+DT,duration,origin,end,fan,loft,interval});
+    const interval=duration*6/Math.max(40,Math.hypot(dx,dy)+loft*1.6);
+    const f:Flight={p,start:time-p.t+DT,duration,origin,end,fan,loft,interval};
+    if(p.sidewinder){
+      const aim=toScreen(p.aimX??p.tx,p.aimY??p.ty); aim.y-=6;
+      sidePath(f,aim);
+    }
+    this.flights.set(p.id,f);
   }
   impact(x:number,y:number,hit:boolean,time:number) {
     this.terrainDirty=true;
@@ -251,7 +290,7 @@ export class MissileFX {
     if(this.terrainDirty)this.refreshTerrain();
     for(const [id,f] of this.flights) {
       const age=Math.max(0,now-f.start);
-      if(age>f.duration+.42 && f.p.done) this.flights.delete(id);
+      if(age>f.duration+wakeLife(f.p)+.03 && f.p.done) this.flights.delete(id);
       else this.flight(f,age);
     }
     // Keep the latest flash above the fading fireballs in a tight salvo.
@@ -287,18 +326,18 @@ export class MissileFX {
     }
     // Fixed emission times keep the smoke continuous at low frame rates
     // and preserve its fading end after the rocket itself has detonated.
-    const life=.39;
+    const life=wakeLife(p), wind=p.sidewinder ? .38 : 1, opacity=p.sidewinder ? .7 : .58;
     for(let i=Math.max(0,Math.ceil((t-life)/interval));i*interval<Math.min(t,duration);i++) {
       const age=(t-i*interval)/life, r=i*interval/duration;
       const drift=noise(p.id*17+i)-.5;
       const pos=flightPoint(f,r);
-      const px=pos.x+age*(6+drift*12), py=pos.y-age*(13+drift*14);
+      const px=pos.x+age*wind*(6+drift*12), py=pos.y-age*wind*(13+drift*14);
       // Stretch young puffs along the local tangent so even a steep dive
       // leaves a connected wake. Older smoke separates as it drifts up.
       const {x:vx,y:vy}=flightTangent(f,r);
       const size=(4.8+age*11)*(1+drift*.35);
       const length=size+Math.hypot(vx,vy)*interval/duration*(1-age)*1.18;
-      this.smoke.put('cloud',px,py,length,size,.58*(1-age)**1.45,
+      this.smoke.put('cloud',px,py,length,size,opacity*(1-age)**1.45,
         friendly?0xfff5dd:0xd1b3a6,Math.atan2(vy,vx)+drift*age*2);
     }
     if(p.done)return;
