@@ -24,32 +24,38 @@ def rz(a):
 
 # Both parts of the telescoping actuator rotate on fixed clevis pins.
 # Turn the sleeve and rod toward one another in their own parent frames.
-def solve(p,ankle_pos,shoe,loc,rot):
+def solve(p,ankle_pos,shoe,loc,rot,collapsing):
     thigh,shin,foot = [p+n for n in ('Hip','Knee','Ankle')]
     sleeve,rod = p+'Sleeve',p+'Rod'
-    d = ankle_pos-loc[pel]-base[thigh]
+    # Solve in the outward-facing knee plane. Only the flexion and
+    # lateral compensation change during a step, never the track width.
+    cant = bend_frames[p]
+    inv = cant.transposed()
+    d = inv@(ankle_pos-loc[pel]-base[thigh])
     reach = d.length
     assert abs(length1-length2)<reach<length1+length2, reach
-    plane = M.Rotation(-atan2(d.x,-d.z),3,'Y')
+    plane = cant@M.Rotation(-atan2(d.x,-d.z),3,'Y')
     fwd = atan2(d.y,math.hypot(d.x,d.z))
     a = fwd+acos((reach**2+length1**2-length2**2)/(2*reach*length1))
     b = fwd-acos((reach**2+length2**2-length1**2)/(2*reach*length2))
-    upper = plane@rx(a-a0)
-    lower = plane@rx(b-b0)
+    upper = plane@rx(a-a0)@inv
+    lower = plane@rx(b-b0)@inv
     rot[thigh] = upper
     rot[shin] = upper.transposed()@lower
     rot[foot] = lower.transposed()@shoe
-    rest_axis = rest[rod]-rest[sleeve]
+    rest_axis = inv@(rest[rod]-rest[sleeve])
     span = upper@(base[shin]-base[sleeve])+lower@base[rod]
     local = plane.transposed()@span
     angle = atan2(local.y,-local.z)
-    if span.length < 1.37:
+    retracted = rod_length+.11
+    if span.length < retracted:
+        assert collapsing, (p,span.length)
         # The lower clevis shears in the wreck. The rod stays inside the
         # cylinder, swinging back on the upper pin as the chassis falls.
-        angle += (-1.48-angle)*ease((1.37-span.length)/.56)
-        loose = plane@rx(angle)@V((0,0,-1.37))
+        angle += (-1.48-angle)*ease((retracted-span.length)/.56)
+        loose = plane@rx(angle)@V((0,0,-retracted))
         loc[rod] += lower.transposed()@(loose-span)
-    r = plane@rx(angle-atan2(rest_axis.y,-rest_axis.z))
+    r = plane@rx(angle-atan2(rest_axis.y,-rest_axis.z))@inv
     rot[sleeve] = upper.transposed()@r
     rot[rod] = lower.transposed()@r
 
@@ -90,8 +96,8 @@ def pose(clip,q):
             bob -= .143*max(0,cos(beat)*(1 if clip=='Limp_Right' else -1))**2
         loc[body].x -= shift*.53
     elif pivot:
-        shift = .144*sin(phase)
-        bob = -.092*sin(phase)**2
+        shift = -.12*sin(2*phase)
+        bob = -.07*sin(2*phase)**2
     elif clip in ('Ready','Hangar'):
         bob = .032*sin(phase)
         lean = .008*sin(phase)
@@ -107,7 +113,7 @@ def pose(clip,q):
     elif clip=='Collapse':
         fold = ease((q-.18)/.53)
         settle = sin(pi*cl((q-.71)/.24))**2
-        bob = -.46*ease(q/.29)-1.96*fold+.17*settle
+        bob = -.46*ease(q/.29)-(1.96+rise)*fold+.17*settle
         lean = -.155*ease(q/.39)-.161*fold+.044*settle
         turn,roll = .39*fold,.213*fold
         shift = .25*fold
@@ -129,17 +135,20 @@ def pose(clip,q):
             foot += V((0,y,h))*stride
             shoe = rx(pitch*stride)
         elif pivot:
-            # Two alternating lifts per quarter turn. The game supplies yaw.
-            sweep = (1 if clip=='Pivot_Right' else -1)*pi/2
-            lift = cl(2*q-(0 if s>0 else 1))
-            shoe = rz(sweep*(q-ease(lift)))
+            # Two 45-degree shuffles per quarter turn. Counter-rotate
+            # against game yaw so the support foot stays planted. A
+            # full 90-degree step would sweep the toes into each other.
+            u = (2*q)%1
+            sweep = (1 if clip=='Pivot_Right' else -1)*pi/4
+            lift = cl(2*u-(0 if s>0 else 1))
+            shoe = rz(sweep*(u-ease(lift)))
             foot = shoe@foot
-            foot.z += .32*sin(pi*lift)**2
+            foot.z += .24*sin(pi*lift)**2
         elif clip=='Collapse':
             foot.x += s*.612*fold
             foot.y -= (.148 if s>0 else .228)*fold
             shoe = rz(-s*.58*fold)
-        solve(p,foot,shoe,loc,rot)
+        solve(p,foot,shoe,loc,rot,clip=='Collapse')
         if clip=='Cannon_'+side:
             kick = ease(q/.106)*(1-ease((q-.128)/.82))
             loc[p+'Cannon'].y -= .373*kick

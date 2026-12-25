@@ -251,8 +251,8 @@ export class Hunter {
       const i=16*ankle;
       const contact=1-.94*clamp((m[i+13]-(scout ? .30 : .37))/.47);
       for (const [pad,opacity] of [[.29,.08],[.15,.16],[.02,.31]]) {
-        const half=(scout ? .38 : heavy ? .61 : .55)+pad;
-        const heel=(scout ? -.75 : heavy ? -1.25 : -.66)-pad, toe=(scout ? 1.14 : heavy ? 1.47 : 1.07)+pad;
+        const half=(scout ? .38 : heavy ? .53 : .55)+pad;
+        const heel=(scout ? -.75 : heavy ? -1.03 : -.66)-pad, toe=(scout ? 1.14 : heavy ? 1.21 : 1.07)+pad;
         const corners=[[-half,heel],[half,heel],[half,toe-.23],[half-.2,toe],[-half+.2,toe],[-half,toe-.23]];
         const pts=corners.map(([side,fwd])=>{
           const a=m[i+12]+side*m[i]+fwd*m[i+8], b=m[i+14]+side*m[i+2]+fwd*m[i+10];
@@ -337,6 +337,7 @@ export class Hunter {
   private articulatedPose(rig:Rig,u:Unit,face:number,torso:number,deathAge:number,delta:number,distance:number,flight:number) {
     const id=rig.model.id, now=this.elapsed, parts=u.parts!, age=now-this.change;
     const heavy=this.asset===BASTION;
+    if(heavy) this.lastFace=face;
     const clip=(name:string,phase:number,weight=1)=>rig.clip(name,clamp(phase)*(rig.model.layout.clips[name][1]-1),weight);
     if(!u.alive) clip('Collapse',deathAge/1.35);
     else if(this.cold) clip('Shutdown',((u.down??5)-u.shutdown)/.7);
@@ -351,6 +352,7 @@ export class Hunter {
         clip(this.lastGait,this.lastPhase,this.walkWeight);
         this.turn=0;
       } else if(Math.abs(delta)>.00001) {
+        if(heavy && this.turn*delta<0) this.turn=0;
         this.turn+=delta;
         clip(delta>0?'Pivot_Right':'Pivot_Left',Math.abs(this.turn)/(PI/2)%1);
         // Live steering already leads the legs. Cancel the extra yaw in the pivot clip.
@@ -400,7 +402,9 @@ export class Hunter {
     const radius=(scout ? .88 : 1)/(SPR*screenScale);
     if(radius!==this.radius) { this.radius=radius; this.next=-1; }
     const delta=angDiff(this.lastFace??face,face);
-    this.lastFace=face;
+    // The heavy's planted foot compensates for every degree turned
+    // since its previous pose, including skipped draws at high refresh.
+    if(this.asset!==BASTION) this.lastFace=face;
     if (u.moving!==this.inMotion) { this.change=this.elapsed; this.inMotion=u.moving; this.turn=0; }
     if (u.moving && Math.hypot(u.x-u.px,u.y-u.py)>.0001)
       this.reverse=(u.x-u.px)*Math.cos(face)+(u.y-u.py)*Math.sin(face)<0;

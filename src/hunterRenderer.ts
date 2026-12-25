@@ -275,8 +275,10 @@ surface.addEventListener('webglcontextlost',e=>{
 surface.addEventListener('webglcontextrestored',()=>wanted.forEach(key=>preloadHunter(key)));
 async function load(key:ModelKey, version:number) {
   const image = new Image();
-  image.src='./'+key+'.webp';
-  const response=await fetch('./'+key+'.bin');
+  // Fetch the revised windshield palette and its mesh as the same revision.
+  const revision=key==='bastion/h1-07a'?'?v=4':'';
+  image.src='./'+key+'.webp'+revision;
+  const response=await fetch('./'+key+'.bin'+revision);
   if (!response.ok || !response.body) throw new Error('Missing mesh '+key);
   const [bytes] = await Promise.all([
     new Response(response.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer(), image.decode()
