@@ -390,10 +390,10 @@ body #sbx.arrival .acts .go{flex:2}
 }
 
 /* Review builds keep the debug controls out of the battlefield and coach. */
-#combat.review header [data-cmd=step], #combat.review header [data-cmd=resumeReview] {
+#combat.review header [data-cmd=previous], #combat.review header [data-cmd=step], #combat.review header [data-cmd=resumeReview] {
   background:#122f3d; border-color:#43798e; color:#aaebff; font-size:12px; font-weight:750;
-  white-space:nowrap; width:78px;
+  white-space:nowrap; width:clamp(46px,14vw,62px);
 }
 #combat.review header [data-cmd=resumeReview] { width:42px; font-size:11px }
 #combat.review header [data-cmd=goals] small { white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
-@media(max-width:410px) { #combat.review header [data-cmd=goals] b { display:none } }
+@media(max-width:460px) { #combat.review header [data-cmd=goals] b { display:none } }

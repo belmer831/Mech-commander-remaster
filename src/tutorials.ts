@@ -250,7 +250,7 @@ export const TUTS: Record<TutId, TutDef> = {
       k.guard = 0.4; st.hits = 0;
       k.sink = 32; // heat is a later lesson: no overheat warning in the middle of this one, torso damage or not
       gun.name = 'Gun turret'; gun.hp = gun.maxHp = 110;
-      s.onHurt = (u, _n, _x, _y, from) => { if (u === k && from === 'enemy' && u.alive) st.hits++; };
+      s.onHurt = (u, _n, _x, _y, from) => { if (u === s.player[0] && from === 'enemy' && u.alive) st.hits++; };
       // dug in behind the wall. It takes the Bastion, or a Kestrel that moves around the wall to engage it
       tank.name = 'Heavy tank'; tank.cls = 'Heavy'; tank.speed = 0; tank.hp = tank.maxHp = 130;
     },

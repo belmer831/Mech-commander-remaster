@@ -7,6 +7,62 @@ import { DT, type Unit } from './sim';
 export const reviewBuild = import.meta.env.MODE === 'review';
 const prompt = (c: Coach) => c.text && [c.part, c.title, c.description, c.text, c.btn, c.next?.label].join('|');
 
+// Keep one graph per prompt. Cloning the sim and coach state together keeps
+// targets, selected units, salvage and queued orders pointing to the same objects.
+function capture(w: World) {
+  const { onHurt, ...sim } = w.sim;
+  const cam = w.cameras.main;
+  return structuredClone({
+    key: prompt(w.coach!), sim, state: w.tst, selected: w.selected, planned: w.planned,
+    paused: w.paused, speed: w.speed, mode: w.ui.mode, armed: w.ui.abUnit,
+    x: cam.scrollX, y: cam.scrollY, zoom: w.zoom,
+    focus: w.tst.look ?? (cam.panEffect.isRunning ? w.coach!.look : undefined)
+  });
+}
+
+type Snapshot = ReturnType<typeof capture>;
+const history: Snapshot[] = [];
+let cursor = -1;
+let pending: Snapshot | undefined;
+
+// The scene rebuild clears any effects, unit views and HUD from the later
+// encounter. A regular mission restart starts a new review history.
+export function beginReview() {
+  const frame = pending;
+  pending = undefined;
+  if (!frame) { history.length = 0; cursor = -1; }
+  return frame;
+}
+
+export function recordPrompt(w: World) {
+  if (pending) return false;
+  if (!w.coach?.text) return cursor >= 0;
+  if (history[cursor]?.key !== prompt(w.coach)) {
+    history.splice(cursor + 1);
+    history.push(capture(w));
+    // Leave room for a complete run plus detours, even on phones.
+    if (history.length > 100) history.shift();
+    cursor = history.length - 1;
+  }
+  return cursor > 0;
+}
+
+function restore(w: World, index: number) {
+  if (pending || !history[index]) return;
+  cursor = index;
+  pending = structuredClone(history[index]);
+  w.ui.restart();
+}
+
+export function previousPrompt(w: World) {
+  if (!recordPrompt(w)) return;
+  restore(w, w.coach?.text ? cursor - 1 : cursor);
+}
+
+export function leaveReviewStep() {
+  history.splice(cursor + 1);
+}
+
 function follow(w: World, c: Coach) {
   const s = w.sim, ui = w.ui;
   if (c.free && c.step === 'ready' && w.paused) {
@@ -63,6 +119,9 @@ function defend(w: World) {
 
 export function nextPrompt(w: World) {
   if (!reviewBuild || w.mission !== 'tut0' || !w.coach || w.sim.result || w.briefing) return;
+  if (pending) return;
+  recordPrompt(w);
+  if (history[cursor + 1]) return restore(w, cursor + 1);
   const s = w.sim, previous = prompt(w.coach);
   w.reviewHeld = false;
   w.tst.reviewed = true;

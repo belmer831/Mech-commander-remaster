@@ -11,11 +11,24 @@ const assert = require('node:assert/strict');
   await page.addInitScript(() => localStorage.setItem('mech-pause-on-discovery','on'));
   await page.goto((process.env.URL || 'http://localhost:4173/')+'?training=first-contact');
   const step = page.locator('[data-cmd=step]');
+  const previous = page.locator('[data-cmd=previous]');
   await step.waitFor({timeout:15000});
   const read = () => page.evaluate(()=>{
     const w=window.game.scene.getScene('world'), c=w.coach, s=w.sim;
-    return {part:c?.part, title:c?.title,text:c?.text,btn:c?.btn,step:c?.step, time:s.time, paused:w.paused,held:w.reviewHeld, n:s.player.length, seen:w.tst.seen, salvage:s.salvage, result:s.result, error:localStorage.getItem('mc_errors')};
+    return { selected:w.live().map(u=>u.id), mode:w.ui.mode, armed:w.ui.abUnit?.id,
+      positions:s.units.map(u=>[u.id,u.hp,u.x,u.y,u.target?.id,u.order]), parts:s.player[0].parts,
+      crates:s.crates, part:c?.part, title:c?.title,text:c?.text,btn:c?.btn,step:c?.step, time:s.time, paused:w.paused,held:w.reviewHeld, n:s.player.length, seen:w.tst.seen, salvage:s.salvage, result:s.result, error:localStorage.getItem('mc_errors')};
   });
+  const navigate = async (button,expected)=>{
+    await button.tap({timeout:5000});
+    await page.waitForFunction(({text,title})=>{
+      const w=window.game.scene.getScene('world');
+      return w.coach?.text===text && w.coach?.title===title &&
+        document.querySelector('.coach small')?.textContent===title;
+    },expected,{timeout:5000});
+    assert.deepEqual(await read(),expected);
+  };
+  const visited=[];
   let last='',wall=false;
   const titles=new Set();
   for(let j=0;j<80;j++){
@@ -28,6 +41,15 @@ const assert = require('node:assert/strict');
     assert.ok(a.paused||a.held);
     assert.ok(a.text);
     assert.notEqual(label,last);
+    assert.equal(await previous.isDisabled(),j===0);
+    if(j===1 || a.title==='Damage Report' || a.title==='Missiles ready' ||
+       a.title==='Direct hit' || a.step==='mop'){
+      const count=Math.min(j,2);
+      for(let i=j-1;i>=j-count;i--) await navigate(previous,visited[i]);
+      for(let i=j-count+1;i<j;i++) await navigate(step,visited[i]);
+      await navigate(step,a);
+    }
+    visited.push(a);
     titles.add(a.title);
     last=label;
     if(a.title==='Tank Spotted'){

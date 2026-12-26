@@ -1,3 +1,4 @@
+import { reviewBuild, beginReview, leaveReviewStep } from './reviewSteps';
 import { observeContacts, tacticalPausePref } from './tacticalPause';
 import { guard } from './guard';
 import Phaser from 'phaser';
@@ -141,6 +142,7 @@ export class World extends Phaser.Scene {
 
   create() {
     makeArt(this);
+    const frame = reviewBuild ? beginReview() : undefined;
     this.reviewHeld = false;
     this.mission = missionStore.get();
     this.tut = isTut(this.mission) ? TUTS[this.mission] : null; this.tst = {}; this.tres = null; this.coach = null;
@@ -150,11 +152,16 @@ export class World extends Phaser.Scene {
     // pick up an interrupted mission where it left off, paused (training always starts fresh)
     const saved = this.tut ? null : saveStore.get(); let resumed = false;
     if (saved) { try { resumed = this.sim.load(saved); } catch { resumed = false; } if (!resumed) { saveStore.clear(); this.sim = new Sim(make(), squadFor(this.mission)); } }
-    const sim = this.sim; map = sim.map; this.saveT = 5;
+    const sim = this.sim; this.saveT = 5;
     if (this.tut) {
       saveStore.clear(); setupTut(sim, this.tut, this.tst);
       // Land on the playable yard with the opening coach and fog intact.
-      this.briefing = !takeCheckpoint(sim, this.tut, this.tst) && missionStore.linkedTraining !== 'tut0';
+      if (frame) {
+        // Keep the fresh damage callback bound to this sim and tracker.
+        Object.assign(sim, frame.sim);
+        Object.assign(this.tst, frame.state, { reviewed: true, look: frame.focus, at: '', lookT: this.time.now + 60 });
+      }
+      this.briefing = !frame && !takeCheckpoint(sim, this.tut, this.tst) && missionStore.linkedTraining !== 'tut0';
       if (this.briefing) showBrief(this.tut, () => {
         this.briefing = false;
         this.ui?.showHint();
@@ -165,11 +172,14 @@ export class World extends Phaser.Scene {
       }, () => this.ui?.toHangar());
       this.events.once('shutdown', hideBrief);
     } else this.briefing = false;
+    map = sim.map;
     this.limbAt.clear(); this.rearT.clear();
     this.views = []; this.turretShots.clear(); this.smokeViews = []; this.fireViews.clear(); this.crateViews.clear(); this.beams = []; this.markers = []; this.acc = 0;
     // every level opens in Plan: nothing moves until the player taps Execute. The clock hasn't run yet, so light up what the squad sees now
-    sim.updateVision();
-    if (this.mission === 'tut0') observeContacts(sim);
+    if (!frame) {
+      sim.updateVision();
+      if (this.mission === 'tut0') observeContacts(sim);
+    }
     this.coverOverlay = new CoverOverlay(this);
     this.paused = true; this.planned.clear(); this.speed = 1; this.resumed = resumed;
     this.fxNow = 0; this.slow = 1; this.slowT = 0; this.finale = false; this.tweens.timeScale = 1; this.time.timeScale = 1;
@@ -204,6 +214,20 @@ export class World extends Phaser.Scene {
     const p = toScreen(this.sim.player[0].x + 3, this.sim.player[0].y);
     this.trayOffset = 0;
     cam.centerOn(p.x, p.y);
+    if (frame) {
+      this.selected = frame.selected;
+      this.planned = frame.planned;
+      this.paused = frame.paused;
+      this.reviewHeld = !frame.paused;
+      this.speed = frame.speed;
+      this.setZoom(frame.zoom);
+      cam.setScroll(frame.x, frame.y);
+      this.hover = this.hoverTile = null;
+      this.events.once('preupdate', () => {
+        this.ui.mode = frame.mode;
+        this.ui.abUnit = frame.armed;
+      });
+    }
 
     // input
     this.input.addPointer(2);
@@ -412,6 +436,7 @@ export class World extends Phaser.Scene {
   activePtrs() { return this.input.manager.pointers.filter(p => p.isDown && !this.uiPointers.has(p.id)); }
   onDown(p: Phaser.Input.Pointer) {
     if (this.coach?.pauseLesson || this.ui.isOver(p.x / DPR, p.y / DPR) || this.sim.result) { this.uiPointers.add(p.id); return; }
+    if (reviewBuild) leaveReviewStep();
     this.reviewHeld = false;
     const ps = this.activePtrs();
     if (ps.length >= 2) {
