@@ -1,3 +1,4 @@
+import { sfx } from './sound';
 import { rangeText } from './items';
 import type { UI } from './ui';
 import { ABILITY, PING, OVERHEAT, type Unit, type Weapon, type Objective, type Loc } from './sim';
@@ -100,7 +101,7 @@ export class Portrait {
     // Prevent the compatibility click from hitting the canvas or a newly opened sheet.
     root.addEventListener('touchstart', e => {
       e.stopPropagation();
-      if ((e.target as Element).closest('header,footer,.skills,[data-cmd=cancelFire]') && e.cancelable) e.preventDefault();
+      if ((e.target as Element).closest('header,footer,.skills,[data-cmd=cancelFire],[data-cmd=pickup],[data-cmd=coachnext]') && e.cancelable) e.preventDefault();
     }, { passive:false });
     for (const ev of ['touchmove','mousedown','wheel']) root.addEventListener(ev, e => e.stopPropagation(), { passive:true });
   }
@@ -213,7 +214,7 @@ export class Portrait {
       if (picked.has(i)) return;
       picked.add(i);
       const live = [...picked].map(j => w.sim.player[j]).filter(u => u?.alive);
-      if (picked.size > 1 && live.length) { w.selected = live; used = true; }
+      if (picked.size > 1 && live.length) { w.selectSquad(live); used = true; }
     };
     if (card) { ui.clearAim(); pick(id); }
     const holdMs = 380;
@@ -312,6 +313,7 @@ export class Portrait {
       title = 'Mission controls';
       body = button('move','Move') + button('attackmove','Attack-move')
         + button('hint','Mission hint') + button('fps',ui.fpsOn?'Hide frame rate':'Show frame rate')
+        + button('sfx',sfx.enabled ? 'Mute sound effects' : 'Enable sound effects')
         + button('err','Last error') + button('restart','Restart mission') + button('retreat','Retreat to hangar');
     } else {
       const u = ui.sysUnit();

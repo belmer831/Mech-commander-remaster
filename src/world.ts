@@ -1,3 +1,5 @@
+import { sfx } from './sound';
+import { BattleSound } from './battleSound';
 import { observeContacts, tacticalPausePref } from './tacticalPause';
 import { guard } from './guard';
 import Phaser from 'phaser';
@@ -129,6 +131,7 @@ export class World extends Phaser.Scene {
   // gesture state
   g: Gesture = 'none'; downAt = { x: 0, y: 0 }; downT = 0; startScroll = { x: 0, y: 0 };
   pinch0 = 0; zoom0 = 1; drawn: { x: number; y: number }[] = []; uiPointers = new Set<number>();
+  private audio!: BattleSound;
   constructor() { super('world'); }
   get ui() { return this.scene.get('ui') as UI; }
 
@@ -156,6 +159,7 @@ export class World extends Phaser.Scene {
       this.briefing = !takeCheckpoint(sim, this.tut, this.tst) && missionStore.linkedTraining !== 'tut0';
       if (this.briefing) showBrief(this.tut, () => {
         this.briefing = false;
+        sfx.deploy();
         this.ui?.showHint();
         if (this.mission === 'tut0' && this.ui?.portrait) {
           this.updateCoach();
@@ -168,7 +172,10 @@ export class World extends Phaser.Scene {
     this.views = []; this.turretShots.clear(); this.smokeViews = []; this.fireViews.clear(); this.crateViews.clear(); this.beams = []; this.markers = []; this.acc = 0;
     // every level opens in Plan: nothing moves until the player taps Execute. The clock hasn't run yet, so light up what the squad sees now
     sim.updateVision();
-    if (this.mission === 'tut0') observeContacts(sim);
+    if (!sim.map.reveal) observeContacts(sim);
+    this.audio = new BattleSound(sim, this.cameras.main.worldView);
+    if (!this.briefing && !resumed) sfx.deploy();
+    this.events.once('shutdown', () => sfx.stop());
     this.coverOverlay = new CoverOverlay(this);
     this.paused = true; this.planned.clear(); this.speed = 1; this.resumed = resumed;
     this.fxNow = 0; this.slow = 1; this.slowT = 0; this.finale = false; this.tweens.timeScale = 1; this.time.timeScale = 1;
@@ -308,7 +315,15 @@ export class World extends Phaser.Scene {
     this.paused = p; this.planned.clear();
     if (p) for (const u of this.sim.player) if (u.alive && (u.queue?.length || u.jump || ((u.order === 'move' || u.order === 'attackmove') && u.path.length))) this.planned.add(u);
   }
-  togglePause() { if (!this.coach?.pauseLesson) this.setPaused(!this.paused); }
+  togglePause() {
+    if (this.coach?.pauseLesson) return;
+    this.setPaused(!this.paused);
+    if (!this.paused) sfx.play('execute');
+  }
+  selectSquad(units: Unit[]) {
+    if (units.length !== this.selected.length || units.some(u => !this.selected.includes(u))) sfx.play('select');
+    this.selected = units;
+  }
 
   private focusInset(u: Unit | undefined, pickup = false) {
     const scale = this.zoom * UIS;
@@ -523,7 +538,7 @@ export class World extends Phaser.Scene {
     const u = marked ? null : this.unitAt(sx, sy);
     if (u && u.team === 'player' && u.alive) {
       if (this.ui.mode === 'fire') this.ui.clearAim();
-      this.selected = [u]; return;
+      this.selectSquad([u]); return;
     }
     const sel = this.live(); if (!sel.length) return;
     const mode = this.ui.mode; this.ui.mode = 'move';
@@ -808,12 +823,14 @@ export class World extends Phaser.Scene {
       this.acc += dt * this.speed * BASE_SPEED * this.slow;
       while (this.acc >= DT) {
         this.sim.step();
+        for (const u of this.sim.units) if (u.team === 'player' && u.kind === 'mech') this.audio.move(u);
         if (this.tut?.track && !this.sim.result) this.tut.track(this.sim, this.tst);
         this.acc -= DT;
-        // Observe before handleEvents drains the tick, even when automatic pauses are disabled.
-        const enemy = this.mission === 'tut0' && !this.sim.result && !this.sim.map.reveal ? observeContacts(this.sim) : null;
+        // Sound the first sighting across missions. Keep the existing tutorial pause rule.
+        const enemy = !this.sim.result && !this.sim.map.reveal ? observeContacts(this.sim) : null;
+        if (enemy) sfx.play('contact');
         this.handleEvents();
-        if (enemy && tacticalPausePref()) {
+        if (enemy && this.mission === 'tut0' && tacticalPausePref()) {
           if (enemy === this.sim.enemies[0]) this.tst.turretPaused = true;
           this.setPaused(true);
           this.acc = 0;
@@ -847,6 +864,7 @@ export class World extends Phaser.Scene {
     let firing: View | undefined, arm = 0;
     let punch: Punch | undefined;
     for (const ev of this.sim.events) {
+      this.audio.event(ev);
       if (ev.e === 'fire') {
         const u = ev.u;
         this.coverGuide.fired(this.sim,u,ev.target,ev.w.kind === 'missile');
@@ -1182,6 +1200,7 @@ export class World extends Phaser.Scene {
       const r=v.reactor;
       if(!r)continue;
       if(r.advance(step)){
+        this.audio.rupture(v.u);
         lost.push(v.u.name);
         if(cam.worldView.contains(r.x,r.y-45*r.profile.size))size=Math.max(size,r.profile.size);
       }
@@ -1219,6 +1238,7 @@ export class World extends Phaser.Scene {
       this.flash(x + dx * k, y + dy * k, 0xff9a40, 1.1); this.sparks(x + dx * k, y + dy * k, 0xffc070, 6); this.puffs(x + dx * k, y + dy * k, 1, 0x3e3a36);
     });
     this.time.delayedCall(BLAST_MS, () => {
+      if (seen) this.audio.rupture(u);
       const cy = y - 26 * k;
       this.flash(x, cy, 0xfff4d0, 5 * k); this.flash(x, cy + 6, 0xff7a20, 4.2 * k); this.flash(x + 12, cy + 12, 0xff5a10, 3 * k);
       // fireball: hot puffs that swell and drift up as they cool

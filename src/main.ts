@@ -1,3 +1,4 @@
+import { sfx } from './sound';
 import Phaser from 'phaser';
 import { preloadHunter } from './hunterRenderer';
 import { campaign, saveCampaign } from './campaign';
@@ -68,6 +69,7 @@ async function start() {
     scale: { mode: Phaser.Scale.NONE },
     input: { activePointers: 3 },
     scene: scenes,
+    callbacks: { postBoot: game => sfx.init(game) },
   });
   (window as unknown as { game: Phaser.Game }).game = game;
   (window as unknown as { __mk: typeof makeMap }).__mk = makeMap;
