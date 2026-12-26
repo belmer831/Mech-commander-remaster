@@ -373,6 +373,9 @@ body #sbx.arrival .acts .go{flex:2}
 }
 #combat .coach [data-cmd=coachnext]{position:sticky;bottom:0}
 @media(max-height:600px){
+ #combat .coach.recon{padding:6px 10px}
+ #combat .coach.recon p{font-size:14px;line-height:1.22}
+ #combat .coach.recon [data-cmd=coachnext]{height:40px;margin-top:4px}
  #combat .system-effects li{padding-block:3px}
  #combat .system-effects{font-size:13px;line-height:1.2}
  #combat .system-effects b{display:inline;margin-right:6px}

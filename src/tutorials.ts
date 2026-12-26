@@ -104,7 +104,8 @@ const pct = (a: number, b: number) => (b > 0 ? Math.round((a / b) * 100) : 0);
 const grp = (s: Sim, g: string) => s.enemies.filter(e => e.group === g);
 
 // First contact, in arena coordinates: the Kestrel's first marker (to the right on screen: +x, -y), the gun turret, the Kestrel's spot at the wall, the tank,
-// and the hatch the Bastion comes up through. The Bastion's missiles reach the tank from the hatch, but it stands well beyond
+// and Bastion's lift. The tank is 9.90 tiles from the lookout, just inside Kestrel's 10-tile sight.
+// Keep it centered on its tile so fog and unit detection agree. The Bastion's missiles reach the tank from the hatch, but it stands well beyond
 // its own sight (8.5 tiles): only the Kestrel can spot the tank.
 // The cover beats play north of the wall: a barricade, the spots either side of it, and where the two light tanks wait, each
 // out of the Kestrel's sight (10 tiles) when it is put there.
@@ -114,7 +115,7 @@ const entry=(id:string,lane=0)=>approachSpawn(FIRST_CONTACT_INLETS.find(a=>a.id=
 const FIRST: Record<'a' | 'turret' | 'wall' | 'tank' | 'hatch' | 'left' | 'right' | 'east' | 'west' | 'south' | 'raid' | 'corner' | 'nearN' | 'nearS', [number, number]> = {
   south: entry('east-raid'), raid: [17.6, 11.8], corner: entry('south-raider'), nearN: [15.5, 6.5], nearS: [15.5, 15.5],
   left: [13.5, 5.5], right: [15.5, 5.5], east: entry('east-light'), west: entry('west-light'),
-  a: [12, 20], turret: [20, 15.5], wall: [9.5, 10.5], tank: [10.25, 4.75], hatch: [13, 15] };
+  a: [12, 20], turret: [20, 15.5], wall: [8.5, 10.2], tank: [6.5, 0.5], hatch: [12.5, 11.75] };
 // where the long wall is only sandbag high: either side of the lookout spot, and never between the lookout and the tank
 const FIRST_LOW = [6, 7, 11, 12];
 // the side of the barricade (at x = 14) that has it between the Kestrel and this tank, wherever the tank has got to: the middle
@@ -217,9 +218,6 @@ export const TUTS: Record<TutId, TutDef> = {
       for (const x of FIRST_LOW) B.wall(x, 9, 1);
       B.line(3, 9, 4, 9, 2); B.line(8, 9, 10, 9, 2); B.line(14, 9, 16, 9, 2);
       B.line(7, 13, 7, 15, 1); B.wall(15, 23, 1); B.wall(4, 20, 1); B.bld(1, 1, 2, 2, 34);
-      // Screen the tank on the approach from the turret. At the lookout the
-      // sightline clears the workshop corner, leaving only the wall in the way.
-      B.bld(10, 7, 2, 2, 34);
       B.line(14, 4, 14, 6, 1);
       return desertIsland(B.done({
         start: [8, 25],
@@ -247,7 +245,7 @@ export const TUTS: Record<TutId, TutDef> = {
       k.sink = 32; // heat is a later lesson: no overheat warning in the middle of this one, torso damage or not
       gun.name = 'Gun turret'; gun.hp = gun.maxHp = 110;
       s.onHurt = (u, _n, _x, _y, from) => { if (u === k && from === 'enemy' && u.alive) st.hits++; };
-      // dug in behind the wall. It takes the Bastion, or a Kestrel that trades shots with it through one of the low spots
+      // dug in behind the wall. It takes the Bastion, or a Kestrel that moves around the wall to engage it
       tank.name = 'Heavy tank'; tank.cls = 'Heavy'; tank.speed = 0; tank.hp = tank.maxHp = 130;
     },
     ratio: 3.5,
@@ -300,7 +298,7 @@ export const TUTS: Record<TutId, TutDef> = {
         // After a solo tank kill, pursuit can fail to route to Kestrel's occupied
         // tile by the barricade. Give a stalled arrival a clear firing position.
         st.advance = (st.advance ?? 0) + DT;
-        if (st.advance > 4 && one.x > X0 + 22 && !one.path.length) one.approach = L(18.5, 5.5);
+        if (st.advance > 4 && st.advance < 12 && one.x > X0 + 18.8 && !one.path.length && !s.enemyCanSee(one, k)) one.approach = L(18.5, 5.5);
         if (one.approach && (one.x < X0 + 18.8 || st.advance > 15)) one.approach = undefined;
         st.first = stopped; return;
       }
@@ -479,7 +477,7 @@ export const TUTS: Record<TutId, TutDef> = {
         if (visible && (atWall || there(k, W) || !k.path.length || k.loop || tank.hp < tank.maxHp)) st.seen = true;
         if (!st.seen && (!bound(k, W) || (!visible && !k.path.length && dist(k, W) > 0.08))) return C('Recon', { ...order(k, W, 'Move up to the wall for a look.'), look: midway(k,W) });
         if (st.seen) return C('Tank Spotted', { step: 'seen', look: midway(tank,k), frameWith: tank,
-          text: atWall ? 'Kestrel can see the heavy tank over this wall, but its lasers are mounted too low to clear it.'
+          text: atWall ? 'Kestrel can see the tank over this wall, but its lasers sit too low to fire over it.'
             : 'Kestrel has spotted a heavy tank. Call in Bastion for missile support.',
           next: { label: 'Call for reinforcements', go: () => { st.called = true; s.raise(squadOf(BASTION), H.x, H.y); } } });
         if (v.paused && visible) return C('Tank Spotted', { ...execute('Tap Execute to continue to the wall.'), description: 'Kestrel has spotted a heavy tank beyond the wall.' });

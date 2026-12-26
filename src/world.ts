@@ -367,7 +367,9 @@ export class World extends Phaser.Scene {
           const half = Math.max(0,cam.width/RES/2-inset)/scale;
           p.x = Phaser.Math.Clamp(p.x, target.x-half, target.x+half);
           const room = (this.ui.stackTop-top)*UIS;
-          const margin = Math.min(room-42,c.pickup ? 112 : 58*scale+48);
+          // A distant tank has no tap marker during recon. Allow room for
+          // its health bar while keeping the scout below it on short screens.
+          const margin = Math.min(room-42,c.pickup ? 112 : c.frameWith?.kind === 'tank' ? 44*scale+5 : 58*scale+48);
           p.y = Phaser.Math.Clamp(p.y, target.y-(room/2-40)/scale, target.y+(room/2-margin)/scale);
         }
         this.tst.look = null;

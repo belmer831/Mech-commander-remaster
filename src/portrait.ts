@@ -504,6 +504,7 @@ export class Portrait {
     const c = w.coach, coach = this.find('.coach');
     this.root.classList.toggle('pause-lesson',!!c?.pauseLesson);
     this.find('footer').inert = !!c?.pauseLesson;
+    coach.classList.toggle('recon', c?.frameWith?.kind === 'tank');
     coach.hidden = !c?.text;
     this.root.classList.toggle('basics',!!w.tut?.coach);
     this.root.classList.toggle('powers',!!c?.powers);

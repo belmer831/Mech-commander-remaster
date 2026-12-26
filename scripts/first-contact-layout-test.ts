@@ -6,7 +6,7 @@ import { approachSpawn, FIRST_CONTACT_INLETS } from '../src/desertLayout';
 const assert=(ok:unknown,msg:string)=>{if(!ok)throw new Error(msg);};
 const t=TUTS.tut0,m=t.map(),s=new Sim(m,tutSquad(t));setupTut(s,t,{});
 const O=(x:number,y:number)=>({x:x+10,y:y+14});
-const points=[[8,25],[12,20],[20,15.5],[9.5,10.5],[10.25,4.75],[13,15],[13.5,5.5],[15.5,5.5],[20.5,1.5],[1.5,6.5],[15.5,6.5],[15.5,15.5],[21,23.5],[17.6,11.8],[1.5,26],[-.5,9.5],[13,25],[4,25.5],[20.5,25.5],[1.5,12],[-1.5,10.5],[-.5,9.5]];
+const points=[[8,25],[12,20],[20,15.5],[8.5,10.2],[6.5,.5],[12.5,11.75],[13.5,5.5],[15.5,5.5],[20.5,1.5],[1.5,6.5],[15.5,6.5],[15.5,15.5],[21,23.5],[17.6,11.8],[1.5,26],[-.5,9.5],[13,25],[4,25.5],[20.5,25.5],[1.5,12],[-1.5,10.5],[-.5,9.5]];
 assert(m.island&&m.theme==='desert','first contact uses the desert island');
 assert(!TUTS.tut1.map().island && !makeMap().island,'other maps remain unchanged');
 let free=0;
@@ -14,10 +14,10 @@ for(let y=0;y<m.h;y++)for(let x=0;x<m.w;x++){
   const i=y*m.w+x;if(!m.island![i])assert(isBlocked(m,x,y)&&m.height[i]===0,'void is blocked and offers no cover');
   if(!isBlocked(m,x,y))free++;
 }
-assert(m.island!.reduce((a,b)=>a+b,0)===22*28+6*4,'only six 2x2 approach tabs interrupt the rectangular island');
+assert(m.island!.reduce((a,b)=>a+b,0)===22*31+6*4,'only six 2x2 approach tabs interrupt the rectangular island');
 assert(m.approaches?.length===FIRST_CONTACT_INLETS.length,'every arrival module is configured');
 for(let y=0;y<m.h;y++)for(let x=0;x<m.w;x++){
-  const inside=x>=10&&x<32&&y>=14&&y<42;
+  const inside=x>=10&&x<32&&y>=11&&y<42;
   const tabs=m.approaches!.filter(a=>x>=a.x&&x<a.x+2&&y>=a.y&&y<a.y+2);
   assert(!!m.island![y*m.w+x]===(inside||tabs.length===1),'perimeter contains only main arena and exact arrival modules');
   if(tabs.length)assert(!inside&&!isBlocked(m,x,y)&&m.height[y*m.w+x]===0,'arrival tiles are clear and outside arena');
@@ -76,7 +76,7 @@ for(const [x,y] of points){
  const p=O(x,y);assert(!isBlocked(m,Math.floor(p.x),Math.floor(p.y)),`anchor blocked: ${x},${y}`);
  if(x!==8||y!==25)assert(findPath(m,m.playerStart.x,m.playerStart.y,p.x,p.y).length,`anchor unreachable: ${x},${y}`);
 }
-const k=s.player[0], tank=s.enemies[1],spot=O(9.5,10.5);
+const k=s.player[0], tank=s.enemies[1],spot=O(8.5,10.2);
 // Sweep the vision refresh phases on the actual approach from the turret wreck.
 for (let phase=0; phase<4; phase++) {
   const run=new Sim(t.map(),tutSquad(t));setupTut(run,t,{});
@@ -86,8 +86,13 @@ for (let phase=0; phase<4; phase++) {
   run.orderMove(scout,spot.x,spot.y);
   for(let tick=0; tick<200 && !run.teamSees('player',heavy); tick++) run.step();
   assert(run.teamSees('player',heavy) && run.dist(scout,spot)<.3,'first contact with the tank is at the wall');
-  assert(run.dist(scout,heavy)<=scout.weapons[0].range && !run.lof(scout,scout.x,scout.y,heavy),'cover alone prevents the laser shot');
+  const range=run.dist(scout,heavy);
+  assert(range<=run.sight(scout) && range>run.sight(scout)-.2,'tank just inside visual range');
+  assert(run.vis[Math.floor(heavy.y)*m.w+Math.floor(heavy.x)]===1,'tank tile is visible');
+  assert(!run.lof(scout,scout.x,scout.y,heavy) && run.coverInfo(scout,heavy.x,heavy.y)?.h===2,'lookout has wall cover');
 }
+assert(m.buildings.length===1,'only the original corner workshop remains');
+assert(s.dist(tank,m.hatch!) > 8.5 && s.dist(tank,m.hatch!) < 13,'missiles reach the tank from the lift with a scout');
 k.x=spot.x;k.y=spot.y;s.updateVision();
 assert(s.teamSees('player',tank),'Kestrel sees the heavy tank from the lookout');
 assert(!s.lof(k,k.x,k.y,tank),'the central structure blocks direct fire from the marker');
@@ -95,7 +100,7 @@ assert(!s.lof(k,k.x,k.y,tank),'the central structure blocks direct fire from the
 const bastion={...k,name:'Bastion',cls:'Heavy'};
 assert(s.los(k.x,k.y,tank.x,tank.y,s.eye(k)),'Kestrel eyes clear wall');
 assert(s.lof(bastion,k.x,k.y,tank),'Bastion arm fire clears adjacent wall');
-const behindWall=O(9.5,10.5);
+const behindWall=O(8.5,10.2);
 assert(s.coverInfo({...behindWall,kind:'mech',cls:'Light'},tank.x,tank.y)?.parts.length===5,'wall grants Kestrel full direct-fire cover');
 assert(s.coverInfo({...behindWall,kind:'mech',cls:'Heavy'},tank.x,tank.y)?.parts.slice().sort().join(',')==='ll,rl','wall grants Bastion leg cover only');
 const low=O(13.5,5.5), lowTarget=O(16.5,5.5);
