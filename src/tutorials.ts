@@ -114,7 +114,7 @@ const entry=(id:string,lane=0)=>approachSpawn(FIRST_CONTACT_INLETS.find(a=>a.id=
 const FIRST: Record<'a' | 'turret' | 'wall' | 'tank' | 'hatch' | 'left' | 'right' | 'east' | 'west' | 'south' | 'raid' | 'corner' | 'nearN' | 'nearS', [number, number]> = {
   south: entry('east-raid'), raid: [17.6, 11.8], corner: entry('south-raider'), nearN: [15.5, 6.5], nearS: [15.5, 15.5],
   left: [13.5, 5.5], right: [15.5, 5.5], east: entry('east-light'), west: entry('west-light'),
-  a: [12, 20], turret: [20, 15.5], wall: [9.5, 10.5], tank: [10, 5], hatch: [13, 15] };
+  a: [12, 20], turret: [20, 15.5], wall: [9.5, 10.5], tank: [10.25, 4.75], hatch: [13, 15] };
 // where the long wall is only sandbag high: either side of the lookout spot, and never between the lookout and the tank
 const FIRST_LOW = [6, 7, 11, 12];
 // the side of the barricade (at x = 14) that has it between the Kestrel and this tank, wherever the tank has got to: the middle
@@ -217,6 +217,9 @@ export const TUTS: Record<TutId, TutDef> = {
       for (const x of FIRST_LOW) B.wall(x, 9, 1);
       B.line(3, 9, 4, 9, 2); B.line(8, 9, 10, 9, 2); B.line(14, 9, 16, 9, 2);
       B.line(7, 13, 7, 15, 1); B.wall(15, 23, 1); B.wall(4, 20, 1); B.bld(1, 1, 2, 2, 34);
+      // Screen the tank on the approach from the turret. At the lookout the
+      // sightline clears the workshop corner, leaving only the wall in the way.
+      B.bld(10, 7, 2, 2, 34);
       B.line(14, 4, 14, 6, 1);
       return desertIsland(B.done({
         start: [8, 25],
@@ -293,7 +296,14 @@ export const TUTS: Record<TutId, TutDef> = {
         st.two.approach = L(11.5, 5.5);
       }
       const two: Unit | undefined = st.two; if (!two) return;
-      if (one.alive) { st.first = stopped; return; }
+      if (one.alive) {
+        // After a solo tank kill, pursuit can fail to route to Kestrel's occupied
+        // tile by the barricade. Give a stalled arrival a clear firing position.
+        st.advance = (st.advance ?? 0) + DT;
+        if (st.advance > 4 && one.x > X0 + 22 && !one.path.length) one.approach = L(18.5, 5.5);
+        if (one.approach && (one.x < X0 + 18.8 || st.advance > 15)) one.approach = undefined;
+        st.first = stopped; return;
+      }
       st.lull = (st.lull ?? 0) + DT;
       if (st.lull > 1.5) { two.speed = 2; two.held = false; }
       // Approach far enough for the Kestrel to shoot from the far side
@@ -463,11 +473,16 @@ export const TUTS: Record<TutId, TutDef> = {
           report, look: k, next: { label: 'Continue', go: () => { st.readReport = true; } } });
       }
       if (part === 4) {
-        if (s.teamSees('player', tank) && (there(k, W) || !k.path.length || k.loop || tank.hp < tank.maxHp)) st.seen = true;
-        if (!st.seen && !bound(k, W)) return C('Recon', { ...order(k, W, 'Move up to the wall for a look.'), look: midway(k,W) });
-        if (st.seen) return C('Tank spotted', { step: 'seen', look: midway(tank,W), text: 'Kestrel can see over the wall. Its lasers can’t clear it.',
+        const visible = s.teamSees('player', tank);
+        // Vision can refresh on the last stride, before the move order clears.
+        const atWall = dist(k, W) < 0.3 && !s.lof(k, k.x, k.y, tank);
+        if (visible && (atWall || there(k, W) || !k.path.length || k.loop || tank.hp < tank.maxHp)) st.seen = true;
+        if (!st.seen && (!bound(k, W) || (!visible && !k.path.length && dist(k, W) > 0.08))) return C('Recon', { ...order(k, W, 'Move up to the wall for a look.'), look: midway(k,W) });
+        if (st.seen) return C('Tank Spotted', { step: 'seen', look: midway(tank,k), frameWith: tank,
+          text: atWall ? 'Kestrel can see the heavy tank over this wall, but its lasers are mounted too low to clear it.'
+            : 'Kestrel has spotted a heavy tank. Call in Bastion for missile support.',
           next: { label: 'Call for reinforcements', go: () => { st.called = true; s.raise(squadOf(BASTION), H.x, H.y); } } });
-        if (v.paused && s.teamSees('player', tank)) return C('Tank Spotted', { ...execute('Tap Execute to reach the wall.'), description: 'Kestrel has spotted a heavy tank beyond the wall.' });
+        if (v.paused && visible) return C('Tank Spotted', { ...execute('Tap Execute to continue to the wall.'), description: 'Kestrel has spotted a heavy tank beyond the wall.' });
         return C('Recon', execute('Tap Execute to advance.'));
       }
       if (part === 5) {

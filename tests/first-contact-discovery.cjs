@@ -71,6 +71,24 @@ async function play(browser, direct, automatic) {
     assert.equal(await page.locator('.system-effects li').count(),3);
     await tap('coachnext');
     await check('Recon',false);
+    await marker();
+    await check('Tank Spotted',automatic);
+    const contact = await page.evaluate(() => {
+      const w = window.game.scene.getScene('world'), s = w.sim, k = s.player[0], tank = s.enemies[1];
+      return { x:k.x, y:k.y, sight:s.teamSees('player',tank), blocked:!s.lof(k,k.x,k.y,tank),
+        inRange:s.dist(k,tank) <= k.weapons[0].range, cover:s.coverInfo(k,tank.x,tank.y)?.h,
+        next:w.coach.next?.label, seen:s.contactHistory.seen.includes(tank.id) };
+    });
+    assert.match(await page.locator('.coach').innerText(), /lasers are mounted too low/i);
+    assert.ok(Math.hypot(contact.x-19.5,contact.y-24.5)<.3, 'first discovery at the wall');
+    assert.ok(contact.sight && contact.blocked && contact.inRange && contact.seen && contact.cover === 2);
+    assert.equal(contact.next,'Call for reinforcements');
+    await tap('coachnext');
+    await check('Missiles ready',false);
+    await tap('card1');
+    await check('Indirect fire',false);
+    await marker();
+    await page.waitForFunction(() => window.game.scene.getScene('world').tst.salvo !== undefined, null, {timeout:15000});
     assert.deepEqual(errors,[]);
   } catch (e) {
     console.error(await page.evaluate(()=>{const w = window.game.scene.getScene('world'), s = w.sim; return {time:s.time,crates:s.crates,loot:w.tst.loot,k:[s.player[0].x,s.player[0].y],sees:s.teamSees('player',s.enemies[1]),errors:localStorage.getItem('mc_errors')}}));

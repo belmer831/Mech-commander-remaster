@@ -6,7 +6,7 @@ import { approachSpawn, FIRST_CONTACT_INLETS } from '../src/desertLayout';
 const assert=(ok:unknown,msg:string)=>{if(!ok)throw new Error(msg);};
 const t=TUTS.tut0,m=t.map(),s=new Sim(m,tutSquad(t));setupTut(s,t,{});
 const O=(x:number,y:number)=>({x:x+10,y:y+14});
-const points=[[8,25],[12,20],[20,15.5],[9.5,10.5],[10,5],[13,15],[13.5,5.5],[15.5,5.5],[20.5,1.5],[1.5,6.5],[15.5,6.5],[15.5,15.5],[21,23.5],[17.6,11.8],[1.5,26],[-.5,9.5],[13,25],[4,25.5],[20.5,25.5],[1.5,12],[-1.5,10.5],[-.5,9.5]];
+const points=[[8,25],[12,20],[20,15.5],[9.5,10.5],[10.25,4.75],[13,15],[13.5,5.5],[15.5,5.5],[20.5,1.5],[1.5,6.5],[15.5,6.5],[15.5,15.5],[21,23.5],[17.6,11.8],[1.5,26],[-.5,9.5],[13,25],[4,25.5],[20.5,25.5],[1.5,12],[-1.5,10.5],[-.5,9.5]];
 assert(m.island&&m.theme==='desert','first contact uses the desert island');
 assert(!TUTS.tut1.map().island && !makeMap().island,'other maps remain unchanged');
 let free=0;
@@ -77,6 +77,17 @@ for(const [x,y] of points){
  if(x!==8||y!==25)assert(findPath(m,m.playerStart.x,m.playerStart.y,p.x,p.y).length,`anchor unreachable: ${x},${y}`);
 }
 const k=s.player[0], tank=s.enemies[1],spot=O(9.5,10.5);
+// Sweep the vision refresh phases on the actual approach from the turret wreck.
+for (let phase=0; phase<4; phase++) {
+  const run=new Sim(t.map(),tutSquad(t));setupTut(run,t,{});
+  const scout=run.player[0], [gun,heavy]=run.enemies;
+  gun.alive=false;
+  scout.x=gun.x;scout.y=gun.y;run.tick=phase;run.updateVision();
+  run.orderMove(scout,spot.x,spot.y);
+  for(let tick=0; tick<200 && !run.teamSees('player',heavy); tick++) run.step();
+  assert(run.teamSees('player',heavy) && run.dist(scout,spot)<.3,'first contact with the tank is at the wall');
+  assert(run.dist(scout,heavy)<=scout.weapons[0].range && !run.lof(scout,scout.x,scout.y,heavy),'cover alone prevents the laser shot');
+}
 k.x=spot.x;k.y=spot.y;s.updateVision();
 assert(s.teamSees('player',tank),'Kestrel sees the heavy tank from the lookout');
 assert(!s.lof(k,k.x,k.y,tank),'the central structure blocks direct fire from the marker');
