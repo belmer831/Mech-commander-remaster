@@ -63,8 +63,23 @@ async function play(browser, direct, automatic) {
     }
     await check('Stay on Target',false);
     await check('Collect Salvage',false);
+    // The pickup button disappears on release. A compatibility click hitting
+    // the canvas underneath would replace the salvage order with a ground move.
+    await page.evaluate(() => {
+      const w = window.game.scene.getScene('world'), move = w.groupMove.bind(w);
+      window.pickupMoves = [];
+      w.groupMove = (x,y,...args) => {
+        window.pickupMoves.push([x,y]);
+        return move(x,y,...args);
+      };
+    });
+    const crate = await page.evaluate(() => {
+      const p = window.game.scene.getScene('world').coach.at;
+      return [p.x,p.y];
+    });
     await tap('pickup');
     await check('Damage Report',false);
+    assert.deepEqual(await page.evaluate(() => window.pickupMoves),[crate]);
     assert.equal(await page.locator('.report td').count(),5);
     await tap('coachnext');
     await check('System Damage',false);

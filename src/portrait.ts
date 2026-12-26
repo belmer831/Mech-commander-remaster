@@ -100,7 +100,7 @@ export class Portrait {
     // Prevent the compatibility click from hitting the canvas or a newly opened sheet.
     root.addEventListener('touchstart', e => {
       e.stopPropagation();
-      if ((e.target as Element).closest('header,footer,.skills,[data-cmd=cancelFire]') && e.cancelable) e.preventDefault();
+      if ((e.target as Element).closest('header,footer,.skills,[data-cmd=cancelFire],[data-cmd=pickup],[data-cmd=coachnext]') && e.cancelable) e.preventDefault();
     }, { passive:false });
     for (const ev of ['touchmove','mousedown','wheel']) root.addEventListener(ev, e => e.stopPropagation(), { passive:true });
   }
