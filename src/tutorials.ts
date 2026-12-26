@@ -263,7 +263,10 @@ export const TUTS: Record<TutId, TutDef> = {
       const [gun, tank] = s.enemies, o = s.objectives, k = s.player[0];
       const crateOf = (e: Unit) => s.crates.find(c => dist(c, e) < 0.1);
       if (!gun.alive) st.loot ??= crateOf(gun); if (!tank.alive) st.prize ??= crateOf(tank);
-      for (const ev of s.events) if (ev.e === 'fire' && ev.u === s.player[1]) st.salvo ??= s.time;
+      for (const ev of s.events) {
+        if (ev.e === 'risen' && ev.u === s.player[1]) st.bastionOnline = s.time;
+        if (ev.e === 'fire' && ev.u === s.player[1]) st.salvo ??= s.time;
+      }
       // Give each wreck a moment before pointing out its salvage.
       if (!tank.alive) st.tankDown ??= s.time;
       if (!gun.alive) st.calm = (st.calm ?? 0) + DT;
@@ -490,13 +493,23 @@ export const TUTS: Record<TutId, TutDef> = {
         return C('Recon', execute('Tap Execute to advance.'));
       }
       if (part === 5) {
-        if (!b) return C('Reinforcements', { step: 'rise', run: true, look: H, ...v.paused ? execute() : observe('rise', 'Bastion reporting in.') });
+        // Give the lift and BASTION ONLINE callout the screen for one second
+        // at normal speed. An early selection or order still works immediately.
+        if (!b) return C('Reinforcements', { step: 'rise', run: true, look: H, ...execute() });
+        if (!v.paused && !only(b) && !attacks(b,tank) && s.time - st.bastionOnline < 0.6)
+          return C('Reinforcements', { step: 'rise', look: H, text: '' });
         const now = { step: 'up', look: midway(tank,H) };
         if (!s.teamSees('player', tank)) return C('Lost sight of the tank', { ...bound(k,W) ? execute() : order(k,W,'Send Kestrel back to the wall.'), ...now });
-        if (!attacks(b, tank)) return C(only(b) ? 'Indirect fire' : 'Missiles ready', { ...order(b,tank,'Tap the tank to attack.'), ...now });
+        if (!attacks(b, tank)) {
+          const target = order(b,tank,'Tap the tank to attack.');
+          if (target.btn === 'card1') return C('Meet the Artillery', { ...target, step: 'introduce', look: H, frameWith: b,
+            description: 'We’ve deployed Bastion to your position. This heavily armored artillery mech excels at striking enemies from long range.' });
+          return C('Indirect fire', { ...now, ...target, ...(target.at === tank && !target.btn && target.text ?
+            { step: 'aimTank', description: 'Bastion can launch missiles over obstacles at enemies spotted by other mechs.', frameTarget: true } : {}) });
+        }
         if (v.paused) return C('Indirect fire', { ...execute('Tap Execute to launch missiles.'), ...now });
         // Let the player see Bastion close the gap before explaining the volley.
-        if (st.salvo === undefined) return C('Indirect fire', { text: '', ...now });
+        if (st.salvo === undefined) return C('Indirect fire', { text: '', ...now, frameWith: b });
         if (s.time > st.salvo + 2.5) return C('Reloading', { ...observe('reload','The pink bar fills as missiles reload.','gun-1-0',8), ...now });
         return C('Indirect fire', { ...observe('spot','Kestrel guides Bastion’s missiles over the wall.'), ...now });
       }

@@ -42,7 +42,7 @@ const assert = require('node:assert/strict');
     assert.ok(a.text);
     assert.notEqual(label,last);
     assert.equal(await previous.isDisabled(),j===0);
-    if(j===1 || a.title==='Damage Report' || a.title==='Missiles ready' ||
+    if(j===1 || a.title==='Damage Report' || a.title==='Meet the Artillery' ||
        a.title==='Direct hit' || a.step==='mop'){
       const count=Math.min(j,2);
       for(let i=j-1;i>=j-count;i--) await navigate(previous,visited[i]);
@@ -56,7 +56,12 @@ const assert = require('node:assert/strict');
       assert.ok(a.seen && a.paused && a.n===1 && a.salvage>0);
       wall=true;
     }
-    if(a.title==='Missiles ready') assert.equal(a.n,2);
+    if(a.title==='Meet the Artillery') {
+      assert.equal(a.n,2);
+      assert.equal(visited.at(-2).title,'Tank Spotted');
+      assert.equal(a.btn,'card1');
+      assert.equal(a.paused,false);
+    }
     if(a.title==='Collect Salvage') assert.ok(!a.paused);
     if(process.env.SHOTS && ['Meet the Scout','Tank Spotted','Indirect fire','Jump jets','Stay on Target','Damage Report','Overheating'].includes(a.title)){
       await page.waitForTimeout(1050);
@@ -78,7 +83,7 @@ const assert = require('node:assert/strict');
     await step.tap({timeout:4000});
   }
   assert.ok(wall);
-  for(const title of ['Tactical Pause','Turret Spotted','Target locked','Collect Salvage','Damage Report','System Damage','Missiles ready','Reloading','Jump jets','Overcharge','Incoming wave','Yard secure']) assert.ok(titles.has(title),title);
+  for(const title of ['Tactical Pause','Turret Spotted','Target locked','Collect Salvage','Damage Report','System Damage','Meet the Artillery','Reloading','Jump jets','Overcharge','Incoming wave','Yard secure']) assert.ok(titles.has(title),title);
   console.log('PASS',width);
  } finally {await browser.close()}
 })().catch(e=>{console.error(e);process.exitCode=1});

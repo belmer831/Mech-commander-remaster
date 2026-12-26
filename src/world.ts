@@ -342,6 +342,11 @@ export class World extends Phaser.Scene {
     return u ? Math.max(29, Math.round(41 * this.scaleOf(u) * scale) + 7) + 6 : 60;
   }
 
+  // Reserve space for the same brackets and arrow that drawFocus renders.
+  private focusHeight(unit?: Unit) {
+    return unit?.kind === 'turret' ? 58 : unit?.name === 'Bastion' ? 121 : unit?.name === 'Warden' ? 96 : 84;
+  }
+
   private drawFocus(at: {x:number; y:number} | undefined, alpha: number) {
     const frame = this.ui?.portrait?.focusMark;
     if (!frame) return;
@@ -360,7 +365,7 @@ export class World extends Phaser.Scene {
       const room = Math.min(x,this.cameras.main.width/RES-x)-4;
       half = Math.min(half,Math.max(this.focusInset(unit)-4,Math.floor(room)));
     }
-    const height = unit?.kind === 'turret' ? 58 : unit?.name === 'Bastion' ? 121 : unit?.name === 'Warden' ? 96 : 84;
+    const height = this.focusHeight(unit);
     const above = pickup ? Math.max(42,Math.round(30*crateScale)+4) : Math.round(height*scale)+11;
     const below = pickup ? Math.max(16,Math.round(6*crateScale)+8) : Math.max(16,Math.round(17*size*scale)+6);
     const placement = [x,y,half,above,below].join(',');
@@ -395,7 +400,9 @@ export class World extends Phaser.Scene {
           const room = (this.ui.stackTop-top)*UIS;
           // A distant tank has no tap marker during recon. Allow room for
           // its health bar while keeping the scout below it on short screens.
-          const margin = Math.min(room-42,c.pickup ? 112 : c.frameWith?.kind === 'tank' ? 44*scale+5 : 58*scale+48);
+          const topInset = c.btn?.startsWith('card') ? this.focusHeight(subject as Unit)*scale+76
+            : c.frameWith?.kind === 'tank' ? 44*scale+5 : this.focusHeight(subject as Unit)*scale+48;
+          const margin = Math.min(room-42,c.pickup ? 112 : topInset);
           p.y = Phaser.Math.Clamp(p.y, target.y-(room/2-40)/scale, target.y+(room/2-margin)/scale);
         }
         this.tst.look = null;
@@ -411,8 +418,8 @@ export class World extends Phaser.Scene {
         const head = this.ui.portrait.coachBottom(), foot = this.ui.stackTop * UIS;
         const edge = c.frameTarget ? this.focusInset(c.pickup ? undefined : c.at as Unit, c.pickup)-1 : 60;
         const unit = c.btn?.startsWith('card') ? c.at as Unit : undefined;
-        const height = unit?.name === 'Bastion' ? 121 : unit?.name === 'Warden' ? 96 : 84;
-        const margin = Math.min(foot-head-42, c.pickup ? 112 : c.frameTarget ? 58*this.zoom*UIS+48 : unit ? height*this.zoom*UIS+76 : 70);
+        const height = this.focusHeight(c.at as Unit)*this.zoom*UIS;
+        const margin = Math.min(foot-head-42, c.pickup ? 112 : c.frameTarget ? height+48 : unit ? height+76 : 70);
         const dx = x < edge ? x - edge : x > W - edge ? x - W + edge : 0;
         const dy = y < head + margin ? y - head - margin : y > foot - 40 ? y - foot + 40 : 0;
         if (dx || dy) cam.pan(cam.midPoint.x + dx / this.zoom / UIS, cam.midPoint.y + dy / this.zoom / UIS, 300, 'Sine.easeOut');

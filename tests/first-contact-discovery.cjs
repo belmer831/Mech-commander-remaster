@@ -99,13 +99,28 @@ async function play(browser, direct, automatic) {
     assert.ok(contact.sight && contact.blocked && contact.sightMargin >= 0 && contact.sightMargin < .2 && contact.seen && contact.cover === 2);
     assert.equal(contact.next,'Call for reinforcements');
     await tap('coachnext');
-    await check('Missiles ready',false);
+    await page.waitForFunction(() => window.game.scene.getScene('world').sim.units.some(u=>u.rise && u.rise < 4.8));
+    assert.ok(await page.locator('.coach').isHidden(),'the lift plays without a coach card');
+    await page.waitForFunction(() => window.game.scene.getScene('world').tst.bastionOnline != null);
+    const checkFocus = async () => {
+      const rect = q => page.locator(q).boundingBox();
+      const card = await rect('.coach'), arrow = await rect('.unit-focus .unit-beacon');
+      const frame = await rect('.unit-focus'), tray = await rect('#combat footer');
+      assert.ok(arrow.y >= card.y+card.height && frame.y+frame.height <= tray.y,'selection marker clears coach and tray');
+    };
+    await check('Meet the Artillery',false);
+    await checkFocus();
+    assert.match(await page.locator('.coach-description').innerText(), /heavily armored artillery mech.*long range/i);
+    assert.equal(await page.locator('.coach-instruction span').innerText(),'Tap Bastion to select it.');
     await tap('card1');
     await check('Indirect fire',false);
+    await checkFocus();
+    assert.match(await page.locator('.coach-description').innerText(), /missiles over obstacles.*spotted by other mechs/i);
+    assert.equal(await page.locator('.coach-instruction span').innerText(),'Tap the tank to attack.');
     // Selecting the mech alone should never start the attack.
     await page.waitForFunction(() => {
       const w = window.game.scene.getScene('world');
-      return w.sim.time > w.tst.observations.rise + 10;
+      return w.sim.time > w.tst.bastionOnline + 4;
     });
     const position = () => page.evaluate(() => {
       const w = window.game.scene.getScene('world'), s = w.sim, b = s.player[1], tank = s.enemies[1];
