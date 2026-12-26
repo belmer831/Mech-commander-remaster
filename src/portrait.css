@@ -156,21 +156,20 @@
 #combat.plan [data-cmd=mode]::before { content:''; border:7px solid transparent; border-left:11px solid currentColor; border-right:0 }
 #combat .notice { position:absolute; left:10px; right:10px; top:calc(var(--header) + 52px); background:#0e161ceb; border:1px solid var(--edge); border-radius:5px; padding:8px; font-size:12px; text-align:center; white-space:pre-line }
 #combat .notice:empty { display:none }
-#combat .coach { position:absolute; left:10px; right:10px; top:calc(var(--header) + 8px); background:#0e161cf2; border:1px solid var(--gold); border-radius:6px; padding:9px 12px 10px }
-#combat .coach small { color:var(--gold); font-size:10.5px; letter-spacing:.05em }
-#combat .coach .clock { position:absolute; right:12px; top:7px; color:var(--gold); line-height:1; font-style:normal; font-size:17px; font-weight:800 }
-#combat .coach p { margin:3px 0 0; font-size:15px; line-height:1.35; font-weight:500; min-height:2.7em }
-#combat .coach [data-cmd=coachnext] { pointer-events:auto; width:100%; height:44px; margin-top:8px; background:var(--gold); color:#1a1408; font-weight:800; font-size:14px }
-#combat .report { display:flex; gap:14px; align-items:center; margin-top:8px }
-#combat .report svg { width:62px; flex:none; stroke:#0b1114; stroke-width:1 }
-#combat .report dl { flex:1; margin:0; display:grid; grid-template-columns:auto 1fr; gap:5px 10px; font-size:13px }
-#combat .report dt { color:var(--blue) }
-#combat .report dd { margin:0 }
-#combat .report dd b { color:var(--mint); margin-right:6px }
-#combat .report dd b.hit { color:var(--gold) }
-#combat .coach .report small,#combat .coach .ratio small { display:block; color:#b7c4c9; font-size:11.5px; letter-spacing:0 }
-#combat .coach .ratio { margin-top:8px; padding-top:7px; border-top:1px solid var(--edge); min-height:0 }
-#combat .coach .ratio strong { color:var(--gold); font-size:19px }
+#combat .coach{left:10px;right:10px;top:calc(var(--header) + 8px);border:1px solid #495357;border-left:3px solid var(--gold);background:#0e181ef5;border-radius:5px;padding:10px 13px 11px;position:absolute;box-shadow:0 3px 10px #0004}
+#combat .coach>small,body #sbx.arrival .sector{color:#f6c471;text-transform:uppercase;letter-spacing:.11em;font-size:11px;font-weight:800;display:block}
+#combat .coach>p b{color:var(--gold);white-space:nowrap;font-weight:750}
+#combat.plan .coach>p b.execute{color:var(--mint)}
+#combat .coach>p b.power{color:var(--blue)}
+body #sbx.arrival{padding-bottom:max(20px,var(--control-bottom));background:linear-gradient(#0000 35%,#060d14b0);align-items:flex-end}
+body #sbx.arrival .card{background:#101a20fa;border-top:3px solid #f6c471;gap:12px;max-width:430px;padding:18px}
+body #sbx.arrival h2{margin:4px 0 0;font-size:28px;line-height:1.1}
+body #sbx.arrival p{color:#dbe5ea;text-wrap:pretty;margin:0;font-size:16px;font-weight:500;line-height:1.4}
+body #sbx.arrival .acts{margin-top:5px}
+body #sbx.arrival .acts .go{flex:2}
+#combat .coach .clock{color:var(--gold);font-size:17px;font-style:normal;font-weight:800;line-height:1;position:absolute;top:7px;right:12px}
+#combat .coach p{text-wrap:pretty;margin:3px 0 0;font-size:15px;font-weight:500;line-height:1.35}
+#combat .coach [data-cmd=coachnext]{pointer-events:auto;background:var(--gold);color:#1a1408;width:100%;height:44px;margin-top:8px;font-size:14px;font-weight:800}
 #combat .coach-tap { animation:coach-tap 1.1s ease-in-out infinite }
 #combat .coach-point { animation:coach-tap 1.1s ease-in-out infinite }
 #combat .coach-point:after { content:''; position:absolute; left:50%; bottom:calc(100% + 6px); border:9px solid transparent; border-top:12px solid var(--gold); border-bottom:0; transform:translateX(-50%); filter:drop-shadow(0 0 2px #000) drop-shadow(0 1px 2px #000); animation:coach-bob .8s ease-in-out infinite alternate }
@@ -217,3 +216,172 @@
 #combat .drill b { font-size:10px; letter-spacing:.12em; color:var(--muted); margin-right:4px }
 #combat .drill button { flex:1; min-height:40px }
 #combat .drill [aria-pressed=true] { border-color:var(--mint); background:#22362d; color:var(--mint) }
+
+/* Teaching copy stays quiet. The action uses the same gold as the two targets. */
+#combat .coach:has(.coach-description){
+ padding:0;overflow:hidden;border:1px solid #62747a;background:#101b21fa;
+ box-shadow:0 3px 10px #0005
+}
+#combat .coach:has(.coach-description)>small{
+ margin:12px 15px 0;font-size:13px;line-height:1.25;letter-spacing:.10em;color:#b0c8d2
+}
+#combat .coach .coach-description{margin:5px 15px 12px;color:#f5f8f9;font-weight:450;font-size:16px;line-height:1.35}
+#combat .coach .coach-instruction{display:flex;align-items:center;gap:10px;margin:0;padding:9px 15px;
+ background:#ffd25d;color:#121c21;font-weight:800;font-size:17px;line-height:1.25;letter-spacing:-.015em}
+#combat .coach-instruction svg{flex:none}
+@media(max-height:700px){
+ #combat .coach:has(.coach-description)>small{margin:8px 12px 0}
+ #combat .coach .coach-description{margin:4px 12px 8px;line-height:1.25}
+ #combat .coach .coach-instruction{padding:6px 12px;font-size:16px}
+}
+
+/* Unit focus is an overlay, so it never intercepts a map tap or changes card size. */
+#combat .unit-focus{position:absolute;top:0;left:0;pointer-events:none;color:#ffd25d}
+#combat .unit-frame{position:absolute;inset:0;display:block;pointer-events:none}
+#combat .unit-frame svg{position:absolute;display:block;overflow:visible}
+#combat .unit-frame svg:nth-child(1){left:0;top:0}
+#combat .unit-frame svg:nth-child(2){right:0;top:0;transform:scaleX(-1)}
+#combat .unit-frame svg:nth-child(3){right:0;bottom:0;transform:scale(-1)}
+#combat .unit-frame svg:nth-child(4){left:0;bottom:0;transform:scaleY(-1)}
+#combat .unit-beacon{bottom:calc(100% + 3px);left:calc(50% - 17px);filter:drop-shadow(0 1px 1px #0005)}
+#combat article button[data-cmd^="card"]{position:relative}
+#combat article .unit-frame{display:none;inset:-5px}
+#combat article .unit-frame svg:not(.unit-beacon){width:16px;height:16px}
+#combat article .unit-frame .unit-beacon{bottom:calc(100% + 3px);width:29px;height:17px;left:calc(50% - 14.5px)}
+#combat article:is(.selected,:has(.coach-tap)):not(.dead) .unit-frame{display:block}
+#combat.plan article{padding:6px 8px;gap:10px;grid-template-columns:clamp(101px,28vw,146px) 1fr}
+#combat.plan .identity{padding-inline:2px}
+@media(max-height:680px){#combat.plan article{padding-block:5px}}
+#combat article button.coach-tap{
+ color:#fff6d7;border-radius:3px;background:linear-gradient(100deg,#59431a,#3d321f);
+ box-shadow:0 0 0 3px #493919,0 0 0 4px #f8c34f,0 0 8px 3px #f8c34f26;
+ animation:none
+}
+#combat article .coach-tap .unit-frame{color:#ffd25d}
+#combat article .coach-tap .identity small{color:#ffe5a7}
+#combat article.selected:not(.shut,.hot,.venting){border-color:#528473;background:#19302e}
+#combat article.selected button[data-cmd^="card"]:not(.coach-tap){
+ border-radius:3px;background:linear-gradient(100deg,#20513f,#193a33);
+ box-shadow:0 0 0 3px #204637,0 0 0 4px #88ecaf
+}
+#combat article.selected button:not(.coach-tap) .unit-frame{color:#86ffbd}
+#combat article.selected button:not(.coach-tap) .unit-beacon{display:none}
+#combat article.selected .identity small:not(.alert){color:#c0e4d4}
+@media(prefers-reduced-motion:no-preference){
+ #combat .unit-beacon{animation:focus-cue 1.7s ease-in-out infinite}
+ #combat .unit-focus:not([hidden]) .unit-frame{animation:acquire 200ms cubic-bezier(.2,.7,.35,1) both}
+}
+@keyframes focus-cue{0%,60%,100%{translate:0 0}30%{translate:0 -4px}}
+@keyframes acquire{from{transform:scale(1.14)}to{transform:scale(1)}}
+/* Keep the unit marker separate from weapon bars and adjacent squad rows. */
+#combat:not(.plan) article .guns{margin-top:8px}
+#combat:not(.plan) article .unit-frame{inset:-4px}
+#combat.plan article+article .unit-frame .unit-beacon{display:none}
+
+/* First contact. Continue dismisses the explanation while time stays paused. */
+#combat.pause-lesson .coach>small{display:flex;align-items:center;gap:8px}
+#combat.pause-lesson .coach>small::before{
+ content:"";box-sizing:border-box;width:10px;height:12px;border-inline:3px solid #ffd25d
+}
+#combat:is(.pause-lesson,:has(.report),:has(.system-effects)) .coach [data-cmd=coachnext]{
+ display:flex;align-items:center;justify-content:center;gap:10px;
+ color:#121c21;background:#ffd25d;font-size:17px;letter-spacing:-.015em;
+ border:0;border-radius:0;margin:0;height:44px
+}
+#combat:is(.pause-lesson,:has(.report),:has(.system-effects)) .coach [data-cmd=coachnext]::after{
+ content:"";width:7px;height:7px;border:solid currentColor;border-width:2px 2px 0 0;transform:rotate(45deg)
+}
+#combat:is(.pause-lesson,:has(.report),:has(.system-effects)) .coach [data-cmd=coachnext]:active{background:#f1bb43}
+#combat.pause-lesson footer [data-cmd=mode]{opacity:.46}
+#combat.plan.pause-lesson .paused-flag span{background:#ffd25d;color:#121c21}
+#combat.plan.pause-lesson .paused-flag span:before{background:#ffd25d}
+
+/* The salvage label, chevron and corners share one map-anchored tap target. */
+#combat .unit-focus [data-cmd=pickup]{display:none}
+#combat .unit-focus.salvage-focus [data-cmd=pickup]{
+ display:flex;position:absolute;inset:-56px -12px -4px;align-items:flex-start;justify-content:center;
+ pointer-events:auto;border:0;background:transparent;cursor:pointer;
+}
+#combat .salvage-focus [data-cmd=pickup] span{
+ background:#101b21;color:#ffda70;border:1px solid #ffd25d;
+ letter-spacing:.105em;font:800 11px/1.2 system-ui,sans-serif;
+ text-transform:uppercase;padding:5px 10px;border-radius:4px;box-shadow:0 2px 5px #10191e66
+}
+#combat .salvage-focus .unit-frame{filter:drop-shadow(0 1px 2px #10191e88)}
+#combat .salvage-focus .unit-frame:before{
+ content:"";position:absolute;inset:3px;border-radius:50%;background:radial-gradient(ellipse,transparent 38%,#ffd25d36 68%,transparent 72%);
+}
+#combat .salvage-focus [data-cmd=pickup]:active span{background:#ffd25d;color:#101b21}
+
+#combat.plan .coach .coach-instruction b.execute{color:inherit;font-weight:inherit}
+
+/* The diagram and the live icon share the same five armor regions. */
+#combat .report{display:flex;align-items:center;gap:16px;background:#0b151a;margin:0 15px;
+ padding:7px 12px;border:1px solid #34494f;border-radius:4px}
+#combat .report svg{width:58px;flex:none;stroke:#0b151a;stroke-width:.65}
+#combat .report table{border-collapse:collapse;width:100%;table-layout:fixed;line-height:1.28;font-size:14px}
+#combat .report th,#combat .report td{text-align:center;padding:2px 0;font-variant-numeric:tabular-nums}
+#combat .report th:first-child{width:40%;text-align:left}
+#combat .report thead th{color:#abc3cd;text-transform:uppercase;letter-spacing:.06em;font-size:10px;
+ font-weight:750;border-bottom:1px solid #34494f;padding-bottom:4px;white-space:nowrap}
+#combat .report tbody th{font-weight:550;color:#e1eef2}
+#combat .report tbody td{font-weight:750}
+#combat .coach p.damage-hint{margin:10px 15px 12px;font-size:15px;font-weight:450;color:#ecf3f3}
+#combat .damage-hint strong{font-weight:700;color:#ffda70}
+#combat .part-icon{display:flex;position:relative;flex:none}
+#combat article.show-damage-icon .part-icon{margin-right:4px}
+#combat:has(.show-damage-icon) .squadbar{padding-left:42px}
+#combat article.show-damage-icon .part-icon:before{
+ content:"";position:absolute;inset:-1px;border-radius:3px;
+ box-shadow:0 0 0 1.5px #ffd25d,0 0 0 2.5px #172026,0 0 12px 3px #ffc45d46;
+}
+#combat article.show-damage-icon .part-icon:after{
+ content:"";position:absolute;bottom:calc(100% + 7px);left:50%;margin-left:-11px;
+ width:22px;height:11px;clip-path:polygon(0 0,50% 33%,100% 0,100% 46%,50% 100%,0 46%);
+ background:#ffd25d;
+}
+@media(prefers-reduced-motion:no-preference){
+ #combat article.show-damage-icon .part-icon:after{animation:focus-cue 1.7s ease-in-out infinite}
+}
+@media(max-height:680px),(max-width:350px){
+ #combat .report{gap:10px;margin:0 12px;padding:4px 8px}
+ #combat .report svg{width:46px}
+ #combat .report table{font-size:13px}
+ #combat .report thead th{letter-spacing:.025em}
+ #combat .coach p.damage-hint{margin:7px 12px 9px;line-height:1.25;font-size:14px}
+}
+
+#sbx.arrival button{touch-action:manipulation}
+#combat .system-effects{
+ list-style:none;margin:0 15px 12px;padding:0 12px;background:#0b151a;
+ border:1px solid #34494f;border-radius:4px;font-size:15px;line-height:1.28;font-weight:450
+}
+#combat .system-effects li{display:flex;align-items:center;gap:13px;padding:9px 0}
+#combat .system-effects li+li{border-top:1px solid #31434a}
+#combat .system-effects svg{width:30px;flex:none}
+#combat .system-effects b{display:block;color:#ffda70;margin-bottom:1px;font-size:13px;font-weight:750}
+@media(max-height:700px),(max-width:350px){
+ #combat .system-effects{margin:0 12px 8px;padding:0 9px;font-size:14px}
+ #combat .system-effects li{gap:9px;padding:6px 0}
+ #combat .system-effects svg{width:24px}
+}
+
+/* Reserve the command tray on short phones, including when the player enters Plan. */
+#combat .coach:has([data-cmd=coachnext]){
+ max-height:calc(var(--tray-top,100vh) - var(--header) - 14px);
+ overflow-y:auto;pointer-events:auto;touch-action:pan-y
+}
+#combat .coach [data-cmd=coachnext]{position:sticky;bottom:0}
+@media(max-height:600px){
+ #combat .system-effects li{padding-block:3px}
+ #combat .system-effects{font-size:13px;line-height:1.2}
+ #combat .system-effects b{display:inline;margin-right:6px}
+ #combat .coach:has(.system-effects,.report) .coach-description{font-size:14px;margin-top:3px}
+}
+@media(orientation:landscape){
+ #combat.basics .coach{max-width:540px;margin-inline:auto}
+ #combat.basics .coach:has(.report,.system-effects){max-width:840px}
+ #combat .system-effects{display:flex}
+ #combat .system-effects li{flex:1;align-items:start}
+ #combat .system-effects li+li{border-top:0;border-left:1px solid #31434a;padding-left:8px}
+}

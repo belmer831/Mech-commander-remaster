@@ -74,13 +74,18 @@ const fighter = () => {
         if (n.paused) cards.add(`${n.part < 5 || n.rise ? 'before' : 'after'}${n.cards}`);
         if (n.part === 3) report = n;
         const inView = m => m.tap.x > 4 && m.tap.x < w - 4 && m.tap.y > m.top && m.tap.y < m.foot;
-        if (n.part === 6) {
-          // on their own: stop time, pick the Kestrel, tap the crate, run it
+        if (n.part === 6 && n.tap) {
+          // One player plans the pickup. The other taps the salvage while time runs.
           if (crate++) continue;
-          await page.tap('[data-cmd=mode]'); if (!brent) await page.tap('[data-cmd=card0]'); // (the Bastion is still selected from the last part) await page.waitForTimeout(500);
+          check(!n.paused, 'the salvage prompt leaves time running');
+          if (!brent) {
+            await page.tap('[data-cmd=mode]');
+            await page.tap('[data-cmd=card0]');
+          }
           const m = await state(); check(inView(m), `crate in view: ${JSON.stringify(m)}`);
-          await page.touchscreen.tap(m.tap.x, m.tap.y); await page.waitForTimeout(200); await page.screenshot({ path: `/tmp/first-${w}-crate.png` });
-          await page.tap('[data-cmd=mode]'); continue;
+          await page.tap('[data-cmd=pickup]');
+          if (!brent) await page.tap('[data-cmd=mode]');
+          continue;
         }
         if (n.part === 7 && !picked) {
           picked = n.sel; check(picked === 'Kestrel', `the Kestrel is the selected mech when the cover part starts: ${picked}`);
@@ -173,7 +178,7 @@ const fighter = () => {
               v.paused = false; const m = s.player.filter(u => u.alive)[0];
               if (s.objectives[7].active) { v.selected = [m]; if (m.held) s.setHeld(m, false); if (!m.path.length && s.crates[0]) go(m, nearest(s, m, s.crates)); } else if (c.next) c.next.go();
               if (s.enemies.some(e => e.group === 'wave' && e.alive)) FIGHT.steady(s);
-            } else if (part === 6) { v.paused = false; if (c.at && !k.path.length) go(k, c.at); }
+            } else if (part === 6) { v.paused = false; v.selected = [k]; if (c.at && !k.path.length) go(k, c.at); }
             else if (c.next) c.next.go();
             else if (c.btn === 'mode') v.paused = !v.paused;
             else if (c.btn === 'ab0') v.armed = k;

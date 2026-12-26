@@ -7,6 +7,13 @@ import { toScreen } from './iso';
 
 const colors = ['#75878d', '#ff8372', '#ffca70', '#a5dca3'];
 const health = (f: number) => colors[f <= 0 ? 0 : f > .66 ? 3 : f > .33 ? 2 : 1];
+function unitFrame(){
+ const corner='<svg width="21" height="21" viewBox="0 0 21 21"><path d="M2 18V8L8 2H18" fill="none" stroke="#101c21" stroke-width="5.6" stroke-linejoin="round" stroke-linecap="square"/><path d="M2 19V8L8 2H19" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linejoin="round"/></svg>';
+ return '<span class="unit-frame" aria-hidden="true">'+corner.repeat(4)+
+ '<svg width="34" height="20" viewBox="0 0 34 20" class="unit-beacon"><path d="M3 2L17 7L31 2V8L17 18L3 8Z" stroke="#101c21" stroke-width="2.5" stroke-linejoin="round" fill="currentColor"/><path d="M6 5L17 9L28 5" fill="none" stroke="#fff5bf" stroke-width="1.5"/></svg></span>';
+}
+const tapIcon = '<svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M5 9a5 5 0 1 1 10 0M10 1v1M2 4l1.5 1M18 4l-1.5 1" /><path d="M8.5 15V8a1.6 1.6 0 0 1 3.2 0v4l6 .9c1.4.3 2 1.2 1.8 2.6l-.8 4.5c-.2 1.2-.9 2-2.2 2h-5.1c-1 0-1.6-.3-2.3-1.1l-5-6a1.6 1.6 0 0 1 2.3-2.2Z"/></svg>';
+const partColor = (fraction: number) => fraction >= 1 ? colors[3] : fraction > .66 ? '#ffe195' : health(fraction);
 const shape: Record<Loc, string> = {
   t: 'M9 1h12v15H9z', la: 'M2 5h5v16H2z', ra: 'M23 5h5v16h-5z',
   ll: 'M9 19h5v14H9z', rl: 'M16 19h5v14h-5z',
@@ -36,6 +43,7 @@ const cache = new WeakMap<HTMLElement, string>();
 // Never replace a captured control while a finger is down (especially during forecast playback).
 export class Portrait {
   root = document.createElement('div');
+  readonly focusMark: HTMLElement;
   private panel = '';
   private inspect = '';
   private inspectUntil = 0;
@@ -69,8 +77,9 @@ export class Portrait {
       <div class="squad"></div>
       <div class="cmds">${button('beh','AI behavior','AI Behavior')}${button('stop','Stop')}${button('pause','Wait')}
         ${button('mode','Execute orders and start time','EXECUTE')}</div>
-    </footer>${button('cancelFire','Cancel force fire','Tap a building or the ground <b>×</b>')}<div class="coach" hidden></div><div class="notice"></div><div class="shade" hidden><section><div class="heading"><strong></strong>${button('close','Close','×')}</div><main></main></section></div>`;
+    </footer>${button('cancelFire','Cancel force fire','Tap a building or the ground <b>×</b>')}<div class="unit-focus" hidden>${unitFrame()}<button type="button" data-cmd="pickup" aria-label="Move to the salvage crate"><span>Salvage</span></button></div><div class="coach" hidden></div><div class="notice"></div><div class="shade" hidden><section><div class="heading"><strong></strong>${button('close','Close','×')}</div><main></main></section></div>`;
     document.body.appendChild(root);
+    this.focusMark = this.find('.unit-focus');
     this.observer = new ResizeObserver(() => this.measure());
     this.observer.observe(this.find('footer'));
     this.observer.observe(this.find('header'));
@@ -112,6 +121,7 @@ export class Portrait {
     const header = this.find('header').getBoundingClientRect().bottom;
     this.mapTop = (header + 47) / UIS;
     this.root.style.setProperty('--header', header + 'px');
+    this.root.style.setProperty('--tray-top', this.ui.stackTop * UIS + 'px');
   }
   private open(panel: string) {
     this.panel = panel;
@@ -123,6 +133,16 @@ export class Portrait {
   private action(id: string) {
     const ui = this.ui, w = this.w;
     if (w.sim.result || w.briefing) return;
+    if (id === 'pickup') {
+      const crate = w.sim.crates.find(c => c === w.coach?.at);
+      if (crate && w.coach?.pickup && w.live().length) {
+        ui.clearAim();
+        w.groupMove(crate.x,crate.y);
+        w.mark(crate.x,crate.y,0x8fe388);
+        w.updateCoach();
+      }
+      return;
+    }
     if ((ui.mode === 'fire') !== (id === 'fire')) ui.clearAim();
     if (id.startsWith('gun-')) {
       ui.clearAim();
@@ -150,7 +170,13 @@ export class Portrait {
     const btn = ui.btns.find(b => b.id === id && b.show());
     this.open('');
     if (id === 'close' || id === 'cancelFire') return;
-    if (id === 'coachnext') { w.coach?.next?.go(); return; }
+    if (id === 'coachnext') {
+      const next = w.coach?.next;
+      if (next?.plan && !w.paused) w.setPaused(true);
+      next?.go();
+      w.updateCoach();
+      return;
+    }
     if (id === 'mode') { w.togglePause(); ui.hintT = 0; return; }
     if (id === 'play') { w.fcHold = !w.fcHold; return; }
     if (id === 'allbtn') ui.clearAim();
@@ -320,8 +346,8 @@ export class Portrait {
       const svg = `<svg viewBox="0 0 30 34">${Object.entries(shape).map(([loc,d])=>`<path data-loc="${loc}" d="${d}"/>`).join('')}</svg>`;
       const guns = plan ? '' : u.weapons.map((wp,j)=>
         `<button data-cmd="gun-${i}-${j}" class="${wp.kind}"><i></i>${icon('blocked')}<b>${wp.short ?? wp.name.slice(0,3)}</b><em></em></button>`).join('');
-      return `<article>${button('card'+i, u.name, `<div class="identity">${svg}<span>${u.name}<small></small></span><b></b></div>
-        <div class="armor"><i></i></div><div class="heat" data-point="heat-${i}"><i></i></div>`)}
+      return `<article>${button('card'+i, u.name, `<div class="identity"><span class="part-icon">${svg}</span><span>${u.name}<small></small></span><b></b></div>
+        <div class="armor"><i></i></div><div class="heat" data-point="heat-${i}"><i></i></div>${unitFrame()}`)}
         ${plan?'':`<div class="guns">${guns}<div class="cooling"><i></i><b></b></div></div>`}
         ${plan?'<div class="track"><div></div><i></i></div>':''}</article>`;
     }).join('');
@@ -332,21 +358,35 @@ export class Portrait {
     w.frameTray();
   }
 
-  // guided training: what the last fight did to a mech, part by part, and the damage ratio so far
-  private report(u: Unit) {
-    const { dealt, taken } = this.w.sim, P = u.parts!, f = (l: Loc) => P[l].hp / P[l].max;
-    const val = (l: Loc) => `<b class="${f(l) < 1 ? 'hit' : ''}">${pct(f(l))}</b>`;
-    const fig = Object.entries(shape).map(([l,d])=>`<path fill="${f(l as Loc) < 1 ? colors[f(l as Loc) > .33 ? 2 : 1] : colors[3]}" d="${d}"/>`).join('');
-    return `<div class="report"><svg viewBox="0 0 30 34">${fig}</svg><dl>
-      <dt>Arms</dt><dd>${val('la')} ${val('ra')}<small>Lose one and its laser goes with it</small></dd>
-      <dt>Legs</dt><dd>${val('ll')} ${val('rl')}<small>Lose one and it walks slower</small></dd>
-      <dt>Torso</dt><dd>${val('t')}<small>Lose this and the mech is gone</small></dd></dl></div>
-      <p class="ratio"><b>${Math.round(dealt)}</b> dealt / <b>${Math.round(taken)}</b> taken = <strong>${taken ? (dealt / taken).toFixed(1) + '×' : 'clean'}</strong><small>Your damage ratio. Every mission is scored on it.</small></p>`;
+  private systemEffects() {
+   const rows: [string, string[], string][] = [
+    ['Arms',['la','ra'],`If an arm is destroyed, its laser goes offline.`],
+    ['Legs',['ll','rl'],`If a leg is destroyed, Kestrel moves more slowly.`],
+    ['Torso',['t'],`Torso damage slows cooling. If the torso is destroyed, so is Kestrel.`]
+   ];
+   return '<ul class="system-effects">'+rows.map(([name,keys,detail])=>
+    `<li><svg viewBox="0 0 30 34" aria-hidden="true">${Object.entries(shape).map(([key,path])=>`<path fill="${keys.includes(key)?'#ffd25d':'#47616c'}" d="${path}"/>`).join('')}</svg><div><b>${name}</b>${detail}</div></li>`
+   ).join('')+'</ul>';
+  }
+  private report(parts: Record<Loc, number>) {
+   const value=(key: Loc, span=1)=>`<td colspan="${span}" style="color:${partColor(parts[key])}">${pct(parts[key])}</td>`;
+   return `<div class="report">
+   <svg viewBox="0 0 30 34" aria-hidden="true">${Object.entries(shape).map(([key,path])=>`<path fill="${partColor(parts[key as Loc])}" d="${path}"/>`).join('')}</svg>
+   <table aria-label="Kestrel armor remaining after the turret fight">
+    <thead><tr><th scope="col">Armor</th><th scope="col">Left</th><th scope="col">Right</th></tr></thead>
+    <tbody><tr><th scope="row">Arms</th>${value('la')}${value('ra')}</tr>
+    <tr><th scope="row">Legs</th>${value('ll')}${value('rl')}</tr>
+    <tr><th scope="row">Torso</th>${value('t',2)}</tr></tbody>
+   </table></div>
+   <p class="damage-hint">The <strong>mech icon</strong> at the bottom left always shows current damage.</p>`;
   }
 
   private card(u: Unit, i: number) {
     const w = this.w, card = this.control('card'+i), row = card.parentElement!;
-    row.classList.toggle('selected',u.alive && w.selected.includes(u));
+    const selected = u.alive && w.selected.includes(u);
+    row.classList.toggle('selected',selected);
+    row.classList.toggle('show-damage-icon',i === 0 && !!w.coach?.report);
+    if (card.ariaPressed !== String(selected)) card.setAttribute('aria-pressed', String(selected));
     row.classList.toggle('dead',!u.alive);
     const frac = u.alive ? u.hp / u.maxHp : 0;
     const off = u.weapons.some(wp=>wp.off);
@@ -366,7 +406,7 @@ export class Portrait {
     row.style.setProperty('--cool',pct(1 - u.shutdown / (u.down ?? OVERHEAT.secs)));
     card.querySelectorAll<SVGPathElement>('[data-loc]').forEach(p=>{
       const part = u.parts?.[p.dataset.loc as Loc];
-      const fill = health(!u.alive ? 0 : part ? part.hp / part.max : frac);
+      const fill = u.alive && part ? partColor(part.hp / part.max) : health(u.alive ? frac : 0);
       if (p.getAttribute('fill') !== fill) p.setAttribute('fill',fill);
     });
     if (!w.paused) {
@@ -458,15 +498,26 @@ export class Portrait {
       this.control('play').hidden = !span;
       this.control('play').classList.toggle('held',w.fcHold);
       setText(this.control('play'),w.fcHold?'Preview':'Hold preview');
-      setText(this.find('.preview span'),span ? `${time.toFixed(1)} / ${span.toFixed(1)} s` : armed ? 'Force fire' : 'Tap the map to plan a route');
+      setText(this.find('.preview span'),span ? `${time.toFixed(1)} / ${span.toFixed(1)} s` : armed ? 'Force fire' : w.coach?.text ? 'Orders' : 'Tap the map to plan a route');
     }
     setText(this.find('.readout'),ui.fpsOn?Math.round(ui.game.loop.actualFps)+' fps':'');
     const c = w.coach, coach = this.find('.coach');
+    this.root.classList.toggle('pause-lesson',!!c?.pauseLesson);
+    this.find('footer').inert = !!c?.pauseLesson;
     coach.hidden = !c?.text;
     this.root.classList.toggle('basics',!!w.tut?.coach);
     this.root.classList.toggle('powers',!!c?.powers);
-    if (c) setHTML(coach,`<small>PART ${c.part} OF ${c.parts} · ${c.title}</small>${c.clock !== undefined ? '<em class="clock"></em>' : ''}<p>${c.text}</p>${c.report ? this.report(c.report) : ''}${c.next ? button('coachnext',c.next.label) : ''}`);
-    if (c?.clock !== undefined) setText(coach.querySelector('.clock')!, `${Math.ceil(c.clock)}s`);
+    if (c?.text) {
+      const text = c.text.replace(/\b(Execute|Pause|Wait|Vent|Jump Jets|Overcharge)\b/g, cmd => {
+        const style = cmd === 'Execute' ? 'execute' : cmd === 'Jump Jets' || cmd === 'Overcharge' ? 'power' : 'command';
+        return `<b class="${style}">${cmd}</b>`;
+      });
+      const body = c.pauseLesson || c.combatTip || c.report || c.systems ? `<p class="coach-description">${c.text}</p>`
+        : c.description ? `<p class="coach-description">${c.description}</p><p class="coach-instruction">${tapIcon}<span>${text}</span></p>`
+        : `<p>${text}</p>`;
+      setHTML(coach, `<small>${c.title}</small>${c.clock !== undefined ? '<em class="clock"></em>' : ''}${body}${c.report ? this.report(c.report) : c.systems ? this.systemEffects() : ''}${c.next ? button('coachnext',c.next.label) : ''}`);
+      if (c.clock !== undefined) setText(coach.querySelector('.clock')!, `${Math.ceil(c.clock)}s`);
+    }
     for (const el of this.root.querySelectorAll<HTMLElement>('.coach-tap')) if (el.dataset.cmd !== c?.btn) el.classList.remove('coach-tap');
     if (c?.btn) this.control(c.btn).classList.add('coach-tap');
     for (const el of this.root.querySelectorAll<HTMLElement>('.coach-point')) if ((el.dataset.cmd ?? el.dataset.point) !== c?.point) el.classList.remove('coach-point');

@@ -31,29 +31,24 @@ export function planeArc(g: { beginPath(): void; moveTo(x:number,y:number): void
   g.strokePath();
 }
 
-const mint = 0xc1f2cf, ink = 0x142124;
+const mint = 0x86ffbd, ink = 0x0c2126;
 const colors = { ballistic: 0xffd085, energy: 0x92dbf2, missile: 0xf5a0bc };
 
 function selection(g: Graphics, c: Point, heading: number, scale: number, px: number, covered: boolean) {
-  const r = 37 * scale;
-  // Four breaks distinguish a selected mech from cover, wait and ability rings.
-  // Leave the widest gap at the front for a fixed hull-bearing index.
-  for (const [width,color,alpha] of [[3.1,ink,.53],[1.45,mint,.95]]) {
+  const r = Math.max(25 * px, 41 * scale), gap = Math.min(.32, 7 * px / r);
+  for (const [width,color,alpha] of [[5.7,ink,.97],[3.1,mint,1]]) {
     g.lineStyle(width*px,color,alpha);
     for (let i = 0; i < 4; i++) {
       const a = heading + i * tau/4;
-      // In cover leave only short selection marks and the facing pointer.
-      // A whole extra ring can look like a third layer of protection.
-      if (covered) { planeArc(g,c,r,a+.68,a+.89); continue; }
-      planeArc(g,c,r,a + (i === 0 ? .21 : .085),a + tau/4 - (i === 3 ? .21 : .085));
+      // Short marks leave the directional cover overlay legible.
+      if (covered) planeArc(g,c,r,a+.64,a+.93);
+      else planeArc(g,c,r,a + (i === 0 ? gap : .075),a + tau/4 - (i === 3 ? gap : .075));
     }
   }
-  const tip = polar(c,r + 7*scale,heading);
-  const left = polar(c,r - 2*scale,heading - .145);
-  const right = polar(c,r - 2*scale,heading + .145);
-  g.lineStyle(2*px,ink,.62);
+  const tip = polar(c,r+10*px,heading), left = polar(c,r-3*px,heading-gap*.85), right = polar(c,r-3*px,heading+gap*.85);
+  g.lineStyle(3*px,ink,.98);
   g.strokeTriangle(tip.x,tip.y,left.x,left.y,right.x,right.y);
-  g.fillStyle(mint,.98);
+  g.fillStyle(mint,1);
   g.fillTriangle(tip.x,tip.y,left.x,left.y,right.x,right.y);
 }
 

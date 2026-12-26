@@ -222,6 +222,7 @@ export class Sim {
   // fog of war for the player's side, and which player units the enemy can currently see
   vis!: Uint8Array; explored!: Uint8Array; visVersion = 0; enemySees = new Set<Unit>(); playerSees = new Set<Unit>(); tick = 0;
   // where the squad last saw each enemy; kept after it slips back into the fog, dropped once that spot is seen empty
+  contactHistory: { seen: number[]; last?: number } = { seen: [] };
   known = new Map<number, { u: Unit; x: number; y: number; t: number }>();
   roster?: RosterMech[];
   // satellite ping: charges left this mission, recharge time before the next, scans running now (t = seconds since it went off),
@@ -1936,6 +1937,7 @@ export class Sim {
       units: this.units.map(u => ({ ...u, target: ref(u.target), aim: ref(u.aim), queue: (u.queue ?? []).map(s => s.k === 'attack' ? { k: 'attack', t: s.t.id } : s), fire: u.fire ? { x: u.fire.x, y: u.fire.y, b: u.fire.b ? this.map.buildings.indexOf(u.fire.b) : -1 } : null })),
       blds: this.map.buildings.map(b => [b.hp, b.alive ? 1 : 0]),
       explored: Array.from(this.explored.reduce<number[]>((a, v, i) => (v && a.push(i), a), [])),
+      contactHistory: this.contactHistory,
       ping: this.ping, pings: this.pings, pips: [...this.pips],
       smokes: this.smokes, fires: this.fires, scars: this.scars, crates: this.crates, objectives: this.objectives.map(o => [o.prog, o.done ? 1 : 0, o.active ? 1 : 0]),
     });
@@ -1946,6 +1948,7 @@ export class Sim {
     Object.assign(this, { time: d.time, nid: d.nid, tick: d.tick, salvage: d.salvage, reinforced: d.reinforced, smokes: d.smokes, crates: d.crates, dealt: d.dealt ?? 0, rearDealt: d.rearDealt ?? 0, taken: d.taken ?? 0, log: d.log ?? [], losses: d.losses ?? [], shots: d.shots ?? { player: 0, enemy: 0 }, hits: d.hits ?? { player: 0, enemy: 0 } });
     this.scars = d.scars ?? [];
     this.fires = d.fires ?? []; this.heatMap();
+    this.contactHistory = d.contactHistory ?? { seen: [] };
     this.ping = d.ping ?? { left: PING.charges, cd: 0 }; this.pings = d.pings ?? []; this.pips = new Map(d.pips ?? []);
     d.blds.forEach(([hp, alive]: number[], i: number) => {
       const b = this.map.buildings[i]; b.hp = hp; b.alive = !!alive;
