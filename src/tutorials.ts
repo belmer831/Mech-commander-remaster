@@ -505,13 +505,13 @@ export const TUTS: Record<TutId, TutDef> = {
           if (target.btn === 'card1') return C('Meet the Artillery', { ...target, step: 'introduce', look: H, frameWith: b,
             description: 'We’ve deployed Bastion to your position. This heavily armored artillery mech excels at striking enemies from long range.' });
           return C('Indirect fire', { ...now, ...target, ...(target.at === tank && !target.btn && target.text ?
-            { step: 'aimTank', description: 'Bastion can launch missiles over obstacles at enemies spotted by other mechs.', frameTarget: true } : {}) });
+            { step: 'aimTank', description: 'Bastion can fire missiles over walls at targets it can see. Squadmates can also spot for it.', frameTarget: true } : {}) });
         }
         if (v.paused) return C('Indirect fire', { ...execute('Tap Execute to launch missiles.'), ...now });
         // Let the player see Bastion close the gap before explaining the volley.
         if (st.salvo === undefined) return C('Indirect fire', { text: '', ...now, frameWith: b });
         if (s.time > st.salvo + 2.5) return C('Reloading', { ...observe('reload','The pink bar fills as missiles reload.','gun-1-0',8), ...now });
-        return C('Indirect fire', { ...observe('spot','Kestrel guides Bastion’s missiles over the wall.'), ...now });
+        return C('Indirect fire', { ...observe('spot','Kestrel spotted this tank for Bastion.'), ...now });
       }
       if (part === 6) {
         const crate = st.prize;

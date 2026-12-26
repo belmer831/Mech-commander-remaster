@@ -115,7 +115,7 @@ async function play(browser, direct, automatic) {
     await tap('card1');
     await check('Indirect fire',false);
     await checkFocus();
-    assert.match(await page.locator('.coach-description').innerText(), /missiles over obstacles.*spotted by other mechs/i);
+    assert.match(await page.locator('.coach-description').innerText(), /missiles over walls at targets it can see.*Squadmates can also spot/i);
     assert.equal(await page.locator('.coach-instruction span').innerText(),'Tap the tank to attack.');
     // Selecting the mech alone should never start the attack.
     await page.waitForFunction(() => {
