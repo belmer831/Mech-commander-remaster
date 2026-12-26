@@ -141,6 +141,7 @@ export class World extends Phaser.Scene {
 
   create() {
     makeArt(this);
+    this.reviewHeld = false;
     this.mission = missionStore.get();
     this.tut = isTut(this.mission) ? TUTS[this.mission] : null; this.tst = {}; this.tres = null; this.coach = null;
     const make = this.tut ? this.tut.map : this.mission === 'sandbox' ? () => makeDrill(drillStore.get()) : MISSIONS[this.mission as MissionId];
@@ -348,13 +349,14 @@ export class World extends Phaser.Scene {
   private pickupScale() { return Math.min(2.3,Math.max(.8,1.37/(this.zoom*UIS))); }
 
   // guided training: keep the instruction up to date; a new part can stop time and turn the camera to what it is about
-  updateCoach() {
+  updateCoach(skipping = false) {
     if (!this.tut?.coach || this.briefing || this.sim.result) { this.coach = null; return; }
     const was: number = this.tst.part ?? 0, coach = this.tut.coach;
     const read = (part: number) => coach(this.sim, { paused: this.paused, selected: this.live(), armed: this.ui?.mode === 'ability' ? this.ui.abUnit : null }, part, this.tst);
     const c = read(was);
     this.coach = c;
     if (c.part === was && (c.step ?? '') === (this.tst.step ?? '')) {
+      if (skipping) return;
       // a turn of the camera waits until the panel shows its new text, so it can centre on the map left clear below it
       if (this.tst.look) {
         if (this.time.now < this.tst.lookT) return;
@@ -410,6 +412,7 @@ export class World extends Phaser.Scene {
   activePtrs() { return this.input.manager.pointers.filter(p => p.isDown && !this.uiPointers.has(p.id)); }
   onDown(p: Phaser.Input.Pointer) {
     if (this.coach?.pauseLesson || this.ui.isOver(p.x / DPR, p.y / DPR) || this.sim.result) { this.uiPointers.add(p.id); return; }
+    this.reviewHeld = false;
     const ps = this.activePtrs();
     if (ps.length >= 2) {
       this.g = 'pinch';
@@ -518,6 +521,17 @@ export class World extends Phaser.Scene {
     }
     return best;
   }
+  targetEnemy(u: Unit) {
+    const sel = this.live();
+    for (const m of sel) {
+      if (this.paused && this.planned.has(m)) this.sim.plan(m, { k: 'attack', t: u });
+      else { m.queue = []; this.sim.orderAttack(m, u); }
+      if (this.paused) this.planned.add(m);
+    }
+    this.sim.setPace(sel);
+    u.active = true;
+    this.mark(u.x, u.y, 0xff5a36);
+  }
   tap(sx: number, sy: number) {
     if (this.patrolSelf(sx, sy)) return;
     // guided training: a tap on the coach's marker is a move there, even with a mech standing right next to it
@@ -529,9 +543,7 @@ export class World extends Phaser.Scene {
     }
     const sel = this.live(); if (!sel.length) return;
     const mode = this.ui.mode; this.ui.mode = 'move';
-    // in Plan, the attack joins each mech's queue after what it already has planned (a reticle marks the enemy)
-    if (u && u.team === 'enemy' && this.paused) { for (const m of sel) { if (this.planned.has(m)) this.sim.plan(m, { k: 'attack', t: u }); else { m.queue = []; this.sim.orderAttack(m, u); } this.planned.add(m); } this.sim.setPace(sel); u.active = true; this.mark(u.x, u.y, 0xff5a36); return; }
-    if (u && u.team === 'enemy') { for (const m of sel) { m.queue = []; this.sim.orderAttack(m, u); } this.sim.setPace(sel); u.active = true; this.mark(u.x, u.y, 0xff5a36); return; }
+    if (u && u.team === 'enemy') { this.targetEnemy(u); return; }
     if (mode === 'fire') {
       const bl = this.buildingAtScreen(sx, sy);
       this.command('fire', bl ? { x: bl.b.x + bl.b.w / 2, y: bl.b.y + bl.b.d / 2 } : this.pickWorld(sx, sy));
@@ -796,6 +808,21 @@ export class World extends Phaser.Scene {
   centerOnSel() { const u = this.live()[0]; if (!u) return; const s = toScreen(u.x, u.y); this.cameras.main.pan(s.x, this.focusY(s.y), 250, 'Sine.easeOut'); }
 
   // ---------- loop ----------
+  // A review hold stops only the simulation clock, preserving the real Plan/Execute state.
+  reviewHeld = false;
+  simulationTick(skipping = false) {
+    this.sim.step();
+    if (this.tut?.track && !this.sim.result) this.tut.track(this.sim, this.tst);
+    // Observe before draining the tick, even when automatic pauses are disabled.
+    const enemy = this.mission === 'tut0' && !this.sim.result && !this.sim.map.reveal ? observeContacts(this.sim) : null;
+    if (skipping) this.sim.events.length = 0;
+    else this.handleEvents();
+    if (!enemy || !tacticalPausePref()) return false;
+    if (enemy === this.sim.enemies[0]) this.tst.turretPaused = true;
+    this.setPaused(true);
+    return true;
+  }
+
   update(t: number, dms: number) { guard('world', () => this.frame(t, dms), m => this.ui?.toast(m)); }
   frame(_t: number, dms: number) {
     const dt = Math.min(dms / 1000, 0.1);
@@ -806,18 +833,11 @@ export class World extends Phaser.Scene {
     if (this.sim.result && this.paused) this.setPaused(false);
     this.updateCoach();
     if (this.paused) this.sim.spread(); // orders just changed may have freed or taken a spot
-    if (!this.paused && !this.briefing) {
+    if (!this.paused && !this.briefing && !this.reviewHeld) {
       this.acc += dt * this.speed * BASE_SPEED * this.slow;
       while (this.acc >= DT) {
-        this.sim.step();
-        if (this.tut?.track && !this.sim.result) this.tut.track(this.sim, this.tst);
         this.acc -= DT;
-        // Observe before handleEvents drains the tick, even when automatic pauses are disabled.
-        const enemy = this.mission === 'tut0' && !this.sim.result && !this.sim.map.reveal ? observeContacts(this.sim) : null;
-        this.handleEvents();
-        if (enemy && tacticalPausePref()) {
-          if (enemy === this.sim.enemies[0]) this.tst.turretPaused = true;
-          this.setPaused(true);
+        if (this.simulationTick()) {
           this.acc = 0;
           this.updateCoach();
           break;
@@ -836,7 +856,7 @@ export class World extends Phaser.Scene {
   settle(force?: 'retreat') {
     if (this.paid || (!this.sim.result && !force)) return; this.paid = true;
     if (this.mission === 'sandbox') { if (!force) recordRun(this.sim); return; }
-    if (this.tut) { if (!force) { this.tres = grade(this.sim, this.tut, this.tst); recordTut(this.tres); } return; }
+    if (this.tut) { if (!force) { this.tres = grade(this.sim, this.tut, this.tst); if (!this.tst.reviewed) recordTut(this.tres); } return; }
     const armor: Record<Loc, number>[] = [];
     for (const u of this.sim.player) if (u.roster >= 0 && u.parts) armor[u.roster] = Object.fromEntries(LOCS.map(l => [l, u.alive ? u.parts![l].hp : 0])) as Record<Loc, number>;
     finishMission(force ?? this.sim.result!, this.sim.salvage, armor);
@@ -1177,7 +1197,7 @@ export class World extends Phaser.Scene {
   // in real time so a slow-motion finale cannot hold a full-screen flash.
   private updateReactors(dt:number) {
     const cam=this.cameras.main;
-    const step=this.paused||this.briefing?0:dt*this.slow*this.speed;
+    const step=this.paused||this.briefing||this.reviewHeld?0:dt*this.slow*this.speed;
     const lost:string[]=[];
     let size=0;
     for(const v of this.views){
@@ -1293,7 +1313,7 @@ export class World extends Phaser.Scene {
 
   render(dt: number) {
     const a = this.alpha;
-    const sec = this.paused ? 0 : dt * this.speed * BASE_SPEED;
+    const sec = this.paused || this.reviewHeld ? 0 : dt * this.speed * BASE_SPEED;
     if (this.views.length < this.sim.units.length) for (const u of this.sim.units.slice(this.views.length)) this.addView(u);
     if (this.fogV !== this.sim.visVersion) { this.fogV = this.sim.visVersion; this.drawFog(); }
     for (const v of this.views) {

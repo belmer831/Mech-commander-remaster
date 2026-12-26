@@ -388,3 +388,12 @@ body #sbx.arrival .acts .go{flex:2}
  #combat .system-effects li{flex:1;align-items:start}
  #combat .system-effects li+li{border-top:0;border-left:1px solid #31434a;padding-left:8px}
 }
+
+/* Review builds keep the debug controls out of the battlefield and coach. */
+#combat.review header [data-cmd=step], #combat.review header [data-cmd=resumeReview] {
+  background:#122f3d; border-color:#43798e; color:#aaebff; font-size:12px; font-weight:750;
+  white-space:nowrap; width:78px;
+}
+#combat.review header [data-cmd=resumeReview] { width:42px; font-size:11px }
+#combat.review header [data-cmd=goals] small { white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+@media(max-width:410px) { #combat.review header [data-cmd=goals] b { display:none } }

@@ -1,3 +1,4 @@
+import { reviewBuild, nextPrompt } from './reviewSteps';
 import { rangeText } from './items';
 import type { UI } from './ui';
 import { ABILITY, PING, OVERHEAT, type Unit, type Weapon, type Objective, type Loc } from './sim';
@@ -60,8 +61,11 @@ export class Portrait {
     this.ui = ui;
     const root = this.root;
     root.id = 'combat';
+    const review = reviewBuild && this.w.mission === 'tut0';
+    root.classList.toggle('review', review);
     root.innerHTML = `<header>
       ${button('goals','Objectives','<b></b><span><strong></strong><small></small></span><i></i>')}
+      ${review ? button('step','Next tutorial step','Next step »') + button('resumeReview','Resume gameplay','Play') : ''}
       ${button('slow','Game speed','1×')}${button('menu','More commands','•••')}
     </header><div class="skills abilities"></div><div class="readout"></div>
     <div class="skills targeting">${button('fire','Force fire at a building or the ground',`<span>${icon('fire')}</span>`)}</div>
@@ -133,6 +137,9 @@ export class Portrait {
   private action(id: string) {
     const ui = this.ui, w = this.w;
     if (w.sim.result || w.briefing) return;
+    if (reviewBuild && id === 'step') { nextPrompt(w); return; }
+    w.reviewHeld = false;
+    if (id === 'resumeReview') return;
     if (id === 'pickup') {
       const crate = w.sim.crates.find(c => c === w.coach?.at);
       if (crate && w.coach?.pickup && w.live().length) {
@@ -457,6 +464,11 @@ export class Portrait {
     // the drill's target can be changed until the clock starts
     this.find('.drill').hidden = w.mission !== 'sandbox' || sim.time > 0;
     for (const d of DRILL_TARGETS) this.control('drill-' + d.id).setAttribute('aria-pressed', String(sim.map.spawns[0]?.type === d.id));
+    if (reviewBuild && w.mission === 'tut0') {
+      this.control('resumeReview').hidden = !w.reviewHeld;
+      this.control('slow').hidden = w.reviewHeld;
+      this.control('step').hidden = w.coach?.step === 'mop';
+    }
     setText(this.control('slow'),w.speed===1?'1×':'½×');
     const wait = this.control('pause');
     setText(wait, ui.allHeld() ? 'Resume' : 'Wait');
