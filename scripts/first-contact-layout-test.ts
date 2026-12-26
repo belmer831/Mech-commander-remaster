@@ -1,4 +1,4 @@
-import { TUTS, tutSquad, setupTut } from '../src/tutorials';
+import { TUTS, tutSquad, setupTut, type TutState } from '../src/tutorials';
 import { Sim } from '../src/sim';
 import { findPath, isBlocked } from '../src/path';
 import { makeMap } from '../src/map';
@@ -6,7 +6,7 @@ import { approachSpawn, FIRST_CONTACT_INLETS } from '../src/desertLayout';
 const assert=(ok:unknown,msg:string)=>{if(!ok)throw new Error(msg);};
 const t=TUTS.tut0,m=t.map(),s=new Sim(m,tutSquad(t));setupTut(s,t,{});
 const O=(x:number,y:number)=>({x:x+10,y:y+14});
-const points=[[8,25],[12,20],[20,15.5],[8.5,10.2],[6.5,.5],[12.5,11.75],[13.5,5.5],[15.5,5.5],[20.5,1.5],[1.5,6.5],[15.5,6.5],[15.5,15.5],[21,23.5],[17.6,11.8],[1.5,26],[-.5,9.5],[13,25],[4,25.5],[20.5,25.5],[1.5,12],[-1.5,10.5],[-.5,9.5]];
+const points=[[8,25],[12,20],[20,15.5],[8.5,10.2],[6.5,.5],[13,15],[13.5,5.5],[15.5,5.5],[20.5,1.5],[1.5,6.5],[15.5,6.5],[15.5,15.5],[21,23.5],[17.6,11.8],[1.5,26],[-.5,9.5],[13,25],[4,25.5],[20.5,25.5],[1.5,12],[-1.5,10.5],[-.5,9.5]];
 assert(m.island&&m.theme==='desert','first contact uses the desert island');
 assert(!TUTS.tut1.map().island && !makeMap().island,'other maps remain unchanged');
 let free=0;
@@ -79,7 +79,7 @@ for(const [x,y] of points){
 const k=s.player[0], tank=s.enemies[1],spot=O(8.5,10.2);
 // Sweep the vision refresh phases on the actual approach from the turret wreck.
 for (let phase=0; phase<4; phase++) {
-  const run=new Sim(t.map(),tutSquad(t));setupTut(run,t,{});
+  const run=new Sim(t.map(),tutSquad(t)), state:TutState={};setupTut(run,t,state);
   const scout=run.player[0], [gun,heavy]=run.enemies;
   gun.alive=false;
   scout.x=gun.x;scout.y=gun.y;run.tick=phase;run.updateVision();
@@ -90,9 +90,20 @@ for (let phase=0; phase<4; phase++) {
   assert(range<=run.sight(scout) && range>run.sight(scout)-.2,'tank just inside visual range');
   assert(run.vis[Math.floor(heavy.y)*m.w+Math.floor(heavy.x)]===1,'tank tile is visible');
   assert(!run.lof(scout,scout.x,scout.y,heavy) && run.coverInfo(scout,heavy.x,heavy.y)?.h===2,'lookout has wall cover');
+  const view={paused:true,selected:[scout]};
+  t.coach!(run,view,4,state).next!.go();
+  const tick=()=>{run.step();t.track!(run,state);run.events.length=0;};
+  for(let i=0;i<400;i++) tick();
+  const support=run.player[1];
+  assert(run.dist(support,m.hatch!)<.01 && run.dist(support,heavy)>support.maxRange,'lift is outside missile range');
+  assert(!state.salvo && heavy.hp===heavy.maxHp && run.teamSees('player',heavy),'spotting alone does not start the attack');
+  run.orderAttack(support,heavy);
+  for(let i=0;i<160 && !state.salvo;i++) tick();
+  assert(state.salvo && run.dist(support,heavy)<=support.maxRange+.01 && run.dist(support,m.hatch!)>2.8,'Bastion closes into missile range on command');
+  assert(run.dist(scout,spot)<.3 && run.dist(support,heavy)>run.sight(support),'Kestrel still spots for Bastion');
 }
 assert(m.buildings.length===1,'only the original corner workshop remains');
-assert(s.dist(tank,m.hatch!) > 8.5 && s.dist(tank,m.hatch!) < 13,'missiles reach the tank from the lift with a scout');
+assert(s.dist(m.hatch!,O(13,15))===0,'Bastion rises on the original lift');
 k.x=spot.x;k.y=spot.y;s.updateVision();
 assert(s.teamSees('player',tank),'Kestrel sees the heavy tank from the lookout');
 assert(!s.lof(k,k.x,k.y,tank),'the central structure blocks direct fire from the marker');

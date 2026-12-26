@@ -105,8 +105,8 @@ const grp = (s: Sim, g: string) => s.enemies.filter(e => e.group === g);
 
 // First contact, in arena coordinates: the Kestrel's first marker (to the right on screen: +x, -y), the gun turret, the Kestrel's spot at the wall, the tank,
 // and Bastion's lift. The tank is 9.90 tiles from the lookout, just inside Kestrel's 10-tile sight.
-// Keep it centered on its tile so fog and unit detection agree. The Bastion's missiles reach the tank from the hatch, but it stands well beyond
-// its own sight (8.5 tiles): only the Kestrel can spot the tank.
+// Keep it centered on its tile so fog and unit detection agree. Bastion starts outside missile range on the original lift.
+// Targeting the tank brings Bastion into range while Kestrel keeps spotting.
 // The cover beats play north of the wall: a barricade, the spots either side of it, and where the two light tanks wait, each
 // out of the Kestrel's sight (10 tiles) when it is put there.
 // The power beats: a tank drives up from the south to the spot across the wall from the barricade (more than 5 tiles from the
@@ -115,7 +115,7 @@ const entry=(id:string,lane=0)=>approachSpawn(FIRST_CONTACT_INLETS.find(a=>a.id=
 const FIRST: Record<'a' | 'turret' | 'wall' | 'tank' | 'hatch' | 'left' | 'right' | 'east' | 'west' | 'south' | 'raid' | 'corner' | 'nearN' | 'nearS', [number, number]> = {
   south: entry('east-raid'), raid: [17.6, 11.8], corner: entry('south-raider'), nearN: [15.5, 6.5], nearS: [15.5, 15.5],
   left: [13.5, 5.5], right: [15.5, 5.5], east: entry('east-light'), west: entry('west-light'),
-  a: [12, 20], turret: [20, 15.5], wall: [8.5, 10.2], tank: [6.5, 0.5], hatch: [12.5, 11.75] };
+  a: [12, 20], turret: [20, 15.5], wall: [8.5, 10.2], tank: [6.5, 0.5], hatch: [13, 15] };
 // where the long wall is only sandbag high: either side of the lookout spot, and never between the lookout and the tank
 const FIRST_LOW = [6, 7, 11, 12];
 // the side of the barricade (at x = 14) that has it between the Kestrel and this tank, wherever the tank has got to: the middle
@@ -184,6 +184,12 @@ function finale(s: Sim, st: TutState) {
     W.active = true; st.t0 = s.time;
   }
   const up = grp(s, 'wave').filter(e => e.alive);
+  // A squad parked against the wall can leave the gate tanks without a
+  // route to the nearest mech. Get stalled arrivals through the entrance.
+  for (const e of up) if (e.kind === 'tank' && s.time - st.t0 > 4) {
+    if (e.approach && e.x >= X0 + 5) e.approach = undefined;
+    else if (e.x < X0 && !e.path.length && !s.teamSees('player', e)) e.approach = L(6.5, 11.5);
+  }
   for (const e of up) if (e.kind === 'mech' && e.target && s.lof(e, e.x, e.y, e.target)) standOff(e, e.target);
   // the objective is kept here and not by the sim, which would call it done when the tanks are dead
   if (!W.done) {
@@ -487,8 +493,10 @@ export const TUTS: Record<TutId, TutDef> = {
         if (!b) return C('Reinforcements', { step: 'rise', run: true, look: H, ...v.paused ? execute() : observe('rise', 'Bastion reporting in.') });
         const now = { step: 'up', look: midway(tank,H) };
         if (!s.teamSees('player', tank)) return C('Lost sight of the tank', { ...bound(k,W) ? execute() : order(k,W,'Send Kestrel back to the wall.'), ...now });
-        if (!attacks(b, tank)) return C(only(b) ? 'Indirect fire' : 'Missiles ready', { ...order(b,tank,'Tap the tank Kestrel spotted.'), ...now });
+        if (!attacks(b, tank)) return C(only(b) ? 'Indirect fire' : 'Missiles ready', { ...order(b,tank,'Tap the tank to attack.'), ...now });
         if (v.paused) return C('Indirect fire', { ...execute('Tap Execute to launch missiles.'), ...now });
+        // Let the player see Bastion close the gap before explaining the volley.
+        if (st.salvo === undefined) return C('Indirect fire', { text: '', ...now });
         if (s.time > st.salvo + 2.5) return C('Reloading', { ...observe('reload','The pink bar fills as missiles reload.','gun-1-0',8), ...now });
         return C('Indirect fire', { ...observe('spot','Kestrel guides Bastion’s missiles over the wall.'), ...now });
       }

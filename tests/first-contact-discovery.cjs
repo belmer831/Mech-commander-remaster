@@ -102,8 +102,22 @@ async function play(browser, direct, automatic) {
     await check('Missiles ready',false);
     await tap('card1');
     await check('Indirect fire',false);
+    // Selecting the mech alone should never start the attack.
+    await page.waitForFunction(() => {
+      const w = window.game.scene.getScene('world');
+      return w.sim.time > w.tst.observations.rise + 10;
+    });
+    const position = () => page.evaluate(() => {
+      const w = window.game.scene.getScene('world'), s = w.sim, b = s.player[1], tank = s.enemies[1];
+      return { moved:s.dist(b,s.map.hatch), range:s.dist(b,tank), reach:b.maxRange,
+        fired:w.tst.salvo !== undefined, spotted:s.teamSees('player',tank), targeted:b.target === tank };
+    });
+    const ready = await position();
+    assert.ok(ready.spotted && !ready.fired && ready.moved < .01 && ready.range > ready.reach);
     await marker();
     await page.waitForFunction(() => window.game.scene.getScene('world').tst.salvo !== undefined, null, {timeout:15000});
+    const firing = await position();
+    assert.ok(firing.fired && firing.targeted && firing.moved > 2.8 && firing.range <= firing.reach + .01);
     assert.deepEqual(errors,[]);
   } catch (e) {
     console.error(await page.evaluate(()=>{const w = window.game.scene.getScene('world'), s = w.sim; return {time:s.time,crates:s.crates,loot:w.tst.loot,k:[s.player[0].x,s.player[0].y],sees:s.teamSees('player',s.enemies[1]),errors:localStorage.getItem('mc_errors')}}));
