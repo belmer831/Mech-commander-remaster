@@ -19,8 +19,8 @@ const ONLY = process.argv[2];
     const before = await p.evaluate(() => { const W = window.game.scene.getScene('world'); return { m: W.mission, t: W.sim.time, brief: !!document.querySelector('#sbx [data-a="go"]'), n: W.sim.enemies.length, sal: W.tst.salvageMax }; });
     await p.screenshot({ path: `/tmp/tut-${id}-brief.png` });
     await p.click('#sbx [data-a="go"]'); await p.waitForTimeout(700);
-    const plan = await p.evaluate(() => { const W = window.game.scene.getScene('world'), U = window.game.scene.getScene('ui'); const r = { paused: W.paused, t: W.sim.time }; U.btn('exec').on(); return r; });
-    await p.waitForTimeout(2500);
+    const plan = await p.evaluate(() => { const W = window.game.scene.getScene('world'), U = window.game.scene.getScene('ui'); const r = { paused: W.paused, t: W.sim.time }; U.btn('mode').on(); return r; });
+    await p.waitForFunction(() => window.game.scene.getScene('world').sim.time > 0.5);
     const after = await p.evaluate(() => { const W = window.game.scene.getScene('world'); return { t: W.sim.time, players: W.sim.player.map(u => `${u.name}@${u.x.toFixed(0)},${u.y.toFixed(0)}`).join(' '), blocked: W.sim.player.filter(u => W.sim.map.blocked[Math.floor(u.y) * W.sim.map.w + Math.floor(u.x)]).length }; });
     await p.screenshot({ path: `/tmp/tut-${id}-play.png` });
     rec(`${id} loads with brief`, before.m === id && before.brief && before.t === 0 && plan.paused && plan.t === 0 && after.t > 0.5 && before.n > 0 && after.blocked === 0,

@@ -33,6 +33,10 @@ const DESERT_SPRITES = {
 export const DESERT_HATCH_KEY='desert-hatch-frames';
 const HATCH_ATLAS=new URL('./assets/desert/hatch.webp',import.meta.url).href;
 export function preloadDesertKit(scene:Phaser.Scene) {
+  // Only this version of the First Contact layout matches the baked floor.
+  // A missing file or a new layout falls through to desertFloor's canvas renderer.
+  const floor = 'desert-island-v6-first-contact-v6';
+  if (!scene.textures.exists(floor)) scene.load.image(floor,new URL('./assets/desert/first-contact-ground.webp',import.meta.url).href);
   if(!scene.textures.exists(DESERT_HATCH_KEY))scene.load.spritesheet(DESERT_HATCH_KEY,HATCH_ATLAS,{frameWidth:384,frameHeight:224});
   for (const [key,url] of Object.entries(DESERT_SPRITES)) if(!scene.textures.exists(key)) scene.load.image(key,url);
 }

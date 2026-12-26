@@ -20,8 +20,10 @@ function readSafe() {
 }
 
 async function start() {
-  preloadHunter();
-  try { await Promise.race([document.fonts.load('600 16px "Chakra Petch"'), new Promise(r => setTimeout(r, 1500))]); } catch { /* fonts optional */ }
+  const query = new URLSearchParams(location.search);
+  const direct = query.get('training') === 'first-contact' && query.get('vfx') !== 'bastion';
+  preloadHunter(direct ? 'kestrel/k02' : 'hunter/d1');
+  if (!direct) try { await Promise.race([document.fonts.load('600 16px "Chakra Petch"'), new Promise(r => setTimeout(r, 1500))]); } catch { /* fonts optional */ }
   readSafe();
   const host = document.getElementById('game')!;
   const installed = matchMedia('(display-mode: standalone), (display-mode: fullscreen)');
@@ -52,9 +54,8 @@ async function start() {
   const applySize = () => document.documentElement.style.setProperty('--hud-size', String(uiSizePref()));
   applySize();
   const s = size();
-  const query = new URLSearchParams(location.search);
   // Resolve the link once per page load, before the hangar checks for a save.
-  if (query.get('training') === 'first-contact' && query.get('vfx') !== 'bastion') {
+  if (direct) {
     missionStore.linkedTraining = 'tut0';
   }
   const scenes = query.get('vfx') !== 'bastion' ? [Hangar, World, UI]

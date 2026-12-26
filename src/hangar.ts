@@ -318,7 +318,13 @@ export class Hangar extends Phaser.Scene {
     else if (a === 'patch') { for (const m of c.roster) if (wrecked(m)) for (const l of LOCS) m.armor[l] = Math.max(m.armor[l], Math.round(maxArmor(m)[l] * PATCH_FRACTION)); saveCampaign(); this.scene.restart(); return; }
     else if (a === 'reset') { if (this.confirmReset) { this.confirmReset = false; resetCampaign(); this.open = null; this.scene.restart(); return; } this.confirmReset = true; }
     else if (a === 'training') {
-      showTrainingList(id => { missionStore.set(id); this.scene.start('world'); this.scene.launch('ui'); }, () => this.renderHud());
+      showTrainingList(id => {
+        missionStore.set(id);
+        // Match direct links. The HUD reads the world's simulation in create().
+        const world = this.scene.get('world');
+        world.events.once(Phaser.Scenes.Events.CREATE, () => world.scene.launch('ui'));
+        this.scene.start('world');
+      }, () => this.renderHud());
       return;
     }
     else if (a === 'deploy' || a === 'sandbox') { missionStore.set(a === 'sandbox' ? 'sandbox' : 'dustline'); this.scene.start('world'); this.scene.launch('ui'); return; }

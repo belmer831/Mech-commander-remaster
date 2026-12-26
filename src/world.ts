@@ -1,3 +1,4 @@
+import { observeContacts, tacticalPausePref } from './tacticalPause';
 import { guard } from './guard';
 import Phaser from 'phaser';
 import { PunchFX, type Punch } from './punch';
@@ -153,13 +154,21 @@ export class World extends Phaser.Scene {
       saveStore.clear(); setupTut(sim, this.tut, this.tst);
       // Land on the playable yard with the opening coach and fog intact.
       this.briefing = !takeCheckpoint(sim, this.tut, this.tst) && missionStore.linkedTraining !== 'tut0';
-      if (this.briefing) showBrief(this.tut, () => { this.briefing = false; this.ui?.showHint(); }, () => this.ui?.toHangar());
+      if (this.briefing) showBrief(this.tut, () => {
+        this.briefing = false;
+        this.ui?.showHint();
+        if (this.mission === 'tut0' && this.ui?.portrait) {
+          this.updateCoach();
+          this.ui.portrait.frame(this.time.now, 0, '');
+        }
+      }, () => this.ui?.toHangar());
       this.events.once('shutdown', hideBrief);
     } else this.briefing = false;
     this.limbAt.clear(); this.rearT.clear();
     this.views = []; this.turretShots.clear(); this.smokeViews = []; this.fireViews.clear(); this.crateViews.clear(); this.beams = []; this.markers = []; this.acc = 0;
     // every level opens in Plan: nothing moves until the player taps Execute. The clock hasn't run yet, so light up what the squad sees now
     sim.updateVision();
+    if (this.mission === 'tut0') observeContacts(sim);
     this.coverOverlay = new CoverOverlay(this);
     this.paused = true; this.planned.clear(); this.speed = 1; this.resumed = resumed;
     this.fxNow = 0; this.slow = 1; this.slowT = 0; this.finale = false; this.tweens.timeScale = 1; this.time.timeScale = 1;
@@ -299,17 +308,68 @@ export class World extends Phaser.Scene {
     this.paused = p; this.planned.clear();
     if (p) for (const u of this.sim.player) if (u.alive && (u.queue?.length || u.jump || ((u.order === 'move' || u.order === 'attackmove') && u.path.length))) this.planned.add(u);
   }
-  togglePause() { this.setPaused(!this.paused); }
+  togglePause() { if (!this.coach?.pauseLesson) this.setPaused(!this.paused); }
+
+  private focusInset(u: Unit | undefined, pickup = false) {
+    const scale = this.zoom * UIS;
+    if (pickup) return Math.ceil(40 + 10 * scale);
+    if (u?.kind === 'turret') return Math.max(26, Math.round(39 * scale) + 2);
+    return u ? Math.max(29, Math.round(41 * this.scaleOf(u) * scale) + 7) + 6 : 60;
+  }
+
+  private drawFocus(at: {x:number; y:number} | undefined, alpha: number) {
+    const frame = this.ui?.portrait?.focusMark;
+    if (!frame) return;
+    if (frame.hidden === !!at) frame.hidden = !at;
+    if (!at) return;
+    const pickup = !!this.coach?.pickup;
+    frame.classList.toggle('salvage-focus', pickup);
+    const unit = pickup ? undefined : at as Unit;
+    const pos = unit ? toScreen(unit.px+(unit.x-unit.px)*alpha,unit.py+(unit.y-unit.py)*alpha) : toScreen(at.x,at.y);
+    const origin = this.toWorldPx(0,0), scale = this.zoom * UIS;
+    const x = Math.round((pos.x-origin.x+(pickup ? 10 : 0))*scale), y = Math.round((pos.y-origin.y+(pickup ? 6 : 0))*scale);
+    const size = unit ? this.scaleOf(unit) : 1;
+    const crateScale = this.pickupScale() * scale;
+    let half = pickup ? Math.max(34,Math.round(15*crateScale)+10) : Math.max(29,Math.round(41*size*scale)+7);
+    if (unit?.kind === 'turret') {
+      const room = Math.min(x,this.cameras.main.width/RES-x)-4;
+      half = Math.min(half,Math.max(this.focusInset(unit)-4,Math.floor(room)));
+    }
+    const height = unit?.kind === 'turret' ? 58 : unit?.name === 'Bastion' ? 121 : unit?.name === 'Warden' ? 96 : 84;
+    const above = pickup ? Math.max(42,Math.round(30*crateScale)+4) : Math.round(height*scale)+11;
+    const below = pickup ? Math.max(16,Math.round(6*crateScale)+8) : Math.max(16,Math.round(17*size*scale)+6);
+    const placement = [x,y,half,above,below].join(',');
+    if (frame.dataset.placement === placement) return;
+    frame.dataset.placement = placement;
+    frame.style.width = (half*2)+'px';
+    frame.style.height = (above+below)+'px';
+    frame.style.transform = `translate(${x-half}px,${y-above}px)`;
+  }
+  private pickupScale() { return Math.min(2.3,Math.max(.8,1.37/(this.zoom*UIS))); }
+
   // guided training: keep the instruction up to date; a new part can stop time and turn the camera to what it is about
   updateCoach() {
     if (!this.tut?.coach || this.briefing || this.sim.result) { this.coach = null; return; }
-    const was: number = this.tst.part ?? 0, c = this.tut.coach(this.sim, { paused: this.paused, selected: this.live(), armed: this.ui?.mode === 'ability' ? this.ui.abUnit : null }, was, this.tst);
+    const was: number = this.tst.part ?? 0, coach = this.tut.coach;
+    const read = (part: number) => coach(this.sim, { paused: this.paused, selected: this.live(), armed: this.ui?.mode === 'ability' ? this.ui.abUnit : null }, part, this.tst);
+    const c = read(was);
     this.coach = c;
     if (c.part === was && (c.step ?? '') === (this.tst.step ?? '')) {
       // a turn of the camera waits until the panel shows its new text, so it can centre on the map left clear below it
       if (this.tst.look) {
         if (this.time.now < this.tst.lookT) return;
         const p = toScreen(this.tst.look.x, this.tst.look.y), cam = this.cameras.main, top = this.ui?.portrait ? this.ui.portrait.coachBottom() / UIS : 0;
+        // Clamp the pan so the tap target clears the HUD. Never rescale the battlefield.
+        const subject = c.frameWith ?? (c.frameTarget ? c.at : undefined);
+        if (subject && this.ui.portrait) {
+          const target = toScreen(subject.x, subject.y), scale = this.zoom*UIS;
+          const inset = this.focusInset(c.pickup ? undefined : subject as Unit, c.pickup);
+          const half = Math.max(0,cam.width/RES/2-inset)/scale;
+          p.x = Phaser.Math.Clamp(p.x, target.x-half, target.x+half);
+          const room = (this.ui.stackTop-top)*UIS;
+          const margin = Math.min(room-42,c.pickup ? 112 : 58*scale+48);
+          p.y = Phaser.Math.Clamp(p.y, target.y-(room/2-40)/scale, target.y+(room/2-margin)/scale);
+        }
         this.tst.look = null;
         cam.pan(p.x, p.y + (cam.height / DPR - this.ui.stackTop - top) / (2 * this.zoom), 600, 'Sine.easeInOut');
         return;
@@ -321,7 +381,12 @@ export class World extends Phaser.Scene {
         const cam = this.cameras.main, q = toScreen(c.at!.x, c.at!.y), o = this.toWorldPx(0, 0);
         const x = (q.x - o.x) * this.zoom * UIS, y = (q.y - o.y) * this.zoom * UIS, W = cam.width / RES;
         const head = this.ui.portrait.coachBottom(), foot = this.ui.stackTop * UIS;
-        const dx = x < 60 ? x - 60 : x > W - 60 ? x - W + 60 : 0, dy = y < head + 70 ? y - head - 70 : y > foot - 40 ? y - foot + 40 : 0;
+        const edge = c.frameTarget ? this.focusInset(c.pickup ? undefined : c.at as Unit, c.pickup)-1 : 60;
+        const unit = c.btn?.startsWith('card') ? c.at as Unit : undefined;
+        const height = unit?.name === 'Bastion' ? 121 : unit?.name === 'Warden' ? 96 : 84;
+        const margin = Math.min(foot-head-42, c.pickup ? 112 : c.frameTarget ? 58*this.zoom*UIS+48 : unit ? height*this.zoom*UIS+76 : 70);
+        const dx = x < edge ? x - edge : x > W - edge ? x - W + edge : 0;
+        const dy = y < head + margin ? y - head - margin : y > foot - 40 ? y - foot + 40 : 0;
         if (dx || dy) cam.pan(cam.midPoint.x + dx / this.zoom / UIS, cam.midPoint.y + dy / this.zoom / UIS, 300, 'Sine.easeOut');
       }
       this.tst.at = key;
@@ -330,6 +395,7 @@ export class World extends Phaser.Scene {
     this.tst.part = c.part; this.tst.step = c.step ?? ''; this.tst.at = '';
     if (c.pause) this.setPaused(true); else if (c.run) this.setPaused(false);
     if (c.select?.alive) this.selected = [c.select];
+    if (c.pause || c.run || c.select) this.coach = read(c.part);
     this.tst.look = c.look ?? null; this.tst.lookT = this.time.now + 90;
   }
   // a tap near the coach's marker counts as a tap on it
@@ -341,7 +407,7 @@ export class World extends Phaser.Scene {
   // ---------- gestures ----------
   activePtrs() { return this.input.manager.pointers.filter(p => p.isDown && !this.uiPointers.has(p.id)); }
   onDown(p: Phaser.Input.Pointer) {
-    if (this.ui.isOver(p.x / DPR, p.y / DPR) || this.sim.result) { this.uiPointers.add(p.id); return; }
+    if (this.coach?.pauseLesson || this.ui.isOver(p.x / DPR, p.y / DPR) || this.sim.result) { this.uiPointers.add(p.id); return; }
     const ps = this.activePtrs();
     if (ps.length >= 2) {
       this.g = 'pinch';
@@ -740,7 +806,21 @@ export class World extends Phaser.Scene {
     if (this.paused) this.sim.spread(); // orders just changed may have freed or taken a spot
     if (!this.paused && !this.briefing) {
       this.acc += dt * this.speed * BASE_SPEED * this.slow;
-      while (this.acc >= DT) { this.sim.step(); if (this.tut?.track && !this.sim.result) this.tut.track(this.sim, this.tst); this.acc -= DT; this.handleEvents(); }
+      while (this.acc >= DT) {
+        this.sim.step();
+        if (this.tut?.track && !this.sim.result) this.tut.track(this.sim, this.tst);
+        this.acc -= DT;
+        // Observe before handleEvents drains the tick, even when automatic pauses are disabled.
+        const enemy = this.mission === 'tut0' && !this.sim.result && !this.sim.map.reveal ? observeContacts(this.sim) : null;
+        this.handleEvents();
+        if (enemy && tacticalPausePref()) {
+          if (enemy === this.sim.enemies[0]) this.tst.turretPaused = true;
+          this.setPaused(true);
+          this.acc = 0;
+          this.updateCoach();
+          break;
+        }
+      }
       // autosave every few seconds of play; a finished mission clears it
       if ((this.saveT -= dt * this.speed * BASE_SPEED) <= 0 || this.sim.result) { this.saveT = 5; this.saveNow(); }
       this.settle();
@@ -1332,7 +1412,8 @@ export class World extends Phaser.Scene {
     for (const [id, img] of this.crateViews) {
       const c = this.sim.crates.find(q => q.id === id);
       if (!c) { img.destroy(); this.crateViews.delete(id); continue; }
-      img.setVisible(this.tileState(c.x, c.y) > 0).setTint(Math.sin(this.time.now / 200) > 0 ? 0xffe6a0 : 0xffffff);
+      const highlighted = (this.coach?.step === 'loot' && c === this.tst.loot) || (this.coach?.step === 'tankLoot' && c === this.tst.prize);
+      img.setScale(highlighted ? this.pickupScale() : .8).setVisible(this.tileState(c.x, c.y) > 0).setTint(Math.sin(this.time.now / 200) > 0 ? 0xffe6a0 : 0xffffff);
     }
     // projectiles
     for (const p of this.sim.projs) {
@@ -1380,7 +1461,8 @@ export class World extends Phaser.Scene {
     }
     this.updateForecast(dt);
     // guided training: a pulsing ring under what to tap (its arrow is drawn on top of everything, below)
-    if (this.coach?.at) {
+    const focus = this.ui?.portrait && (this.coach?.frameTarget || this.coach?.btn?.startsWith('card')) ? this.coach.at : undefined;
+    if (this.coach?.at && !focus) {
       const t = this.coach.at as Unit, moving = t.px !== undefined, x = moving ? t.px + (t.x - t.px) * a : t.x, y = moving ? t.py + (t.y - t.py) * a : t.y;
       const q = toScreen(x, y), k = (this.time.now % 1200) / 1200;
       gg.lineStyle(3, 0xffc24a, 0.95); gg.strokeEllipse(q.x, q.y, 52, 26);
@@ -1538,7 +1620,8 @@ export class World extends Phaser.Scene {
 
     // health bars and target brackets
     const tg = this.top; tg.clear();
-    if (this.coach?.at) {
+    this.drawFocus(focus,a);
+    if (this.coach?.at && !focus) {
       const t = this.coach.at, q = toScreen(t.x, t.y), up = ('hp' in t ? 78 : 26) + Math.abs(Math.sin(this.time.now / 260)) * 10;
       tg.fillStyle(0xffc24a, 1); tg.fillTriangle(q.x - 13, q.y - up - 16, q.x + 13, q.y - up - 16, q.x, q.y - up);
     }

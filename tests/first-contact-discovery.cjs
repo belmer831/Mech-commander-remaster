@@ -1,0 +1,87 @@
+// After npm run build, serve dist and run with the same Playwright setup as first-contact.cjs.
+const { chromium } = require('playwright');
+const assert = require('node:assert/strict');
+const url = process.env.URL || 'http://localhost:4173/';
+async function play(browser, direct, automatic) {
+  const page = await browser.newPage({ viewport: direct ? { width: 320, height: 568 } : { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  const errors = [];
+  page.on('pageerror', e => errors.push(e.message));
+  await page.addInitScript(({direct,automatic}) => {
+    localStorage.setItem('mech-pause-on-discovery', automatic ? 'on' : 'off');
+    if (direct) {
+      localStorage.setItem('mech-proto-mission-v1','untouched');
+      localStorage.setItem('mech-proto-mission-id','dustline');
+    }
+  },{direct,automatic});
+  await page.goto(url + (direct ? '?training=first-contact' : ''));
+  if (!direct) {
+    await page.tap('[data-a="training"]');
+    await page.tap('[data-a="tut0"]');
+    await page.getByRole('button',{name:'Start mission'}).tap();
+  }
+  const tap = name => page.tap(`[data-cmd="${name}"]`);
+  const check = async (title,paused) => {
+    await page.waitForFunction(title => {
+      const w = window.game?.scene.getScene('world');
+      return w?.coach?.title === title && !w.tst.look && !w.cameras.main.panEffect.isRunning &&
+        document.querySelector('.coach>small')?.textContent === title;
+    },title,{timeout:90000});
+    const result = await page.evaluate(() => {
+      const w = window.game.scene.getScene('world');
+      return [w.zoom,w.paused,document.querySelector('.coach').getBoundingClientRect().bottom <= document.querySelector('#combat footer').getBoundingClientRect().top];
+    });
+    assert.deepEqual(result,[.99,paused,true],title+' zoom, pause and HUD clearance');
+    console.log('PASS',direct?'direct':'hangar',automatic?'auto':'manual',title);
+  };
+  const marker = async () => {
+    const [x,y] = await page.evaluate(() => {
+      const w = window.game.scene.getScene('world'), cam = w.cameras.main, o = w.toWorldPx(0,0), t = w.coach.at;
+      const box = document.querySelector('canvas').getBoundingClientRect(), scale = cam.zoom*box.width/cam.width;
+      return [box.left+((t.x-t.y)*32+1856-o.x)*scale,box.top+((t.x+t.y)*16+160-('hp' in t?26:0)-o.y)*scale];
+    });
+    await page.touchscreen.tap(x,y);
+  };
+  try {
+    await check('Meet the Scout',true);
+    if (direct) assert.deepEqual(await page.evaluate(() => [localStorage.getItem('mech-proto-mission-v1'),localStorage.getItem('mech-proto-mission-id')]),['untouched','dustline']);
+    await tap('card0');
+    await check('Plot a route',true);
+    await marker();
+    await check('Route set',true);
+    // Speed up simulation ticks only. The normal HUD still handles every tap.
+    await page.evaluate(() => { window.game.scene.getScene('world').speed = 3; });
+    await tap('mode');
+    if (automatic) {
+      await check('Tactical Pause',true);
+      await tap('coachnext');
+    }
+    await check('Turret Spotted',automatic);
+    await marker();
+    if (automatic) {
+      await check('Target locked',true);
+      await tap('mode');
+    }
+    await check('Stay on Target',false);
+    await check('Collect Salvage',false);
+    await tap('pickup');
+    await check('Damage Report',false);
+    assert.equal(await page.locator('.report td').count(),5);
+    await tap('coachnext');
+    await check('System Damage',false);
+    assert.equal(await page.locator('.system-effects li').count(),3);
+    await tap('coachnext');
+    await check('Recon',false);
+    assert.deepEqual(errors,[]);
+  } catch (e) {
+    console.error(await page.evaluate(()=>{const w = window.game.scene.getScene('world'), s = w.sim; return {time:s.time,crates:s.crates,loot:w.tst.loot,k:[s.player[0].x,s.player[0].y],sees:s.teamSees('player',s.enemies[1]),errors:localStorage.getItem('mc_errors')}}));
+    console.error(errors,await page.locator('body').innerText());
+    throw e;
+  } finally { await page.close(); }
+}
+(async () => {
+  const browser = await chromium.launch();
+  try {
+    await play(browser,false,true);
+    await play(browser,true,false);
+  } finally { await browser.close(); }
+})().catch(e => {console.error(e);process.exitCode=1;});
