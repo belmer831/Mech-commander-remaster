@@ -1,0 +1,16 @@
+{
+  "name": "Mech Commander Remaster",
+  "short_name": "Mech Cmdr",
+  "description": "Isometric real-time mech squad tactics prototype.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "fullscreen",
+  "display_override": ["fullscreen", "standalone"],
+  "orientation": "any",
+  "background_color": "#10191e",
+  "theme_color": "#10191e",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}
