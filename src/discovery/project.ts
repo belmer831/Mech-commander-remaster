@@ -1,4 +1,4 @@
-import { campaign, saveCampaign, unlocked, loadoutTons } from '../campaign';
+import { campaign, saveCampaign, unlockMechs, unlocked, loadoutTons } from '../campaign';
 import { HARDPOINTS, ITEMS, fits } from '../items';
 // Training salvage normally stays in the score. The first recovered gun brings
 // its 10 salvage back to the garage exactly once, including on a pre-lab save.
@@ -15,6 +15,7 @@ export const projectLabels = {
   ready: 'Ready to research', active: 'Research in progress', complete: 'Research complete'
 };
 export function awardSentry() {
+  unlockMechs('Bastion');
   const c = campaign();
   if (c.s3Banked) return 0;
   c.s3Banked = true;

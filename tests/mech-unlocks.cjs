@@ -1,0 +1,67 @@
+// Exercise first launch, debug unlocks, existing saves and campaign resets.
+const { chromium } = require('playwright');
+const assert = require('node:assert/strict');
+(async()=>{
+  const b=await chromium.launch({executablePath:process.env.CHROME});
+  try {
+    const p=await b.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
+    p.setDefaultTimeout(30000);
+    const errors=[];
+    p.on('pageerror',e=>errors.push(e.message));
+    await p.route('https://fonts.googleapis.com/**',r=>r.abort());
+    const tap=key=>p.tap('button[data-a="'+key+'"]');
+    const owned=()=>p.evaluate(()=>__camp().roster.map(m=>m.chassis));
+    const bay=()=>p.waitForSelector('.s3-bay');
+    const snap=async name=>{if(process.env.SHOT) await p.screenshot({path:process.env.SHOT+name+'.png'})};
+    const all=['Warden','Kestrel','Bastion'];
+    await p.goto(process.env.URL || 'http://127.0.0.1:4173/');
+    await bay();
+    assert.deepEqual(await owned(),['Kestrel']);
+    assert.deepEqual(await p.locator('.s3-bay .tabs button:disabled').allTextContents(),['Warden','Bastion']);
+    assert.equal(await p.locator('.garage-bar .cr').textContent(),'1 / 1');
+    await p.waitForFunction(()=>game.scene.keys.hangar.kestrel?.modelReady);
+    await snap('start');
+    await p.evaluate(()=>game.scene.keys.hangar.goPage(2));
+    assert.equal(await p.innerText('.identity b'),'KESTREL');
+    await tap('refit');
+    await p.waitForSelector('.s3-refit');
+    await tap('back-bay');
+    const before = await p.evaluate(()=>{
+      const c=__camp(); c.credits=435; c.salvage=15; c.roster[0].armor.ll=12;
+      __saveCamp(); return c;
+    });
+    await tap('settings');
+    await snap('settings');
+    await tap('unlock-mechs');
+    await p.waitForSelector('[data-a=unlock-mechs]:disabled');
+    await tap('close');
+    assert.deepEqual(await owned(),all);
+    assert.equal(await p.innerText('.identity b'),'KESTREL');
+    assert.equal(await p.evaluate(()=>localStorage.getItem('mech-tutorial-stars')),null);
+    await tap('missions');
+    assert.equal(await p.isDisabled('[data-a=deploy]'),true);
+    assert.equal(await p.getAttribute('[data-a=training]','data-v'),'tut0');
+    await p.reload(); await bay();
+    const after=await p.evaluate(()=>__camp());
+    assert.deepEqual(await owned(),all);
+    assert.deepEqual({...after,roster:[after.roster[1]]},before);
+    await tap('settings'); await tap('reset'); await tap('reset');
+    await bay();
+    assert.deepEqual(await owned(),['Kestrel']);
+    await p.evaluate(()=>localStorage.setItem('mech-tutorial-stars','{"tut0":1}'));
+    await p.reload(); await bay();
+    assert.deepEqual(await owned(),['Kestrel','Bastion']);
+    await p.tap('[data-a=page][data-v="1"]');
+    await p.waitForFunction(()=>game.scene.keys.hangar.bastion?.modelReady);
+    await p.waitForTimeout(350);
+    await snap('bastion');
+    assert.equal(await p.innerText('.identity b'),'BASTION');
+    await tap('settings'); await tap('unlock-mechs');
+    await p.waitForSelector('[data-a=unlock-mechs]:disabled');
+    await tap('close');
+    assert.equal(await p.innerText('.identity b'),'BASTION');
+    assert.deepEqual(await owned(),all);
+    assert.deepEqual(errors,[]);
+    console.log('PASS starter Bay, locked tabs, debug, persistence, roster and training progress on reset');
+  } finally { await b.close(); }
+})().catch(e=>{ console.error(e);process.exitCode=1; });

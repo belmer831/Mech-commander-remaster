@@ -39,6 +39,7 @@ const base=process.env.URL||'http://127.0.0.1:4173/';
       }
     });
     await p.goto(base);
+    await require('./training-progress.cjs')(p);
     await p.tap('[data-a=missions]'); await p.tap('[data-a=deploy]');
     await ready();
     const result=await p.evaluate(()=>{
@@ -105,7 +106,6 @@ const base=process.env.URL||'http://127.0.0.1:4173/';
 
     await p.goto(base);
     await p.tap('[data-a=missions]'); await p.tap('[data-a=training]');
-    await p.tap('#sbx [data-a=tut0]');
     await p.tap('#sbx [data-a=go]');
     await p.waitForSelector('#combat .coach:not([hidden])');
     await p.evaluate(()=>{

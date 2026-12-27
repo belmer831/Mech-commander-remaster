@@ -1,4 +1,4 @@
-// Training: nine short staged fights, each teaching one system the game runs on. Every vignette is graded the way a
+// Training: ten short staged fights, each teaching one system the game runs on. Every vignette is graded the way a
 // mission is: damage ratio (damage dealt to enemy forces per damage the squad sustained) first, then salvage recovered,
 // then the vignette's own lesson metric. Three stars: complete it, hit the lesson metric, beat the ratio target.
 // The training squad stays here. First Contact has a separate one-time S3 reward.
@@ -1049,9 +1049,6 @@ const CSS = `
 #sbx .row .nm{flex:1}#sbx .row .v{color:#c9cfd4;font-weight:500}#sbx .row .ok{color:#8fe388}#sbx .row .no{color:#ff8a70}
 #sbx .tip{color:#ffd9a0;font-size:12px;font-weight:500;background:#211a10;border-radius:6px;padding:6px 8px}
 #sbx ol{margin:0;padding-left:18px;color:#c9cfd4;font-weight:500;font-size:12.5px;display:flex;flex-direction:column;gap:3px}
-#sbx .tl{display:flex;flex-direction:column;gap:6px}
-#sbx .tl button{display:flex;align-items:center;gap:10px;text-align:left;width:100%;min-height:44px;padding:4px 10px}
-#sbx .tl .n{color:#ffc24a;width:18px}#sbx .tl .nm{flex:1;display:flex;flex-direction:column}#sbx .tl .nm small{color:#9ba5af;font-weight:500;font-size:11px}
 `;
 function host() {
   ensureReportCss();
@@ -1114,7 +1111,7 @@ export function showTutReport(r: TutResult, t: TutDef, acts: { again: () => void
       <div class="row">${ok(r.stars[2])}<span class="nm">Damage ratio of ${t.ratio.toFixed(1)}x or better</span><span class="v">${fmtRatio(r)}</span></div>
     </div>
     ${tips.length ? `<div class="tip">${tips.map(esc).join('<br>')}</div>` : `<div class="sub">${n === 3 ? 'All three stars.' : ''}</div>`}
-    <div class="acts"><button data-a="leave">Back to hangar</button><button data-a="again">Run it again</button>${acts.retry ? '<button class="go" data-a="retry">Retry fight</button>' : acts.next ? '<button class="go" data-a="next">Next vignette</button>' : ''}</div>
+    <div class="acts"><button data-a="leave">Back to hangar</button><button data-a="again">Run it again</button>${acts.retry ? '<button class="go" data-a="retry">Retry fight</button>' : acts.next ? '<button class="go" data-a="next">Next mission</button>' : ''}</div>
   </div>`;
   on(el, { again: acts.again, leave: acts.leave, ...(acts.retry ? { retry: acts.retry } : {}), ...(acts.next ? { next: acts.next } : {}) });
   // opens on top of this sheet, which stays as it is underneath
@@ -1122,17 +1119,12 @@ export function showTutReport(r: TutResult, t: TutDef, acts: { again: () => void
   return true;
 }
 
-// the hangar's training list
-export function showTrainingList(onPick: (id: TutId) => void, onClose: () => void) {
-  const el = host(), stars = loadStars();
-  el.innerHTML = `<div class="card">
-    <div><h2>Training</h2><div class="sub">Short staged fights, one system each. Graded like a mission: damage ratio first, then salvage. Win First Contact to recover the S3 sentry cannon for research.</div></div>
-    <div class="tl">${TUT_LIST.map(t => `<button data-a="${t.id}"><span class="n">${t.n}</span><span class="nm">${esc(t.title)}<small>${esc(t.teaches)}</small></span><span>${[0, 1, 2].map(i => star(i < (stars[t.id] ?? 0))).join('')}</span></button>`).join('')}</div>
-    <div class="acts"><button data-a="close">Close</button></div>
-  </div>`;
-  on(el, { close: onClose, ...Object.fromEntries(TUT_LIST.map(t => [t.id, () => onPick(t.id)])) });
+// The first star records a win. Existing saves may have finished missions out of order.
+export function nextTraining() {
+  const stars = loadStars();
+  return TUT_LIST.find(t => (stars[t.id] ?? 0) < 1);
 }
-export const nextTut = (id: TutId): TutId | null => { const i = TUT_LIST.findIndex(t => t.id === id); return TUT_LIST[i + 1]?.id ?? null; };
+
 export type { Unit };
 
 

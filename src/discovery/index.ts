@@ -2,7 +2,7 @@
 import { ITEMS } from '../items';
 import { campaign, unlocked } from '../campaign';
 import { designName, duration, fitOptions, markRevealed, missionCount, pendingIds, projectLabels, projectStage, startResearch } from './project';
-import { copies, glyph, progressHeading, typeName, weaponSpecs, type LabAction } from './details';
+import { copies, garageLabels, glyph, progressHeading, typeName, weaponSpecs, type LabAction } from './details';
 import { buildWeapon } from './weapons.js';
 import { decode, draw, orbitBounds } from './forge.js';
 import sentry from './sentry.mesh?url';
@@ -72,7 +72,7 @@ export function inspect(origin:InspectFrom, trigger?:HTMLButtonElement, onAction
   dialog.setAttribute('aria-labelledby', 's3-title');
   dialog.innerHTML = `
     <header>
-      <b>${mount?.location ?? (lab?'Research Lab':'Mission report')}</b>
+      <b>${mount?.location ?? (lab?garageLabels.research:'Mission report')}</b>
       <span class="context"></span>
     </header>
     <div class="work-area">
@@ -87,7 +87,7 @@ export function inspect(origin:InspectFrom, trigger?:HTMLButtonElement, onAction
         <div class="details" aria-live="polite"></div>
         <div class="controls">
           <button class="primary"></button>
-          ${lab?'<button type="button" class="inspect-back" aria-label="Back to Research Lab">'+glyph('down')+'Lab</button>':''}
+          ${lab ? `<button type="button" class="inspect-back" aria-label="Back to ${garageLabels.research}">${glyph('down')}${garageLabels.research}</button>` : ''}
         </div>
       </section>
     </div>`;

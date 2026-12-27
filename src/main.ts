@@ -25,7 +25,7 @@ async function start() {
   const query = new URLSearchParams(location.search);
   const smokeLab = import.meta.env.MODE === 'smoke';
   const direct = query.get('training') === 'first-contact' && query.get('vfx') !== 'bastion';
-  preloadHunter(direct ? 'kestrel/k02' : 'hunter/d1');
+  preloadHunter(direct || campaign().roster[0]?.chassis === 'Kestrel' ? 'kestrel/k02' : 'hunter/d1');
   if (!direct && !smokeLab) try { await Promise.race([document.fonts.load('600 16px "Chakra Petch"'), new Promise(r => setTimeout(r, 1500))]); } catch { /* fonts optional */ }
   readSafe();
   const host = document.getElementById('game')!;

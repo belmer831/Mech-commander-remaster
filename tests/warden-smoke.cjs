@@ -19,6 +19,7 @@ const assert=require('node:assert/strict');
       });
     };
     await p.goto(process.env.URL||'http://127.0.0.1:4173/');
+    await require('./training-progress.cjs')(p);
     await p.tap('[data-a=missions]'); await p.tap('[data-a=deploy]');
     await ready();
     assert.deepEqual(await p.evaluate(()=>{

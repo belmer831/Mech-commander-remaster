@@ -10,6 +10,7 @@ const { chromium } = require('playwright');
     await page.goto('http://127.0.0.1:4173/', { waitUntil: 'domcontentloaded' });
     const deploy = page.locator('[data-a=deploy]');
     await page.waitForSelector('[data-a=missions]');
+    await require('./training-progress.cjs')(page);
     // A save from before automatic arm recovery. Keep a wreck and some leg
     // damage in the roster to catch any accidental campaign-wide repair.
     await page.evaluate(() => {

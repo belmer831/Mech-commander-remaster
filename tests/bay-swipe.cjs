@@ -14,6 +14,8 @@ const assert = require('node:assert/strict');
       return [c.scrollX, c.scrollY, h.page, !!h.refit, !!document.querySelector('dialog[open]')];
     });
     await p.goto(process.env.URL || 'http://127.0.0.1:4173/');
+    await require('./training-progress.cjs').fullRoster(p);
+    await p.reload();
     await p.waitForSelector('.s3-bay');
     await rendered();
     const start = await camera();
