@@ -1,4 +1,4 @@
-import { feedback, inPlaytest } from './playtest';
+import { feedback } from './playtest';
 import { buildLabel, updates } from './updates';
 import { reviewBuild, nextPrompt, previousPrompt, recordPrompt, leaveReviewStep } from './reviewSteps';
 import { music } from './music';
@@ -408,7 +408,7 @@ export class Portrait {
       body=this.damageReport(u);
     } else if (this.panel === 'menu') {
       title = 'Mission controls';
-      body = (inPlaytest()?button('feedback','Submit feedback'):'') + button('move','Move') + button('attackmove','Attack-move')
+      body = button('feedback','Submit feedback') + button('move','Move') + button('attackmove','Attack-move')
         + button('hint','Mission hint') + button('fps',ui.fpsOn?'Hide frame rate':'Show frame rate')
         + button('sfx',sfx.enabled ? 'Mute sound effects' : 'Enable sound effects')
         + (w.mission === 'tut0' ? button('music',music.enabled ? 'Mute music' : 'Enable music') : '')

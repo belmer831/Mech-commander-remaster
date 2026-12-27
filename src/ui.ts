@@ -1,4 +1,4 @@
-import { feedback, inPlaytest, milestone } from './playtest';
+import { feedback, milestone } from './playtest';
 import { rangeText } from './items';
 import { Portrait } from './portrait';
 import { guard, lastErrors } from './guard';
@@ -205,7 +205,7 @@ export class UI extends Phaser.Scene {
       { id: 'fps', x: r - 150, y: top + 128, w: 150, h: 36, on: () => { this.fpsOn = !this.fpsOn; }, show: () => !end() && this.dbgOpen },
       // last error the game recovered from (also copied to the clipboard, to paste into a bug report)
       { id: 'sfx', x: r - 150, y: top + 208, w: 150, h: 36, on: () => sfx.setEnabled(!sfx.enabled), show: () => !end() && this.dbgOpen },
-      { id:'feedback', x:r-150, y:top+248, w:150, h:36, on:()=>{this.dbgOpen=false;feedback(this.game)}, show:()=>inPlaytest() && !end() && this.dbgOpen },
+      { id:'feedback', x:r-150, y:top+248, w:150, h:36, on:()=>{this.dbgOpen=false;feedback(this.game)}, show:()=>!end() && this.dbgOpen },
       { id: 'err', x: r - 150, y: top + 168, w: 150, h: 36, on: () => this.showLastError(), show: () => !end() && this.dbgOpen },
       // Plan timeline across the top (placed each frame): drag along it to scrub the ghost forecast, tap its left button
       // to let it play on its own again
