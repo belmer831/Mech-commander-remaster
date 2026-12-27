@@ -3,7 +3,11 @@ import { kitePaint } from './kite';
 // A shared offscreen renderer. Phaser still owns depth sorting, masks, camera,
 // lighting effects and input. No second canvas is mounted over the battlefield.
 type Clip = [offset: number, frames: number, bones: number[]];
-type Layout = { cycleTiles?: number; vertices: number; indices: number; names: string[]; parents: number[]; clips: Record<string, Clip> };
+type Layout = {
+  cycleTiles?: number;
+  drive?: { pitch:number; radius:number; offset:number; span:number };
+  vertices: number; indices: number; names: string[]; parents: number[]; clips: Record<string, Clip>;
+};
 const vertex = `#version 300 es
 layout(location=0) in vec3 point;
 layout(location=1) in vec3 normal;
@@ -267,7 +271,7 @@ export class HunterRenderer {
   }
 }
 
-export type ModelKey = 'hunter/d1' | 'kestrel/k02' | 'bastion/h1-07a';
+export type ModelKey = 'hunter/d1' | 'kestrel/k02' | 'bastion/h1-07a' | 'tanks/L1A' | 'tanks/H1E';
 const models = new Map<ModelKey,HunterRenderer>();
 const pending = new Set<ModelKey>();
 const wanted = new Set<ModelKey>();
@@ -293,7 +297,7 @@ export function preloadHunter(key:ModelKey='hunter/d1') {
   if(models.has(key)||pending.has(key)) return;
   pending.add(key);
   const version=generation;
-  load(key,version).catch(e=>console.warn('Using original mech sprites',e))
+  load(key,version).catch(e=>console.warn('Using original unit sprites for '+key,e))
     .finally(()=>{if(version===generation)pending.delete(key)});
 }
 export function renderer(key:ModelKey='hunter/d1') { return models.get(key); }
