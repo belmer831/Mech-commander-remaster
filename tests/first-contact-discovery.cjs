@@ -47,6 +47,16 @@ async function play(browser, direct, automatic) {
     await tap('card0');
     await check('Plot a route',true);
     assert.ok(await page.locator('[data-cmd=card0] .unit-frame').isHidden());
+    // The armor panel ships with the game. Jumping to a review step does not.
+    assert.equal(await page.locator('[data-cmd=step]').count(),0);
+    await tap('card0');
+    const armor = page.locator('.shade.damage:not([hidden])');
+    await armor.waitFor();
+    assert.equal(await armor.locator('.heading strong').innerText(),'Kestrel');
+    assert.equal(await armor.locator('tbody td').count(),5);
+    await tap('card0');
+    await armor.waitFor({state:'hidden'});
+    await check('Plot a route',true);
     await marker();
     await check('Route set',true);
     // Speed up simulation ticks only. The normal HUD still handles every tap.
@@ -204,6 +214,38 @@ async function play(browser, direct, automatic) {
     });
     assert.deepEqual(framing,[.882,automatic,true,true],'Kestrel and the incoming tank fit between the HUD panels at fixed zoom');
     console.log('PASS cover contact framing',page.viewportSize().width);
+    if (automatic) {
+      await check('Behind the Barricade',true);
+      assert.match(await page.locator('.coach-description').innerText(),/new tank.*tactical pause.*green arc/);
+      assert.match(await page.locator('.coach-instruction').innerText(),/Execute/);
+      await tap('mode');
+    }
+    await check('Behind the Barricade',false);
+    await page.waitForFunction(()=>document.querySelector('.coach-description')?.textContent.includes('which side'));
+    assert.doesNotMatch(await page.locator('.coach-description').innerText(),/tactical pause/i);
+    await check('Incoming Fire',false);
+    assert.ok(await page.locator('.coach-instruction').isHidden());
+    // The second tank may arrive during the quiet-period cooldown.
+    await page.waitForFunction(()=>window.game.scene.getScene('world').coach?.part===8 &&
+      window.game.scene.getScene('world').coach?.coverMark,null,{timeout:90000});
+    if (await page.evaluate(()=>window.game.scene.getScene('world').paused)) {
+      assert.ok(automatic);
+      await check('Second Tank Spotted',true);
+      assert.match(await page.locator('.coach-instruction span').innerText(), /gold ring.*Kestrel.*other side/);
+      await tap('takeCover');
+      await check('Switch Sides',true);
+      assert.match(await page.locator('.coach').innerText(), /Execute/);
+      await tap('mode');
+    } else {
+      // A player who waits to move still sees the exposed-side explanation.
+      await check('Switch Sides',false);
+      assert.match(await page.locator('.coach-description').innerText(), /red arrow/);
+      assert.match(await page.locator('.coach-instruction span').innerText(), /gold ring/);
+      await tap('takeCover');
+    }
+    await page.waitForFunction(()=>window.game.scene.getScene('world').tst.turned);
+    assert.equal(await page.evaluate(()=>window.game.scene.getScene('world').coach?.text),'');
+    console.log('PASS crossed to cover without a follow-up tip',page.viewportSize().width);
     assert.deepEqual(errors,[]);
   } catch (e) {
     console.error(await page.evaluate(()=>{const w = window.game.scene.getScene('world'), s = w.sim; return {time:s.time,crates:s.crates,loot:w.tst.loot,k:[s.player[0].x,s.player[0].y],sees:s.teamSees('player',s.enemies[1]),errors:localStorage.getItem('mc_errors')}}));

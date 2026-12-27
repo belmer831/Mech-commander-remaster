@@ -1,6 +1,6 @@
 import { TargetCards } from './targetCards';
 import { makeSalvage, placeSalvage, preloadSalvage, salvagePoint, showSalvage } from './salvage';
-import { reviewBuild, beginReview, leaveReviewStep } from './reviewSteps';
+import { reviewBuild, beginReview, leaveReviewStep, openCoverReview } from './reviewSteps';
 import { music } from './music';
 import { sfx } from './sound';
 import { BattleSound } from './battleSound';
@@ -99,7 +99,7 @@ const MOVE_PX = 10;
 interface Bld { img: Phaser.GameObjects.Image; b: Building; x: number; y: number; top: number; base: number; bx: number; l: number; r: number }
 interface PropV { p: Prop; img: Phaser.GameObjects.Image; down: boolean }
 interface View { reactor?: CombatReactor; wreckMasked?: boolean; hunter?: Hunter; tank?: TankView; jets?: Phaser.GameObjects.Graphics; u: Unit; shadow: Phaser.GameObjects.Image; low: Phaser.GameObjects.Image; high: Phaser.GameObjects.Image; smokeT: number; recoilAt?: number; dieAt?: number; pit?: Phaser.GameObjects.Graphics }
-type Gesture = 'none' | 'pending' | 'pan' | 'pinch' | 'path' | 'aim';
+type Gesture = 'none' | 'pending' | 'pan' | 'pinch' | 'path' | 'place' | 'aim';
 
 // seconds a freshly destroyed limb smokes heavily before settling to a thin wisp
 const LIMB_SMOKE_S = 4;
@@ -136,6 +136,7 @@ export class World extends Phaser.Scene {
   markers: { x: number; y: number; t: number; c: number }[] = [];
   // gesture state
   g: Gesture = 'none'; downAt = { x: 0, y: 0 }; downT = 0; startScroll = { x: 0, y: 0 };
+  private groundTouch?: Phaser.Input.Pointer;
   pinch0 = 0; zoom0 = 1; drawn: { x: number; y: number }[] = []; uiPointers = new Set<number>();
   private audio!: BattleSound;
   constructor() { super('world'); }
@@ -160,6 +161,7 @@ export class World extends Phaser.Scene {
     makeSalvage(this);
     const frame = reviewBuild ? beginReview() : undefined;
     this.reviewHeld = false;
+    this.g = 'none'; this.groundTouch = undefined; this.hoverTile = null;
     this.mission = missionStore.get();
     this.tut = isTut(this.mission) ? TUTS[this.mission] : null; this.tst = {}; this.tres = null; this.coach = null;
     const make = this.tut ? this.tut.map : this.mission === 'sandbox' ? () => makeDrill(drillStore.get()) : MISSIONS[this.mission as MissionId];
@@ -357,6 +359,7 @@ export class World extends Phaser.Scene {
   // entering Plan keeps routes already under way: a mech still walking (or mid-jump, or with orders queued) gets new taps chained on
   setPaused(p: boolean) {
     this.paused = p; this.planned.clear();
+    if (!p) delete this.tst.pauseContact;
     if (p) for (const u of this.sim.player) if (u.alive && (u.queue?.length || u.jump || ((u.order === 'move' || u.order === 'attackmove') && u.path.length))) this.planned.add(u);
   }
   togglePause() {
@@ -479,6 +482,8 @@ export class World extends Phaser.Scene {
     if (this.coach?.pauseLesson || this.ui.isOver(p.x / DPR, p.y / DPR) || this.sim.result) { this.uiPointers.add(p.id); return; }
     if (reviewBuild) leaveReviewStep();
     this.reviewHeld = false;
+    this.hoverTile = null;
+    this.groundTouch = undefined;
     const ps = this.activePtrs();
     if (ps.length >= 2) {
       this.g = 'pinch';
@@ -487,8 +492,11 @@ export class World extends Phaser.Scene {
     }
     // armed ability: the finger aims (preview follows), release uses it
     if ((this.ui.mode === 'ability' && this.ui.abUnit) || this.ui.mode === 'ping') { this.g = 'aim'; this.ui.aim = this.aimPoint(p); return; }
-    if (p.wasTouch) this.hoverTile = null;
-    if (p.wasTouch) { const e = this.unitAt(p.x, p.y); if (e && e.team === 'enemy' && e.alive) { this.hover = e; this.hoverT = 2; } }
+    if (p.wasTouch) {
+      const e = this.unitAt(p.x, p.y);
+      if (e && e.team === 'enemy' && e.alive) { this.hover = e; this.hoverT = 2; }
+      if (!e && this.ui.mode === 'move' && this.live().length) this.groundTouch = p;
+    }
     this.g = 'pending'; this.downAt = { x: p.x, y: p.y }; this.downT = this.time.now;
     this.startScroll = { x: this.cameras.main.scrollX, y: this.cameras.main.scrollY };
     this.drawn = [];
@@ -527,7 +535,9 @@ export class World extends Phaser.Scene {
       if (this.activePtrs().length < 2) this.g = 'none';
       return;
     }
-    if (this.ui.isOver(p.x / DPR, p.y / DPR)) {
+    this.groundTouch = undefined;
+    const cam = this.cameras.main;
+    if (p.wasCanceled || p.x < 0 || p.y < 0 || p.x >= cam.width || p.y >= cam.height || this.ui.isOver(p.x / DPR, p.y / DPR)) {
       if (this.g === 'aim') this.ui.clearAim();
       this.g = 'none'; this.drawn = [];
       return;
@@ -538,7 +548,11 @@ export class World extends Phaser.Scene {
       if (ping) this.castPing(a.x, a.y); else if (u) this.castAt(u, a.x, a.y);
       return;
     }
-    if (this.g === 'pending') this.tap(p.x, p.y);
+    if (this.g === 'place') {
+      // Sliding past a unit or a patrol waypoint must not change the order type.
+      if (this.ui.mode === 'move' && this.live().length && !this.sim.result)
+        this.command('move', this.coachSnap(this.pickWorld(p.x,p.y)));
+    } else if (this.g === 'pending') this.tap(p.x, p.y);
     else if (this.g === 'path' && this.live().length && this.drawn.length) {
       const pts = this.drawn.filter((_, i) => i % 2 === 1 || i === this.drawn.length - 1);
       const end = pts.pop()!;
@@ -904,6 +918,7 @@ export class World extends Phaser.Scene {
       this.handleEvents();
     }
     if (!enemy || this.mission !== 'tut0' || !tacticalPausePref()) return false;
+    this.tst.pauseContact = enemy.id;
     if (enemy === this.sim.enemies[0]) this.tst.turretPaused = true;
     this.setPaused(true);
     return true;
@@ -912,12 +927,16 @@ export class World extends Phaser.Scene {
   update(t: number, dms: number) { guard('world', () => this.frame(t, dms), m => this.ui?.toast(m)); }
   frame(_t: number, dms: number) {
     const dt = Math.min(dms / 1000, 0.1);
+    // Hold empty ground to aim a move. A swipe before the hold still pans.
+    if (this.g === 'pending' && this.groundTouch?.isDown && this.time.now - this.downT >= 280)
+      this.g = 'place';
     // effects clock: runs with the tweens (so slow motion slows both), and through Plan like the tweens do
     this.fxNow += dt * 1000 * this.slow;
     if (this.slowT > 0 && (this.slowT -= dt * 1000) <= 0) this.setSlow(1);
     // the outro has to play out, so a decided mission can't sit in Plan
     if (this.sim.result && this.paused) this.setPaused(false);
     this.updateCoach();
+    if (reviewBuild) openCoverReview(this);
     if (this.paused) this.sim.spread(); // orders just changed may have freed or taken a spot
     if (!this.paused && !this.briefing && !this.reviewHeld) {
       this.acc += dt * this.speed * BASE_SPEED * this.slow;
@@ -1210,29 +1229,46 @@ export class World extends Phaser.Scene {
   // Overlay depth is resolved against visible unit silhouettes independently
   // of terrain, which keeps the cover annotation legible over the wall itself.
   private coverLayer(y:number) { return this.coverOverlay.layer(y); }
+  // Mirror the ground ring clear of a fingertip. Only the readout moves,
+  // so letting go still orders a move to the exact point under the finger.
+  private touchCover(u: Unit, goal: {x:number;y:number}, px: number) {
+    const q=toScreen(goal.x,goal.y), o=this.toWorldPx(0,0), g=this.top;
+    const x=o.x+Phaser.Math.Clamp((q.x-o.x)/px,50,this.cameras.main.width/RES-50)*px;
+    const top=(this.ui.portrait?.coachBottom() ?? 0)+31, bottom=this.ui.stackTop*UIS-31;
+    const y=o.y+Phaser.Math.Clamp((q.y-o.y)/px + ((q.y-o.y)/px-top>84 ? -84 : 84),top,bottom)*px;
+    g.lineStyle(1.5*px,0xd3ece8,.8).lineBetween(q.x,q.y,x,y);
+    g.fillStyle(0x102027,.94).fillEllipse(x,y,96*px,53*px);
+    g.lineStyle(px,0xb6d3d5,.7).strokeEllipse(x,y,96*px,53*px);
+    g.fillStyle(0xe0f2f1).fillCircle(x,y,2.5*px);
+    this.coverGuide.draw(g,this.sim,u,goal,px,17*px,true,true,undefined,toWorld(x,y));
+  }
   drawCoverPreviews(g: Phaser.GameObjects.Graphics, blend: number) {
     const sel=this.live(), lead=sel[0], px=1/(this.zoom*UIS), covered=new Set<Unit>();
     const dragging=this.g==='path' && this.drawn.length>0;
-    const aim=dragging ? this.drawn[this.drawn.length-1]
+    const touch=this.g==='place' ? this.groundTouch : undefined;
+    const aim=touch ? (this.ui.isOver(touch.x/DPR,touch.y/DPR) ? null : this.coachSnap(this.pickWorld(touch.x,touch.y)))
+      : dragging ? this.drawn[this.drawn.length-1]
       : this.ui.mode==='move' && !this.hover ? this.hoverTile : null;
     const sameTile=(a:{x:number;y:number},b:{x:number;y:number}) =>
       Math.floor(a.x)===Math.floor(b.x) && Math.floor(a.y)===Math.floor(b.y);
     for (const u of this.sim.player) {
       if (!u.alive || u.rise || u.jump) continue;
       const selected=sel.includes(u), radius=37*this.scaleOf(u);
-      // One preview per mech. An active drag overrides its planned end.
-      // In Execute follow the occupied tile, even while passing a wall.
-      const end=selected && this.paused && this.planned.has(u) ? this.planEnd(u) : null;
-      const cursor=u===lead && (dragging || (this.paused && !end && !u.moving && !u.path.length)) ? aim : null;
+      // Keep the last ordered stop visible across Plan → Execute. Ignore
+      // temporary chase targets and patrols, which have no final stop.
+      const last=u.queue?.[u.queue.length-1];
+      const end=!selected || u.loop ? null : this.paused && this.planned.has(u) ? this.planEnd(u)
+        : last?.k==='move' ? last : u.path.length && (u.order==='move'||u.order==='attackmove') ? u.dest : null;
+      const cursor=u===lead && (dragging || touch || !end) ? aim : null;
       const goal=cursor ?? end;
-      let preview=false;
+      if (touch && cursor) this.touchCover(u,cursor,px);
       if (goal && !sameTile(u,goal)) {
         this.coverOverlay.begin(toScreen(goal.x,goal.y),radius,px);
-        preview=this.coverGuide.draw(g,this.sim,u,goal,px,radius,true,true,y=>this.coverLayer(y));
+        this.coverGuide.draw(g,this.sim,u,goal,px,radius,true,true,y=>this.coverLayer(y));
       }
       // A future sighting belongs to the actual stop or active drag. Passive
       // mouse movement should not leave an eye floating over open ground.
-      if (goal && (dragging || end) && !sameTile(u,goal) && exposedAt(this.sim,goal)) {
+      if (goal && (dragging || touch || end) && !sameTile(u,goal) && exposedAt(this.sim,goal)) {
         const q=toScreen(goal.x,goal.y);
         drawEye(this.coverLayer(q.y),q.x,q.y-14*px,px,true);
       }
@@ -1241,7 +1277,8 @@ export class World extends Phaser.Scene {
       const rendered = { x: u.px+(u.x-u.px)*blend, y: u.py+(u.y-u.py)*blend };
       this.coverOverlay.begin(toScreen(rendered.x,rendered.y),radius,px);
       if (this.coverGuide.draw(g,this.sim,u,u,px,radius,
-          this.coach?.shield===u || (selected && !preview),false,y=>this.coverLayer(y),rendered)) covered.add(u);
+          this.coach?.shield===u || selected,false,y=>this.coverLayer(y),rendered,
+          this.coach?.shield===u ? this.coach.coverCue : undefined)) covered.add(u);
       this.coverOverlay.end();
     }
     return covered;

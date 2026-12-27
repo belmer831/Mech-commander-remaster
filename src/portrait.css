@@ -417,3 +417,39 @@ body #sbx.arrival .acts .go{flex:2}
 #combat.review header [data-cmd=resumeReview] { width:42px; font-size:11px }
 #combat.review header [data-cmd=goals] small { white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
 @media(max-width:460px) { #combat.review header [data-cmd=goals] b { display:none } }
+
+/* Keep the damage panel and its leader attached to the inspected card. */
+#combat .card-link { display:none }
+#combat .shade.damage {
+  bottom:calc(100% - var(--tray-top)); align-items:flex-end;
+  z-index:5; padding:6px 8px calc(12px + var(--status-height,0px)); background:#06121818;
+}
+#combat:has(.shade.damage) .coach { visibility:hidden }
+#combat:has(.shade.damage) .squadbar { padding-left:38px }
+#combat .damage .card-link {
+  display:block; position:absolute; top:0; left:0; width:100%; height:100%;
+  overflow:visible; pointer-events:none; fill:none; stroke-linejoin:round;
+}
+#combat .card-link path:first-child { stroke:#0c191d; stroke-width:5px }
+#combat .card-link path+path { stroke:#88ecaf; stroke-width:2px }
+#combat .card-link circle { fill:#88ecaf; stroke:#0c191d; stroke-width:1.5px }
+#combat .damage section {
+  position:relative; max-width:266px; border:1px solid #74b997; border-radius:7px;
+  margin-left:clamp(0px,calc(var(--card-x,0px) - 44px),100% - 266px);
+  padding:0 12px; background:#101c22; box-shadow:0 5px 18px #05090c66;
+}
+#combat .damage .heading {
+  min-height:40px; padding:0; color:#eff5f6; font-size:16px; border-bottom:1px solid var(--edge);
+}
+#combat .damage .heading button { font-size:23px; width:44px; min-height:40px; margin-right:-10px; color:var(--muted) }
+#combat .damage main { display:flex; gap:14px; align-items:center; padding:6px 0 8px; font-size:13px }
+#combat .damage main svg { width:68px; flex:none }
+#combat .damage table { border-collapse:collapse; width:100%; font-size:inherit }
+#combat .damage th { text-align:left; font-weight:600; white-space:nowrap }
+#combat .damage tr { height:26px }
+#combat .damage tr+tr { border-top:1px solid #29393f }
+#combat .damage td { position:relative; text-align:right; color:var(--part); font-weight:750; white-space:nowrap }
+#combat .damage td i {
+  position:absolute; right:45px; top:calc(50% - 2px); width:39px; height:5px; border-radius:1px;
+  background:linear-gradient(to right,var(--part) var(--left),#394a51 var(--left));
+}
