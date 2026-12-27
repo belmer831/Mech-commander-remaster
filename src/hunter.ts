@@ -1,3 +1,4 @@
+import { posePixels } from './poseUpload';
 import { bayYaw, drawContacts, bayFrame, bayAnchor, bayPixels } from './discovery/bay';
 import Phaser from 'phaser';
 import { SPR } from './art';
@@ -116,13 +117,13 @@ export class Rig {
   }
 }
 
-// Test the alpha channel already uploaded by the renderer, with no WebGL readback.
+// Reject misses before requesting an exact silhouette.
 export function poseCovers(image:Phaser.GameObjects.Image,x:number,y:number) {
-  const src=image.texture.source[0], pixels=src.glTexture?.pixels;
-  if(!(pixels instanceof Uint8Array))return false;
+  const src=image.texture.source[0];
   const i=Math.floor((x-image.x)/image.scaleX+image.originX*src.width);
   const j=Math.floor((y-image.y)/image.scaleY+image.originY*src.height);
-  return i>=0 && j>=0 && i<src.width && j<src.height && pixels[(j*src.width+i)*4+3]>127;
+  if (i<0 || j<0 || i>=src.width || j>=src.height) return false;
+  return (posePixels(src)?.[(j*src.width+i)*4+3] ?? 0)>127;
 }
 
 type Armor=Record<Loc,number>;
@@ -176,6 +177,10 @@ export class Hunter {
   constructor(private scene:Phaser.Scene, private low:Phaser.GameObjects.Image,
     private high:Phaser.GameObjects.Image, private bay=false, private asset:ModelKey='hunter/d1') {
     if (!bay) preloadHunter(asset);
+    // Direct uploads may have newer pixels than Phaser's recovery copy.
+    const repaint=()=>{ this.next=-1; this.settled=false; };
+    scene.game.canvas.addEventListener('webglcontextrestored',repaint);
+    scene.events.once('shutdown',()=>scene.game.canvas.removeEventListener('webglcontextrestored',repaint));
     scene.events.once('shutdown',()=>{
       if(this.texture && scene.textures.exists(this.key)) scene.textures.remove(this.key);
       for(const d of this.debris) this.scene.textures.remove(d.texture.key);

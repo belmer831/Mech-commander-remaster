@@ -1,3 +1,4 @@
+import { uploadPose } from './poseUpload';
 import { bayLens, bayFrame, bayAnchor } from './discovery/bay';
 import { bayMounts } from './discovery/mounts';
 import { kitePaint } from './kite';
@@ -284,6 +285,7 @@ export class HunterRenderer {
   private upload(texture:Phaser.Textures.Texture,size:number) {
     const source=texture.source[0], dst=source.glTexture;
     if (!dst?.webGLTexture || dst.gl.isContextLost() || !(dst.pixels instanceof Uint8Array)) return false;
+    if (uploadPose(source,this.canvas,this.gl)) return true;
     const gl=this.gl, stride=size*4;
     if (!this.readback || this.readback.length!==stride*size) {
       const data=this.readback=new Uint8Array(stride*size);
