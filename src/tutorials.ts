@@ -393,7 +393,7 @@ export const TUTS: Record<TutId, TutDef> = {
           text: !v.paused ? 'Watch the opening at A.' : s.player.some(u => u.alive && u.path.length) ? 'Tap Execute to move into position.' : 'Choose positions facing gate A.',
           next: { label: 'Start wave now', go: () => { st.eta = 0; } } };
         if (s.objectives[6].done) return { ...own, title: 'Yard secure', step: 'mop',
-          text: left ? `${left} salvage ${left === 1 ? 'crate remains' : 'crates remain'} in the yard.` : 'All salvage recovered.',
+          text: left ? `${left} salvage ${left === 1 ? 'gear remains' : 'gears remain'} in the yard.` : 'All salvage recovered.',
           next: { label: 'Finish mission', go: () => { st.finish = true; } } };
         const hot = s.player.find(u => u.alive && u.hot && !u.held && s.canVent(u));
         if (hot && s.time - st.t0 >= 4 && (!st.clear || st.second)) {
@@ -463,8 +463,8 @@ export const TUTS: Record<TutId, TutDef> = {
           const crate = st.loot, focus = { step: 'loot', look: midway(k, crate) };
           if (bound(k, crate)) return C('Collect Salvage', { ...focus, ...execute('Tap Execute to collect the salvage.') });
           if (!only(k)) return C('Collect Salvage', { ...focus, text: 'Tap Kestrel to select it.', at: k, btn: 'card0' });
-          return C('Collect Salvage', { ...focus, text: 'Tap the salvage crate.', at: crate,
-            description: 'Kestrel collects salvage by walking over the crate.', frameTarget: true, pickup: true });
+          return C('Collect Salvage', { ...focus, text: 'Tap the gear to collect salvage.', at: crate,
+            description: 'Kestrel picks up salvage by walking over it.', frameTarget: true, pickup: true });
         }
         if (!gun.alive) return C('Turret down', execute());
         if (!attacks(k, gun)) return C('Out of sight', { ...order(k, A, 'Move to the marker to find the turret.'), ...now });
@@ -517,12 +517,12 @@ export const TUTS: Record<TutId, TutDef> = {
         const crate = st.prize;
         if (!crate || !s.crates.includes(crate) || (!v.paused && s.time - st.tankDown < 1.5)) return C('Tank down', { text: '' });
         const now = { step: 'tankLoot', look: crate };
-        if (s.player.some(u => u.alive && bound(u, crate))) return C('Salvage', { ...now, ...execute('Tap Execute to recover the crate.') });
+        if (s.player.some(u => u.alive && bound(u, crate))) return C('Salvage', { ...now, ...execute('Tap Execute to recover the salvage.') });
         const scout = k.alive ? k : b;
         if (!only(scout)) return C('Salvage', { step: 'selectCollector', look: scout, frameWith: scout,
           description: scout === k ? 'Kestrel can reach the salvage faster than Bastion.' : undefined,
           text: `Tap ${scout.name} to select it.`, at: scout, btn: scout === k ? 'card0' : 'card1' });
-        return C('Salvage', { ...now, text: 'Tap the salvage crate.', at: crate, frameTarget: true, pickup: true });
+        return C('Salvage', { ...now, text: 'Tap the gear to collect salvage.', at: crate, frameTarget: true, pickup: true });
       }
       if (part === 7) {
         const spot = shelter(s,one!), spotted = s.contactHistory.seen.includes(one!.id);
@@ -935,7 +935,7 @@ export const TUTS: Record<TutId, TutDef> = {
     },
     setup(s) { for (const e of grp(s, 'x2')) if (e.kind === 'tank') e.speed = 0; },
     ratio: 2, rearArcs: true,
-    lesson: { name: 'Full sweep', target: 'All three objectives, and at least half the salvage on the map', tip: 'Every wreck drops a crate and three more sit in the corners. Walk over them before you extract; salvage is what research runs on.' },
+    lesson: { name: 'Full sweep', target: 'All three objectives, and at least half the salvage on the map', tip: 'Look for gears at wrecks and in the three corners. Walk over them before you extract; salvage is what research runs on.' },
     lessonVal(s, st) {
       const done = s.objectives.filter(o => o.kind !== 'extract' && o.done).length, p = pct(s.salvage, st.salvageMax ?? 1);
       return { v: `${done} of 3 objectives, ${p}% of salvage`, ok: done === 3 && p >= 50 };
@@ -1040,7 +1040,7 @@ export function showBrief(t: TutDef, onGo: () => void, onLeave: () => void) {
       <div class="row">${star(true)}<span class="nm">${esc(t.lesson.name)}</span><span class="v">${esc(t.lesson.target)}</span></div>
       <div class="row">${star(true)}<span class="nm">Damage ratio</span><span class="v">deal at least ${t.ratio.toFixed(1)}x the damage you take</span></div>
     </div>
-    <div class="sub">Pick up salvage crates on the way: wrecks drop them, and a few more lie in risky spots.</div>
+    <div class="sub">Collect salvage along the way. Look for gears at wrecks and in risky spots.</div>
     <div class="acts"><button data-a="leave">Back</button><button class="go" data-a="go">Start</button></div>
   </div>`;
   on(el, { go: onGo, leave: onLeave });

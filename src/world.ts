@@ -1,3 +1,4 @@
+import { makeSalvage, placeSalvage, preloadSalvage, salvagePoint, showSalvage } from './salvage';
 import { reviewBuild, beginReview, leaveReviewStep } from './reviewSteps';
 import { music } from './music';
 import { sfx } from './sound';
@@ -140,6 +141,7 @@ export class World extends Phaser.Scene {
   preload() {
     // Leave the bay on every deployment, including unscored missions.
     music.stop();
+    preloadSalvage(this);
     if (missionStore.get()==='tut0') preloadDesertKit(this);
     if (!this.textures.exists(DRUM_TURRET)) {
       this.load.spritesheet(DRUM_TURRET, DRUM_ATLAS_URL, { frameWidth: SPR, frameHeight: SPR });
@@ -148,6 +150,7 @@ export class World extends Phaser.Scene {
 
   create() {
     makeArt(this);
+    makeSalvage(this);
     const frame = reviewBuild ? beginReview() : undefined;
     this.reviewHeld = false;
     this.mission = missionStore.get();
@@ -380,19 +383,18 @@ export class World extends Phaser.Scene {
     frame.classList.toggle('salvage-focus', pickup);
     const unit = pickup || cover ? undefined : at as Unit;
     frame.classList.toggle('enemy-focus', unit?.team === 'enemy');
-    const pos = unit ? toScreen(unit.px+(unit.x-unit.px)*alpha,unit.py+(unit.y-unit.py)*alpha) : toScreen(at.x,at.y);
+    const pos = pickup ? salvagePoint(at) : unit ? toScreen(unit.px+(unit.x-unit.px)*alpha,unit.py+(unit.y-unit.py)*alpha) : toScreen(at.x,at.y);
     const origin = this.toWorldPx(0,0), scale = this.zoom * UIS;
-    const x = Math.round((pos.x-origin.x+(pickup ? 10 : 0))*scale), y = Math.round((pos.y-origin.y+(pickup ? 6 : 0))*scale);
+    const x = Math.round((pos.x-origin.x)*scale), y = Math.round((pos.y-origin.y)*scale);
     const size = unit ? this.scaleOf(unit) : 1;
-    const crateScale = this.pickupScale() * scale;
-    let half = cover ? 22 : pickup ? Math.max(34,Math.round(15*crateScale)+10) : Math.max(29,Math.round(41*size*scale)+7);
+    let half = cover ? 22 : pickup ? Math.max(34,Math.round(23*scale)+10) : Math.max(29,Math.round(41*size*scale)+7);
     if (unit?.kind === 'turret') {
       const room = Math.min(x,this.cameras.main.width/RES-x)-4;
       half = Math.min(half,Math.max(this.focusInset(unit)-4,Math.floor(room)));
     }
     const height = this.focusHeight(unit);
-    const above = cover ? 11 : pickup ? Math.max(42,Math.round(30*crateScale)+4) : Math.round(height*scale)+11;
-    const below = cover ? 11 : pickup ? Math.max(16,Math.round(6*crateScale)+8) : Math.max(16,Math.round(17*size*scale)+6);
+    const above = cover ? 11 : pickup ? Math.max(42,Math.round(31*scale)+6) : Math.round(height*scale)+11;
+    const below = cover ? 11 : pickup ? Math.max(16,Math.round(13*scale)+5) : Math.max(16,Math.round(17*size*scale)+6);
     const placement = [x,y,half,above,below].join(',');
     if (frame.dataset.placement === placement) return;
     frame.dataset.placement = placement;
@@ -400,7 +402,6 @@ export class World extends Phaser.Scene {
     frame.style.height = (above+below)+'px';
     frame.style.transform = `translate(${x-half}px,${y-above}px)`;
   }
-  private pickupScale() { return Math.min(2.3,Math.max(.8,1.37/(this.zoom*UIS))); }
 
   // guided training: keep the instruction up to date; a new part can stop time and turn the camera to what it is about
   updateCoach(skipping = false) {
@@ -605,8 +606,22 @@ export class World extends Phaser.Scene {
       this.command('fire', bl ? { x: bl.b.x + bl.b.w / 2, y: bl.b.y + bl.b.d / 2 } : this.pickWorld(sx, sy));
       return;
     }
-    const w = this.coachSnap(this.pickWorld(sx, sy));
+    let w = this.coachSnap(g);
     if (mode === 'move' && this.patrolTap(sx, sy)) return;
+    // Resolve taps on the offset gear or its chevron to the pickup center.
+    if (mode === 'move' && !marked) {
+      const p = this.toWorldPx(sx, sy);
+      let best = Infinity;
+      for (const c of this.sim.crates) {
+        const img = this.crateViews.get(c.id);
+        if (!img?.visible) continue;
+        const dx = Math.abs(p.x - img.x), dy = p.y - img.y;
+        if ((dx <= 23 && dy >= -31 && dy <= 13) || (dx <= 12 && dy >= -50 && dy < -31)) {
+          const d = Math.hypot(dx, dy + 8);
+          if (d < best) { w = { x: c.x, y: c.y }; best = d; }
+        }
+      }
+    }
     if (mode === 'attackmove') { this.command('attackmove', w); return; }
     this.groupMove(w.x, w.y);
     this.mark(w.x, w.y, 0x8fe388);
@@ -1494,13 +1509,16 @@ export class World extends Phaser.Scene {
         if (s.y - 70 < b.base && s.y > b.top) b.img.setAlpha(0.35);
       }
     }
-    // salvage crates on the ground (seen once explored)
-    for (const c of this.sim.crates) if (!this.crateViews.has(c.id)) { const q = toScreen(c.x, c.y); this.crateViews.set(c.id, this.add.image(q.x + 10, q.y + 6, 'crate').setOrigin(0.5, 30 / 36).setDepth(q.y + 1).setScale(0.8)); }
+    // Explored salvage remains visible until collected. Keep its true size
+    // even when the tutorial adds a larger touch target.
+    for (const c of this.sim.crates) {
+      if (!this.crateViews.has(c.id)) this.crateViews.set(c.id, placeSalvage(this, c));
+    }
     for (const [id, img] of this.crateViews) {
       const c = this.sim.crates.find(q => q.id === id);
       if (!c) { img.destroy(); this.crateViews.delete(id); continue; }
-      const highlighted = (this.coach?.step === 'loot' && c === this.tst.loot) || (this.coach?.step === 'tankLoot' && c === this.tst.prize);
-      img.setScale(highlighted ? this.pickupScale() : .8).setVisible(this.tileState(c.x, c.y) > 0).setTint(Math.sin(this.time.now / 200) > 0 ? 0xffe6a0 : 0xffffff);
+      const guided = !!this.ui.portrait && !!this.coach?.pickup && this.coach.at === c;
+      showSalvage(img, this.tileState(c.x, c.y) > 0, guided);
     }
     // projectiles
     for (const p of this.sim.projs) {

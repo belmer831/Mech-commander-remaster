@@ -86,7 +86,7 @@ export class Portrait {
         ${button('mode','Execute orders and start time','EXECUTE')}</div>
     </footer>${button('cancelFire','Cancel force fire','Tap a building or the ground <b>×</b>')}
     <div class="unit-focus" hidden>${unitFrame()}
-      <button type="button" data-cmd="pickup" aria-label="Move to the salvage crate"><span>Salvage</span></button>
+      <button type="button" data-cmd="pickup" aria-label="Move to the salvage gear"><span>Salvage</span></button>
       <button type="button" data-cmd="takeCover" aria-label="Move Kestrel into cover"></button>
     </div><div class="coach" hidden></div><div class="notice"></div><div class="shade" hidden><section><div class="heading"><strong></strong>${button('close','Close','×')}</div><main></main></section></div>`;
     document.body.appendChild(root);
