@@ -2,6 +2,7 @@ import { rangeText } from './items';
 import { Portrait } from './portrait';
 import { guard, lastErrors } from './guard';
 import { sfx } from './sound';
+import { coverGame } from './performance';
 import Phaser from 'phaser';
 import { DPR, UIS, World, saveStore, missionStore } from './world';
 import { showMissionReport, showReport, hideReport } from './sandboxReport';
@@ -194,7 +195,7 @@ export class UI extends Phaser.Scene {
     this.btns = [
       // Plan pauses the battle: orders queue up and extra taps add waypoints. Execute runs it.
       { id: 'mode', x: pbx, y: top, w: 148, h: 40, on: () => { this.world.togglePause(); this.hintT = 0; }, show: () => !end() },
-      { id: 'slow', x: sbx, y: top, w: 52, h: 40, on: () => this.world.toggleSlow(), show: () => !end() },
+      { id: 'slow', x: sbx, y: top, w: 52, h: 40, on: () => this.world.cycleSpeed(), show: () => !end() },
       { id: 'debug', x: dbx - 4, y: top, w: 40, h: 40, on: () => { this.dbgOpen = !this.dbgOpen; }, show: () => !end() },
       // debug menu: restart, retreat (keeps damage and salvage so far, no pay), fps counter
       { id: 'restart', x: r - 150, y: top + 48, w: 150, h: 36, on: () => { this.dbgOpen = false; saveStore.clear(); this.restart(); }, show: () => !end() && this.dbgOpen },
@@ -405,13 +406,14 @@ export class UI extends Phaser.Scene {
   }
   report = false;
   toHangar() {
+    coverGame(this.game,false);
     hideReport();
     if (missionStore.linkedTraining) missionStore.linkedTraining = null;
     else saveStore.clear();
     this.world.scene.stop(); this.scene.stop(); this.scene.start('hangar');
   }
   showHint() { if (this.texts?.hint) this.hintT = 14; }
-  restart() { hideReport(); saveStore.clear(); this.world.scene.restart(); this.scene.restart(); }
+  restart() { coverGame(this.game,false); hideReport(); saveStore.clear(); this.world.scene.restart(); this.scene.restart(); }
 
   update(t: number, dms: number) { guard('ui', () => this.frame(t, dms), m => this.toast(m)); }
   frame(_t: number, dms: number) {
@@ -492,7 +494,7 @@ export class UI extends Phaser.Scene {
     const flag = !end && w.paused && !this.dbgOpen && !w.briefing;
     T.pausedFlag.setVisible(flag).setText('PAUSED').setPosition(cx + 10, cy + 40);
     T.mode.setVisible(!end).setText(w.paused ? 'EXECUTE' : 'PAUSE').setColor('#10191e').setPosition(cx + 10, cy);
-    T.slow.setVisible(!end).setText(w.speed < 1 ? '½×' : '1×').setColor(w.speed < 1 ? '#7fdcff' : '#eef1f4');
+    T.slow.setVisible(!end).setText(w.speedLabel).setColor(w.speed < 1 ? '#7fdcff' : w.speed > 1 ? '#f6c471' : '#eef1f4');
     if (!end) {
       g.fillStyle(w.paused ? 0xa5dca3 : 0xf6c471, 1);
       g.fillRoundedRect(mode.x, mode.y, mode.w, mode.h, 6);
@@ -506,7 +508,7 @@ export class UI extends Phaser.Scene {
         g.fillStyle(0xffc663); g.fillRect(cx-38, cy+33, 4, 14); g.fillRect(cx-30, cy+33, 4, 14);
       }
       panel(sb.x, sb.y, sb.w, sb.h, 0.9);
-      if (w.speed < 1) { g.lineStyle(2, 0x7fdcff); g.strokeRoundedRect(sb.x, sb.y, sb.w, sb.h, 6); }
+      if (w.speed !== 1) { g.lineStyle(2, w.speed < 1 ? 0x7fdcff : 0xf6c471); g.strokeRoundedRect(sb.x, sb.y, sb.w, sb.h, 6); }
     }
     // squad cards: paper-doll armor on the left, name and status, then armor and heat bars and one reload bar per weapon
     // in its class colour (bright = ready, dim and filling = reloading, red hatching = destroyed)
@@ -730,6 +732,7 @@ export class UI extends Phaser.Scene {
         if (w.tut.id === 'tut0' && w.tres.win && sim.battle) {
           const close = showDebrief(sim, w.tres, w.tut.ratio, () => this.toHangar());
           this.events.once('shutdown', close);
+          coverGame(this.game,true);
           this.report = true;
           return;
         }

@@ -1,3 +1,4 @@
+import { posePixels } from './poseUpload';
 // Cover is an information overlay, not terrain paint. Its projected depth
 // is tested against the visible unit silhouettes only: terrain never clips it.
 import type Phaser from 'phaser';
@@ -117,14 +118,12 @@ export class CoverOverlay {
     }
     return layer.pen;
   }
-  // Most game sprites are canvas images. The animated 3D models already
-  // retain their RGBA pixels for the GPU upload; use those same pixels
-  // without another GPU readback, so their actual silhouettes are respected.
+  // Reuse the same silhouette for all operations on a given pose.
   private source(img: Image): CanvasImageSource | null {
     const src=img.frame.source;
     const raw=src.image;
     if(!(raw instanceof Uint8Array)) return raw as CanvasImageSource;
-    const pixels=src.glTexture?.pixels;
+    const pixels=posePixels(src,true);
     const bytes=pixels instanceof Uint8Array ? pixels : raw;
     let cache=this.sources.get(src);
     if(!cache) {

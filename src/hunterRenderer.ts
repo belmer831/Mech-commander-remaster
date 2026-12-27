@@ -1,3 +1,4 @@
+import { uploadPose } from './poseUpload';
 import { bayLens, bayFrame, bayAnchor } from './discovery/bay';
 import { bayMounts } from './discovery/mounts';
 import { kitePaint } from './kite';
@@ -284,6 +285,7 @@ export class HunterRenderer {
   private upload(texture:Phaser.Textures.Texture,size:number) {
     const source=texture.source[0], dst=source.glTexture;
     if (!dst?.webGLTexture || dst.gl.isContextLost() || !(dst.pixels instanceof Uint8Array)) return false;
+    if (uploadPose(source,this.canvas,this.gl)) return true;
     const gl=this.gl, stride=size*4;
     if (!this.readback || this.readback.length!==stride*size) {
       const data=this.readback=new Uint8Array(stride*size);
@@ -307,10 +309,10 @@ export class HunterRenderer {
     out.bindTexture(out.TEXTURE_2D,previous);
     return true;
   }
-  draw(m:Float32Array, texture:Phaser.Textures.Texture, radius:number, ranges?:readonly TriangleRange[], baySlots?:(string|null)[]) {
+  draw(m:Float32Array, texture:Phaser.Textures.Texture | CanvasRenderingContext2D, radius:number, ranges?:readonly TriangleRange[], baySlots?:(string|null)[]) {
     const gl=this.gl;
     if (gl.isContextLost()) return false;
-    const size=texture.source[0].width;
+    const size=texture instanceof CanvasRenderingContext2D ? texture.canvas.width : texture.source[0].width;
     if (this.canvas.width!==size) this.canvas.width=this.canvas.height=size;
     const fitted=baySlots ? bayMounts(gl,this.id,baySlots,m) : undefined;
     gl.useProgram(this.mesh);
@@ -342,6 +344,11 @@ export class HunterRenderer {
       gl.drawArrays(gl.TRIANGLES,0,3);
       gl.useProgram(this.mesh);
       gl.enable(gl.DEPTH_TEST);
+    }
+    if (texture instanceof CanvasRenderingContext2D) {
+      texture.globalCompositeOperation='copy';
+      texture.drawImage(this.canvas,0,0);
+      return true;
     }
     if(!('canvas' in texture)) return this.upload(texture,size);
     const target=texture as Phaser.Textures.CanvasTexture;

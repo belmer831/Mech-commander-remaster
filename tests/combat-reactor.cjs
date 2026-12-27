@@ -136,7 +136,8 @@ const base=process.env.URL||'http://127.0.0.1:4173/';
 
     await p.emulateMedia({reducedMotion:'reduce'});
     await p.goto(base);
-    await p.waitForSelector('[data-a=missions]');
+    // The First Contact reset cleared the three-mech roster that ready() expects.
+    await require('./training-progress.cjs').fullRoster(p);
     await p.evaluate(()=>{
       localStorage.setItem('mech-proto-mission-id','sandbox');
       const h=game.scene.keys.hangar;

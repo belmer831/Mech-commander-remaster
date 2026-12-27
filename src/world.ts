@@ -10,12 +10,12 @@ import Phaser from 'phaser';
 import { PunchFX, type Punch } from './punch';
 import { MissileFX } from './missiles';
 import { AutocannonFX } from './autocannon';
-import { Hunter, jumpHeight, jumpPhase } from './hunter';
+import { prepareFragments, Hunter, jumpHeight, jumpPhase } from './hunter';
 import { TankView } from './tank';
 import { preloadHunter } from './hunterRenderer';
 import { SmokeScreen } from './smokeScreen';
 import { CombatReactor, reactorTint } from './combatReactor';
-import { profileFor } from './reactorProfiles';
+import { profileFor, wreckMask } from './reactorProfiles';
 import { RUPTURE } from './reactorChoreography';
 import { footShadow, makeArt, buildingKey, siteKey, wallKey, mechKey, SPR_CX, SPR_CY, SPR } from './art';
 import { toScreen, toWorld, dirIndex, angDiff, lerpAng, TW, TH, MAP_PX_W, MAP_PX_H, DIRS } from './iso';
@@ -31,12 +31,14 @@ import { Sim, DT, Unit, ABILITY, LANDING_RADIUS, SMOKE, REAR_ARC, PING, PING_COL
 import type { UI } from './ui';
 import { recordRun } from './sandboxReport';
 import { announceSentry } from './discovery/field';
-import { advanceResearch, awardSentry } from './discovery/project';
+import { advanceResearch } from './discovery/project';
 import { recordPositions } from './debrief/record';
 import { TUTS, isTut, tutSquad, setupTut, takeCheckpoint, grade, recordTut, showBrief, hideBrief, type Coach, type TutDef, type TutId, type TutState, type TutResult } from './tutorials';
-import { campaign, finishMission, maxArmor, type RosterMech } from './campaign';
-import { LOCS, type Loc, type Proj } from './sim';
-import { forecastAll, type Forecast } from './forecast';
+import { campaign, finishFirstContact, finishMission, maxArmor, remainingArmor, type RosterMech } from './campaign';
+import type { Loc, Proj } from './sim';
+import type { Forecast } from './forecast';
+import { Planner } from './planner';
+import { frames } from './performance';
 import { Routes } from './routes';
 import { GroundGuides } from './ground';
 import { CoverGuide } from './coverGuide';
@@ -96,8 +98,9 @@ export let DPR = RES * UIS;
 export function updateScale() { UIS = calcUIS(); DPR = RES * UIS; }
 // zoom is fixed: one tuned distance for every screen (tweak here)
 export const ZOOM = 0.882;
-// Game clock at the 1× setting: 20% slower than the previous 0.75 baseline; ½× remains half of normal.
-export const BASE_SPEED = 0.60;
+// Simulation seconds per real second at 1×. The fixed simulation step stays the same.
+export const BASE_SPEED = 0.66;
+const GAME_SPEEDS = [0.5, 1, 1.5];
 const MOVE_PX = 10;
 
 interface Bld { img: Phaser.GameObjects.Image; b: Building; x: number; y: number; top: number; base: number; bx: number; l: number; r: number }
@@ -224,6 +227,12 @@ export class World extends Phaser.Scene {
       this.views.find(v => v.u === u)?.hunter?.hit(angDiff(u.torso, Math.atan2(sy-u.y, sx-u.x)));
     };
     this.routes = new Routes(this);
+    this.events.once('shutdown', () => this.planner.destroy());
+    // Give the briefing and opening camera the first frame.
+    this.time.delayedCall(350, () => {
+      prepareFragments();
+      this.planner.warm();
+    });
     this.fcTxt = []; this.fcKey = ''; this.fc = []; this.fcSpan = this.fcClock = 0; this.fcHold = false;
     this.ground = this.add.graphics().setDepth(-60);
     this.fog = this.make.graphics({}, false); this.fogRT = this.add.renderTexture(0, 0, Math.ceil(MAP_PX_W / 2), Math.ceil(MAP_PX_H / 2)).setOrigin(0).setScale(2).setDepth(-40); this.fog.setScale(0.5); this.fogV = -1;
@@ -236,6 +245,7 @@ export class World extends Phaser.Scene {
     this.reactorNotice = ''; this.reactorNoticeTime = 0; this.lastImpulse = -1000;
     this.events.once('shutdown', () => {
       this.targetCards.clear();
+      this.particles.length = 0;
       for (const screen of this.smokeViews.values()) screen.destroy();
       this.smokeViews.clear();
       for (const v of this.views) { v.reactor?.destroy(); v.reactor = undefined; }
@@ -366,6 +376,7 @@ export class World extends Phaser.Scene {
   }
   // entering Plan keeps routes already under way: a mech still walking (or mid-jump, or with orders queued) gets new taps chained on
   setPaused(p: boolean) {
+    if (!p) { this.planner.cancel(); this.fcKey = ''; this.fc = []; this.fcHold = false; this.fcSpan = 0; }
     this.paused = p; this.planned.clear();
     if (!p) delete this.tst.pauseContact;
     if (p) for (const u of this.sim.player) if (u.alive && (u.queue?.length || u.jump || ((u.order === 'move' || u.order === 'attackmove') && u.path.length))) this.planned.add(u);
@@ -483,7 +494,9 @@ export class World extends Phaser.Scene {
   coachSnap(p: { x: number; y: number }) { const a = this.coach?.at; return a && Math.hypot(a.x - p.x, a.y - p.y) < 1.6 ? { x: a.x, y: a.y } : p; }
   // plan mode = paused; mechs given an order since entering it get further taps as waypoints
   planned = new Set<Unit>();
-  toggleSlow() { this.speed = this.speed === 1 ? 0.5 : 1; }
+  get speedLabel() { return this.speed + '×'; }
+  get nextSpeed() { return GAME_SPEEDS[(GAME_SPEEDS.indexOf(this.speed) + 1) % GAME_SPEEDS.length]; }
+  cycleSpeed() { this.speed = this.nextSpeed; }
 
   // ---------- gestures ----------
   activePtrs() { return this.input.manager.pointers.filter(p => p.isDown && !this.uiPointers.has(p.id)); }
@@ -689,6 +702,7 @@ export class World extends Phaser.Scene {
   }
   stopSelected() {
     for (const m of this.live()) { this.sim.orderStop(m); this.planned.delete(m); }
+    this.planner.cancel();
     this.fcKey = ''; this.fc = []; this.fcSpan = 0; this.fcClock = 0; this.fcHold = false;
   }
   command(kind: 'attackmove' | 'stop' | 'move' | 'fire', w: { x: number; y: number }) {
@@ -864,6 +878,7 @@ export class World extends Phaser.Scene {
     gg.lineStyle(2, ok ? 0xe9ecef : 0xff5a36, 0.9 * al); gg.strokeEllipse(q.x, q.y, SMOKE.radius * TW * Math.SQRT2, SMOKE.radius * TH * Math.SQRT2);
   }
   // The timeline and all ground indicators share one forecast and playhead.
+  private planner = new Planner();
   updateForecast(dt: number) {
     const on = this.paused && !this.sim.result;
     if (on) {
@@ -878,7 +893,10 @@ export class World extends Phaser.Scene {
         // Keep a scrubbed moment while editing. A playing preview restarts.
         this.fcKey = key;
         if (!this.fcHold) this.fcClock = 0;
-        this.fc = forecastAll(this.sim).filter(f => f.end > 0.3);
+        this.fc = [];
+        this.planner.request(this.sim, plans => {
+          if (this.fcKey === key && this.paused) this.fc = plans.filter(f => f.end > 0.3);
+        });
       }
       const span = this.fcSpan = Math.max(0, ...this.fc.map(f => f.end));
       if (span > 0) {
@@ -887,7 +905,7 @@ export class World extends Phaser.Scene {
         if (this.fcHold) this.fcClock = Math.min(this.fcClock, span);
         else this.fcClock = (this.fcClock + dt * BASE_SPEED) % (span + 1.2);
       }
-    } else if (this.fcKey) { this.fcKey = ''; this.fc = []; this.fcHold = false; this.fcSpan = 0; }
+    } else if (this.fcKey) { this.planner.cancel(); this.fcKey = ''; this.fc = []; this.fcHold = false; this.fcSpan = 0; }
   }
   // in Plan: the walk to its firing spot that an attack order calls for (step: place in the queue, -1 for the order under
   // way), or undefined when the mech will fire from where it already is
@@ -954,6 +972,7 @@ export class World extends Phaser.Scene {
     if (reviewBuild) openCoverReview(this);
     if (this.paused) this.sim.spread(); // orders just changed may have freed or taken a spot
     if (!this.paused && !this.briefing && !this.reviewHeld) {
+      const simulationStart = frames.begin();
       this.acc += dt * this.speed * BASE_SPEED * this.slow;
       while (this.acc >= DT) {
         this.acc -= DT;
@@ -963,6 +982,7 @@ export class World extends Phaser.Scene {
           break;
         }
       }
+      frames.simulationDone(simulationStart);
       // autosave every few seconds of play; a finished mission clears it
       if ((this.saveT -= dt * this.speed * BASE_SPEED) <= 0 || this.sim.result) { this.saveT = 5; this.saveNow(); }
       this.settle();
@@ -976,8 +996,10 @@ export class World extends Phaser.Scene {
       music.update(this.sim, held, phase);
     }
     this.alpha = this.acc / DT;
+    const drawStart = frames.begin();
     this.updateReactors(dt);
     this.render(dt);
+    frames.drawDone(drawStart);
   }
 
   // first frame after the mission ends: pay out and carry the squad's damage back to the hangar
@@ -992,13 +1014,13 @@ export class World extends Phaser.Scene {
         this.tres = grade(this.sim, this.tut, this.tst);
         if (!this.tst.reviewed) {
           recordTut(this.tres);
-          if (this.tut.id === 'tut0' && this.tres.win) this.tres.banked = awardSentry();
+          if (this.tut.id === 'tut0' && this.tres.win) this.tres.banked = finishFirstContact(this.sim);
         }
       }
       return;
     }
     const armor: Record<Loc, number>[] = [];
-    for (const u of this.sim.player) if (u.roster >= 0 && u.parts) armor[u.roster] = Object.fromEntries(LOCS.map(l => [l, u.alive ? u.parts![l].hp : 0])) as Record<Loc, number>;
+    for (const u of this.sim.player) if (u.roster >= 0 && u.parts) armor[u.roster] = remainingArmor(u);
     finishMission(force ?? this.sim.result!, this.sim.salvage, armor);
   }
   // slow motion for the whole scene: the battle clock, tweens and timers together
@@ -1228,6 +1250,7 @@ export class World extends Phaser.Scene {
     }
     for (const [f, v] of this.fireViews) if (!live.has(f)) { for (const q of v.imgs) q.img.destroy(); this.fireViews.delete(f); }
   }
+  private fogTiles = new Uint8Array();
   drawFog() {
     const { w, h, island } = this.sim.map, fg = this.fog; fg.clear();
     // one parallelogram per run of same-state tiles along x, baked into a texture so frames don't redraw it
@@ -1478,20 +1501,35 @@ export class World extends Phaser.Scene {
       { y: y0 - 1100, duration: 2300, ease: 'Cubic.easeIn', onStart: () => { lastY = pl.y; this.flash(pl.x, pl.y + 2, 0xffd070, 0.7); }, onUpdate: trail },
     ], onComplete: () => pl.destroy() });
   }
+  // Recycle only the small additive flashes and smoke/sparks. All tweens
+  // finish before reuse and scene shutdown owns the actual display objects.
+  private particles: Phaser.GameObjects.Image[] = [];
+  private particle(x:number,y:number,key:string) {
+    const img = this.particles.pop();
+    if (!img) return this.add.image(x,y,key);
+    return img.setActive(true).setVisible(true).setTexture(key).setPosition(x,y)
+      .setScale(1).setAlpha(1).setBlendMode(Phaser.BlendModes.NORMAL);
+  }
+  private recycle(img:Phaser.GameObjects.Image) {
+    if (this.particles.length >= 80) img.destroy();
+    else this.particles.push(img.setVisible(false).setActive(false));
+  }
   flash(x: number, y: number, c: number, sc: number) {
-    const i = this.add.image(x, y, 'puff').setTint(c).setScale(sc * 0.5).setDepth(1.5e5).setBlendMode(Phaser.BlendModes.ADD);
-    this.tweens.add({ targets: i, scale: sc, alpha: 0, duration: 180 + sc * 60, onComplete: () => i.destroy() });
+    const i = this.particle(x, y, 'puff').setTint(c).setScale(sc * 0.5).setDepth(1.5e5).setBlendMode(Phaser.BlendModes.ADD);
+    this.tweens.add({ targets: i, scale: sc, alpha: 0, duration: 180 + sc * 60, onComplete: () => this.recycle(i) });
   }
   sparks(x: number, y: number, c: number, n: number) {
+    if (frames.busy && n>4) n = Math.ceil(n*.7);
     for (let k = 0; k < n; k++) {
-      const i = this.add.image(x, y, 'spark').setTint(c).setDepth(1.5e5).setScale(0.6);
-      this.tweens.add({ targets: i, x: x + (Math.random() - 0.5) * 30, y: y + (Math.random() - 0.7) * 22, alpha: 0, duration: 220 + Math.random() * 160, onComplete: () => i.destroy() });
+      const i = this.particle(x, y, 'spark').setTint(c).setDepth(1.5e5).setScale(0.6);
+      this.tweens.add({ targets: i, x: x + (Math.random() - 0.5) * 30, y: y + (Math.random() - 0.7) * 22, alpha: 0, duration: 220 + Math.random() * 160, onComplete: () => this.recycle(i) });
     }
   }
   puffs(x: number, y: number, n: number, c: number) {
+    if (frames.busy && n>3) n = Math.ceil(n*.7);
     for (let k = 0; k < n; k++) {
-      const i = this.add.image(x + (Math.random() - 0.5) * 16, y, 'puff').setTint(c).setAlpha(0.7).setScale(0.5).setDepth(y + 30);
-      this.tweens.add({ targets: i, y: y - 30 - Math.random() * 30, x: i.x + 8 + Math.random() * 10, scale: 1.6 + Math.random(), alpha: 0, duration: 900 + Math.random() * 700, onComplete: () => i.destroy() });
+      const i = this.particle(x + (Math.random() - 0.5) * 16, y, 'puff').setTint(c).setAlpha(0.7).setScale(0.5).setDepth(y + 30);
+      this.tweens.add({ targets: i, y: y - 30 - Math.random() * 30, x: i.x + 8 + Math.random() * 10, scale: 1.6 + Math.random(), alpha: 0, duration: 900 + Math.random() * 700, onComplete: () => this.recycle(i) });
     }
   }
 
@@ -1499,7 +1537,17 @@ export class World extends Phaser.Scene {
     const a = this.alpha;
     const sec = this.paused || this.reviewHeld ? 0 : dt * this.speed * BASE_SPEED;
     if (this.views.length < this.sim.units.length) for (const u of this.sim.units.slice(this.views.length)) this.addView(u);
-    if (this.fogV !== this.sim.visVersion) { this.fogV = this.sim.visVersion; this.drawFog(); }
+    if (this.fogV !== this.sim.visVersion) {
+      const {vis,explored} = this.sim;
+      let changed = this.fogV < 0;
+      if (this.fogTiles.length !== vis.length) this.fogTiles = new Uint8Array(vis.length);
+      for(let i=0;i<vis.length;i++) {
+        const state = vis[i] ? 2 : explored[i];
+        if (state !== this.fogTiles[i]) { changed = true; this.fogTiles[i] = state; }
+      }
+      this.fogV = this.sim.visVersion;
+      if (changed) this.drawFog();
+    }
     for (const v of this.views) {
       const u = v.u;
       if (u.team === 'enemy') {
@@ -1520,13 +1568,19 @@ export class World extends Phaser.Scene {
       if(wreck && !v.wreckMasked && v.hunter) {
         const {waves}=profileFor(u);
         if(reactorAge>=waves[waves.length-1].at)
-          v.wreckMasked=v.hunter.removeArmor(waves.flatMap(w=>w.parts.flatMap(p=>p.ranges)),true);
+          v.wreckMasked=v.hunter.removeArmor(wreckMask(u),true);
       }
       const collapse=wreck?Math.max(0,reactorAge-RUPTURE):age/1000;
       // Keep the pre-rupture pose during the two vent bursts, as in the V7 scene.
       // Gameplay still treats the mech as destroyed from the lethal hit onwards.
       const pose=v.reactor && reactorAge<RUPTURE ? {...u,alive:true} : u;
-      const hunter = v.hunter?.battle(this.sim, pose, this.briefing ? 0 : sec*this.slow, face, torso, collapse, this.zoom*UIS*this.scaleOf(u), a);
+      // Leave a generous margin for a pan, a jump and the tallest chassis.
+      // Keep transforms, fire events, debris and visibility independent of culling.
+      const view = this.cameras.main.worldView;
+      const outside = view.width > 0 && (s.x < view.left-160 || s.x > view.right+160 ||
+        s.y < view.top-160 || s.y > view.bottom+280);
+      const hunter = v.hunter?.battle(this.sim, pose, this.briefing ? 0 : sec*this.slow,
+        face, torso, collapse, this.zoom*UIS*this.scaleOf(u), a, outside && !v.reactor);
       const tank = v.tank?.battle(x,y,face,torso,this.zoom*UIS,this.sim.time+this.acc,u.alive);
       let bob = 0;
       if (u.kind === 'mech') {

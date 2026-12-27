@@ -1,10 +1,7 @@
-import { campaign, saveCampaign, unlockMechs, unlocked, loadoutTons } from '../campaign';
+import { campaign, saveCampaign, type RosterMech, unlocked, loadoutTons } from '../campaign';
 import { HARDPOINTS, ITEMS, fits } from '../items';
-// Training salvage normally stays in the score. The first recovered gun brings
-// its 10 salvage back to the garage exactly once, including on a pre-lab save.
 export const twinDrumCannons = {
   prerequisite: { id: 'tut0', title: 'First Contact', link: './?training=first-contact' },
-  recovery: 10,
   researchMissions: 1,
 } as const;
 export const designName = (id:string) => id === 'drum' ? 'Twin drum cannons' : ITEMS[id].name;
@@ -14,16 +11,6 @@ export type ProjectStage = 'hidden' | 'ready' | 'active' | 'complete';
 export const projectLabels = {
   ready: 'Ready to research', active: 'Research in progress', complete: 'Research complete'
 };
-export function awardSentry() {
-  unlockMechs('Bastion');
-  const c = campaign();
-  if (c.s3Banked) return 0;
-  c.s3Banked = true;
-  const amount = c.researched.includes('drum') || c.projects?.drum ? 0 : twinDrumCannons.recovery;
-  c.salvage += amount;
-  saveCampaign();
-  return amount;
-}
 export function projectStage(id = 'drum'): ProjectStage {
   if (!ITEMS[id]) return 'hidden';
   if (unlocked(id)) return 'complete';
@@ -58,11 +45,19 @@ export function advanceResearch() {
   }
   if (active.length) saveCampaign();
 }
+// Warden's free ballistic weapons must not bypass Bastion's cannon research.
+// A separately researched design (e.g. the heavy autocannon) unlocks itself.
+export function availableFor(mech: RosterMech, id: string) {
+  if (mech.chassis === 'Bastion' && (id === 'ac' || id === 'lac')) return unlocked('drum');
+  return unlocked(id);
+}
+
 // Equip one copy at a time. Recheck both slot and weight at confirmation.
 export function fitOptions(id:string) {
   const gun = ITEMS[id];
   if (!gun || !unlocked(id)) return [];
   return campaign().roster.flatMap((mech, i) => {
+    if (!availableFor(mech, id)) return [];
     const hp = HARDPOINTS[mech.chassis];
     return hp.slots.flatMap((slot, k) => {
       if (!fits(slot,gun)) return [];

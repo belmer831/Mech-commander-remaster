@@ -1,3 +1,4 @@
+import { posePixels } from './poseUpload';
 import { bayYaw, drawContacts, bayFrame, bayAnchor, bayPixels } from './discovery/bay';
 import Phaser from 'phaser';
 import { SPR } from './art';
@@ -116,16 +117,29 @@ export class Rig {
   }
 }
 
-// Test the alpha channel already uploaded by the renderer, with no WebGL readback.
+// Reject misses before requesting an exact silhouette.
 export function poseCovers(image:Phaser.GameObjects.Image,x:number,y:number) {
-  const src=image.texture.source[0], pixels=src.glTexture?.pixels;
-  if(!(pixels instanceof Uint8Array))return false;
+  const src=image.texture.source[0];
   const i=Math.floor((x-image.x)/image.scaleX+image.originX*src.width);
   const j=Math.floor((y-image.y)/image.scaleY+image.originY*src.height);
-  return i>=0 && j>=0 && i<src.width && j<src.height && pixels[(j*src.width+i)*4+3]>127;
+  if (i<0 || j<0 || i>=src.width || j>=src.height) return false;
+  return (posePixels(src)?.[(j*src.width+i)*4+3] ?? 0)>127;
 }
 
 type Armor=Record<Loc,number>;
+
+// Fractures are assembled synchronously. Share the scratch surfaces across
+// all waves and units; only the cropped fragments become Phaser textures.
+function scratch() {
+  const canvas=document.createElement('canvas');
+  canvas.width=canvas.height=256;
+  return canvas.getContext('2d',{willReadFrequently:true})!;
+}
+let partsSurface: CanvasRenderingContext2D, splitSurface: CanvasRenderingContext2D;
+export function prepareFragments() {
+  partsSurface ??= scratch();
+  splitSurface ??= scratch();
+}
 export class Hunter {
   private contacts?: Phaser.GameObjects.Graphics;
   private rig?:Rig;
@@ -134,6 +148,9 @@ export class Hunter {
   private key='hunter-d1-'+(++serial);
   private elapsed=0;
   private next=-1;
+  private settled = false;
+  private culled = false;
+  private requested = false;
   private lastFace?:number;
   private turn=0;
   private inMotion=false;
@@ -159,7 +176,11 @@ export class Hunter {
   private fractureRanges: TriangleRange[]=[];
   constructor(private scene:Phaser.Scene, private low:Phaser.GameObjects.Image,
     private high:Phaser.GameObjects.Image, private bay=false, private asset:ModelKey='hunter/d1') {
-    preloadHunter(asset);
+    if (!bay) preloadHunter(asset);
+    // Direct uploads may have newer pixels than Phaser's recovery copy.
+    const repaint=()=>{ this.next=-1; this.settled=false; };
+    scene.game.canvas.addEventListener('webglcontextrestored',repaint);
+    scene.events.once('shutdown',()=>scene.game.canvas.removeEventListener('webglcontextrestored',repaint));
     scene.events.once('shutdown',()=>{
       if(this.texture && scene.textures.exists(this.key)) scene.textures.remove(this.key);
       for(const d of this.debris) this.scene.textures.remove(d.texture.key);
@@ -175,19 +196,17 @@ export class Hunter {
   fracture(pieces: readonly {name:string; ranges:readonly TriangleRange[];split?:4}[]) {
     const rig=this.rig, model=rig?.model;
     if (!rig || !model || !this.cached) return [];
-    const temp=this.scene.textures.createCanvas(this.key+'-fracture',256,256);
-    if(!temp)return [];
+    prepareFragments();
+    const temp=partsSurface, cutCtx=splitSurface;
     const out: {name:string;source:string;image:Phaser.GameObjects.Image;key:string}[]=[];
     const removed:TriangleRange[]=[];
-    const cut=document.createElement('canvas');cut.width=cut.height=256;
-    const cutCtx=cut.getContext('2d',{willReadFrequently:true})!;
-    const bounds=(ctx:CanvasRenderingContext2D)=>{
-      const data=ctx.getImageData(0,0,256,256).data;
-      let l=256,r=-1,t=256,b=-1;
-      for(let y=0;y<256;y++)for(let x=0;x<256;x++)if(data[(y*256+x)*4+3]>24) {
+    const bounds=(ctx:CanvasRenderingContext2D,x0=0,y0=0,w=256,h=256)=>{
+      const data=ctx.getImageData(x0,y0,w,h).data;
+      let l=w,r=-1,t=h,b=-1;
+      for(let y=0;y<h;y++)for(let x=0;x<w;x++)if(data[(y*w+x)*4+3]>24) {
         l=Math.min(l,x);r=Math.max(r,x);t=Math.min(t,y);b=Math.max(b,y);
       }
-      return r>=l&&b>=t?{l,r,t,b}:undefined;
+      return r>=l&&b>=t?{l:l+x0,r:r+x0,t:t+y0,b:b+y0}:undefined;
     };
     const add=(source:HTMLCanvasElement,box:{l:number;r:number;t:number;b:number},name:string,group:string)=>{
       const {l,r,t,b}=box,key=this.key+'-fragment-'+name,w=r-l+1,h=b-t+1;
@@ -202,32 +221,30 @@ export class Hunter {
         .setScale(k).setDepth(this.high.depth+1).setName(name);
       out.push({name,source:group,image,key});
     };
-    try {
-      for (const part of pieces) {
-        if(!part.ranges.length||part.ranges.some(([first,count])=>first<0||count<=0||(first+count)*3>model.layout.indices))continue;
-        if(!model.draw(rig.world,temp,0,part.ranges))continue;
-        const box=bounds(temp.context);
-        if(!box)continue;
-        const first=out.length;
-        if(part.split===4) {
-          // Oversized roof and pressure shell projections are fractured
-          // along irregular shared cut lines. Intact source geometry is
-          // removed from the wreck; these compact shards do not duplicate it.
-          const {l,t}=box,r=box.r+1,b=box.b+1,w=r-l,h=b-t;
-          const c=[l+w*.51,t+h*.52],top=[l+w*.43,t],bottom=[l+w*.57,b],
-            left=[l,t+h*.61],right=[r,t+h*.42];
-          const polys=[[[l,t],top,c,left],[top,[r,t],right,c],[left,c,bottom,[l,b]],[c,right,[r,b],bottom]];
-          for(let i=0;i<polys.length;i++){
-            cutCtx.clearRect(0,0,256,256);cutCtx.save();cutCtx.beginPath();
-            polys[i].forEach(([x,y],j)=>j?cutCtx.lineTo(x,y):cutCtx.moveTo(x,y));
-            cutCtx.closePath();cutCtx.clip();cutCtx.drawImage(temp.canvas,0,0);cutCtx.restore();
-            const shard=bounds(cutCtx);
-            if(shard)add(cut,shard,part.name+' '+(i+1),part.name);
-          }
-        } else add(temp.canvas,box,part.name,part.name);
-        if(out.length>first)removed.push(...part.ranges);
-      }
-    } finally { this.scene.textures.remove(temp.key); }
+    for (const part of pieces) {
+      if(!part.ranges.length||part.ranges.some(([first,count])=>first<0||count<=0||(first+count)*3>model.layout.indices))continue;
+      if(!model.draw(rig.world,temp,0,part.ranges))continue;
+      const box=bounds(temp);
+      if(!box)continue;
+      const first=out.length;
+      if(part.split===4) {
+        // Oversized roof and pressure shell projections are fractured
+        // along irregular shared cut lines. Intact source geometry is
+        // removed from the wreck; these compact shards do not duplicate it.
+        const {l,t}=box,r=box.r+1,b=box.b+1,w=r-l,h=b-t;
+        const c=[l+w*.51,t+h*.52],top=[l+w*.43,t],bottom=[l+w*.57,b],
+          left=[l,t+h*.61],right=[r,t+h*.42];
+        const polys=[[[l,t],top,c,left],[top,[r,t],right,c],[left,c,bottom,[l,b]],[c,right,[r,b],bottom]];
+        for(let i=0;i<polys.length;i++){
+          cutCtx.clearRect(0,0,256,256);cutCtx.save();cutCtx.beginPath();
+          polys[i].forEach(([x,y],j)=>j?cutCtx.lineTo(x,y):cutCtx.moveTo(x,y));
+          cutCtx.closePath();cutCtx.clip();cutCtx.drawImage(temp.canvas,0,0);cutCtx.restore();
+          const shard=bounds(cutCtx,l,t,w,h);
+          if(shard)add(cutCtx.canvas,shard,part.name+' '+(i+1),part.name);
+        }
+      } else add(temp.canvas,box,part.name,part.name);
+      if(out.length>first)removed.push(...part.ranges);
+    }
     this.removeArmor(removed);
     return out;
   }
@@ -405,6 +422,7 @@ export class Hunter {
     return this.rig.model.pickBayWeapon(this.rig.world,slots,u,v,reach/size);
   }
   hangar(dt:number,armor:Armor,slots:(string|null)[]) {
+    if (!this.requested) { this.requested=true; preloadHunter(this.asset); }
     this.paint(dt,rig=>{
       rig.clip(armor.t<=0?'Collapse':'Hangar',armor.t<=0?84:(this.elapsed*24)%120);
       rig.yaw(0,bayYaw);
@@ -489,11 +507,26 @@ export class Hunter {
       }
     }
   }
-  battle(sim:Sim,u:Unit,dt:number,face:number,torso:number,deathAge:number,screenScale:number,alpha=1) {
+  battle(sim:Sim,u:Unit,dt:number,face:number,torso:number,deathAge:number,screenScale:number,alpha=1,outside=false) {
+    if (outside && !this.debris.length && !u.rise && !u.jump) {
+      this.elapsed += dt;
+      this.culled = true;
+      return this.modelReady;
+    }
+    if (this.culled) { this.next=-1; this.lastFace=face; this.culled=false; }
     // One CSS pixel, independent of backing resolution and UI size.
     const scout=this.light;
     const radius=(scout ? .88 : 1)/(SPR*screenScale);
     if(radius!==this.radius) { this.radius=radius; this.next=-1; }
+    // Bake the last collapse pose, then reuse it until the model, scale,
+    // armor mask or context changes. A newly visible wreck still paints once.
+    const settled = !u.alive && deathAge >= 2.3 && !this.debris.length;
+    if (settled && this.settled && this.next >= 0 && this.modelReady && renderer(this.asset)===this.rig?.model) {
+      this.low.setVisible(false);
+      return true;
+    }
+    if (settled) this.next=-1;
+    this.settled = settled;
     const delta=angDiff(this.lastFace??face,face);
     // The heavy's planted foot compensates for every degree turned
     // since its previous pose, including skipped draws at high refresh.
