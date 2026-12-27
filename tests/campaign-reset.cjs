@@ -48,6 +48,7 @@ const assert=require('node:assert/strict');
     await p.waitForSelector('#combat .coach:not([hidden])');
     await p.evaluate(()=>{
       const w=game.scene.keys.world;
+      w.sim.salvage = 10;
       w.sim.finish('win');w.sim.outro=0;w.settle();
     });
     await p.tap('#mission-debrief #hangar');await bay();

@@ -35,6 +35,10 @@ ITEMS.drum = { ...ITEMS.ac, id: 'drum', research: 10, name: 'Drum cannon', short
 // a weapon's reach as shown to the player: "4–13" when it has a minimum
 export const rangeText = (w: { range: number; min?: number }) => w.min ? `${w.min}–${w.range}` : `${w.range}`;
 
+// First Contact and the campaign award use the same rack. Other scripted
+// training squads still have access to the standard combined-arms loadout.
+export const BASTION_START = [null, null, 'lrm'] as const;
+
 export interface Slot { loc: Loc; type: SlotType; size: 1 | 2 | 3 }
 // player chassis: hardpoints and how many tons of weapons they carry
 export const HARDPOINTS: Record<string, { tons: number; slots: Slot[]; stock: string[] }> = {

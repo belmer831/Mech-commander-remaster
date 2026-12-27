@@ -1,7 +1,7 @@
 // Training: ten short staged fights, each teaching one system the game runs on. Every vignette is graded the way a
 // mission is: damage ratio (damage dealt to enemy forces per damage the squad sustained) first, then salvage recovered,
 // then the vignette's own lesson metric. Three stars: complete it, hit the lesson metric, beat the ratio target.
-// The training squad stays here. First Contact has a separate one-time S3 reward.
+// Winning First Contact for the first time brings salvage and damage back to the garage.
 import { startRecord } from './debrief/record';
 import { MW, MH } from './iso';
 import { rng, T, type GameMap, type Building, type Spawn, type Site } from './map';
@@ -9,7 +9,7 @@ import { makeSandbox } from './map';
 import { approachSpawn, desertIsland, FIRST_CONTACT_INLETS } from './desertLayout';
 import { findPath, nearestFree } from './path';
 import { CHASSIS, DT, LOCS, OVERCHARGE_SECONDS, REAR, type Sim, type Loc, type Unit } from './sim';
-import { HARDPOINTS } from './items';
+import { BASTION_START, HARDPOINTS } from './items';
 import { defaultBehavior } from './behavior';
 import type { RosterMech } from './campaign';
 import { ensureReportCss } from './sandboxReport';
@@ -218,7 +218,7 @@ function finale(s: Sim, st: TutState) {
   Z.active = true; if (s.crates[0]) { Z.x = s.crates[0].x; Z.y = s.crates[0].y; }
   if (!Z.done && (st.finish || !s.crates.length)) { Z.done = true; Z.prog = Z.need; s.events.push({ e: 'obj', o: Z }); }
 }
-const BASTION: SquadDef = { c: 'Bastion', at: FIRST.hatch, load: [null, null, 'lrm'], hold: true };
+const BASTION: SquadDef = { c: 'Bastion', at: FIRST.hatch, load: [...BASTION_START], hold: true };
 // ---------------------------------------------------------------------------------------------------------------
 export const TUTS: Record<TutId, TutDef> = {
   // First: one guided encounter with all the basics, on one mech. Plan and Execute, a first kill, what damage does, then a
@@ -1006,7 +1006,7 @@ export function setupTut(s: Sim, t: TutDef, st: TutState) {
 }
 
 // ---- grading ----
-export interface TutResult { banked?: number; id: TutId; win: boolean; ratio: number; perfect: boolean; dealt: number; taken: number; salvage: number; salvageMax: number; lesson: { v: string; ok: boolean }; stars: boolean[]; time: number }
+export interface TutResult { banked?: number | null; id: TutId; win: boolean; ratio: number; perfect: boolean; dealt: number; taken: number; salvage: number; salvageMax: number; lesson: { v: string; ok: boolean }; stars: boolean[]; time: number }
 const STARS_KEY = 'mech-tutorial-stars';
 export function loadStars(): Partial<Record<TutId, number>> { try { const v = JSON.parse(localStorage.getItem(STARS_KEY) ?? '{}'); return v && typeof v === 'object' ? v : {}; } catch { return {}; } }
 export function grade(s: Sim, t: TutDef, st: TutState): TutResult {

@@ -390,6 +390,9 @@ body #hud .s3-refit .weapons {
   position:relative;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#bb9558 #142026;
   min-height:0;touch-action:pan-y;
 }
+body #hud .s3-refit .empty-mount {
+  color:#c0d2d9;font-size:14px;line-height:1.4;text-align:center;text-wrap:balance;margin:12px;
+}
 body #hud .s3-refit .weapons button {
   display:grid;grid-template-columns:25% 1fr auto;text-align:left;align-items:center;
   gap:9px;min-height:var(--row);width:100%;padding:6px 11px 6px 7px;touch-action:pan-y;

@@ -4,7 +4,6 @@ import { warmDesert } from './desertArt';
 import { buildLabel, updates } from './updates';
 import { music } from './music';
 import { sfx } from './sound';
-import { awardSentry } from './discovery/project';
 import './discovery/garage.css';
 // The hangar frames the squad above the deck. In portrait, swipe sideways between bays.
 // Phaser draws the space; the menus (repair, refit, research, deploy) are an HTML layer on top, which suits lists and touch.
@@ -15,7 +14,7 @@ import { DPR, UIS, UI_SIZES, uiSizePref, saveStore, missionStore } from './world
 import { CHASSIS, LOCS, coolShare, OVERHEAT, type Loc } from './sim';
 import { ITEMS, HARDPOINTS, LOC_NAME, type Item } from './items';
 import {
-  BAY_ORDER, campaign, saveCampaign, resetCampaign, unlockMechs, serviceArms, PATCH_FRACTION, repair, REPAIR_PER_POINT, repairCost, wrecked, maxArmor, loadoutTons, damage, type RosterMech,
+  BAY_ORDER, campaign, restoreFirstContact, saveCampaign, resetCampaign, unlockMechs, serviceArms, PATCH_FRACTION, repair, REPAIR_PER_POINT, repairCost, wrecked, maxArmor, loadoutTons, damage, type RosterMech,
 } from './campaign';
 import { defaultBehavior, presetName, profileLabel, PRESETS } from './behavior';
 import { openBehavior, closeBehavior } from './behaviorPanel';
@@ -63,11 +62,7 @@ export class Hangar extends Phaser.Scene {
     this.warmAt = this.time.now + 500;
     this.drag=null;
     music.start(this.sound, 'hangar');
-    // Saves from before the S3 discovery carry only their First Contact star.
-    if (loadStars().tut0) {
-      if (campaign().s3Banked === undefined) awardSentry();
-      else unlockMechs('Bastion');
-    }
+    if (loadStars().tut0) restoreFirstContact();
     const patched = serviceArms();
     makeArt(this);
     this.W = this.scale.width / DPR; this.H = this.scale.height / DPR;
