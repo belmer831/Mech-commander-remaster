@@ -97,7 +97,13 @@ export class BattleSound {
         break;
       case 'shutdown': this.at('shutdown', ev.u); break;
       case 'salvage': sfx.play('salvage', .92); break;
-      case 'risen': this.at('power_on', ev.u, 1); break;
+      case 'risen': {
+        // Match the ONLINE label. Keep the voice centered above the spatial lift sound.
+        const bastion = ev.u.team === 'player' && ev.u.name === 'Bastion';
+        if (bastion) sfx.play('bastion_online');
+        this.at('power_on', ev.u, bastion ? .29 : 1);
+        break;
+      }
       case 'restart': this.at('power_on', ev.u, .74); break;
       case 'blast':
         if (this.visible(ev)) this.at('detonation', ev);

@@ -43,9 +43,31 @@ assert.equal(Object.keys(samples).length, files.length);
     assert.deepEqual(await p.evaluate(() => decoded.sort()), Object.values(samples).sort());
     await tap('card0');
     await p.waitForFunction(() => played.some(([name]) => name === 'select') && played.some(([name]) => name === 'power_on'));
+    // Run the real lift on the simulation clock. Neither the initial power-up
+    // nor a thermal restart should speak. The voice starts with the floating text.
+    const arrival = await p.evaluate(() => {
+      const w = game.scene.keys.world, s = w.sim;
+      const count = () => played.filter(([name]) => name === 'bastion_online').length;
+      const squad = __tut.tutSquad(__tut.TUTS.tut1);
+      const b = s.raise(squad.find(m => m.chassis === 'Bastion'), 23, 29);
+      w.handleEvents();
+      const initial = count();
+      b.rise = .001;
+      w.simulationTick();
+      const sameTick = count() === 1 && w.children.list.some(o => o.text === 'BASTION ONLINE');
+      w.handleEvents();
+      return {initial, sameTick, final:count()};
+    });
+    assert.deepEqual(arrival, {initial:0, sameTick:true, final:1});
     await tap('menu');
     await tap('sfx');
     assert.equal(await p.evaluate(() => localStorage.getItem('mech-sound-effects')), 'off');
+    await p.waitForTimeout(100);
+    assert.equal(await p.evaluate(() => {
+      const w = game.scene.keys.world;
+      w.audio.event({e:'risen',u:w.sim.player[1]});
+      return played.filter(([name])=>name==='bastion_online').length;
+    }), 1, 'muted Bastion stays silent');
     await p.goto(url);
     await p.tap('[data-a=settings]');
     assert.equal(await p.getAttribute('[data-a=sfx][data-v=off]', 'aria-pressed'), 'true');
@@ -68,6 +90,8 @@ assert.equal(Object.keys(samples).length, files.length);
       const wait = ms => new Promise(r => setTimeout(r, ms));
       const unit = name => s.player.find(u => u.name === name);
       const k = unit('Kestrel'), h = unit('Bastion'), m = unit('Warden');
+      w.audio.event({e:'risen',u:k});
+      w.audio.event({e:'restart',u:h});
       const events = (...ev) => { s.events.push(...ev); w.handleEvents(); };
       s.events.length = 0;
       s.vis.fill(1);
@@ -113,6 +137,7 @@ assert.equal(Object.keys(samples).length, files.length);
     const names = result.shots.map(([name]) => name.replace(/_[ABC]$/, ''));
     for (const cue of ['select','execute','kestrel_step','warden_step','bastion_step','traverse','laser','detonation','vent','heat'])
       assert.ok(names.includes(cue), cue + ' missing in ' + names.join(', '));
+    assert.ok(!names.includes('bastion_online'),'other lifts and restarts stay silent');
     const rockets = result.shots.filter(([name]) => name.startsWith('sidewinder'));
     assert.equal(rockets.length, 4);
     assert.equal(new Set(rockets.map(a => a[0])).size, 3);
@@ -120,6 +145,6 @@ assert.equal(Object.keys(samples).length, files.length);
     assert.equal(result.frozen, 1);
     assert.deepEqual(result.shots.filter(([name]) => name === 'reactor').map(a => a[1]), [0,.345]);
     assert.deepEqual(result.hidden, []);
-    console.log('PASS', files.length, 'decoded clips, unlock, persistent mute, selection, stride, servo, weapons, heat, vent, visibility and paused reactor');
+    console.log('PASS', files.length, 'decoded clips, Bastion announcement, unlock, persistent mute, selection, stride, servo, weapons, heat, vent, visibility and paused reactor');
   } finally { await browser.close(); }
 })().catch(e => { console.error(e); process.exitCode = 1; });
