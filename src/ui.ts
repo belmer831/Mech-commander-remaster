@@ -1,6 +1,7 @@
 import { rangeText } from './items';
 import { Portrait } from './portrait';
 import { guard, lastErrors } from './guard';
+import { sfx } from './sound';
 import Phaser from 'phaser';
 import { DPR, UIS, World, saveStore, missionStore } from './world';
 import { showMissionReport, showReport, hideReport } from './sandboxReport';
@@ -86,7 +87,7 @@ export class UI extends Phaser.Scene {
     const has = w.selected.includes(u);
     const next = has ? w.live().filter(q=>q!==u) : [...w.live(), u];
     if (!next.length) return;
-    w.selected = next;
+    w.selectSquad(next);
     this.toast(u.name + (has ? ' dropped from the group' : ' added to the group'));
   }
   get world() { return this.scene.get('world') as World; }
@@ -123,7 +124,7 @@ export class UI extends Phaser.Scene {
     // training: the vignette's own hint, shown once its brief is dismissed
     if (this.world.tut) { this.texts.hint.setText(this.world.tut.hint); this.hintT = this.world.briefing ? 0 : 14; }
     if (this.world.resumed) { this.hintT = 0; this.toast('Mission resumed where you left off'); }
-    t('restart', 12).setOrigin(0.5); t('retreat', 12).setOrigin(0.5); t('fpsb', 12).setOrigin(0.5); t('errb', 12).setOrigin(0.5); t('dbg', 16).setOrigin(0.5);
+    t('restart', 12).setOrigin(0.5); t('retreat', 12).setOrigin(0.5); t('fpsb', 12).setOrigin(0.5); t('errb', 12).setOrigin(0.5); t('sfx', 12).setOrigin(0.5); t('dbg', 16).setOrigin(0.5);
     for (let i = 0; i < 3; i++) t(`abS${i}`, 10, '#b6bfc8').setOrigin(0.5);
     t('pingS', 10, '#b6bfc8').setOrigin(0.5); this.pingFlash = 0;
     this.dbgOpen = false; this.sysFor = null; this.sysOpen = false; this.abFlash = [0, 0, 0]; this.abPrev = (this.world.sim?.player ?? []).map(u => u.abT);
@@ -202,6 +203,7 @@ export class UI extends Phaser.Scene {
       { id: 'retreat', x: r - 150, y: top + 88, w: 150, h: 36, on: () => { this.dbgOpen = false; this.world.settle('retreat'); this.toHangar(); }, show: () => !end() && this.dbgOpen },
       { id: 'fps', x: r - 150, y: top + 128, w: 150, h: 36, on: () => { this.fpsOn = !this.fpsOn; }, show: () => !end() && this.dbgOpen },
       // last error the game recovered from (also copied to the clipboard, to paste into a bug report)
+      { id: 'sfx', x: r - 150, y: top + 208, w: 150, h: 36, on: () => sfx.setEnabled(!sfx.enabled), show: () => !end() && this.dbgOpen },
       { id: 'err', x: r - 150, y: top + 168, w: 150, h: 36, on: () => this.showLastError(), show: () => !end() && this.dbgOpen },
       // Plan timeline across the top (placed each frame): drag along it to scrub the ghost forecast, tap its left button
       // to let it play on its own again
@@ -212,7 +214,7 @@ export class UI extends Phaser.Scene {
       { id: 'sysp', x: 0, y: 0, w: 0, h: 0, on: () => { this.sysOpen = false; }, show: () => !end() && this.sysOpen && this.sysUnit() !== null },
       { id: 'beh', x: 0, y: 0, w: 0, h: 0, on: () => this.openBeh(), show: () => !end() && this.world.live().some(u => !!u.beh) },
       ...[0, 1, 2].map(i => ({ id: `card${i}`, x: 0, y: 0, w: 0, h: 0, on: () => this.onCard(i), show: () => !end() && !!this.world.sim?.player[i] })),
-      { id: 'allbtn', x: 0, y: 0, w: 0, h: 0, on: () => { this.world.selected = this.world.sim.player.filter(u => u.alive); }, show: () => !end() },
+      { id: 'allbtn', x: 0, y: 0, w: 0, h: 0, on: () => { this.world.selectSquad(this.world.sim.player.filter(u => u.alive)); }, show: () => !end() },
       // objective list rows: tap one to look at that site
       ...[0, 1, 2, 3].map(i => ({ id: `obrow${i}`, x: l, y: m + SAFE.t + 4 + i * 18, w: 240, h: 18, on: () => this.lookAt(i), show: () => !end() && this.objLines[i] !== undefined })),
       // command bar: tap an icon, then tap the map. Stop acts at once.
@@ -338,14 +340,14 @@ export class UI extends Phaser.Scene {
     if (id?.startsWith('card') && !ch.swept.includes(+id.slice(4))) {
       ch.swept.push(+id.slice(4));
       const sel = ch.swept.map(k => this.world.sim.player[k]).filter(u => u?.alive);
-      if (sel.length) this.world.selected = sel;
+      if (sel.length) this.world.selectSquad(sel);
     }
   }
   sysUnit() { const sel = this.world.selected.filter(u => u.alive); return sel.length === 1 ? sel[0] : null; }
   onCard(i: number) {
     const w = this.world, u = w.sim.player[i];
     if (!u || !u.alive) return;
-    if (w.selected.length === 1 && w.selected[0] === u) w.centerOnSel(); else w.selected = [u];
+    if (w.selected.length === 1 && w.selected[0] === u) w.centerOnSel(); else w.selectSquad([u]);
   }
   onAbility(i: number) {
     const w = this.world, u = w.sim.player[i];
@@ -354,7 +356,7 @@ export class UI extends Phaser.Scene {
     if (!w.sim.canUse(u)) return;
     if (!ABILITY[u.ability].target) { if (w.castAt(u, u.x, u.y)) this.toast(`${ABILITY[u.ability].name}: ${ABILITY[u.ability].desc}`); return; }
     this.mode = 'ability'; this.abUnit = u; this.aim = null;
-    if (!w.selected.includes(u)) w.selected = [u];
+    if (!w.selected.includes(u)) w.selectSquad([u]);
   }
   onPing() {
     if (this.mode === 'ping') { this.mode = 'move'; this.aim = null; return; }
@@ -480,7 +482,7 @@ export class UI extends Phaser.Scene {
     const db = this.btn('debug');
     T.dbg.setVisible(!end).setText('⋯').setPosition(db.x + db.w / 2, db.y + db.h / 2 - 2).setColor(this.dbgOpen ? '#0b0d0f' : '#9ba5af');
     if (!end) { g.fillStyle(this.dbgOpen ? 0xc9cfd4 : 0x0f1215, this.dbgOpen ? 1 : 0.7); g.fillCircle(db.x + db.w / 2, db.y + db.h / 2, 15); g.lineStyle(1, 0x3a424b); g.strokeCircle(db.x + db.w / 2, db.y + db.h / 2, 15); }
-    const items: [string, string][] = [['restart', 'Restart mission'], ['retreat', 'Retreat to hangar'], ['fpsb', this.fpsOn ? 'Hide fps counter' : 'Show fps counter'], ['errb', 'Last error']];
+    const items: [string, string][] = [['restart', 'Restart mission'], ['retreat', 'Retreat to hangar'], ['fpsb', this.fpsOn ? 'Hide fps counter' : 'Show fps counter'], ['errb', 'Last error'], ['sfx', sfx.enabled ? 'Mute sound effects' : 'Enable sound effects']];
     for (const [k, label] of items) {
       const q = this.btn(k === 'fpsb' ? 'fps' : k === 'errb' ? 'err' : k);
       T[k].setVisible(q.show()).setText(label).setPosition(q.x + q.w / 2, q.y + q.h / 2);

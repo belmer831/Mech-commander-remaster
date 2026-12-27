@@ -154,7 +154,8 @@ export interface Proj {
 }
 export type Ev =
   | { e: 'fire'; u: Unit; w: Weapon; target: Unit | null }
-  | { e: 'beam'; x1: number; y1: number; x2: number; y2: number; hit: boolean; team: Team }
+  | { e: 'launch'; projectile: Proj }
+  | { e: 'beam'; armor: boolean; x1: number; y1: number; x2: number; y2: number; hit: boolean; team: Team }
   | { e: 'impact'; x: number; y: number; hit: boolean; kind: WKind; projectile: Proj; target?: Unit; obstacleHeight: number }
   | { e: 'death'; u: Unit }
   | { e: 'wake'; u: Unit }
@@ -1621,7 +1622,7 @@ export class Sim {
       const hit = Math.random() < 0.9 && !blocked;
       let ex = hit ? t.x : t.x + (Math.random() - 0.5) * 1.6, ey = hit ? t.y : t.y + (Math.random() - 0.5) * 1.6;
       if (blocked) { ex = cov!.x + 0.5; ey = cov!.y + 0.5; }
-      this.events.push({ e: 'beam', x1: u.x, y1: u.y, x2: ex, y2: ey, hit, team: u.team });
+      this.events.push({ e: 'beam', armor: hit && !!unit, x1: u.x, y1: u.y, x2: ex, y2: ey, hit, team: u.team });
       this.shots[u.team]++; if (hit && unit) this.hits[u.team]++;
       if (hit && unit) { this.hurt(unit, w.dmg, u.x, u.y, u.team, loc, u); this.struck(unit, u); }
       else this.hitBuilding(ex, ey, w.dmg, u.team);
@@ -1677,6 +1678,7 @@ export class Sim {
 
   moveProj(p: Proj) {
     if (p.delay > 0) { p.delay -= DT; return; }
+    if (p.t === 0) this.events.push({ e: 'launch', projectile: p });
     p.t += DT;
     const k = Math.min(1, p.t / p.dur);
     p.x = p.sx + (p.tx - p.sx) * k; p.y = p.sy + (p.ty - p.sy) * k; p.z = 4 * p.arc * k * (1 - k);

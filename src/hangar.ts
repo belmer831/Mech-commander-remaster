@@ -11,6 +11,8 @@ import {
 } from './campaign';
 import { defaultBehavior, presetName, profileLabel, PRESETS } from './behavior';
 import { openBehavior, closeBehavior } from './behaviorPanel';
+import { music } from './music';
+import { sfx } from './sound';
 import { showTrainingList } from './tutorials';
 
 interface Crew { x: number; y: number; a: number; b: number; v: number; c: number; weld: number }
@@ -300,6 +302,8 @@ export class Hangar extends Phaser.Scene {
     else if (a === 'close') this.open = null;
     else if (a === 'page') { this.goPage(+v); return; }
     else if (a === 'research') this.open = { kind: 'research' };
+    else if (a === 'sfx') sfx.setEnabled(v === 'on');
+    else if (a === 'music') music.setEnabled(v === 'on');
     else if (a === 'settings') this.open = { kind: 'settings' };
     else if (a === 'uisize') { try { localStorage.setItem('mech-ui-size', v); } catch { /* storage blocked */ } window.dispatchEvent(new Event('resize')); this.scene.restart(); return; }
     else if (a === 'beh') {
@@ -376,6 +380,8 @@ export class Hangar extends Phaser.Scene {
       const cur = uiSizePref(), names = ['Small', 'Standard', 'Large'];
       const sizes = UI_SIZES.map((v, k) => `<button class="${Math.abs(v - cur) < 0.01 ? 'on' : ''}" data-a="uisize" data-v="${v}">${names[k]}</button>`).join('');
       return `<div class="sheet"><div class="hd"><h2>Settings</h2>${close}</div>
+        <h3>Sound effects</h3><div class="seg">${['On','Off'].map((label,i) => `<button class="${sfx.enabled === (i === 0) ? 'on' : ''}" aria-pressed="${sfx.enabled === (i === 0)}" data-a="sfx" data-v="${label.toLowerCase()}">${label}</button>`).join('')}</div>
+        <h3>Music</h3><div class="seg">${['On','Off'].map((label,i) => `<button class="${music.enabled === (i === 0) ? 'on' : ''}" aria-pressed="${music.enabled === (i === 0)}" data-a="music" data-v="${label.toLowerCase()}">${label}</button>`).join('')}</div>
         <h3>Interface size</h3><div class="dim" style="margin-bottom:8px">Scales buttons, panels and text, and how much of the battlefield fits on screen. It already adapts to your screen; this nudges it.</div><div class="seg">${sizes}</div>
         <h3>Campaign</h3><button class="sm" data-a="reset">${this.confirmReset ? 'Tap again to wipe credits, salvage, research and loadouts' : 'Start a new campaign'}</button></div>`;
     }
