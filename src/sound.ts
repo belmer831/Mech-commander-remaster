@@ -1,3 +1,4 @@
+import { opening } from './launch';
 import { LiftAudio, type LiftPhase } from './liftAudio';
 import { music } from './music';
 import type Phaser from 'phaser';
@@ -70,7 +71,8 @@ class SoundEffects {
       this.master = this.context = undefined;
       this.clips.clear();
     });
-    this.load();
+    if (opening) void opening.then(() => this.load());
+    else this.load();
   }
 
   private load() {

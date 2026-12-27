@@ -1,3 +1,4 @@
+import { opening } from './launch';
 import { LiftAudio, type LiftPhase } from './liftAudio';
 import type Phaser from 'phaser';
 import type { Sim } from './sim';
@@ -84,6 +85,8 @@ class Music {
       if (!request.signal.aborted) this.liftBuffer = buffer;
     }).catch(error => { if (!request.signal.aborted) console.warn('Lift music unavailable', error); });
     try {
+      if (hangar && opening) await opening;
+      if (request.signal.aborted) return;
       const base = await decode(hangar ? hangarURL : patrolURL);
       if (request.signal.aborted) return;
       this.output = ctx.createGain();

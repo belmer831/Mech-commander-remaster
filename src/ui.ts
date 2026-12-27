@@ -2,6 +2,7 @@ import { rangeText } from './items';
 import { Portrait } from './portrait';
 import { guard, lastErrors } from './guard';
 import { sfx } from './sound';
+import { coverGame } from './performance';
 import Phaser from 'phaser';
 import { DPR, UIS, World, saveStore, missionStore } from './world';
 import { showMissionReport, showReport, hideReport } from './sandboxReport';
@@ -405,13 +406,14 @@ export class UI extends Phaser.Scene {
   }
   report = false;
   toHangar() {
+    coverGame(this.game,false);
     hideReport();
     if (missionStore.linkedTraining) missionStore.linkedTraining = null;
     else saveStore.clear();
     this.world.scene.stop(); this.scene.stop(); this.scene.start('hangar');
   }
   showHint() { if (this.texts?.hint) this.hintT = 14; }
-  restart() { hideReport(); saveStore.clear(); this.world.scene.restart(); this.scene.restart(); }
+  restart() { coverGame(this.game,false); hideReport(); saveStore.clear(); this.world.scene.restart(); this.scene.restart(); }
 
   update(t: number, dms: number) { guard('ui', () => this.frame(t, dms), m => this.toast(m)); }
   frame(_t: number, dms: number) {
@@ -730,6 +732,7 @@ export class UI extends Phaser.Scene {
         if (w.tut.id === 'tut0' && w.tres.win && sim.battle) {
           const close = showDebrief(sim, w.tres, w.tut.ratio, () => this.toHangar());
           this.events.once('shutdown', close);
+          coverGame(this.game,true);
           this.report = true;
           return;
         }

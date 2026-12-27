@@ -48,6 +48,11 @@ const scout=variant(kestrel,.70,1.23,.58,1.10,1.02);
 const hostileScout=variant(jackal,.70,1.23,.58,1.10,1.02);
 const medium=variant(warden,.84,1.10,.79,1.02,1.02);
 
+// Flatten static geometry once, before a lethal hit or a resumed wreck.
+const masks = new Map([scout,hostileScout,medium,bastion].map(profile =>
+  [profile,profile.waves.flatMap(w=>w.parts.flatMap(part=>part.ranges))] as const));
+export const wreckMask = (u:Unit) => masks.get(profileFor(u))!;
+
 export function profileFor(u:Unit) {
   if(u.name==='Jackal')return hostileScout;
   return u.name==='Bastion'?bastion:u.name==='Kestrel'?scout:medium;
