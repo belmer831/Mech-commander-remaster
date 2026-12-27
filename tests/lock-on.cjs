@@ -7,7 +7,7 @@ const { chromium } = require('playwright');
   const errs = []; p.on('pageerror', e => errs.push(e.message));
   let bad = 0; const say = (ok, name, d) => { if (!ok) bad++; console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}: ${d}`); };
   await p.goto('http://localhost:4173/'); await p.evaluate(() => localStorage.clear()); await p.reload();
-  await p.waitForSelector('[data-a=sandbox]'); await p.tap('[data-a=sandbox]'); await p.waitForSelector('#combat.plan .drill:not([hidden])');
+  await p.waitForSelector('[data-a=missions]'); await p.tap('[data-a=missions]'); await p.tap('[data-a=sandbox]'); await p.waitForSelector('#combat.plan .drill:not([hidden])');
   const out = await p.evaluate(() => {
     window.game.scene.getScene('world').setPaused(true);
     let seed = 7; const r0 = Math.random; Math.random = () => { seed = (seed + 0x6D2B79F5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };

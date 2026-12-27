@@ -7,7 +7,7 @@ const { chromium } = require('playwright');
   const errs = [];
   p.on('pageerror', e => { errs.push(e.message); console.log('ERR', e.message); });
   await p.goto('http://localhost:4173/'); await p.evaluate(() => localStorage.clear()); await p.reload(); await p.waitForTimeout(1500);
-  await p.click('[data-a="sandbox"]'); await p.waitForTimeout(1500);
+  await p.click('[data-a=missions]'); await p.click('[data-a="sandbox"]'); await p.waitForTimeout(1500);
   await p.screenshot({ path: '/tmp/sandbox-start.png' });
   const res = await p.evaluate(() => {
     const W = window.game.scene.getScene('world'); W.setPaused(true);

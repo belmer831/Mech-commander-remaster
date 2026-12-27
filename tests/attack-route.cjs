@@ -43,30 +43,34 @@ const { chromium } = require('playwright');
 
     // First contact with real taps: Kestrel up at the wall, tap the Bastion, tap the tank
     // (off: css px from the tank's middle. While the coach points at the tank, a near miss or a tap on its arrow still counts)
-    const taps = [['plan', 'on its marker', 23, 29, [0, 0]], ['plan', 'on its marker, tap on the arrow', 23, 29, [0, -56]], ['plan', 'on its marker, near miss', 23, 29, [36, 12]],
-      ['execute', 'on its marker', 23, 29, [0, 0]], ['plan', 'at the start', 24, 35, [0, 0]], ['execute', 'at the start', 24, 35, [0, 0]]];
+    // The new lookout is at (18.5,24.2). The original lift at (23,29)
+    // now requires an approach. Test a stationary salvo from inside range too.
+    const taps = [['plan', 'within range', 20.5, 26.5, [0, 0]], ['plan', 'within range, tap on the arrow', 20.5, 26.5, [0, -56]], ['plan', 'within range, near miss', 20.5, 26.5, [36, 12]],
+      ['execute', 'within range', 20.5, 26.5, [0, 0]], ['plan', 'at the lift', 23, 29, [0, 0]], ['execute', 'at the lift', 23, 29, [0, 0]]];
     await Promise.all([taps.slice(0, 3), taps.slice(3)].map(async (list, n) => {
       const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
       for (const [i, [mode, where, x, y, off]] of list.entries()) {
         const p = await ctx.newPage(), t0 = Date.now(); p.on('pageerror', e => errs.push(e.message));
-        await p.goto(process.env.URL || 'http://localhost:4173/'); await p.tap('[data-a="training"]'); await p.tap('#sbx [data-a="tut0"]'); await p.tap('#sbx [data-a="go"]'); await p.waitForSelector('#combat .coach:not([hidden])');
-        await p.evaluate(([x, y]) => { const W = window.game.scene.getScene('world'), s = W.sim, k = s.player[0], st = W.tst; k.x = k.px = 19.5; k.y = k.py = 24.5; s.updateVision(); s.enemies[0].alive = false; s.enemies[0].hp = 0; st.checked = true; W.tut.coach(s, { paused: true, selected: [k] }, 4, st).next.go(); s.units.at(-1).rise = 0.01; s.step(); s.events.length = 0; const b = s.player[1]; b.x = b.px = x; b.y = b.py = y; s.updateVision(); if (y > 30) W.tut = { ...W.tut, coach: undefined }; }, [x, y]);
+        await p.goto(process.env.URL || 'http://localhost:4173/'); await p.tap('[data-a=missions]'); await p.tap('[data-a="training"]'); await p.tap('#sbx [data-a="tut0"]'); await p.tap('#sbx [data-a="go"]'); await p.waitForSelector('#combat .coach:not([hidden])');
+        await p.evaluate(([x, y]) => { const W = window.game.scene.getScene('world'), s = W.sim, k = s.player[0], st = W.tst; k.x = k.px = 18.5; k.y = k.py = 24.2; s.updateVision(); s.enemies[0].alive = false; s.enemies[0].hp = 0; st.checked = true; W.tut.coach(s, { paused: true, selected: [k] }, 4, st).next.go(); s.units.at(-1).rise = 0.01; s.step(); s.events.length = 0; const b = s.player[1]; b.x = b.px = x; b.y = b.py = y; s.updateVision(); if (y > 30) W.tut = { ...W.tut, coach: undefined }; }, [x, y]);
         if (mode === 'execute') await p.tap('[data-cmd=mode]');
         await p.tap('[data-cmd=card1]');
         // wait for the coach to point at the tank and the camera to settle on it
-        await p.waitForFunction(free => { const W = window.game.scene.getScene('world'), c = W.cameras.main, k = `${c.scrollX.toFixed(1)},${c.scrollY.toFixed(1)}`; if (window.__cam !== k || !(free || W.coach?.at === W.sim.enemies[1])) { window.__cam = k; window.__n = 0; } return ++window.__n > 3; }, y > 30 || mode === 'execute', { polling: 60 });
-        const at = await p.evaluate(async free => {
-          const W = window.game.scene.getScene('world'), e = W.sim.enemies[1], cam = W.cameras.main, X = (e.x - e.y) * 32 + 56 * 32 + 64, Y = (e.x + e.y) * 16 + 160 - 26;
-          if (free) { cam.centerOn(X, Y + 100); await new Promise(r => setTimeout(r, 100)); }
-          const box = document.querySelector('canvas').getBoundingClientRect(), k = box.width / cam.width, o = W.toWorldPx(0, 0);
-          return { x: (X - o.x) * cam.zoom * k + box.left, y: (Y - o.y) * cam.zoom * k + box.top };
-        }, y > 30);
+        await p.waitForFunction(() => {
+          const w = window.game.scene.keys.world;
+          return w.coach?.at===w.sim.enemies[1] && !w.tst.look && !w.cameras.main.panEffect.isRunning;
+        },null,{timeout:60000});
+        const at = await p.evaluate(() => {
+          const w = window.game.scene.keys.world, e = w.sim.enemies[1], cam=w.cameras.main;
+          const box = window.game.canvas.getBoundingClientRect(), scale=box.width*cam.zoom/cam.width, o=w.toWorldPx(0,0);
+          return { x: ((e.x-e.y)*32+1856-o.x)*scale+box.left, y: ((e.x+e.y)*16+160-26-o.y)*scale+box.top };
+        });
         await p.touchscreen.tap(at.x + off[0], at.y + off[1]); await p.waitForTimeout(400);
         const hit = await p.evaluate(() => { const W = window.game.scene.getScene('world'), b = W.sim.player[1], e = W.sim.enemies[1]; return b.target === e || !!b.queue?.some(q => q.t === e); });
         await p.screenshot({ path: `/tmp/route-${mode}-${n}${i}.png` });
         // run the battle on from there, faster than real time
         const q = await p.evaluate(([x, y]) => { const W = window.game.scene.getScene('world'), s = W.sim, b = s.player[1]; W.paused = true; let top = 99, far = 0; for (let i = 0; i < 300 && !s.dealt; i++) { s.step(); for (const w of b.path) top = Math.min(top, w.y); far = Math.max(far, Math.hypot(b.x - x, b.y - y)); } return { top, far, dealt: s.dealt }; }, [x, y]);
-        rec(`First contact, ${mode}, Bastion ${where}: tapping the tank`, hit && q.dealt > 0 && (y === 29 ? q.far < 0.1 : q.top > 27), `${hit ? 'attack order' : 'NOT an attack order'}, moved ${q.far.toFixed(1)} tiles, route reached y = ${q.top === 99 ? 'none' : q.top.toFixed(1)} (wall at 23, marker at 29), dealt ${Math.round(q.dealt)}`);
+        rec(`First contact, ${mode}, Bastion ${where}: tapping the tank`, hit && q.dealt > 0 && (y === 26.5 ? q.far < 0.1 : q.far > 2.8 && q.top > 23), `${hit ? 'attack order' : 'NOT an attack order'}, moved ${q.far.toFixed(1)} tiles, route reached y = ${q.top === 99 ? 'none' : q.top.toFixed(1)} (wall at 23, lift at 29), dealt ${Math.round(q.dealt)}`);
         if (process.env.TIMES) console.log('  ', Date.now() - t0, 'ms'); await p.close();
       }
     }));

@@ -7,7 +7,7 @@ const { chromium } = require('playwright');
   const p = await b.newPage({ viewport: { width: 390, height: 844 } });
   const errs = []; p.on('pageerror', e => errs.push(e.message));
   await p.goto('http://localhost:4173/'); await p.evaluate(() => localStorage.clear()); await p.reload(); await p.waitForTimeout(1500);
-  await p.click('[data-a="deploy"]'); await p.waitForTimeout(1500);
+  await p.click('[data-a=missions]'); await p.click('[data-a="deploy"]'); await p.waitForTimeout(1500);
   const out = await p.evaluate(() => {
     const Sim = window.__Sim, res = [];
     for (const name of ['Warden', 'Kestrel', 'Bastion']) {
@@ -41,7 +41,7 @@ const { chromium } = require('playwright');
     rec(`${r.name} is locked while down, then restarts cooler`, Math.abs(r.up - r.down - 5) < 0.2 && !r.fired && r.moved < 0.01 && r.after <= 55, `${(r.up - r.down).toFixed(1)}s, ${r.fired} shots, moved ${r.moved.toFixed(2)}, heat ${r.after.toFixed(0)}`);
     rec(`${r.name} waiting: guns quiet, cools fast, resumes`, !r.quiet && r.cool !== null && r.cool < 5 && r.again > 0, `${r.quiet} shots waiting, under 30 after ${r.cool}s, ${r.again} shots after Resume`);
   }
-  // Voluntary vent uses the same movement and firing lock as shutdown, but cools from current heat to 40.
+  // Voluntary vent uses the same movement and firing lock as shutdown, but fully cools the reactor.
   const vent = await p.evaluate(() => {
     const s = new window.__Sim(window.__mkSandbox()); s.updateMission = () => {}; s.map.height.fill(0); s.map.blocked.fill(0);
     const u = s.player[0]; u.beh = null; u.heat = 69;
@@ -56,7 +56,7 @@ const { chromium } = require('playwright');
     return {early, late, started, initial, duration, after, moved, fired, kept, ready, repeat, cooldownSaved};
   });
   rec('Emergency vent only works in the warning window', !vent.early && !vent.late && vent.started, JSON.stringify(vent));
-  rec('Vent holds orders, stops movement and fire, then returns to 40 heat in 2s', vent.initial===80 && Math.abs(vent.duration-2)<0.01 && vent.after===40 && !vent.moved && !vent.fired && vent.kept, JSON.stringify(vent));
+  rec('Vent holds orders, stops movement and fire, then returns to zero heat in 2s', vent.initial===80 && Math.abs(vent.duration-2)<0.01 && vent.after===0 && !vent.moved && !vent.fired && vent.kept, JSON.stringify(vent));
   rec('Vent cannot be spammed; recharge survives mission save', !vent.repeat && vent.cooldownSaved, JSON.stringify(vent));
   // HUD, in Execute with the battle frozen by hand so the states hold still
   await p.click('#combat [data-cmd=mode]'); await p.waitForSelector('#combat:not(.plan)');

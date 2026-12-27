@@ -6,7 +6,7 @@ const { chromium } = require('playwright');
   const rec = (name, pass, detail) => out.push(`${pass ? 'PASS' : 'FAIL'}  ${name}: ${detail}`);
   const p = await b.newPage({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true });
   p.on('pageerror', e => errs.push(e.message));
-  await p.goto('http://localhost:4173/'); await p.waitForSelector('[data-a=deploy]'); await p.tap('[data-a=sandbox]'); await p.waitForSelector('#combat.plan .track'); await p.waitForTimeout(500);
+  await p.goto('http://localhost:4173/'); await p.waitForSelector('[data-a=missions]'); await p.tap('[data-a=missions]'); await p.tap('[data-a=sandbox]'); await p.waitForSelector('#combat.plan .track'); await p.waitForTimeout(500);
   // finger taps on the map, at tile coordinates (dy: css px above the ground, to hit a mech's body)
   const tapAt = async (x, y, dy = 0) => {
     const q = await p.evaluate(([x, y]) => { const W = window.game.scene.getScene('world'), cam = W.cameras.main, c = window.game.canvas.getBoundingClientRect(), k = c.width / window.game.canvas.width, z = cam.zoom;

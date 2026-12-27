@@ -50,7 +50,7 @@ const { chromium } = require('playwright');
     for (const r of res) rec(...r);
 
     // the range display, on a phone
-    await p.tap('[data-a=deploy]'); await p.waitForSelector('#combat.plan');
+    await p.tap('[data-a=missions]'); await p.tap('[data-a=deploy]'); await p.waitForSelector('#combat.plan');
     for (const [name, load] of [['stock', null], ['lrm', 'lrm']]) {
       await p.evaluate(load => {
         const W = game.scene.getScene('world'), s = W.sim, u = s.player[2]; W.speed = 0; s.vis.fill(1); s.explored.fill(1);

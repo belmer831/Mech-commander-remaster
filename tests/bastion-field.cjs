@@ -152,7 +152,7 @@ const base=process.env.URL || 'http://127.0.0.1:4173/';
     // A saved mission intentionally bypasses the hangar on normal entry.
     await page.evaluate(()=>localStorage.removeItem('mech-proto-mission-v1'));
     await page.goto(base);
-    await page.waitForSelector('[data-a=deploy]');
+    await page.waitForSelector('[data-a=missions]');
     assert.equal(await page.locator('#bastion-field,#destruction-lab-ui').count(),0);
     assert.deepEqual(errors,[]);
     console.log('PASS reduced motion, landscape, V5 and regular hangar');

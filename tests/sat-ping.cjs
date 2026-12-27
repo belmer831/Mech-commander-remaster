@@ -7,7 +7,7 @@ const { chromium } = require('playwright');
   const errs = [];
   p.on('pageerror', e => { errs.push(e.message); console.log('ERR', e.message); });
   await p.goto('http://localhost:4173/'); await p.evaluate(() => localStorage.clear()); await p.reload(); await p.waitForTimeout(1500);
-  await p.click('[data-a="deploy"]'); await p.waitForTimeout(300); await p.evaluate(() => window.game.scene.getScene('world').setPaused(false)); // levels open in Plan
+  await p.click('[data-a=missions]'); await p.click('[data-a="deploy"]'); await p.waitForTimeout(300); await p.evaluate(() => window.game.scene.getScene('world').setPaused(false)); // levels open in Plan
   await p.waitForTimeout(1500);
   const out = [];
   const rec = (name, pass, detail) => out.push(`${pass ? 'PASS' : 'FAIL'}  ${name}: ${detail}`);
@@ -59,7 +59,8 @@ const { chromium } = require('playwright');
   // save and resume keep it
   const sv = await p.evaluate(() => { const W = window.game.scene.getScene('world'); const j = W.sim.save(); const before = W.sim.pips.size; const ok = W.sim.load(j); return { ok, before, after: W.sim.pips.size, left: W.sim.ping.left }; });
   rec('Suspend and resume keep charges and pips', sv.ok && sv.after === sv.before && sv.left === 1, JSON.stringify(sv));
-  await run(400);
+  // Advance the remainder of the 30 s cooldown independently of render speed.
+  await run(Math.ceil((await st()).cd * 20));
   const d = await st();
   rec('Pips fade out after about 24s', d.pips === 0, `pips left ${d.pips}`);
   rec('Recharged after 30s', d.can, `can ping ${d.can}`);

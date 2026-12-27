@@ -15,7 +15,7 @@ async function play(browser, direct, automatic) {
   },{direct,automatic});
   await page.goto(url + (direct ? '?training=first-contact' : ''));
   if (!direct) {
-    await page.tap('[data-a="training"]');
+    await page.tap('[data-a=missions]'); await page.tap('[data-a="training"]');
     await page.tap('[data-a="tut0"]');
     await page.getByRole('button',{name:'Start mission'}).tap();
   }

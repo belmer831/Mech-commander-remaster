@@ -28,7 +28,7 @@ const fighter = () => {
       const own = await chromium.launch(); try {
       const page = await own.newPage({ viewport: { width: w, height: h }, deviceScaleFactor: process.env.SHOTS ? 2 : 1, hasTouch: true, isMobile: true });
       const errors = []; page.on('pageerror', e => errors.push(e.message));
-      await page.addInitScript(fighter); await page.goto(URL); await page.tap('[data-a="training"]');
+      await page.addInitScript(fighter); await page.goto(URL); await page.tap('[data-a=missions]'); await page.tap('[data-a="training"]');
       await page.tap('#sbx [data-a="tut0"]'); await page.waitForSelector('#sbx [data-a="go"]');
       await page.waitForTimeout(600); await page.screenshot({ path: `/tmp/first-${w}-brief.png` });
       await page.tap('#sbx [data-a="go"]'); await page.waitForSelector('#combat .coach:not([hidden])');
@@ -36,14 +36,14 @@ const fighter = () => {
       const brent = w === (+process.env.BRENT || 375); let picked = ''; let jump = null, kept = null, retried = false, shown = false; const seen = [], cards = new Set(); let last = '', done = false, report = null, points = []; const heats = [];
       const state = () => page.evaluate(() => {
         const W = window.game.scene.getScene('world'), c = W.coach, s = W.sim;
-        const r = { part: c?.part, text: c?.text, wave: s.enemies.some(e => e.group === 'wave' && e.alive), over: !!document.querySelector('#sbx .hero'), result: s.result, cards: document.querySelectorAll('#combat article').length, rise: !!s.units.find(u => u.rise), hits: W.tst.hits, taken: s.taken, dealt: s.dealt, least: Math.min(...Object.values(s.player[0].parts).map(p => p.hp / p.max)) };
+        const r = { part: c?.part, text: c?.text, wave: s.enemies.some(e => e.group === 'wave' && e.alive), over: !!document.querySelector('#sbx .hero, #mission-debrief'), result: s.result, cards: document.querySelectorAll('#combat article').length, rise: !!s.units.find(u => u.rise), hits: W.tst.hits, taken: s.taken, dealt: s.dealt, least: Math.min(...Object.values(s.player[0].parts).map(p => p.hp / p.max)) };
         if (!c) return r;
         const cam = W.cameras.main, box = document.querySelector('canvas').getBoundingClientRect(), k = box.width / cam.width;
         const px = at => {
           const o = W.toWorldPx(0, 0), q = { x: (at.x - at.y) * 32 + 56 * 32 + 64, y: (at.x + at.y) * 16 + 160 - ('hp' in at ? 26 : 0) };
           return { x: (q.x - o.x) * cam.zoom * k + box.left, y: (q.y - o.y) * cam.zoom * k + box.top };
         }, tap = c.at ? px(c.at) : null;
-        return { ...r, cover: px({ x: 23.5, y: 19.5 }), sel: W.selected.map(u => u.name).join(), armed: W.ui.mode === 'ability', part: c.part, text: c.text, btn: c.btn, next: !!c.next, first: c.at && !('hp' in c.at) && c.part === 1 ? (c.at.x - c.at.y) - (s.player[0].x - s.player[0].y) : null, bar: c.point && (el => { const b = el.getBoundingClientRect(); return { mark: el.classList.contains('coach-point'), t: performance.now(), fill: parseFloat(el.querySelector('i').style.width), ok: b.left >= 0 && b.right <= innerWidth && b.bottom <= innerHeight && !el.classList.contains('blocked') }; })(document.querySelector(`[data-cmd="${c.point}"],[data-point="${c.point}"]`)), tap, busy: cam.panEffect.isRunning, paused: W.paused, top: document.querySelector('.coach').getBoundingClientRect().bottom, foot: document.querySelector('#combat footer').getBoundingClientRect().top };
+        return { ...r, cover: px({ x: 23.5, y: 19.5 }), sel: W.selected.map(u => u.name).join(), armed: W.ui.mode === 'ability', part: c.part, text: c.text, pickup: !!c.pickup, btn: c.btn, next: !!c.next, first: c.at && !('hp' in c.at) && c.part === 1 ? (c.at.x - c.at.y) - (s.player[0].x - s.player[0].y) : null, bar: c.point && (el => { const b = el.getBoundingClientRect(); return { mark: el.classList.contains('coach-point'), t: performance.now(), fill: parseFloat(el.querySelector('i').style.width), ok: b.left >= 0 && b.right <= innerWidth && b.bottom <= innerHeight && !el.classList.contains('blocked') }; })(document.querySelector(`[data-cmd="${c.point}"],[data-point="${c.point}"]`)), tap, busy: !!W.tst.look || cam.panEffect.isRunning || document.querySelector('.coach').hidden, paused: W.paused, top: document.querySelector('.coach').getBoundingClientRect().bottom, foot: document.querySelector('#combat footer').getBoundingClientRect().top };
       });
       const t0 = Date.now(); let crate = 0;
       while (Date.now() - t0 < 300000 && !done) {
@@ -74,13 +74,13 @@ const fighter = () => {
         if (n.paused) cards.add(`${n.part < 5 || n.rise ? 'before' : 'after'}${n.cards}`);
         if (n.part === 3) report = n;
         const inView = m => m.tap.x > 4 && m.tap.x < w - 4 && m.tap.y > m.top && m.tap.y < m.foot;
-        if (n.part === 6 && n.tap) {
+        if (n.part === 6 && n.pickup) {
           // One player plans the pickup. The other taps the salvage while time runs.
           if (crate++) continue;
           check(!n.paused, 'the salvage prompt leaves time running');
           if (!brent) {
             await page.tap('[data-cmd=mode]');
-            await page.tap('[data-cmd=card0]');
+            if (n.sel !== 'Kestrel') await page.tap('[data-cmd=card0]');
           }
           const m = await state(); check(inView(m), `crate in view: ${JSON.stringify(m)}`);
           await page.tap('[data-cmd=pickup]');
@@ -96,28 +96,39 @@ const fighter = () => {
         else if (n.tap) { if (n.armed) { jump = n; await page.screenshot({ path: `/tmp/first-${w}-jump.png` }); } check(inView(n), `marker in view for "${n.text}": ${JSON.stringify(n)}`); await page.touchscreen.tap(n.tap.x, n.tap.y); }
       }
       await page.waitForTimeout(300); await page.screenshot({ path: `/tmp/first-${w}-end.png` });
-      // the end screen's damage breakdown: the bars and tables hold exactly the damage of the score, on a lost-and-retried run too
+      // A victory now opens the interactive debrief, including after a checkpoint retry.
       if (done) {
-        const sheet = () => page.evaluate(() => {
-          const S = window.game.scene.getScene('world').sim, n = e => +e.textContent.replace(/,/g, ''), L = document.querySelector('#dmg .lists'), all = s => [...document.querySelectorAll(s)];
-          const r = document.querySelector('#dmg').getBoundingClientRect(), pic = all('#dmg .pic img').every(i => i.naturalWidth > 0);
-          return { score: [Math.round(S.taken), Math.round(S.dealt)], heads: all('#dmg h3 b').map(n), rows: all('#dmg section').map(q => [...q.querySelectorAll('td:last-child')].map(n)), text: L.innerText, when: document.querySelector('#dmg .when b').textContent,
-            pic, wide: all('#dmg *').filter(e => e.getBoundingClientRect().right > r.right + 1).length, bars: document.querySelectorAll('#dmg .graph rect').length, room: L.clientHeight, tall: document.querySelector('#dmg .graph').clientHeight };
-        }), sum = l => l.reduce((x, y) => x + y, 0);
-        await page.tap('#sbx [data-b="breakdown"]'); await page.waitForSelector('#dmg .graph svg'); await page.waitForTimeout(200);
-        const first = await sheet(); await page.screenshot({ path: `/tmp/first-${w}-damage.png` });
-        check(first.heads.length && first.rows.every((l, i) => sum(l) === first.heads[i]) && first.pic, `the bar's table adds up, with pictures: ${JSON.stringify(first)}`);
-        const box = await page.locator('#dmg .graph').boundingBox(); let bars = [0, 0];
-        await page.touchscreen.tap(box.x + 2, box.y + 40); const start = await sheet(); check(start.when.startsWith('0:00') && start.when !== first.when, `tapping the chart picks that bar: ${start.when}`);
-        for (;;) {
-          for (const [t, v] of await page.evaluate(() => [...document.querySelectorAll('#dmg h3')].map(h => [h.textContent.includes('took') ? 0 : 1, +h.querySelector('b').textContent.replace(/,/g, '')]))) bars[t] += v;
-          if (await page.locator('#dmg [data-d="next"]').isDisabled()) break; await page.tap('#dmg [data-d="next"]');
-        }
-        await page.tap('#dmg [data-d="all"]'); const whole = await sheet(); await page.screenshot({ path: `/tmp/first-${w}-damage-all.png` });
-        assert.deepEqual(whole.heads, whole.score, 'the whole fight is the score'); check(bars.every((v, i) => Math.abs(v - whole.score[i]) <= 12), `the bars add up to the score: ${bars} for ${whole.score}`);
-        check(!first.wide && !whole.wide && whole.room > 120 && first.tall >= 150, `it fits the screen: ${first.wide} ${whole.wide} ${whole.room}`);
-        await page.tap('#dmg [data-d="back"]'); check(await page.locator('#dmg').count() === 0 && await page.locator('#sbx .hero').count() === 1, 'back to the end screen');
-        console.log(`  ${w}: damage breakdown ${first.when}: ${first.text.replace(/\s+/g, ' ')}\n  whole: ${whole.text.replace(/\s+/g, ' ')}`);
+        const report = page.locator('#mission-debrief');
+        await report.locator('#enter').tap();
+        const amounts = async () => report.locator('#report').evaluate(el => {
+          const sim = window.game.scene.keys.world.sim;
+          const values = s => Array.from(el.querySelectorAll(s),b=>Number(b.textContent.replaceAll(',','')));
+          const total = key => values('#list .'+key+' b').reduce((a,b)=>a+b,0);
+          return {
+            score:[sim.taken,sim.dealt], shown:values('#taken').concat(values('#dealt')),
+            rows:[total('taken'),total('dealt')], spots:el.querySelectorAll('[data-spot]').length,
+            pictures:Array.from(el.querySelectorAll('.member img')).filter(i=>i.naturalWidth).length,
+            overflow:el.scrollWidth-el.clientWidth
+          };
+        });
+        await report.locator('#list .member img').first().waitFor();
+        const mechs = await amounts();
+        const equal = (xs,ys) => xs.length===ys.length && xs.every((x,i)=>Math.abs(x-ys[i])<.04);
+        check(equal(mechs.score,mechs.shown) && equal(mechs.rows,mechs.score), 'mech rows match the settled battle');
+        check(mechs.pictures===2 && mechs.overflow<2 && mechs.spots>0, JSON.stringify(mechs));
+        await page.screenshot({ path: `/tmp/first-${w}-damage.png` });
+        await report.locator('[data-by="weapon"]').tap();
+        const weapons=await amounts();
+        check(Math.abs(weapons.rows[1]-mechs.score[1])<.04, 'weapon totals match damage dealt');
+        await report.locator('#list .member').first().tap();
+        assert.equal(await report.locator('#list [aria-pressed=true]').count(),1);
+        await report.locator('#show-all').tap();
+        assert.equal(await report.locator('#show-all').getAttribute('aria-pressed'),'true');
+        await report.locator('[data-route=enemies]').tap();
+        assert.equal(await report.locator('[data-route=enemies]').getAttribute('aria-pressed'),'true');
+        await page.screenshot({ path: `/tmp/first-${w}-damage-all.png` });
+        await report.locator('#exit').tap();
+        await report.locator('#hangar').waitFor();
       }
       if (!done) console.log(`${w}: stuck`, await page.evaluate(() => { const { sim: s, tst: t, paused } = window.game.scene.getScene('world'); return JSON.stringify({ paused, time: s.time, fast: t.fast, duel: t.duel, units: s.units.filter(u => u.alive).map(u => [u.name, u.x, u.y, u.order, u.guard, u.hp, s.teamSees('player', u), u.weapons.map(w => w.off)]) }); }));
       const r = await page.evaluate(() => { const W = window.game.scene.getScene('world'); return W.tres && { win: W.tres.win, stars: W.tres.stars, taken: W.tres.taken, dealt: W.tres.dealt, sal: W.tres.salvage, max: W.tres.salvageMax, t: W.tres.time }; });
@@ -279,4 +290,4 @@ const fighter = () => {
     assert.deepEqual(alone, { dark: 0, squad: 1, after: 2, sees: false, dealt: 0 });
     assert.deepEqual(errors, []); console.log('PASS  off-script play still finishes');
   } finally { await browser.close(); }
-})().catch(e => { console.error('FAIL', e.message); process.exit(1); });
+})().catch(e => { console.error('FAIL', e.stack); process.exit(1); });

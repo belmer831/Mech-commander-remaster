@@ -62,7 +62,7 @@ const next = process.env.NEXT_URL || 'http://127.0.0.1:4174/';
     await wait('Build 150.2 available');
     await tap('close');
     assert.equal(await p.locator('.build-notice').count(),0);
-    await tap('training');
+    await tap('missions'); await tap('training');
     await tap('tut0');
     await p.getByRole('button',{name:'Start mission'}).tap();
     await p.locator('[data-cmd=menu]').waitFor();
