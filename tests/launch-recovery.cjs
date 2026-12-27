@@ -42,6 +42,16 @@ const assert = require('node:assert/strict');
     await garage();
     assert.equal(loads,3);
     assert.equal(await p.evaluate(()=>__camp().credits),1234);
+    // Build 145 has no inline error listener, so the old URL itself must recover.
+    await p.route(url.split('#')[0], r => {
+      loads++;
+      return r.fulfill({contentType:'text/html',body:
+        '<div id="game"></div><script type="module" src="./assets/index-DHNLZ8DS.js"></script>'});
+    },{times:1});
+    await p.reload({waitUntil:'commit'});
+    await garage();
+    assert.equal(loads,5);
+    assert.equal(await p.evaluate(()=>__camp().credits),1234);
     for (const kind of ['script','stylesheet']) {
       const before = loads;
       missing = kind;
@@ -55,6 +65,18 @@ const assert = require('node:assert/strict');
       assert.equal(loads,before+3);
       assert.equal(await p.evaluate(()=>__camp().credits),1234);
     }
+    // A valid download that never starts the renderer must also be recoverable.
+    await p.route('**/assets/index-*.js', r => r.fulfill({
+      contentType:'application/javascript', body:'// stalled startup'
+    }), {times:1});
+    await p.reload();
+    await p.getByText('Still starting the game').waitFor({timeout:16000});
+    const retry = p.waitForRequest(r => r.isNavigationRequest() && r.url().includes('launchCanvas=1'));
+    await p.getByRole('button',{name:'Try again'}).tap();
+    await retry;
+    await garage();
+    assert.equal(await p.evaluate(()=>__camp().credits),1234);
+    assert.equal(await p.evaluate(()=>game.renderer.type),1);
     // A cached page opened offline should offer recovery without navigating away.
     const before = loads;
     await p.addInitScript(() => Object.defineProperty(navigator,'onLine',{get:()=>false}));
