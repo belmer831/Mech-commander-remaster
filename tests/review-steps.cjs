@@ -62,6 +62,22 @@ const assert = require('node:assert/strict');
       assert.equal(a.btn,'card1');
       assert.equal(a.paused,false);
     }
+    if(a.title==='Behind the Barricade'){
+      assert.match(await page.locator('.coach-description').innerText(),/green arc.*legs and torso/);
+      assert.equal(a.btn,a.paused?'mode':undefined);
+    }
+    if(a.title==='Incoming Fire'||a.title==='Switch Sides'){
+      const exposed=a.title==='Switch Sides';
+      const info=await page.evaluate(()=>{
+        const w=window.game.scene.getScene('world'), cue=w.coach.coverCue, k=w.sim.player[0];
+        return [cue?.id===(w.coach.part===7?w.tst.one:w.tst.two).id,w.sim.coverInfo(k,cue.x,cue.y)?.lvl??0,w.coach.shield===k];
+      });
+      assert.deepEqual(info,[true,exposed?0:2,true]);
+      assert.equal(a.paused,false);
+      assert.match(await page.locator('.coach-description').innerText(),exposed?/red arrow/:/green arrow/);
+      assert.equal(await page.locator('.coach-instruction').count(),exposed?1:0);
+      if(exposed) assert.ok(await page.locator('[data-cmd=takeCover]').isVisible());
+    }
     if(a.title==='Collect Salvage') assert.ok(!a.paused);
     if(process.env.SHOTS && ['Meet the Scout','Tank Spotted','Indirect fire','Jump jets','Stay on Target','Damage Report','Overheating'].includes(a.title)){
       await page.waitForTimeout(1050);
@@ -74,6 +90,10 @@ const assert = require('node:assert/strict');
       await page.tap('[data-cmd=resumeReview]');
       await page.waitForFunction(t=>window.game.scene.getScene('world').sim.time > t+0.15,a.time);
     }
+    if(process.env.SHOTS && ['Behind the Barricade','Incoming Fire','Switch Sides'].includes(a.title)){
+      await page.waitForTimeout(1050);
+      await page.screenshot({path:'/tmp/step-'+width+'-'+j+'.png'});
+    }
     if(a.step==='mop'){
       await page.tap('[data-cmd=coachnext]');
       await page.waitForFunction(()=>window.game.scene.getScene('world').sim.result==='win');
@@ -83,6 +103,9 @@ const assert = require('node:assert/strict');
     await step.tap({timeout:4000});
   }
   assert.ok(wall);
+  const lessons=visited.filter(a=>[7,8].includes(a.part)&&!a.paused).map(a=>a.title);
+  assert.deepEqual([...new Set(lessons)],['Take cover','Behind the Barricade','Incoming Fire','Switch Sides']);
+  assert.ok(!titles.has('Back in cover') && !titles.has('Shot blocked'));
   for(const title of ['Tactical Pause','Turret Spotted','Target locked','Collect Salvage','Damage Report','System Damage','Meet the Artillery','Reloading','Jump jets','Overcharge','Incoming wave','Yard secure']) assert.ok(titles.has(title),title);
   console.log('PASS',width);
  } finally {await browser.close()}

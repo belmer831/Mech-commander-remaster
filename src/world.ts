@@ -1,6 +1,6 @@
 import { TargetCards } from './targetCards';
 import { makeSalvage, placeSalvage, preloadSalvage, salvagePoint, showSalvage } from './salvage';
-import { reviewBuild, beginReview, leaveReviewStep } from './reviewSteps';
+import { reviewBuild, beginReview, leaveReviewStep, openCoverReview } from './reviewSteps';
 import { music } from './music';
 import { sfx } from './sound';
 import { BattleSound } from './battleSound';
@@ -910,6 +910,7 @@ export class World extends Phaser.Scene {
     // the outro has to play out, so a decided mission can't sit in Plan
     if (this.sim.result && this.paused) this.setPaused(false);
     this.updateCoach();
+    if (reviewBuild) openCoverReview(this);
     if (this.paused) this.sim.spread(); // orders just changed may have freed or taken a spot
     if (!this.paused && !this.briefing && !this.reviewHeld) {
       this.acc += dt * this.speed * BASE_SPEED * this.slow;
@@ -1231,7 +1232,8 @@ export class World extends Phaser.Scene {
       const rendered = { x: u.px+(u.x-u.px)*blend, y: u.py+(u.y-u.py)*blend };
       this.coverOverlay.begin(toScreen(rendered.x,rendered.y),radius,px);
       if (this.coverGuide.draw(g,this.sim,u,u,px,radius,
-          this.coach?.shield===u || (selected && !preview),false,y=>this.coverLayer(y),rendered)) covered.add(u);
+          this.coach?.shield===u || (selected && !preview),false,y=>this.coverLayer(y),rendered,
+          this.coach?.shield===u ? this.coach.coverCue : undefined)) covered.add(u);
       this.coverOverlay.end();
     }
     return covered;

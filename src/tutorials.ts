@@ -38,10 +38,12 @@ export interface TutDef {
 // one instruction on screen: which part of the lesson it belongs to, what to tap (a spot or unit on the map, or a button),
 // and, when a new part (or a new step within it) begins, whether to stop or run time and where to turn the camera.
 // point: a part of the squad bar to look at, not tap; shield: keep this mech's cover visible; powers: show the selected mechs' ability buttons; heat: show the Wait button; rear: show the enemies' rear arcs while time runs too; select: pick this mech when the step begins; free: the player is on their own (no panel unless there is text, and the objective pins show); pin: show the pin of this objective, though it has not started; clock: seconds to show next to the title; next: a button in the panel itself; report: show this mech's damage
+// Keep the actual firing position with the lesson, including when stepping through review snapshots.
+export type CoverCue = 'arc' | { id: number; x: number; y: number; time: number };
 export interface Coach { part: number; parts: number; title: string; text: string; step?: string; at?: { x: number; y: number }; btn?: string; point?: string; shield?: Unit; powers?: boolean; heat?: boolean; rear?: boolean; free?: boolean; pin?: string; clock?: number; select?: Unit; next?: { label: string; plan?: boolean; go: () => void };
   pinAt?: { x: number; y: number }; // temporary approach marker, independent of the objective's position
   description?: string; report?: Record<Loc, number>; systems?: boolean;
-  pauseLesson?: boolean; combatTip?: boolean; frameWith?: Unit; frameTarget?: boolean; pickup?: boolean; coverMark?: boolean;
+  coverCue?: CoverCue; pauseLesson?: boolean; combatTip?: boolean; frameWith?: Unit; frameTarget?: boolean; pickup?: boolean; coverMark?: boolean;
   pause?: boolean; run?: boolean; look?: { x: number; y: number } }
 // armed: the mech whose ability is waiting for a spot on the map
 export interface CoachView { paused: boolean; selected: Unit[]; armed?: Unit | null }
@@ -265,6 +267,9 @@ export const TUTS: Record<TutId, TutDef> = {
       const crateOf = (e: Unit) => s.crates.find(c => dist(c, e) < 0.1);
       if (!gun.alive) st.loot ??= crateOf(gun); if (!tank.alive) st.prize ??= crateOf(tank);
       for (const ev of s.events) {
+        if (ev.e === 'fire' && ev.target === k && (ev.u === st.one || ev.u === st.two) && s.teamSees('player', ev.u)) {
+          st.coverShot = { id: ev.u.id, x: ev.u.x, y: ev.u.y, time: s.time };
+        }
         if (ev.e === 'risen' && ev.u === s.player[1]) st.bastionOnline = s.time;
         if (ev.e === 'fire' && ev.u === s.player[1]) st.salvo ??= s.time;
       }
@@ -417,7 +422,7 @@ export const TUTS: Record<TutId, TutDef> = {
         if (p !== u && own(u)) return v.paused ? { ...execute('Tap Execute to try your plan.'), at: p } : { text: '' };
         if (p !== u && !asked.includes(p) && !(asked.length && !('hp' in p) && dist(asked[asked.length - 1], p) < 0.1)) asked.push(p);
         if (p !== u && !('hp' in p) && u.path.length && bound(u, p)) return execute();
-        if (!v.paused && (part < 2 || part > 7)) return { text: 'Tap Pause to give orders.', btn: 'mode' };
+        if (!v.paused && (part < 2 || part > 8)) return { text: 'Tap Pause to give orders.', btn: 'mode' };
         return only(u) ? { text, at: p } : { text: `Tap ${u.name} to select it.`, at: u, btn: 'card' + s.player.indexOf(u) };
       };
       const observe = (key: string, text: string, point?: string, duration = 4) => {
@@ -539,16 +544,37 @@ export const TUTS: Record<TutId, TutDef> = {
             frameTarget: true, coverMark: true, description: approach.pin ? 'An enemy tank is approaching from A.' : 'An enemy tank is closing in.' } : {}) });
         }
         if (!there(k,spot) && !hid) return C('Take cover', { ...execute('Tap Execute to take cover.'), ...now, ...approach });
-        if (!v.paused && s.cov.blocked > st.cov.blocked) return C('Shot blocked', { ...observe('blocked','The barricade shields Kestrel’s torso and legs.'), ...now });
-        return C('In cover', { ...v.paused ? execute() : observe('covered','The green line marks your protected side.'), ...now });
+        // A discovery pause can land just after arrival. Keep the same explanation
+        // above Execute and let only simulation time count toward reading it.
+        const explain = (title: string, body: string, cue: CoverCue) => C(title, {
+          ...now, shield: k, coverCue: body ? cue : undefined,
+          ...(v.paused ? { description: body, ...execute() } : { combatTip: true, text: body })
+        });
+        if (!hid || s.coverInfo(k,one!.x,one!.y)?.lvl !== 2) return C('Take cover', { ...now, ...execute() });
+        const arc = observe('covered','The green arc shows which side of Kestrel is protected. This barricade shields its legs and torso.',undefined,5);
+        if (arc.text) return explain('Behind the Barricade',arc.text,'arc');
+        const shot = st.coverShot;
+        // Wait for a visible shot aimed at the scout, whether or not it hits.
+        if (shot?.id === one!.id && (s.time - shot.time <= 1.15 || st.observations.incoming !== undefined)) {
+          const tip = observe('incoming','Arrows show where fire is coming from. A green arrow means Kestrel has cover in that direction.',undefined,5);
+          return explain('Incoming Fire',tip.text,shot);
+        }
+        return C('Behind the Barricade', { ...now, ...execute() });
       }
       if (part === 8) {
-        if (!two || !st.flanked) return C('Tank down', execute());
+        if (!two || !st.flanked) return C(two && s.teamSees('player',two) ? 'Second Tank Spotted' : 'Tank down', execute());
         const spot = shelter(s,two), hid = covered(s,k,two);
         const now = { step: 'flank', select: k, look: midway(spot,two), shield: k };
-        if (!bound(k,spot) && !hid) return C('Tank on the left', { ...order(k,spot,'Switch sides of the barricade.'), ...now });
-        if (!there(k,spot) && !hid) return C('Exposed', { ...execute('Tap Execute to cross.'), ...now });
-        return C('Back in cover', { ...v.paused ? execute() : observe('switch','The green line now faces the tank.'), ...now });
+        if (!bound(k,spot) && !hid) {
+          const move = order(k,spot,'Tap the gold ring to switch sides of the barricade.');
+          const shot = st.coverShot;
+          const exposed = shot?.id === two.id && !s.coverInfo(k,two.x,two.y)?.lvl && s.teamSees('player',two);
+          return C('Switch Sides', { ...now, ...move, ...(move.at === spot && !move.btn && move.text ? {
+            frameTarget: true, coverMark: true, coverCue: exposed ? shot : undefined,
+            description: exposed ? 'The red arrow means Kestrel has no cover against the second tank.' : 'The second tank is on the other side of the barricade.'
+          } : {}) });
+        }
+        return C('Switch Sides', { ...now, ...execute(hid ? 'Tap Execute to continue.' : 'Tap Execute to cross.') });
       }
       if (part === 9) {
         if (!st.raid) return C('Sector clear', execute());

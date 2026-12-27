@@ -1,4 +1,5 @@
 import type { Coach } from './tutorials';
+import { toScreen } from './iso';
 import type { World } from './world';
 import { DT, type Unit } from './sim';
 
@@ -146,4 +147,20 @@ export function nextPrompt(w: World) {
   }
   if (s.result) w.settle();
   else w.ui.toast('No new prompt yet. Continue playing and try again.');
+}
+
+// Deep-link to the first covered position using the same orders as Next.
+// Consume the link once so Previous and a mission restart still work normally.
+let seekCover = reviewBuild && new URLSearchParams(location.search).get('review') === 'cover';
+export function openCoverReview(w: World) {
+  if (!seekCover || w.mission !== 'tut0' || !w.ui?.portrait || !w.coach?.text || w.briefing) return;
+  seekCover = false;
+  for (let i = 0; i < 32 && w.coach && w.coach.part <= 7 && w.coach.coverCue !== 'arc'; i++) {
+    const before = prompt(w.coach);
+    nextPrompt(w);
+    if (!w.coach || prompt(w.coach) === before) break;
+  }
+  // Start on the scout instead of panning all the way from the deployment zone.
+  const k = w.sim.player[0], point = toScreen(k.x,k.y);
+  w.cameras.main.centerOn(point.x,point.y);
 }

@@ -204,6 +204,21 @@ async function play(browser, direct, automatic) {
     });
     assert.deepEqual(framing,[.882,automatic,true,true],'Kestrel and the incoming tank fit between the HUD panels at fixed zoom');
     console.log('PASS cover contact framing',page.viewportSize().width);
+    if (automatic) await tap('mode');
+    await check('Behind the Barricade',false);
+    await check('Incoming Fire',false);
+    assert.ok(await page.locator('.coach-instruction').isHidden());
+    if (automatic) {
+      await page.waitForFunction(()=>{const w=window.game.scene.getScene('world');return w.paused || w.coach?.title==='Switch Sides';});
+      if (await page.evaluate(()=>window.game.scene.getScene('world').paused)) await tap('mode');
+    }
+    await check('Switch Sides',false);
+    assert.match(await page.locator('.coach-description').innerText(), /red arrow/);
+    assert.match(await page.locator('.coach-instruction span').innerText(), /gold ring/);
+    await tap('takeCover');
+    await page.waitForFunction(()=>window.game.scene.getScene('world').tst.turned);
+    assert.equal(await page.evaluate(()=>window.game.scene.getScene('world').coach?.text),'');
+    console.log('PASS crossed to cover without a follow-up tip',page.viewportSize().width);
     assert.deepEqual(errors,[]);
   } catch (e) {
     console.error(await page.evaluate(()=>{const w = window.game.scene.getScene('world'), s = w.sim; return {time:s.time,crates:s.crates,loot:w.tst.loot,k:[s.player[0].x,s.player[0].y],sees:s.teamSees('player',s.enemies[1]),errors:localStorage.getItem('mc_errors')}}));
