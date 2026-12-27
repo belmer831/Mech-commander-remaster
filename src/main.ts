@@ -1,3 +1,4 @@
+import { updates } from './updates';
 import { sfx } from './sound';
 import Phaser from 'phaser';
 import { preloadHunter } from './hunterRenderer';
@@ -59,6 +60,7 @@ async function start() {
   if (direct) {
     missionStore.linkedTraining = 'tut0';
   }
+  if (query.get('vfx') !== 'bastion') updates.start();
   const scenes = query.get('vfx') !== 'bastion' ? [Hangar, World, UI]
     : query.get('v') === '7' ? [(await import('./bastionField')).BastionField]
     : query.get('v') === '6' ? [(await import('./bastionV6')).BastionV6]
