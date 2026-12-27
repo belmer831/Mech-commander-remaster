@@ -14,6 +14,14 @@ const { chromium } = require('playwright');
     const camp = () => page.evaluate(() => window.__camp());
     const primary = page.locator('dialog.s3 .primary');
     const project = page.locator('[data-design=drum]');
+    const checkPreviewFocus = async () => {
+      const model = page.locator('dialog.s3 .scene canvas[role=img]');
+      await model.waitFor({state:'visible'});
+      await model.press('ArrowRight');
+      assert.ok(await model.evaluate(el => el.matches(':focus-visible')), 'keyboard rotation keeps focus');
+      assert.equal(await model.evaluate(el => getComputedStyle(el).outlineStyle), 'none', 'no frame over the model');
+      assert.equal(await page.locator('#s3-guide').evaluate(el => getComputedStyle(el).textDecorationLine), 'underline');
+    };
     const win = async () => {
       await page.waitForSelector('#combat .coach:not([hidden])');
       await page.evaluate(() => {
@@ -29,6 +37,7 @@ const { chromium } = require('playwright');
     await tap('research');
     assert.equal(await project.count(),0);
     await page.locator('[data-short=true]').first().tap();
+    await checkPreviewFocus();
     assert.equal(await primary.innerText().then(s=>s.toLowerCase()),'insufficient salvage');
     assert.equal(await primary.isDisabled(),true);
     await page.tap('dialog.s3 .inspect-back');
@@ -76,6 +85,7 @@ const { chromium } = require('playwright');
     await tap('back-bay');
     assert.equal(await page.locator('.bay-loadout [data-weapon=drum]').count(),2);
     await page.locator('.bay-loadout [data-weapon=drum]').first().tap();
+    await checkPreviewFocus();
     assert.match(await primary.innerText(),/back to bay/i);
     await primary.tap();
     assert.equal((await camp()).salvage,0);
