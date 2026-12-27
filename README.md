@@ -22,7 +22,7 @@ Use the live battlefield camera for the first review of each model, paint scheme
 - Turn through a full revolution and aim independently while moving. Watch weapon fire from the front, rear and both sides. Check the barrel kick, recovery, projectile origins and launcher clearance under the health bar.
 - Pause in Plan and resume. Confirm the pose holds, then check a hit and damaged movement. Use the hangar or a close-up afterward to diagnose details.
 
-Hunter D1 uses `src/hunter.ts` for pose and ground contact and `src/hunterRenderer.ts` for the mesh and outline. The battlefield adjustments leave the source animation clips intact.
+Warden 03C uses `public/warden/03c-p1.bin` and its matching WebP in the hangar and on the battlefield. The clips include piston travel and foot contact. See `tools/warden` for the source and rebuild checks.
 
 ### Bastion destruction review
 

@@ -26,12 +26,15 @@ const jackal=[
   [piece('canopy',.31,1628,418,4)],
   [piece('aft housing',.34,2046,2460,4)]
 ];
+// Warden 03C. The last wave sheds the knee actuators and ivory shin
+// fairings, leaving both load-bearing leg frames on the wreck.
 const warden=[
-  [piece('left shoulder',.42,11332,1644),piece('laser housing',.35,12976,652),piece('emitter',.21,13628,612)],
-  [piece('right shoulder',.42,14476,1644),piece('cannon sleeve',.38,16120,736),piece('barrel',.47,16856,1172)],
-  [piece('cockpit',.41,8940,992,4),piece('launcher',.48,9932,636),piece('tubes',.32,10568,480),
-   piece('launcher rail',.39,11048,284),piece('breastplate',.36,14240,236),piece('rear plate',.36,18028,428)],
-  [piece('left piston',.32,1440,496),piece('left shin',.59,1936,1064),piece('right knee',.56,5520,500)]
+  [piece('left shoulder',.42,17400,1528),piece('laser mount',.35,18928,400),piece('laser housing',.21,19328,576)],
+  [piece('right shoulder',.42,15184,1528),piece('cannon sleeve',.38,16712,372),piece('barrel',.47,17084,316)],
+  [piece('cockpit',.41,10236,2924,4),piece('optic',.36,13160,748),piece('launcher',.48,13908,604),
+   piece('right tubes',.32,14512,336),piece('left tubes',.32,14848,336)],
+  [piece('left piston',.32,9936,300),piece('left shin',.59,7564,172),
+   piece('right piston',.32,5128,300),piece('right shin',.59,2756,172)]
 ];
 
 export const bastion:ReactorProfile={size:1,rate:1,waves:WAVES.reactor};

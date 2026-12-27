@@ -79,7 +79,7 @@ const base=process.env.URL||'http://127.0.0.1:4173/';
     assert.ok(result.toast>0&&result.gap>0);
     assert.ok(result.visible&&result.impulse>0);
     for(const [name,size,count,triangles] of result.stats) {
-      const [scale,max,remaining]={Kestrel:[.70,14,10788],Warden:[.84,18,6880],Bastion:[1,25,9092]}[name];
+      const [scale,max,remaining]={Kestrel:[.70,14,10788],Warden:[.84,18,9292],Bastion:[1,25,9092]}[name];
       assert.equal(size,scale);
       assert.ok(count>=max-4&&count<=max);
       assert.equal(triangles,remaining);

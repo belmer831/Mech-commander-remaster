@@ -356,7 +356,7 @@ export class Hangar extends Phaser.Scene {
     const slots = HARDPOINTS[m.chassis].slots;
     const tags = m.loadout.map((id,k) => id ? `<span class="tag t${ITEMS[id].type} ${m.armor[slots[k].loc] <= 0 ? 'broken':''}">${ITEMS[id].short}</span>` : '').join('');
     return `<div class="bay" data-a="open" data-v="${i}" ${pos}>
-      <div class="t"><b>${m.chassis}</b><span class="dim">${CHASSIS[m.chassis].cls}${m.chassis === 'Warden' ? ' · Hunter D1' : ''}</span><span class="chip ${st.cls}">${st.label}</span></div>
+      <div class="t"><b>${m.chassis}</b><span class="dim">${CHASSIS[m.chassis].cls}${m.chassis === 'Warden' ? ' · P1 Ranger' : ''}</span><span class="chip ${st.cls}">${st.label}</span></div>
       <div class="meter"><i style="width:${st.f * 100}%;background:${st.bar}"></i></div>
       <div class="row">${tags}${cost ? `<button class="sm fix" style="margin-left:auto" data-a="repair" data-v="${i}" ${cost > c.credits ? 'disabled' : ''}>Repair ${cost}</button>` : '<span class="open">Refit ›</span>'}</div>
     </div>`;
