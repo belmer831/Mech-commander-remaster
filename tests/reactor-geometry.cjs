@@ -16,15 +16,15 @@ const {gunzipSync}=require('node:zlib');
     Bastion:['','Cell0 L_Cannon L_Hip L_Shoulder L_Weapon_Hardpoint Missile_Bay',
       'Cell1 Cell2 Cell3 Cell4 Cell5 Missile_Bay R_Cannon R_Hip R_Shoulder R_Weapon_Hardpoint',
       'Torso_Yaw','L_Ankle L_Knee L_Rod R_Knee'],
-    Warden:['','Emitter L_A2_Laser_Module L_Shoulder L_Weapon_Hardpoint',
-      'Barrel R_Autocannon_Module R_Shoulder R_Weapon_Hardpoint',
+    Warden:['','L_A2_Laser_Module L_Shoulder L_Weapon_Hardpoint',
+      'Barrel R_Autocannon_Module R_Shoulder',
       'Cell0 Cell1 Cell2 Cell3 Dorsal_Hardpoint_Slide Dorsal_Launcher_Tilt Optics Torso_Yaw',
-      'L piston | barrel L piston | lower seal collar L piston | rod L piston | upper gasket L_Knee R_Knee'],
+      'L_Knee L_Knee_Cylinder L_Knee_Rod L_Knee_Slide R_Knee R_Knee_Cylinder R_Knee_Rod R_Knee_Slide'],
     Jackal:['','L_Laser L_Shoulder L_Weapon_Hardpoint','R_Laser R_Shoulder R_Weapon_Hardpoint','Torso_Yaw','Torso_Yaw'],
     Kestrel:['','L_Laser L_Shoulder L_Weapon_Hardpoint','R_Laser R_Shoulder R_Weapon_Hardpoint',
       'Torso_Yaw','L_Knee R_Hock']
   };
-  for(const [name,path,count] of [['Bastion','bastion/h1-07a',25],['Warden','hunter/d1',18],['Kestrel','kestrel/k02',14],['Jackal','jackal/g2',12]]) {
+  for(const [name,path,count] of [['Bastion','bastion/h1-07a',25],['Warden','warden/03c-p1',18],['Kestrel','kestrel/k02',14],['Jackal','jackal/g2',12]]) {
     const data=gunzipSync(fs.readFileSync('public/'+path+'.bin'));
     const vertexStart=data.readUInt32LE(0)+4;
     const header=JSON.parse(data.subarray(4,vertexStart));

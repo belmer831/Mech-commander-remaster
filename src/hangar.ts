@@ -468,7 +468,7 @@ export class Hangar extends Phaser.Scene {
       const tabs = c.roster.map((m,i) => `<button class="${i===this.page?'on':''}" aria-pressed="${i===this.page}" data-a="page" data-v="${i}"><span class="dot ${this.state(m).cls}"></span>${m.chassis}</button>`).join('');
       content = `<section class="dock s3-bay" aria-label="Mech Bay">
         <div class="tabs">${tabs}</div>
-        <div class="identity"><b>${m.chassis}</b><span>${CHASSIS[m.chassis].cls}</span>
+        <div class="identity"><b>${m.chassis}</b><span>${CHASSIS[m.chassis].cls}${m.chassis==='Warden'?' · P1 Ranger':''}</span>
           <strong class="${st.cls}">${Math.round(100*st.f)}% armor</strong></div>
         <div class="meter"><i style="width:${100*st.f}%;background:${st.bar}"></i></div>
         ${loadoutStrip(m)}

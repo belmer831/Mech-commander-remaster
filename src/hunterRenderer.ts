@@ -365,8 +365,11 @@ async function load(key:ModelKey, version:number) {
   const image = new Image();
   // Fetch the revised windshield palette and its mesh as the same revision.
   const revision=key==='bastion/h1-07a'?'?v=4':'';
-  image.src='./'+key+'.webp'+revision;
-  const response=await fetch('./'+key+'.bin'+revision);
+  // Keep the medium chassis key shared with the bay. Version both files
+  // together so returning players cannot mix D1 geometry with Ranger paint.
+  const asset=key==='hunter/d1'?'warden/03c-p1':key;
+  image.src='./'+asset+'.webp'+revision;
+  const response=await fetch('./'+asset+'.bin'+revision);
   if (!response.ok || !response.body) throw new Error('Missing mesh '+key);
   const [bytes] = await Promise.all([
     new Response(response.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer(), image.decode()
