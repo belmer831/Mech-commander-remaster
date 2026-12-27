@@ -20,10 +20,11 @@ const {gunzipSync}=require('node:zlib');
       'Barrel R_Autocannon_Module R_Shoulder R_Weapon_Hardpoint',
       'Cell0 Cell1 Cell2 Cell3 Dorsal_Hardpoint_Slide Dorsal_Launcher_Tilt Optics Torso_Yaw',
       'L piston | barrel L piston | lower seal collar L piston | rod L piston | upper gasket L_Knee R_Knee'],
+    Jackal:['','L_Laser L_Shoulder L_Weapon_Hardpoint','R_Laser R_Shoulder R_Weapon_Hardpoint','Torso_Yaw','Torso_Yaw'],
     Kestrel:['','L_Laser L_Shoulder L_Weapon_Hardpoint','R_Laser R_Shoulder R_Weapon_Hardpoint',
       'Torso_Yaw','L_Knee R_Hock']
   };
-  for(const [name,path,count] of [['Bastion','bastion/h1-07a',25],['Warden','hunter/d1',18],['Kestrel','kestrel/k02',14]]) {
+  for(const [name,path,count] of [['Bastion','bastion/h1-07a',25],['Warden','hunter/d1',18],['Kestrel','kestrel/k02',14],['Jackal','jackal/g2',12]]) {
     const data=gunzipSync(fs.readFileSync('public/'+path+'.bin'));
     const vertexStart=data.readUInt32LE(0)+4;
     const header=JSON.parse(data.subarray(4,vertexStart));

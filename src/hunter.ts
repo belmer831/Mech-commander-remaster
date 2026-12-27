@@ -189,6 +189,7 @@ export class Hunter {
       this.texture=undefined;
     });
   }
+  private get light() { return this.asset==='kestrel/k02' || this.asset==='jackal/g2'; }
   // Extract textured, isolated geometry from the current pose. The selected
   // triangles are also omitted from subsequent wreck draws, not duplicated.
   get modelReady() { return this.cached && !!this.rig; }
@@ -299,6 +300,16 @@ export class Hunter {
       heading:Math.atan2(m[t+2],m[t]),armed:Math.hypot(m[gun],m[gun+1],m[gun+2])>.1});
     this.next=-1;
   }
+  // The enemy rig stops ticking when it leaves vision. Drop detached parts
+  // rather than leaving them suspended in unexplored ground.
+  leaveVision() {
+    for (const d of this.debris) {
+      d.image.destroy();
+      this.scene.textures.remove(d.texture.key);
+    }
+    this.debris.length=0;
+    this.next=-1;
+  }
   private drawDebris() {
     for(let i=this.debris.length-1;i>=0;i--) {
       const d=this.debris[i], age=this.elapsed-d.time;
@@ -330,14 +341,17 @@ export class Hunter {
     const {x,y}=this.high;
     // Feather each boot separately in the live ankle frame. No fixed pool
     // under the body. Raised soles leave less contact on the ground.
-    const scout=this.asset==='kestrel/k02', heavy=this.asset===BASTION, k=scout ? .85 : heavy ? 1.18 : 1;
+    const scout=this.asset==='kestrel/k02', heavy=this.asset===BASTION, k=this.light ? .85 : heavy ? 1.18 : 1;
+    // The Jackal's compact split feet have a higher ankle and a shorter heel.
+    const jackal=this.asset==='jackal/g2';
+    const ankleY=jackal ? .49 : scout ? .30 : .37;
     const m=this.rig.world,id=this.rig.model.id;
     for (const ankle of [id.L_Ankle,id.R_Ankle]) {
       const i=16*ankle;
-      const contact=1-.94*clamp((m[i+13]-(scout ? .30 : .37))/.47);
+      const contact=1-.94*clamp((m[i+13]-ankleY)/.47);
       for (const [pad,opacity] of [[.29,.08],[.15,.16],[.02,.31]]) {
-        const half=(scout ? .38 : heavy ? .53 : .55)+pad;
-        const heel=(scout ? -.75 : heavy ? -1.03 : -.66)-pad, toe=(scout ? 1.14 : heavy ? 1.21 : 1.07)+pad;
+        const half=(jackal ? .46 : scout ? .38 : heavy ? .53 : .55)+pad;
+        const heel=(jackal ? -.51 : scout ? -.75 : heavy ? -1.03 : -.66)-pad, toe=(scout ? 1.14 : heavy ? 1.21 : 1.07)+pad;
         const corners=[[-half,heel],[half,heel],[half,toe-.23],[half-.2,toe],[-half+.2,toe],[-half,toe-.23]];
         const pts=corners.map(([side,fwd])=>{
           const a=m[i+12]+side*m[i]+fwd*m[i+8], b=m[i+14]+side*m[i+2]+fwd*m[i+10];
@@ -404,7 +418,7 @@ export class Hunter {
       const id=rig.model.id;
       if(armor.la<=0) rig.hide(id.L_Shoulder);
       if(armor.ra<=0) rig.hide(id.R_Shoulder);
-      if(this.asset==='kestrel/k02') {
+      if(this.light) {
         if(!slots[0])rig.hide(id.L_Laser);
         if(!slots[1])rig.hide(id.R_Laser);
         return;
@@ -483,7 +497,7 @@ export class Hunter {
   }
   battle(sim:Sim,u:Unit,dt:number,face:number,torso:number,deathAge:number,screenScale:number,alpha=1) {
     // One CSS pixel, independent of backing resolution and UI size.
-    const scout=this.asset==='kestrel/k02';
+    const scout=this.light;
     const radius=(scout ? .88 : 1)/(SPR*screenScale);
     if(radius!==this.radius) { this.radius=radius; this.next=-1; }
     const delta=angDiff(this.lastFace??face,face);
