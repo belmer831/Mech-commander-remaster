@@ -55,7 +55,7 @@ export function loadoutStrip(mech:RosterMech) {
       aria-label="${w?'Inspect '+w.name:'Refit empty mount'} on ${loc.toLowerCase()}${offline?', offline':''}">
       <small class="${offline?'bad':'s3-'+slot.type}">${loc}${glyph(w?'info':'plus')}</small>
       ${w?'<canvas width="180" height="66" aria-hidden="true"></canvas>':'<span class="vacant"></span>'}
-      <b>${w?w.name:'Empty'}${offline?' · Offline':''}</b>
+      <b data-short="${offline?'Offline':w?.short??'Empty'}">${w?w.name:'Empty'}${offline?' · Offline':''}</b>
     </button>`;
   });
   return `<div class="bay-loadout" role="group" aria-label="Equipped weapons">${cards.join('')}</div>`;

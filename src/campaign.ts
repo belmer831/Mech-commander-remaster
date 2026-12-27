@@ -14,7 +14,7 @@ export interface Campaign {
 }
 const KEY = 'mech-proto-campaign-v1';
 export const PATCH_FRACTION = 0.3;
-export const REPAIR_PER_POINT = 3; // credits per armor point
+export const REPAIR_PER_POINT = 1.5; // credits per armor point
 export const WIN_PAY = 900, LOSS_PAY = 250;
 
 export function maxArmor(m: RosterMech) { return CHASSIS[m.chassis].parts; }
@@ -56,7 +56,11 @@ export function resetCampaign() {
 export const unlocked = (id: string) => ITEMS[id].research === 0 || campaign().researched.includes(id)
   || (id === 'lrm' && campaign().roster.some(m => m.chassis === 'Bastion'));
 export function damage(m: RosterMech) { const mx = maxArmor(m); return LOCS.reduce((a, l) => a + (mx[l] - m.armor[l]), 0); }
-export const repairCost = (m: RosterMech, loc?: Loc) => REPAIR_PER_POINT * (loc ? maxArmor(m)[loc] - m.armor[loc] : damage(m));
+// Keep credits whole. Round once per purchase, including Repair all.
+export function repairCost(m: RosterMech, loc?: Loc) {
+  const points = loc ? maxArmor(m)[loc] - m.armor[loc] : damage(m);
+  return Math.round(points * REPAIR_PER_POINT);
+}
 export const wrecked = (m: RosterMech) => m.armor.t <= 0;
 // Reattach arms in the bay, including for older rosters. Use the emergency
 // patch floor so losing an arm never beats bringing it home at low health.
