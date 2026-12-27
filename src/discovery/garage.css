@@ -45,7 +45,7 @@ body #hud .s3-project:active {filter:brightness(1.15)}
 @media (max-width:365px) {
   body #hud .s3-twins {width:47%}
   body #hud .s3-project strong {gap:6px;font-size:13px;padding-inline:9px}
-  body #hud .s3-destination,body #hud .s3-price,body #hud .s3-have {font-size:12px}
+  body #hud .s3-destination,body #hud .s3-have {font-size:12px}
   body #hud .s3-cause {gap:6px;padding-inline:7px;font-size:13px}
   body #hud .s3-cause canvas {width:52px}
 }
@@ -123,23 +123,18 @@ body #hud.s3-garage .s3-record {
 }
 body #hud.s3-garage .s3-record:is(:hover,:active) {background:#1a2a32}
 body #hud .s3-record canvas {width:clamp(47px,15.2vw,70px);flex:none;height:auto;filter:drop-shadow(0 2px 2px #04060880)}
-body #hud .s3-item {display:flex;flex:1;flex-direction:column;gap:5px;line-height:1.2}
-body #hud .s3-item b {font-size:15px}
-body #hud .s3-item span {font-size:12px;color:#b6c8cd}
-body #hud .s3-item i {font-style:normal}
+body #hud .s3-item {flex:1;min-width:0;font-size:16px;line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 body #hud .s3-B {color:#ffc888}
 body #hud .s3-E {color:#8ee0ef}
 body #hud .s3-M {color:#dda9f9}
-body #hud .s3-price {display:block;flex:none;font-weight:700;font-size:13px;color:#f1c681;text-align:right}
+body #hud .s3-record :is(.s3-price,.s3-mounted) {flex:none;text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+body #hud .s3-price {display:flex;align-items:center;gap:5px;font-weight:700;font-size:16px;color:var(--gold)}
+body #hud .s3-price svg {width:16px;height:16px}
 body #hud .s3-record[data-short=true] .s3-price {color:#c6d1d6}
-body #hud .s3-mounted {font-size:12px;color:var(--mint);white-space:nowrap}
-body #hud .s3-price small {display:block;margin-top:3px;font-size:12px;color:#bbccd2;font-weight:400}
-body #hud .s3-record svg {width:14px;color:#93abb6}
+body #hud .s3-mounted {font-size:13px;color:var(--mint)}
 body #hud .s3-project:not(:last-child) {margin-bottom:16px}
 body #hud .s3-project[data-stage=complete] .s3-plan {background:radial-gradient(ellipse at 72% 53%,#5b4a35 0,#26343a 43%,#16252b 85%)}
 body #hud .s3-project[data-stage=complete] .s3-twins {filter:drop-shadow(0 3px 4px #121515aa)}
-body #hud .s3-project[data-stage=complete] .s3-cause {display:none}
-body #hud .s3-project[data-stage=ready] .s3-destination {color:#ffcf7d;font-weight:700}
 body #hud .s3-missions button.s3-job,body #hud .s3-deploy {
   width:100%;background:linear-gradient(110deg,#173844,#14262e);text-align:left;color:#c1d3da;
   display:block;border:1px solid #396075;border-radius:6px;padding:14px 15px;margin:16px 0;
@@ -171,9 +166,8 @@ body #hud.s3-garage button.s3-mode svg:last-child {margin-left:auto}
   body #hud .garage-bar small {font-size:9px}
   body #hud.s3-garage .garage-bar {padding-inline:9px}
   body #hud.s3-garage .s3-record {gap:6px}
-  body #hud .s3-item b {font-size:14px}
-  body #hud .s3-price {font-size:12px}
-  body #hud .s3-item span {font-size:11px}
+  body #hud .s3-item,body #hud .s3-price {font-size:14px}
+  body #hud .s3-mounted {font-size:12px}
   body #hud .s3-lab h3 {font-size:13px}
 }
 @media (max-height:690px) {

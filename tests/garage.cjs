@@ -46,8 +46,22 @@ const { chromium } = require('playwright');
     await page.goto(url);
     await tap('research');
     assert.equal(await project.count(),0);
+    const blueprints = page.locator('.s3-record[data-stage=ready]');
+    const rows = await blueprints.evaluateAll(buttons => buttons.map(button => {
+      const name = button.querySelector('.s3-item').getBoundingClientRect();
+      const cost = button.querySelector('.s3-price').getBoundingClientRect();
+      return { text:button.innerText, right:cost.right, gap:cost.left-name.right,
+        offset:Math.abs((name.top+name.bottom-cost.top-cost.bottom)/2) };
+    }));
+    assert.ok(rows.length > 1);
+    for (const row of rows) {
+      assert.doesNotMatch(row.text,/mission|tons/i);
+      assert.ok(row.gap > 0 && row.offset < 1, 'name and cost share one line');
+      assert.equal(row.right,rows[0].right,'costs align at the right edge');
+    }
     await page.locator('[data-short=true]').first().tap();
     await checkPreviewFocus();
+    assert.match(await page.innerText('dialog.s3 .s3-requirements'),/1 mission/i);
     assert.equal(await primary.innerText().then(s=>s.toLowerCase()),'insufficient salvage');
     assert.equal(await primary.isDisabled(),true);
     await page.tap('dialog.s3 .inspect-back');
@@ -62,7 +76,7 @@ const { chromium } = require('playwright');
     await page.tap('#hangar');
     await tap('research');
     assert.equal(await project.getAttribute('data-stage'),'ready');
-    assert.match(await project.innerText(),/S3 sentry cannon/i);
+    assert.equal(await project.getAttribute('aria-label'),'Twin drum cannons, 10 salvage');
     await project.tap();
     assert.match(await primary.innerText(),/10 salvage/i);
     const blueprint = await checkPreviewFocus();
@@ -73,6 +87,7 @@ const { chromium } = require('playwright');
     await page.tap('dialog.s3 .switch-view');
     assert.ok(await view() === fitted, 'returning to Bastion restores its default pose');
     await page.tap('dialog.s3 .switch-view');
+    assert.match(await page.innerText('dialog.s3 .s3-origin'),/S3 sentry cannon/i);
     await page.tap('dialog.s3 .s3-origin');
     assert.match(await primary.innerText(),/back to blueprint/i);
     await primary.tap();
