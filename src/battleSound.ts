@@ -6,7 +6,7 @@ type Bounds = { centerX: number; centerY: number; width: number; height: number 
 type Position = { x: number; y: number };
 const footsteps = {
   Light: ['kestrel_step', 1.31],
-  Medium: ['warden_step', 1.65],
+  Medium: ['warden_step', 1.24808],
   Heavy: ['bastion_step', 1.33],
 } as const;
 

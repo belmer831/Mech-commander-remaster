@@ -62,25 +62,6 @@ export class Rig {
       m[i]=y*c-z*s; m[i+3]=y*s+z*c;
     }
   }
-  step(weight:number) {
-    const id=this.model.id, m=this.local;
-    // Carry the existing weight transfer through to the shoulders.
-    const p=id.Pelvis*12, t=id.Torso_Yaw*12;
-    m[t+9]+=weight*m[p+9]*.65;
-    m[t+10]+=weight*(m[p+10]-2.77)*.95;
-    // Use the sampled ankle heights so reverse, pivots and limps keep
-    // their distinct timing. Only bend the swinging leg, not the support.
-    this.compose();
-    const lift=(hip:number,knee:number,ankle:number)=>{
-      const f=clamp((this.world[ankle*16+13]-.38)/.32)*weight;
-      if(!f)return;
-      this.pitch(hip,.15*f);
-      this.pitch(knee,-.25*f);
-      this.pitch(ankle,.10*f);
-    };
-    lift(id.L_Hip,id.L_Knee,id.L_Ankle);
-    lift(id.R_Hip,id.R_Knee,id.R_Ankle);
-  }
   cannon(frame:number) {
     const id=this.model.id;
     this.clip('Autocannon',frame);
@@ -117,25 +98,20 @@ export class Rig {
     return {x:(X+Z)*Math.SQRT1_2*12.5*scale,y:-(.8660254*Y+.35355339*(X-Z))*12.5*scale};
   }
   muzzle(kind:WKind,slot?:number) {
-    const m=this.world, id=this.model.id;
+    const id=this.model.id;
     if (id.Missile_Bay!==undefined) {
       const joint=kind==='missile' ? id['Cell'+((slot??0)%6)] : slot===1 ? id.R_Muzzle : id.L_Muzzle;
       return this.socket(joint,1.18);
     }
     if (id.L_Muzzle!==undefined) return this.socket(slot===1?id.R_Muzzle:id.L_Muzzle,.85);
-    // Cell origins remain on the four tube mouths even after their tips
-    // are hidden. Match the ejection order of the authored SRM4 clip.
-    if (kind==='missile' && slot!==undefined) {
-      const j=[id.Cell1,id.Cell3,id.Cell0,id.Cell2][slot%4]*16;
-      const x=m[j+12],y=m[j+13],z=m[j+14];
-      return {x:(x+z)*Math.SQRT1_2*12.5,y:-(.8660254*y+.35355339*(x-z))*12.5};
+    // Warden carries muzzle sockets on the recoiling parts. The missile
+    // ports are fixed to the launcher while their caps retract on firing.
+    if (kind==='missile') {
+      const j=[id.Cell1,id.Cell3,id.Cell0,id.Cell2][(slot??0)%4];
+      const bind=this.model.samples, p=j*12+9;
+      return this.socket(id.Dorsal_Launcher_Tilt,1,bind[p]/4096,bind[p+1]/4096,bind[p+2]/4096);
     }
-    const i=(kind==='missile'?id.Dorsal_Launcher_Tilt:kind==='energy'?id.L_A2_Laser_Module:id.Barrel)*16;
-    const height=kind==='missile'?.30:0, reach=kind==='missile'?1.89:kind==='energy'?.68:.38;
-    const lateral=kind==='ballistic'?.302:0;
-    const at=(k:number)=>m[i+12+k]+lateral*m[i+k]+height*m[i+4+k]+reach*m[i+8+k];
-    const x=at(0),y=at(1),z=at(2);
-    return {x:(x+z)*Math.SQRT1_2*12.5,y:-(.8660254*y+.35355339*(x-z))*12.5};
+    return this.socket(kind==='energy'?id.Emitter:id.Ballistic_Socket,1);
   }
 }
 
@@ -429,6 +405,7 @@ export class Hunter {
         if(!slots[2])rig.hide(id.Missile_Bay);
         return;
       }
+      if(!slots[2])rig.hide(id.Dorsal_Launcher_Tilt);
       if(!slots[0])rig.hide(id.R_Autocannon_Module);
       if(!slots[1])rig.hide(id.L_A2_Laser_Module);
     });
@@ -509,14 +486,13 @@ export class Hunter {
       this.reverse=(u.x-u.px)*Math.cos(face)+(u.y-u.py)*Math.sin(face)<0;
     if(this.cold && !u.shutdown) this.restart=this.elapsed;
     this.cold=u.shutdown>0;
+    // Pose the feet at the same interpolated distance as the unit.
+    const step=u.moving ? Math.hypot(u.x-u.px,u.y-u.py) : 0;
+    const distance=Math.max(0,u.stride-(1-clamp(alpha))*step);
     if(scout || this.asset===BASTION) {
       if(this.airborne&&!u.jump) this.landing=this.elapsed;
       if(this.airborne!==!!u.jump || (!u.alive&&deathAge<1.4)) this.next=-1;
       this.airborne=!!u.jump;
-      // Position is interpolated between the last two simulation ticks.
-      // Sample the gait at that exact distance so contact does not lead it.
-      const step=u.moving ? Math.hypot(u.x-u.px,u.y-u.py) : 0;
-      const distance=Math.max(0,u.stride-(1-clamp(alpha))*step);
       const flight=u.jump?jumpPhase(u.jump,alpha):0;
       const ready=this.paint(dt,rig=>this.articulatedPose(rig,u,face,torso,deathAge,delta,distance,flight));
       if(this.debris.length)this.drawDebris();
@@ -545,14 +521,14 @@ export class Hunter {
       } else if(u.moving) {
         const hurt=parts.ll.hp<=0||parts.rl.hp<=0;
         const gait=hurt?(parts.ll.hp<=0?'Limp_Left':'Limp_Right'):this.reverse?'Reverse':'Patrol';
-        const phase=(u.stride/1.65)%1;
+        // The authored clips already solve the shin and toe linkages.
+        // A second procedural knee bend would pull their pins apart.
+        const phase=(distance/rig.model.layout.cycleTiles!)%1;
         rig.clip(gait,phase*(gait==='Patrol'?48:60));
         if(age<.22 && !hurt) rig.clip('Start',35+age*154,1-age/.22);
-        rig.step(clamp(age/.2));
       } else if(Math.abs(this.turn)>.002) {
         const frame=1+(Math.abs(this.turn)/(PI/2)%1)*52;
         rig.clip(this.turn>0?'Pivot_Right':'Pivot_Left',frame);
-        rig.step(.72);
         // Remove the baked net yaw. The simulation supplies actual heading.
         const i=id.Pelvis*12;
         base-=Math.atan2(rig.local[i+2],rig.local[i]);
@@ -588,6 +564,7 @@ export class Hunter {
         if(loss<42 && u.alive) rig.clip(loc==='la'?'Loss_Left':'Loss_Right',loss+6,1,j);
         else rig.hide(j);
       }
+      if(!u.weapons.some(w=>w.loc==='t'))rig.hide(id.Dorsal_Launcher_Tilt);
       if(!u.weapons.some(w=>w.loc==='la'))rig.hide(id.L_A2_Laser_Module);
       if(!u.weapons.some(w=>w.loc==='ra'))rig.hide(id.R_Autocannon_Module);
     });

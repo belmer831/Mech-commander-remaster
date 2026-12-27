@@ -55,7 +55,7 @@ const assert = require('node:assert/strict');
       fire(warden,'la',true);
       fire(target,'ra',true,scout);
       tick(30);
-      return {arms, hitLights, missLights, miss, clean, other:world.beams.map(b => !!b.punch),
+      return {arms, hitLights, missLights, miss, clean, other:world.beams.map(b => b.punch?.hostile ?? null),
         otherLights:lights(), gameError:localStorage.getItem('mc_errors')};
     });
     assert.deepEqual(errors, []);
@@ -64,8 +64,8 @@ const assert = require('node:assert/strict');
     assert.equal(result.clean, true);
     assert.equal(result.miss, false);
     assert.ok(result.hitLights > result.missLights && result.missLights > 0);
-    assert.deepEqual(result.other, [false,false]);
-    assert.equal(result.otherLights, 0);
+    assert.deepEqual(result.other, [null,true], 'Only Jackal uses the hostile laser effect');
+    assert.ok(result.otherLights > 0);
     console.log('PASS  Kestrel rig, both arms, hits, misses, expiry, Warden and hostile lasers');
   } finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exitCode=1; });
