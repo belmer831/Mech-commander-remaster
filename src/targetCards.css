@@ -1,0 +1,20 @@
+.target-card { position:absolute; left:0; top:0; z-index:1; pointer-events:none; box-sizing:border-box;
+  width:116px; height:54px; padding:5px 7px; background:#101c22f7; color:#f5f7f8; border-radius:5px;
+  box-shadow:inset 0 0 0 1px #647179,0 2px 5px #0007; font:700 12px/15px system-ui,sans-serif; font-variant-numeric:tabular-nums }
+.target-card:after { content:''; position:absolute; top:var(--y); left:var(--x); width:var(--len); height:2px;
+  background:#ff8263; transform-origin:left center; transform:rotate(var(--angle)); box-shadow:0 1px 2px #0009 }
+.target-card header,.target-card footer { display:flex; gap:3px; justify-content:space-between }
+.target-card strong { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; letter-spacing:-.25px }
+.target-card b { font-size:11px; color:#ff977c }
+.target-card div { background:#514040; height:3px; margin:3px 0 4px }
+.target-card i { display:block; height:100%; background:#ff7759 }
+.target-card span { flex:1; min-width:0; border:1px solid var(--gun); border-radius:3px; font:700 10px/17px system-ui,sans-serif;
+  text-align:center; text-shadow:0 1px 2px #000,0 0 4px #081316; white-space:nowrap; overflow:hidden;
+  background:linear-gradient(90deg,var(--fill) var(--charge),#0d171b var(--charge)) }
+.target-card .ballistic { --gun:#efc274; --fill:#ab905a }
+.target-card .energy { --gun:#87cbe4; --fill:#6396ac }
+.target-card .missile { --gun:#e692bb; --fill:#a56d8b }
+.target-card .blocked { background:#ffd17a; border-color:#ffe1a6; color:#201b13; text-shadow:none }
+.target-card .blocked:before { content:'⊘'; margin-right:2px; font-size:11px }
+.target-card .off { background:repeating-linear-gradient(135deg,#391f24 0 4px,#99413f 4px 7px); color:#ffd7d3; border-color:#ff857a; text-decoration:line-through }
+.target-card .rest { border:1px dashed #7b8d94; color:#8fa0a6 }
