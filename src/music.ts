@@ -1,3 +1,4 @@
+import { LiftAudio, type LiftPhase } from './liftAudio';
 import type Phaser from 'phaser';
 import type { Sim } from './sim';
 
@@ -8,6 +9,7 @@ function musicEnabled() {
 
 const hangarURL = new URL('./assets/music/in-gear.mp3', import.meta.url).href;
 const hangarSeconds = 128;
+const liftURL = new URL('./assets/music/bastion-arrival.mp3', import.meta.url).href;
 const patrolURL = new URL('./assets/music/vector-scout.mp3', import.meta.url).href;
 const battleURL = new URL('./assets/music/vector-contact.mp3', import.meta.url).href;
 type Layer = { source: AudioBufferSourceNode; gain: GainNode };
@@ -15,6 +17,7 @@ type Layer = { source: AudioBufferSourceNode; gain: GainNode };
 type Score = 'hangar' | 'first-contact';
 
 class Music {
+  private lift = new LiftAudio('music');
   enabled = musicEnabled();
   private manager?: Phaser.Sound.WebAudioSoundManager;
   private loading?: AbortController;
@@ -29,6 +32,8 @@ class Music {
   private lastSight = -Infinity;
   private engaged = false;
   private planning = true;
+  private liftBuffer?: AudioBuffer;
+  private lifting = false;
 
   start(manager: Phaser.Sound.BaseSoundManager, score: Score) {
     // Repairs and orientation changes recreate the hangar scene in place.
@@ -74,6 +79,10 @@ class Music {
       if (!r.ok) throw new Error('Music HTTP ' + r.status);
       return ctx.decodeAudioData(await r.arrayBuffer());
     };
+    // Keep the short reinforcement score independent of the combat download.
+    if (!hangar) void decode(liftURL).then(buffer => {
+      if (!request.signal.aborted) this.liftBuffer = buffer;
+    }).catch(error => { if (!request.signal.aborted) console.warn('Lift music unavailable', error); });
     try {
       const base = await decode(hangar ? hangarURL : patrolURL);
       if (request.signal.aborted) return;
@@ -113,9 +122,12 @@ class Music {
 
   // Vector Lock shares a one-second pulse at 120 bpm across both layers.
   // Use the audio clock for rhythm, simulation time for losing contact.
-  update(sim: Sim, paused: boolean) {
+  update(sim: Sim, paused: boolean, phase?: LiftPhase) {
     if (this.score !== 'first-contact') return;
-    if (this.planning !== paused) {
+    const lifting = !!phase && !!this.liftBuffer && this.enabled && !paused;
+    this.lift.sync(phase, !lifting, this.liftBuffer, this.manager?.destination);
+    if (this.planning !== paused || this.lifting !== lifting) {
+      this.lifting = lifting;
       this.planning = paused;
       this.level();
     }
@@ -144,10 +156,14 @@ class Music {
     gain.cancelScheduledValues(now);
     if (document.hidden) gain.setValueAtTime(0, now);
     else if (this.score === 'hangar') gain.setTargetAtTime(this.panelOpen ? .36 : .44, now, .32);
+    else if (this.lifting) gain.setTargetAtTime(.035, now, .16);
     else gain.setTargetAtTime(this.planning ? .29 : .49, now, .22);
   };
 
   private release(fade: number) {
+    this.lift.pause();
+    this.liftBuffer = undefined;
+    this.lifting = false;
     this.loading?.abort();
     this.loading = undefined;
     if (this.output) {
@@ -169,6 +185,7 @@ class Music {
   stop() {
     document.removeEventListener('visibilitychange', this.level);
     this.release(.45);
+    this.lift.stop();
     this.manager = undefined;
     this.score = undefined;
   }

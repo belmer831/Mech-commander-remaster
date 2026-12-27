@@ -1,5 +1,5 @@
 /// <reference types="vite/client" />
-// A single lazy chunk keeps the 43 individual takes editable without a request
+// A single lazy chunk keeps individual takes editable without a request
 // per file. Each missile uses its own ejection, never a prerecorded volley.
 const files = import.meta.glob<string>('./assets/sfx/*.mp3', {
   eager: true, query: '?inline', import: 'default',

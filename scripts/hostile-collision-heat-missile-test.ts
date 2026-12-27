@@ -218,3 +218,19 @@ for (const obstacle of ['wall', 'enemy', 'ally', 'midair']) {
   assert(Math.abs(gun.t - (4 - DT)) < 1e-6, 'normal reload did not resume');
 }
 console.log('PASS: exact jump targets, range, obstacles, reservations, queued jump and eight-second Overcharge.');
+
+// The pickup has a radius. Feedback belongs at the gear, even for a mech
+// collecting several different drops in a single tick.
+{
+  const {sim,u} = fresh();
+  sim.crates = [
+    { id: 41, x: u.x + 1, y: u.y, v: 10 },
+    { id: 42, x: u.x, y: u.y - 1, v: 25 },
+  ];
+  sim.updateMission();
+  sim.updateMission();
+  const events = sim.events.filter(e => e.e === 'salvage');
+  assert(events.length === 2 && sim.salvage === 35 && sim.crates.length === 0, 'award each pickup once');
+  assert(events[0].x === u.x + 1 && events[0].y === u.y && events[0].v === 10, 'first pickup location and value');
+  assert(events[1].x === u.x && events[1].y === u.y - 1 && events[1].v === 25, 'second pickup location and value');
+}

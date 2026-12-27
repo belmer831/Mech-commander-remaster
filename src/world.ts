@@ -202,7 +202,7 @@ export class World extends Phaser.Scene {
     this.events.once('shutdown', () => sfx.stop());
     this.coverOverlay = new CoverOverlay(this);
     this.paused = true; this.planned.clear(); this.speed = 1; this.resumed = resumed;
-    this.fxNow = 0; this.slow = 1; this.slowT = 0; this.finale = false; this.tweens.timeScale = 1; this.time.timeScale = 1;
+    this.rewardUntil = 0; this.fxNow = 0; this.slow = 1; this.slowT = 0; this.finale = false; this.tweens.timeScale = 1; this.time.timeScale = 1;
     const desert = this.drawTerrain(map);
     for (const u of this.sim.units) this.addView(u);
     const previousHurt = sim.onHurt;
@@ -925,7 +925,14 @@ export class World extends Phaser.Scene {
       if ((this.saveT -= dt * this.speed * BASE_SPEED) <= 0 || this.sim.result) { this.saveT = 5; this.saveNow(); }
       this.settle();
     }
-    if (this.mission === 'tut0') music.update(this.sim, this.paused || this.reviewHeld);
+    if (this.mission === 'tut0') {
+      const held = this.paused || this.reviewHeld || this.briefing;
+      const remaining = this.sim.units.find(u => u.team === 'player' && u.name === 'Bastion' && u.rise)?.rise;
+      const phase = !remaining ? undefined : remaining <= RISE.lock ? 'lock'
+        : remaining <= RISE.lock + RISE.lift ? 'ascent' : 'doors';
+      sfx.updateLift(phase, held);
+      music.update(this.sim, held, phase);
+    }
     this.alpha = this.acc / DT;
     this.updateReactors(dt);
     this.render(dt);
@@ -1073,7 +1080,9 @@ export class World extends Phaser.Scene {
           this.flash(s.x, s.y - 40, 0xffe08a, 0.6);
         }
       } else if (ev.e === 'salvage') {
-        const s = toScreen(ev.u.x, ev.u.y); this.sparks(s.x, s.y - 20, 0xffd07a, 8); this.floatText(s.x, s.y - 90, `+${ev.v} salvage`, '#ffd07a');
+        const s = salvagePoint(ev);
+        this.sparks(s.x, s.y - 12, 0xffd07a, 8);
+        this.salvageReward(s.x, s.y, ev.v);
       } else if (ev.e === 'reinforce') {
         const s = toScreen(ev.x, ev.y); this.flash(s.x, s.y, 0xffb050, 2.5); this.puffs(s.x, s.y, 6, 0x8a8174); this.mark(ev.x, ev.y, 0xff5a36);
       } else if (ev.e === 'obj') {
@@ -1226,6 +1235,29 @@ export class World extends Phaser.Scene {
       this.coverOverlay.end();
     }
     return covered;
+  }
+  // The gear can be collected from 1.3 tiles away. Keep its value over the
+  // pickup, clear of the coach that opens immediately after the first one.
+  rewardUntil = 0;
+  private salvageReward(x: number, y: number, value: number) {
+    this.rewardUntil = this.fxNow + 1200;
+    const label = this.add.text(x, y, `+${value}`, {
+      fontFamily: 'system-ui, sans-serif', fontStyle: 'bold', fontSize: '23px',
+      stroke: '#102023', strokeThickness: 5, color: '#9bffce',
+    }).setOrigin(.5).setDepth(250001).setResolution(RES);
+    const place = (t: number) => {
+      const scale = this.zoom * UIS, origin = this.toWorldPx(0, 0);
+      const top = this.ui.portrait?.coachBottom() ?? 0;
+      const lift = Math.min(1, t / .73);
+      const room = (y - origin.y) * scale - top - 17;
+      const dy = Math.min(35, room * .55) + (1 - (1-lift)**2) * 30;
+      label.setScale((1 + .15 * Math.sin(Math.PI * Math.min(1, t * 5))) / scale);
+      label.y = y - Math.max(12, Math.min(room, dy)) / scale;
+      label.setAlpha(Math.min(1, (1 - t) * 3.5));
+    };
+    place(0);
+    this.tweens.addCounter({ from: 0, to: 1, duration: 1650,
+      onUpdate: tween => place(tween.getValue() ?? 0), onComplete: () => label.destroy() });
   }
   floatText(x: number, y: number, t: string, c: string, size = 15, dur = 1400) {
     const tx = this.add.text(x, y, t, { fontFamily: '"Chakra Petch", system-ui, sans-serif', fontSize: `${size}px`, color: c, fontStyle: '600', stroke: '#000', strokeThickness: 3 }).setOrigin(0.5).setDepth(2.5e5).setResolution(DPR);
