@@ -14,13 +14,23 @@ const { chromium } = require('playwright');
     const camp = () => page.evaluate(() => window.__camp());
     const primary = page.locator('dialog.s3 .primary');
     const project = page.locator('[data-design=drum]');
-    const checkPreviewFocus = async () => {
-      const model = page.locator('dialog.s3 .scene canvas[role=img]');
+    const model = page.locator('dialog.s3 .scene canvas[role=img]');
+    const view = async () => {
       await model.waitFor({state:'visible'});
+      assert.equal(await page.getByRole('button',{name:'Reset view'}).count(),0);
+      return model.evaluate(async canvas => {
+        await new Promise(requestAnimationFrame);
+        return canvas.toDataURL();
+      });
+    };
+    const checkPreviewFocus = async () => {
+      const initial = await view();
       await model.press('ArrowRight');
+      assert.ok(await view() !== initial, 'the open model rotates');
       assert.ok(await model.evaluate(el => el.matches(':focus-visible')), 'keyboard rotation keeps focus');
       assert.equal(await model.evaluate(el => getComputedStyle(el).outlineStyle), 'none', 'no frame over the model');
       assert.equal(await page.locator('#s3-guide').evaluate(el => getComputedStyle(el).textDecorationLine), 'underline');
+      return initial;
     };
     const win = async () => {
       await page.waitForSelector('#combat .coach:not([hidden])');
@@ -55,6 +65,14 @@ const { chromium } = require('playwright');
     assert.match(await project.innerText(),/S3 sentry cannon/i);
     await project.tap();
     assert.match(await primary.innerText(),/10 salvage/i);
+    const blueprint = await checkPreviewFocus();
+    await page.tap('dialog.s3 .switch-view');
+    const fitted = await checkPreviewFocus();
+    await page.tap('dialog.s3 .switch-view');
+    assert.ok(await view() === blueprint, 'returning to the blueprint restores its default pose');
+    await page.tap('dialog.s3 .switch-view');
+    assert.ok(await view() === fitted, 'returning to Bastion restores its default pose');
+    await page.tap('dialog.s3 .switch-view');
     await page.tap('dialog.s3 .s3-origin');
     assert.match(await primary.innerText(),/back to blueprint/i);
     await primary.tap();
@@ -85,8 +103,11 @@ const { chromium } = require('playwright');
     await tap('back-bay');
     assert.equal(await page.locator('.bay-loadout [data-weapon=drum]').count(),2);
     await page.locator('.bay-loadout [data-weapon=drum]').first().tap();
-    await checkPreviewFocus();
     assert.match(await primary.innerText(),/back to bay/i);
+    const weapon = await checkPreviewFocus();
+    await primary.tap();
+    await page.locator('.bay-loadout [data-weapon=drum]').first().tap();
+    assert.ok(await view() === weapon, 'reopening an equipped weapon restores its default pose');
     await primary.tap();
     assert.equal((await camp()).salvage,0);
     await page.goto(url);

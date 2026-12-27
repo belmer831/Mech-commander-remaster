@@ -30,7 +30,6 @@ export const preloadDrums = () => load('twin');
 const glyphs = {
   next: '<path d="M5 12h14m-6-6 6 6-6 6"/>',
   time: '<circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/>',
-  reset: '<path d="M4 5v6h6M4.5 10a8 8 0 1 1 2 8"/>',
   turn: '<path d="M16 16c4-1 6-2 6-5S17 6 12 6 2 8 2 11s4 5 10 5m-3-3 3 3-3 3"/>',
   eye: '<path d="M2 12Q12-4 22 12 12 28 2 12Z"/><circle cx="12" cy="12" r="3"/>',
 };
@@ -81,8 +80,7 @@ export function inspect(origin:InspectFrom, trigger?:HTMLButtonElement, onAction
         <div class="env"></div><div class="grid"></div><div class="shadow"></div>
         <canvas tabindex="0" role="img" aria-describedby="s3-guide"></canvas>
         <div class="scene-head"><span></span>${lab ? '<button class="switch-view" hidden></button>' : ''}</div>
-        <div class="tools"><span id="s3-guide">${icon('turn')} Drag to rotate</span>
-          <button class="reset" aria-label="Reset view">${icon('reset')}</button></div>
+        <div class="tools"><span id="s3-guide">${icon('turn')} Drag to rotate</span></div>
         <div class="loading" role="status"></div>
       </div>
       <section>
@@ -102,7 +100,6 @@ export function inspect(origin:InspectFrom, trigger?:HTMLButtonElement, onAction
   let lastPlan: 'pair' | 'mech' | 'item' = twin && !bay ? 'pair' : 'item';
   let afterClose: LabAction = 'refresh';
   const previous = dialog.querySelector<HTMLButtonElement>('.inspect-back');
-  const angles = new Map<keyof typeof home, [number,number]>();
   function updateBack() {
     // The source has one return action of its own, to the exact parent view.
     if (previous) previous.hidden=mode==='solo';
@@ -161,7 +158,6 @@ export function inspect(origin:InspectFrom, trigger?:HTMLButtonElement, onAction
     scene.querySelector('.s3-tracing')?.remove();
   }
   const redraw = () => { if (!frame) frame = requestAnimationFrame(paint); };
-  const reset = () => { [yaw, pitch] = home[mode]; redraw(); };
   const turn = (x: number, y: number) => {
     clearTracing();
     yaw += x;
@@ -235,7 +231,7 @@ export function inspect(origin:InspectFrom, trigger?:HTMLButtonElement, onAction
     if (!catalog && next !== 'solo') return;
     const ticket = ++revision;
     clearTracing();
-    if (ready) angles.set(mode,[yaw,pitch]);
+    drag = undefined;
     mode = next;
     const original = mode === 'solo', fitted = mode === 'mech';
     ready = false;
@@ -278,7 +274,7 @@ export function inspect(origin:InspectFrom, trigger?:HTMLButtonElement, onAction
       bounds = next==='item' ? orbitBounds(singleId,'solo') : orbitBounds(original ? 'sentry' : 'twin', next);
       ready = true;
       loader.textContent = '';
-      [yaw,pitch] = angles.get(next) ?? home[next];
+      [yaw, pitch] = home[next];
       redraw();
     } catch {
       if (ticket !== revision || !dialog.open) return;
@@ -293,7 +289,6 @@ export function inspect(origin:InspectFrom, trigger?:HTMLButtonElement, onAction
     } else dialog.close();
   }
   if (previous) previous.onclick = goBack;
-  get('.reset').onclick = () => { clearTracing(); reset(); };
   dialog.oncancel = e => { e.preventDefault(); goBack(); };
   if (lab) {
     get('.switch-view').onclick = () => show(mode === 'pair' ? 'mech' : 'pair');
