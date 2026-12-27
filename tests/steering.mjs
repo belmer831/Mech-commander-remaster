@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { runnerImport } from 'vite';
 
 const load = async name => (await runnerImport('./src/'+name+'.ts', {configFile:false})).module;
-const { Sim, DT } = await load('sim');
+const { Sim, DT, CHASSIS } = await load('sim');
+const { TUTS, tutSquad, setupTut } = await load('tutorials');
 const { makeDrill } = await load('map');
 const { angDiff } = await load('iso');
 const close = (a,b) => assert.ok(Math.abs(a-b)<1e-6, a+' != '+b);
@@ -39,7 +40,6 @@ for (const side of [-1,1]) {
     s.think(u);
     if(u.face===0 && u.torso>.3 && u.x<17.5) ahead=true;
     assert.ok(Math.abs(angDiff(prev,u.torso))<=u.torsoTurn*DT+1e-6);
-    assert.ok(Math.abs(angDiff(u.face,u.torso))<=u.arc+1e-6);
   }
   assert.ok(ahead,'look into the bend before the legs pivot');
   assert.ok(u.y>31);
@@ -94,6 +94,62 @@ for (const side of [-1,1]) {
   assert.equal(enemy.active,false);
   close(angDiff(Math.PI,enemy.torso),-2*enemy.turn*DT);
 }
+// A patrol acquiring a target gets just one traverse step during the alert tick.
+{
+  const {s,u}=setup(), enemy=s.enemies[0];
+  Object.assign(enemy,{x:u.x,y:u.y-4,face:0,torso:0,path:[{x:u.x,y:u.y-2}]});
+  s.updateVision();
+  s.think(enemy);
+  assert.equal(enemy.active,true);
+  assert.equal(enemy.aim,u);
+  close(enemy.torso,enemy.torsoTurn*DT);
+}
+
+// First Contact: retarget across the back while the legs recenter the other way.
+for (const side of [-1,1]) {
+  const t=TUTS.tut0, s=new Sim(t.map(),tutSquad(t));
+  setupTut(s,t,{});
+  const u=s.player[0], start=side*100*Math.PI/180;
+  u.beh=null; u.face=0; u.torso=start;
+  u.fp={x:u.x+3*Math.cos(-start),y:u.y+3*Math.sin(-start)};
+  const distance=160*Math.PI/180, step=u.torsoTurn*DT;
+  for(let i=1;i<=Math.ceil(distance/step)+1;i++) {
+    s.think(u);
+    close(angDiff(start,u.torso),side*Math.min(i*step,distance));
+    assert.ok(side*u.face<0);
+  }
+}
+
+// Keep backpedaling while tracking across the world angle boundary.
+for(const side of [-1,1]) {
+  const {s,u}=setup(), x=u.x;
+  s.orderMove(u,x+4,u.y);
+  u.face=Math.PI; u.torso=side*(Math.PI-.05);
+  u.fp={x:x-3,y:u.y-side*.15};
+  s.think(u);
+  assert.ok(u.moving && u.x>x);
+  close(u.face,Math.PI);
+  close(angDiff(u.torso,Math.atan2(u.fp.y-u.y,u.fp.x-u.x)),0);
+}
+
+// All chassis can track through the rear in either direction, including after
+// several revolutions. A new order can reverse the turn on the very next tick.
+{
+  const s=drill();
+  for(const name of Object.keys(CHASSIS)) {
+    const u=s.mech(name,'enemy',10,10), step=u.torsoTurn*DT;
+    for(const side of [-1,1]) {
+      u.face=0; u.torso=side*(5*Math.PI-.05);
+      s.turnTorso(u,side*(-Math.PI+.05));
+      close(u.torso,side*(5*Math.PI+.05));
+      s.turnTorso(u,side*(-Math.PI+1));
+      close(u.torso,side*(5*Math.PI+.05+step));
+      s.turnTorso(u,side*(Math.PI-.05));
+      close(u.torso,side*(5*Math.PI+.05));
+    }
+  }
+}
+
 // The weapon arc follows a twisted torso, not the direction of the legs.
 {
   const {s,u}=setup();

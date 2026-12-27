@@ -79,7 +79,7 @@ export interface Unit {
   x: number; y: number; px: number; py: number;
   face: number; pface: number; torso: number; ptorso: number;
   hp: number; maxHp: number; alive: boolean; active: boolean;
-  speed: number; turn: number; torsoTurn: number; arc: number; radius: number;
+  speed: number; turn: number; torsoTurn: number; arc: number; radius: number; // arc is the fallback stance preference for the legs
   weapons: Weapon[]; maxRange: number; engage: number;
   order: Order; path: { x: number; y: number }[]; dest: { x: number; y: number } | null;
   // mech-only systems: armor by location, heat, AI state
@@ -96,7 +96,7 @@ export interface Unit {
   queue?: Step[];
   roster: number; group: string; ability: Ability | null; abT: number; over: number; jump: { sx: number; sy: number; tx: number; ty: number; t: number; dur: number } | null;
   // player mechs: their behavior profile and what it has them doing (auto = the current attack was picked by the mech itself)
-  beh: Behavior | null; auto: boolean; holdT: number; fellBack: boolean; mv: '' | 'close' | 'spot'; kt?: number; watch?: number | null; tdir?: number; // tdir: which way round it is turning to a target behind it (+1/-1, 0 = none)
+  beh: Behavior | null; auto: boolean; holdT: number; fellBack: boolean; mv: '' | 'close' | 'spot'; kt?: number; watch?: number | null;
   rise?: number; // coming up out of a ground hatch: seconds until it is up and joins the squad (it isn't in the fight before that)
   guard?: number; // training: no part of it can drop below this share of its armor
   approach?: { x: number; y: number }; // scripted tank approach before normal pursuit
@@ -851,27 +851,12 @@ export class Sim {
       if (!hold && !u.held && u.path.length) this.walk(u);
       else if (!u.path.length && (u.order === 'move' || u.order === 'attackmove') && !(u.loop?.length && this.lap(u))) { u.order = 'idle'; u.dest = null; }
     }
-    // torso aim, limited to its twist arc around the legs
     const want = look ? Math.atan2(look.y - u.y, look.x - u.x) : this.travelHeading(u);
     const tgt = aim ?? spot;
-    // standing still (no move order in progress) with its facing point outside the torso twist: turn the legs to face it.
-    // While walking, the legs follow the path as far as the twist allows, so a mech can back away from a fight.
-    // The legs still try to recenter the torso while stationary, leaving room for the next tracking turn.
-    // This is a stance preference, not a weapon firing restriction.
-    // Which way round: legs and torso turn the same way, the way that brings the torso onto the target soonest
-    // (the shorter way for the torso), so the mech never swings 270 degrees one way for a 90-degree turn the other.
-    // Kept until the target is back inside the twist, so it doesn't flip-flop halfway round.
-    const relW = angDiff(u.face, want);
-    if (!look || Math.abs(relW) <= u.arc) u.tdir = 0;
-    else if (!u.tdir) {
-      u.tdir = Math.sign(angDiff(u.torso, want)) || Math.sign(relW) || 1;
-      // but the legs only go the long way for it up to 240 degrees; past that both go the legs' short way
-      if (u.tdir !== Math.sign(relW) && Math.abs(relW) <= Math.PI * 2 / 3) u.tdir = Math.sign(relW);
-    }
-    if (look && u.speed > 0 && !u.moving && (!u.path.length || u.held || hold) && Math.abs(relW) > this.preferredStanceArc(u, tgt) * 0.7) {
-      // the legs go the torso's way round unless that is more than 240 degrees for them
-      let dd = relW; if (u.tdir && Math.sign(dd) !== u.tdir) dd += u.tdir * Math.PI * 2;
-      const mt = u.turn * DT; u.face += Math.max(-mt, Math.min(mt, dd));
+    // Stationary legs recenter independently. Their shortest turn may be opposite the torso's.
+    if (look && u.speed > 0 && !u.moving && (!u.path.length || u.held || hold)) {
+      const delta = angDiff(u.face, want), mt = u.turn * DT;
+      if (Math.abs(delta) > this.preferredStanceArc(u, tgt) * 0.7) u.face += Math.max(-mt, Math.min(mt, delta));
     }
     this.turnTorso(u, want);
     // fire
@@ -899,8 +884,7 @@ export class Sim {
     return false;
   }
 
-  // Narrow weapons prefer a more centered stance, but can fire at any
-  // legal torso twist when their actual bearing is inside their own arc.
+  // Narrow weapons prefer a more centered stance. Only the torso bearing affects firing.
   private preferredStanceArc(u: Unit, t: { x: number; y: number } | null) {
     const d = t ? this.dist(u, t) : 0, a = this.guns(u).filter(w => w.range >= d && w.min <= d).map(w => w.arc);
     return a.length ? Math.min(...a) : u.arc;
@@ -1490,17 +1474,8 @@ export class Sim {
 
   private turnTorso(u: Unit, want: number) {
     const mx = u.torsoTurn * DT;
-    if (u.arc >= Math.PI) {
-      // A free turret can cross the rear of the hull on the short path.
-      u.torso += Math.max(-mx, Math.min(mx, angDiff(u.torso, want)));
-      return;
-    }
-    // A mech must twist through the front, staying inside its mechanical stops.
-    const goal = angDiff(u.face, want);
-    const rel = Math.abs(goal) <= u.arc ? goal : (u.tdir || Math.sign(goal)) * u.arc;
-    const twist = angDiff(u.face, u.torso);
-    const step = Math.max(-mx, Math.min(mx, rel - twist));
-    u.torso = u.face + Math.max(-u.arc, Math.min(u.arc, twist + step));
+    // Full rotation on every chassis. Measure from the current world bearing, even across the rear.
+    u.torso += Math.max(-mx, Math.min(mx, angDiff(u.torso, want)));
   }
 
   walk(u: Unit) {
@@ -1520,7 +1495,7 @@ export class Sim {
     }
     const want = Math.atan2(dy, dx), mx = u.turn * DT;
     const spd = this.walkSpeed(u);
-    if (u.watch != null && u.arc < Math.PI) {
+    if (u.watch != null && u.kind === 'mech') {
       // An enemy to keep the guns on: the torso twists to stay on it, but the legs always point along the line of travel,
       // either forward or backward, whichever keeps them nearer the enemy. A mech walks only within LEG_SLACK of where its
       // legs point (no crab-walking sideways); further off, it stops and turns its legs first. Backward is slower (80%).
@@ -1584,8 +1559,9 @@ export class Sim {
         u.path = this.movePath(u, u.x, u.y, wp.x + (u.id % 2) * 0.8, wp.y + (u.id % 2) * 0.8); u.order = 'move';
       }
       if (u.path.length) this.walk(u);
-      this.turnTorso(u, this.travelHeading(u));
       if (d < 9 && this.los(u.x, u.y, near.x, near.y, this.eye(u))) this.alertLance(u.group);
+      // An alerted patrol will already turn toward its target in think() this tick.
+      if (!u.active) this.turnTorso(u, this.travelHeading(u));
       return;
     }
     const lock = this.map.lockOn ? this.lockTarget(u, foes, near) : null;
