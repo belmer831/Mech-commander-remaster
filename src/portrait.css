@@ -175,6 +175,20 @@ body #sbx.arrival .acts .go{flex:2}
 #combat .coach-point:after { content:''; position:absolute; left:50%; bottom:calc(100% + 6px); border:9px solid transparent; border-top:12px solid var(--gold); border-bottom:0; transform:translateX(-50%); filter:drop-shadow(0 0 2px #000) drop-shadow(0 1px 2px #000); animation:coach-bob .8s ease-in-out infinite alternate }
 @keyframes coach-bob { to { bottom:calc(100% + 13px) } }
 @keyframes coach-tap { 50% { box-shadow:0 0 0 4px #ffc24a,0 0 16px 5px #ffc24a99 } }
+/* Keep the live weapon fill visible even at the low point of the cue. */
+#combat .guns .coach-point{
+  animation:none; border:3px solid #ffd25d;
+  box-shadow:0 0 10px 1px #ffc24a70;
+}
+#combat .guns .coach-point:not(.inspect) b{font-size:12px;letter-spacing:.07em}
+#combat .guns .coach-point i{opacity:1;box-shadow:inset -2px 0 #fff3fa}
+#combat .guns .coach-point:after{
+  width:48px;height:27px;bottom:calc(100% + 1px);border:0;animation:none;pointer-events:auto;
+  background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 34 20'%3E%3Cpath d='M3 2L17 7L31 2V8L17 18L3 8Z' stroke='%23101c21' stroke-width='2.5' stroke-linejoin='round' fill='%23ffd25d'/%3E%3Cpath d='M6 5L17 9L28 5' fill='none' stroke='%23fff5bf' stroke-width='1.5'/%3E%3C/svg%3E") center/contain no-repeat;
+}
+@media(prefers-reduced-motion:no-preference){
+  #combat .guns .coach-point:after{animation:focus-cue 1.4s ease-in-out infinite}
+}
 #combat.powers .coach { right:54px }
 #combat.powers .skills { flex-direction:column; top:calc(var(--header) + 8px) }
 #combat.basics:not(.powers) .skills,#combat.basics .skills [data-cmd=ping],#combat.basics [data-cmd=beh],#combat.basics [data-cmd=sys] { display:none }
@@ -248,7 +262,8 @@ body #sbx.arrival .acts .go{flex:2}
 #combat article .unit-frame{display:none;inset:-5px}
 #combat article .unit-frame svg:not(.unit-beacon){width:16px;height:16px}
 #combat article .unit-frame .unit-beacon{bottom:calc(100% + 3px);width:29px;height:17px;left:calc(50% - 14.5px)}
-#combat article:is(.selected,:has(.coach-tap)):not(.dead) .unit-frame{display:block}
+#combat article:not(.dead) .coach-tap .unit-frame{display:block}
+#combat .enemy-focus .unit-frame svg:not(.unit-beacon){display:none}
 #combat.plan article{padding:6px 8px;gap:10px;grid-template-columns:clamp(101px,28vw,146px) 1fr}
 #combat.plan .identity{padding-inline:2px}
 @media(max-height:680px){#combat.plan article{padding-block:5px}}
@@ -264,8 +279,6 @@ body #sbx.arrival .acts .go{flex:2}
  border-radius:3px;background:linear-gradient(100deg,#20513f,#193a33);
  box-shadow:0 0 0 3px #204637,0 0 0 4px #88ecaf
 }
-#combat article.selected button:not(.coach-tap) .unit-frame{color:#86ffbd}
-#combat article.selected button:not(.coach-tap) .unit-beacon{display:none}
 #combat article.selected .identity small:not(.alert){color:#c0e4d4}
 @media(prefers-reduced-motion:no-preference){
  #combat .unit-beacon{animation:focus-cue 1.7s ease-in-out infinite}
@@ -273,9 +286,12 @@ body #sbx.arrival .acts .go{flex:2}
 }
 @keyframes focus-cue{0%,60%,100%{translate:0 0}30%{translate:0 -4px}}
 @keyframes acquire{from{transform:scale(1.14)}to{transform:scale(1)}}
-/* Keep the unit marker separate from weapon bars and adjacent squad rows. */
+/* In combat the card and the full weapon row share both edges, including their highlights. */
+#combat:not(.plan) article button[data-cmd^="card"]{padding:3px;margin-block:-3px}
+#combat:not(.plan) article.selected button[data-cmd^="card"]:not(.coach-tap){box-shadow:inset 0 0 0 1px #88ecaf}
+#combat:not(.plan) article button.coach-tap{box-shadow:inset 0 0 0 1px #f8c34f,0 0 8px #f8c34f26}
 #combat:not(.plan) article .guns{margin-top:8px}
-#combat:not(.plan) article .unit-frame{inset:-4px}
+#combat:not(.plan) article .unit-frame{inset:0}
 #combat.plan article+article .unit-frame .unit-beacon{display:none}
 
 /* First contact. Continue dismisses the explanation while time stays paused. */
@@ -296,8 +312,12 @@ body #sbx.arrival .acts .go{flex:2}
 #combat.plan.pause-lesson .paused-flag span{background:#ffd25d;color:#121c21}
 #combat.plan.pause-lesson .paused-flag span:before{background:#ffd25d}
 
+/* The standard map marker supplies the visuals. Retain a generous touch target. */
+#combat .unit-focus button,#combat .cover-focus .unit-frame{display:none}
+#combat .cover-focus [data-cmd=takeCover]{
+  display:block;position:absolute;inset:-30px -6px -6px;pointer-events:auto;background:transparent;border:0
+}
 /* The salvage label, chevron and corners share one map-anchored tap target. */
-#combat .unit-focus [data-cmd=pickup]{display:none}
 #combat .unit-focus.salvage-focus [data-cmd=pickup]{
  display:flex;position:absolute;inset:-56px -12px -4px;align-items:flex-start;justify-content:center;
  pointer-events:auto;border:0;background:transparent;cursor:pointer;
@@ -373,6 +393,9 @@ body #sbx.arrival .acts .go{flex:2}
 }
 #combat .coach [data-cmd=coachnext]{position:sticky;bottom:0}
 @media(max-height:600px){
+ #combat .coach.recon{padding:6px 10px}
+ #combat .coach.recon p{font-size:14px;line-height:1.22}
+ #combat .coach.recon [data-cmd=coachnext]{height:40px;margin-top:4px}
  #combat .system-effects li{padding-block:3px}
  #combat .system-effects{font-size:13px;line-height:1.2}
  #combat .system-effects b{display:inline;margin-right:6px}
@@ -385,3 +408,12 @@ body #sbx.arrival .acts .go{flex:2}
  #combat .system-effects li{flex:1;align-items:start}
  #combat .system-effects li+li{border-top:0;border-left:1px solid #31434a;padding-left:8px}
 }
+
+/* Review builds keep the debug controls out of the battlefield and coach. */
+#combat.review header [data-cmd=previous], #combat.review header [data-cmd=step], #combat.review header [data-cmd=resumeReview] {
+  background:#122f3d; border-color:#43798e; color:#aaebff; font-size:12px; font-weight:750;
+  white-space:nowrap; width:clamp(46px,14vw,62px);
+}
+#combat.review header [data-cmd=resumeReview] { width:42px; font-size:11px }
+#combat.review header [data-cmd=goals] small { white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+@media(max-width:460px) { #combat.review header [data-cmd=goals] b { display:none } }

@@ -213,7 +213,7 @@ const fighter = () => {
       out.straightToTank = play((x, p, i) => { if (i === 1) { x.s.orderAttack(x.k, x.tank); x.v.paused = false; return true; } return i < 1000; });
       out.sitsByTurret = play((x, p, i) => { if (p === 2 && !x.v.paused && x.once('sit')) { x.go(x.k, x.L(20, 17)); return true; } });
       out.chargesTank = play((x, p) => { if (p === 4 && !x.v.paused && x.once('charge')) { x.s.orderAttack(x.k, x.tank); return true; } });
-      out.standsOnHatch = play((x, p) => { if (p === 5 && !x.b && x.once('hatch')) { x.go(x.k, x.L(13, 15)); return true; } });
+      out.standsOnHatch = play((x, p) => { if (p === 5 && !x.b && x.once('hatch')) { x.go(x.k, x.s.map.hatch); return true; } });
       out.bastionFetches = play((x, p) => { if (p === 6) { x.v.paused = false; const c = x.s.crates[0]; if (c && !x.b.path.length) x.go(x.b, c); return true; } });
       let lazy = 0; out.staysInTheOpen = play((x, p) => { if (p === 7 && lazy < 20 * 40) { lazy++; if (x.once('open')) x.go(x.k, x.L(18, 6)); x.v.paused = false; return true; } });
       let slow = 0; out.ignoresTheFlanker = play((x, p) => { if (p === 8 && slow < 20 * 25) { slow++; x.v.paused = false; return true; } });
@@ -272,8 +272,8 @@ const fighter = () => {
     // without the Kestrel looking, the Bastion on the hatch has nothing to shoot at, and it sees nothing until it is up
     const alone = await page.evaluate(() => {
       const T = window.__tut, t = T.TUTS.tut0, s = new window.__Sim(t.map(), T.tutSquad(t)), st = {}; T.setupTut(s, t, st); const [k] = s.player;
-      k.x = k.px = 19.5; k.y = k.py = 24.5; s.updateVision(); t.coach(s, { paused: true, selected: [k] }, 4, st).next.go();
-      s.enemies[0].alive = false; k.x = k.px = 28; k.y = k.py = 39; s.updateVision(); const at = 29 * s.map.w + 23, dark = s.vis[at], squad = s.player.length;
+      k.x = k.px = 18.5; k.y = k.py = 24.2; s.updateVision(); t.coach(s, { paused: true, selected: [k] }, 4, st).next.go();
+      s.enemies[0].alive = false; k.x = k.px = 28; k.y = k.py = 39; s.updateVision(); const at = Math.floor(s.map.hatch.y) * s.map.w + Math.floor(s.map.hatch.x), dark = s.vis[at], squad = s.player.length;
       for (let i = 0; i < 700; i++) s.step(); return { dark, squad, after: s.player.length, sees: s.teamSees('player', s.enemies[1]), dealt: s.dealt };
     });
     assert.deepEqual(alone, { dark: 0, squad: 1, after: 2, sees: false, dealt: 0 });

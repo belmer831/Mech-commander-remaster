@@ -1,3 +1,4 @@
+import { reviewBuild, beginReview, leaveReviewStep } from './reviewSteps';
 import { music } from './music';
 import { sfx } from './sound';
 import { BattleSound } from './battleSound';
@@ -86,7 +87,7 @@ export let UIS = calcUIS();
 export let DPR = RES * UIS;
 export function updateScale() { UIS = calcUIS(); DPR = RES * UIS; }
 // zoom is fixed: one tuned distance for every screen (tweak here)
-export const ZOOM = 0.99;
+export const ZOOM = 0.882;
 // Game clock at the 1× setting: 20% slower than the previous 0.75 baseline; ½× remains half of normal.
 export const BASE_SPEED = 0.60;
 const MOVE_PX = 10;
@@ -145,6 +146,8 @@ export class World extends Phaser.Scene {
 
   create() {
     makeArt(this);
+    const frame = reviewBuild ? beginReview() : undefined;
+    this.reviewHeld = false;
     this.mission = missionStore.get();
     this.tut = isTut(this.mission) ? TUTS[this.mission] : null; this.tst = {}; this.tres = null; this.coach = null;
     const make = this.tut ? this.tut.map : this.mission === 'sandbox' ? () => makeDrill(drillStore.get()) : MISSIONS[this.mission as MissionId];
@@ -153,11 +156,16 @@ export class World extends Phaser.Scene {
     // pick up an interrupted mission where it left off, paused (training always starts fresh)
     const saved = this.tut ? null : saveStore.get(); let resumed = false;
     if (saved) { try { resumed = this.sim.load(saved); } catch { resumed = false; } if (!resumed) { saveStore.clear(); this.sim = new Sim(make(), squadFor(this.mission)); } }
-    const sim = this.sim; map = sim.map; this.saveT = 5;
+    const sim = this.sim; this.saveT = 5;
     if (this.tut) {
       saveStore.clear(); setupTut(sim, this.tut, this.tst);
       // Land on the playable yard with the opening coach and fog intact.
-      this.briefing = !takeCheckpoint(sim, this.tut, this.tst) && missionStore.linkedTraining !== 'tut0';
+      if (frame) {
+        // Keep the fresh damage callback bound to this sim and tracker.
+        Object.assign(sim, frame.sim);
+        Object.assign(this.tst, frame.state, { reviewed: true, look: frame.focus, at: '', lookT: this.time.now + 60 });
+      }
+      this.briefing = !frame && !takeCheckpoint(sim, this.tut, this.tst) && missionStore.linkedTraining !== 'tut0';
       if (this.briefing) showBrief(this.tut, () => {
         this.briefing = false;
         sfx.deploy();
@@ -170,13 +178,16 @@ export class World extends Phaser.Scene {
       }, () => this.ui?.toHangar());
       this.events.once('shutdown', hideBrief);
     } else this.briefing = false;
+    map = sim.map;
     this.limbAt.clear(); this.rearT.clear();
     this.views = []; this.turretShots.clear(); this.smokeViews = []; this.fireViews.clear(); this.crateViews.clear(); this.beams = []; this.markers = []; this.acc = 0;
     // every level opens in Plan: nothing moves until the player taps Execute. The clock hasn't run yet, so light up what the squad sees now
-    sim.updateVision();
-    if (!sim.map.reveal) observeContacts(sim);
+    if (!frame) {
+      sim.updateVision();
+      if (!sim.map.reveal) observeContacts(sim);
+    }
     this.audio = new BattleSound(sim, this.cameras.main.worldView);
-    if (!this.briefing && !resumed) sfx.deploy();
+    if (!frame && !this.briefing && !resumed) sfx.deploy();
     if (this.mission === 'tut0') {
       if (!this.briefing) music.start(this.sound);
       this.events.once('shutdown', () => music.stop());
@@ -216,6 +227,20 @@ export class World extends Phaser.Scene {
     const p = toScreen(this.sim.player[0].x + 3, this.sim.player[0].y);
     this.trayOffset = 0;
     cam.centerOn(p.x, p.y);
+    if (frame) {
+      this.selected = frame.selected;
+      this.planned = frame.planned;
+      this.paused = frame.paused;
+      this.reviewHeld = !frame.paused;
+      this.speed = frame.speed;
+      this.setZoom(frame.zoom);
+      cam.setScroll(frame.x, frame.y);
+      this.hover = this.hoverTile = null;
+      this.events.once('preupdate', () => {
+        this.ui.mode = frame.mode;
+        this.ui.abUnit = frame.armed;
+      });
+    }
 
     // input
     this.input.addPointer(2);
@@ -338,27 +363,34 @@ export class World extends Phaser.Scene {
     return u ? Math.max(29, Math.round(41 * this.scaleOf(u) * scale) + 7) + 6 : 60;
   }
 
+  // Reserve space for the same brackets and arrow that drawFocus renders.
+  private focusHeight(unit?: Unit) {
+    return unit?.kind === 'turret' ? 58 : unit?.name === 'Bastion' ? 121 : unit?.name === 'Warden' ? 96 : 84;
+  }
+
   private drawFocus(at: {x:number; y:number} | undefined, alpha: number) {
     const frame = this.ui?.portrait?.focusMark;
     if (!frame) return;
     if (frame.hidden === !!at) frame.hidden = !at;
     if (!at) return;
-    const pickup = !!this.coach?.pickup;
+    const pickup = !!this.coach?.pickup, cover = !!this.coach?.coverMark;
+    frame.classList.toggle('cover-focus', cover);
     frame.classList.toggle('salvage-focus', pickup);
-    const unit = pickup ? undefined : at as Unit;
+    const unit = pickup || cover ? undefined : at as Unit;
+    frame.classList.toggle('enemy-focus', unit?.team === 'enemy');
     const pos = unit ? toScreen(unit.px+(unit.x-unit.px)*alpha,unit.py+(unit.y-unit.py)*alpha) : toScreen(at.x,at.y);
     const origin = this.toWorldPx(0,0), scale = this.zoom * UIS;
     const x = Math.round((pos.x-origin.x+(pickup ? 10 : 0))*scale), y = Math.round((pos.y-origin.y+(pickup ? 6 : 0))*scale);
     const size = unit ? this.scaleOf(unit) : 1;
     const crateScale = this.pickupScale() * scale;
-    let half = pickup ? Math.max(34,Math.round(15*crateScale)+10) : Math.max(29,Math.round(41*size*scale)+7);
+    let half = cover ? 22 : pickup ? Math.max(34,Math.round(15*crateScale)+10) : Math.max(29,Math.round(41*size*scale)+7);
     if (unit?.kind === 'turret') {
       const room = Math.min(x,this.cameras.main.width/RES-x)-4;
       half = Math.min(half,Math.max(this.focusInset(unit)-4,Math.floor(room)));
     }
-    const height = unit?.kind === 'turret' ? 58 : unit?.name === 'Bastion' ? 121 : unit?.name === 'Warden' ? 96 : 84;
-    const above = pickup ? Math.max(42,Math.round(30*crateScale)+4) : Math.round(height*scale)+11;
-    const below = pickup ? Math.max(16,Math.round(6*crateScale)+8) : Math.max(16,Math.round(17*size*scale)+6);
+    const height = this.focusHeight(unit);
+    const above = cover ? 11 : pickup ? Math.max(42,Math.round(30*crateScale)+4) : Math.round(height*scale)+11;
+    const below = cover ? 11 : pickup ? Math.max(16,Math.round(6*crateScale)+8) : Math.max(16,Math.round(17*size*scale)+6);
     const placement = [x,y,half,above,below].join(',');
     if (frame.dataset.placement === placement) return;
     frame.dataset.placement = placement;
@@ -369,13 +401,14 @@ export class World extends Phaser.Scene {
   private pickupScale() { return Math.min(2.3,Math.max(.8,1.37/(this.zoom*UIS))); }
 
   // guided training: keep the instruction up to date; a new part can stop time and turn the camera to what it is about
-  updateCoach() {
+  updateCoach(skipping = false) {
     if (!this.tut?.coach || this.briefing || this.sim.result) { this.coach = null; return; }
     const was: number = this.tst.part ?? 0, coach = this.tut.coach;
     const read = (part: number) => coach(this.sim, { paused: this.paused, selected: this.live(), armed: this.ui?.mode === 'ability' ? this.ui.abUnit : null }, part, this.tst);
     const c = read(was);
     this.coach = c;
     if (c.part === was && (c.step ?? '') === (this.tst.step ?? '')) {
+      if (skipping) return;
       // a turn of the camera waits until the panel shows its new text, so it can centre on the map left clear below it
       if (this.tst.look) {
         if (this.time.now < this.tst.lookT) return;
@@ -384,11 +417,15 @@ export class World extends Phaser.Scene {
         const subject = c.frameWith ?? (c.frameTarget ? c.at : undefined);
         if (subject && this.ui.portrait) {
           const target = toScreen(subject.x, subject.y), scale = this.zoom*UIS;
-          const inset = this.focusInset(c.pickup ? undefined : subject as Unit, c.pickup);
+          const inset = c.coverMark ? 32 : this.focusInset(c.pickup ? undefined : subject as Unit, c.pickup);
           const half = Math.max(0,cam.width/RES/2-inset)/scale;
           p.x = Phaser.Math.Clamp(p.x, target.x-half, target.x+half);
           const room = (this.ui.stackTop-top)*UIS;
-          const margin = Math.min(room-42,c.pickup ? 112 : 58*scale+48);
+          // A distant tank has no tap marker during recon. Allow room for
+          // its health bar while keeping the scout below it on short screens.
+          const topInset = c.coverMark ? 56 : c.btn?.startsWith('card') ? this.focusHeight(subject as Unit)*scale+76
+            : c.frameWith?.kind === 'tank' ? 44*scale+5 : this.focusHeight(subject as Unit)*scale+48;
+          const margin = Math.min(room-42,c.pickup ? 112 : topInset);
           p.y = Phaser.Math.Clamp(p.y, target.y-(room/2-40)/scale, target.y+(room/2-margin)/scale);
         }
         this.tst.look = null;
@@ -402,10 +439,10 @@ export class World extends Phaser.Scene {
         const cam = this.cameras.main, q = toScreen(c.at!.x, c.at!.y), o = this.toWorldPx(0, 0);
         const x = (q.x - o.x) * this.zoom * UIS, y = (q.y - o.y) * this.zoom * UIS, W = cam.width / RES;
         const head = this.ui.portrait.coachBottom(), foot = this.ui.stackTop * UIS;
-        const edge = c.frameTarget ? this.focusInset(c.pickup ? undefined : c.at as Unit, c.pickup)-1 : 60;
+        const edge = c.coverMark ? 32 : c.frameTarget ? this.focusInset(c.pickup ? undefined : c.at as Unit, c.pickup)-1 : 60;
         const unit = c.btn?.startsWith('card') ? c.at as Unit : undefined;
-        const height = unit?.name === 'Bastion' ? 121 : unit?.name === 'Warden' ? 96 : 84;
-        const margin = Math.min(foot-head-42, c.pickup ? 112 : c.frameTarget ? 58*this.zoom*UIS+48 : unit ? height*this.zoom*UIS+76 : 70);
+        const height = this.focusHeight(c.at as Unit)*this.zoom*UIS;
+        const margin = Math.min(foot-head-42, c.coverMark ? 56 : c.pickup ? 112 : c.frameTarget ? height+48 : unit ? height+76 : 70);
         const dx = x < edge ? x - edge : x > W - edge ? x - W + edge : 0;
         const dy = y < head + margin ? y - head - margin : y > foot - 40 ? y - foot + 40 : 0;
         if (dx || dy) cam.pan(cam.midPoint.x + dx / this.zoom / UIS, cam.midPoint.y + dy / this.zoom / UIS, 300, 'Sine.easeOut');
@@ -429,6 +466,8 @@ export class World extends Phaser.Scene {
   activePtrs() { return this.input.manager.pointers.filter(p => p.isDown && !this.uiPointers.has(p.id)); }
   onDown(p: Phaser.Input.Pointer) {
     if (this.coach?.pauseLesson || this.ui.isOver(p.x / DPR, p.y / DPR) || this.sim.result) { this.uiPointers.add(p.id); return; }
+    if (reviewBuild) leaveReviewStep();
+    this.reviewHeld = false;
     const ps = this.activePtrs();
     if (ps.length >= 2) {
       this.g = 'pinch';
@@ -537,6 +576,16 @@ export class World extends Phaser.Scene {
     }
     return best;
   }
+  targetEnemy(u: Unit) {
+    const sel = this.live();
+    for (const m of sel) {
+      if (this.paused && this.planned.has(m)) this.sim.plan(m, { k: 'attack', t: u });
+      else { m.queue = []; this.sim.orderAttack(m, u); }
+      if (this.paused) this.planned.add(m);
+    }
+    this.sim.setPace(sel);
+    u.active = true;
+  }
   tap(sx: number, sy: number) {
     if (this.patrolSelf(sx, sy)) return;
     // guided training: a tap on the coach's marker is a move there, even with a mech standing right next to it
@@ -548,9 +597,7 @@ export class World extends Phaser.Scene {
     }
     const sel = this.live(); if (!sel.length) return;
     const mode = this.ui.mode; this.ui.mode = 'move';
-    // in Plan, the attack joins each mech's queue after what it already has planned (a reticle marks the enemy)
-    if (u && u.team === 'enemy' && this.paused) { for (const m of sel) { if (this.planned.has(m)) this.sim.plan(m, { k: 'attack', t: u }); else { m.queue = []; this.sim.orderAttack(m, u); } this.planned.add(m); } this.sim.setPace(sel); u.active = true; this.mark(u.x, u.y, 0xff5a36); return; }
-    if (u && u.team === 'enemy') { for (const m of sel) { m.queue = []; this.sim.orderAttack(m, u); } this.sim.setPace(sel); u.active = true; this.mark(u.x, u.y, 0xff5a36); return; }
+    if (u && u.team === 'enemy') { this.targetEnemy(u); return; }
     if (mode === 'fire') {
       const bl = this.buildingAtScreen(sx, sy);
       this.command('fire', bl ? { x: bl.b.x + bl.b.w / 2, y: bl.b.y + bl.b.d / 2 } : this.pickWorld(sx, sy));
@@ -815,6 +862,25 @@ export class World extends Phaser.Scene {
   centerOnSel() { const u = this.live()[0]; if (!u) return; const s = toScreen(u.x, u.y); this.cameras.main.pan(s.x, this.focusY(s.y), 250, 'Sine.easeOut'); }
 
   // ---------- loop ----------
+  // A review hold stops only the simulation clock, preserving the real Plan/Execute state.
+  reviewHeld = false;
+  simulationTick(skipping = false) {
+    this.sim.step();
+    if (!skipping) for (const u of this.sim.units) if (u.team === 'player' && u.kind === 'mech') this.audio.move(u);
+    if (this.tut?.track && !this.sim.result) this.tut.track(this.sim, this.tst);
+    // Signal first sightings across missions. Only First Contact pauses for them.
+    const enemy = !this.sim.result && !this.sim.map.reveal ? observeContacts(this.sim) : null;
+    if (skipping) this.sim.events.length = 0;
+    else {
+      if (enemy) sfx.play('contact');
+      this.handleEvents();
+    }
+    if (!enemy || this.mission !== 'tut0' || !tacticalPausePref()) return false;
+    if (enemy === this.sim.enemies[0]) this.tst.turretPaused = true;
+    this.setPaused(true);
+    return true;
+  }
+
   update(t: number, dms: number) { guard('world', () => this.frame(t, dms), m => this.ui?.toast(m)); }
   frame(_t: number, dms: number) {
     const dt = Math.min(dms / 1000, 0.1);
@@ -825,20 +891,11 @@ export class World extends Phaser.Scene {
     if (this.sim.result && this.paused) this.setPaused(false);
     this.updateCoach();
     if (this.paused) this.sim.spread(); // orders just changed may have freed or taken a spot
-    if (!this.paused && !this.briefing) {
+    if (!this.paused && !this.briefing && !this.reviewHeld) {
       this.acc += dt * this.speed * BASE_SPEED * this.slow;
       while (this.acc >= DT) {
-        this.sim.step();
-        for (const u of this.sim.units) if (u.team === 'player' && u.kind === 'mech') this.audio.move(u);
-        if (this.tut?.track && !this.sim.result) this.tut.track(this.sim, this.tst);
         this.acc -= DT;
-        // Sound the first sighting across missions. Keep the existing tutorial pause rule.
-        const enemy = !this.sim.result && !this.sim.map.reveal ? observeContacts(this.sim) : null;
-        if (enemy) sfx.play('contact');
-        this.handleEvents();
-        if (enemy && this.mission === 'tut0' && tacticalPausePref()) {
-          if (enemy === this.sim.enemies[0]) this.tst.turretPaused = true;
-          this.setPaused(true);
+        if (this.simulationTick()) {
           this.acc = 0;
           this.updateCoach();
           break;
@@ -848,7 +905,7 @@ export class World extends Phaser.Scene {
       if ((this.saveT -= dt * this.speed * BASE_SPEED) <= 0 || this.sim.result) { this.saveT = 5; this.saveNow(); }
       this.settle();
     }
-    if (this.mission === 'tut0') music.update(this.sim, this.paused);
+    if (this.mission === 'tut0') music.update(this.sim, this.paused || this.reviewHeld);
     this.alpha = this.acc / DT;
     this.updateReactors(dt);
     this.render(dt);
@@ -859,7 +916,7 @@ export class World extends Phaser.Scene {
     if (this.paid || (!this.sim.result && !force)) return; this.paid = true;
     if (this.mission === 'tut0') music.stop();
     if (this.mission === 'sandbox') { if (!force) recordRun(this.sim); return; }
-    if (this.tut) { if (!force) { this.tres = grade(this.sim, this.tut, this.tst); recordTut(this.tres); } return; }
+    if (this.tut) { if (!force) { this.tres = grade(this.sim, this.tut, this.tst); if (!this.tst.reviewed) recordTut(this.tres); } return; }
     const armor: Record<Loc, number>[] = [];
     for (const u of this.sim.player) if (u.roster >= 0 && u.parts) armor[u.roster] = Object.fromEntries(LOCS.map(l => [l, u.alive ? u.parts![l].hp : 0])) as Record<Loc, number>;
     finishMission(force ?? this.sim.result!, this.sim.salvage, armor);
@@ -1201,7 +1258,7 @@ export class World extends Phaser.Scene {
   // in real time so a slow-motion finale cannot hold a full-screen flash.
   private updateReactors(dt:number) {
     const cam=this.cameras.main;
-    const step=this.paused||this.briefing?0:dt*this.slow*this.speed;
+    const step=this.paused||this.briefing||this.reviewHeld?0:dt*this.slow*this.speed;
     const lost:string[]=[];
     let size=0;
     for(const v of this.views){
@@ -1319,7 +1376,7 @@ export class World extends Phaser.Scene {
 
   render(dt: number) {
     const a = this.alpha;
-    const sec = this.paused ? 0 : dt * this.speed * BASE_SPEED;
+    const sec = this.paused || this.reviewHeld ? 0 : dt * this.speed * BASE_SPEED;
     if (this.views.length < this.sim.units.length) for (const u of this.sim.units.slice(this.views.length)) this.addView(u);
     if (this.fogV !== this.sim.visVersion) { this.fogV = this.sim.visVersion; this.drawFog(); }
     for (const v of this.views) {
@@ -1488,13 +1545,16 @@ export class World extends Phaser.Scene {
       gg.fillStyle(0xffc24a, 0.95); gg.fillRect(s.x + 44 * k, s.y - 8, 4, 14); gg.fillRect(s.x + 51 * k, s.y - 8, 4, 14);
     }
     this.updateForecast(dt);
-    // guided training: a pulsing ring under what to tap (its arrow is drawn on top of everything, below)
+    // Cover uses the same movement cue, drawn above the barricade instead of behind it.
+    const tg = this.top; tg.clear();
     const focus = this.ui?.portrait && (this.coach?.frameTarget || this.coach?.btn?.startsWith('card')) ? this.coach.at : undefined;
-    if (this.coach?.at && !focus) {
-      const t = this.coach.at as Unit, moving = t.px !== undefined, x = moving ? t.px + (t.x - t.px) * a : t.x, y = moving ? t.py + (t.y - t.py) * a : t.y;
+    const hint = !focus || this.coach?.coverMark ? this.coach?.at : undefined;
+    if (hint && (hint as Unit).team !== 'enemy') {
+      const ring = this.coach?.coverMark ? tg : gg;
+      const t = hint as Unit, moving = t.px !== undefined, x = moving ? t.px + (t.x - t.px) * a : t.x, y = moving ? t.py + (t.y - t.py) * a : t.y;
       const q = toScreen(x, y), k = (this.time.now % 1200) / 1200;
-      gg.lineStyle(3, 0xffc24a, 0.95); gg.strokeEllipse(q.x, q.y, 52, 26);
-      gg.lineStyle(2, 0xffc24a, 1 - k); gg.strokeEllipse(q.x, q.y, 52 + k * 44, 26 + k * 22);
+      ring.lineStyle(3, 0xffc24a, 0.95); ring.strokeEllipse(q.x, q.y, 52, 26);
+      ring.lineStyle(2, 0xffc24a, 1 - k); ring.strokeEllipse(q.x, q.y, 52 + k * 44, 26 + k * 22);
     }
     // awareness: an enemy that hasn't noticed the squad yet wakes when a player unit comes inside this ring with a clear line of sight
     // (tanks within 11 tiles, sight or not). A faint dashed red ring on each one in view; it goes once the enemy is fighting.
@@ -1516,11 +1576,12 @@ export class World extends Phaser.Scene {
       for (const sd of [-1, 1]) { const q0 = pt(back + sd * half, 0.6), q1 = pt(back + sd * half, R); gg.lineStyle(1.5, 0xffb050, 0.6); gg.lineBetween(q0.x, q0.y, q1.x, q1.y); }
     }
     this.routes.draw(1 / (this.zoom * UIS));
-    // Attack reticles stay on the target. Only draw movement to the firing position.
+    // Only explicit attack orders get a reticle. Auto-aim can change without a player command.
     const reticled = new Set<Unit>();
     for (const u of this.sim.player) if (u.alive && u.jump) this.jumpArc(gg, { x: u.jump.sx, y: u.jump.sy }, { x: u.jump.tx, y: u.jump.ty }, 0x7fdcff, this.paused ? 1 : 0.6);
     for (const u of this.sim.player) {
       if (!u.alive) continue;
+      if (u.order === 'attack' && !u.auto && u.target) reticled.add(u.target);
       const sel = this.live().includes(u);
       if (!u.queue?.length) continue;
       let at: { x: number; y: number } = u.jump ? { x: u.jump.tx, y: u.jump.ty } : u.dest ?? this.attackEnd(u, -1) ?? u;
@@ -1528,13 +1589,7 @@ export class World extends Phaser.Scene {
         const p0 = toScreen(at.x, at.y);
         if (st.k === 'attack') {
           const t = st.t; if (!t.alive) continue;
-          const q1 = toScreen(t.px + (t.x - t.px) * a, t.py + (t.y - t.py) * a);
-          if (!reticled.has(t)) {
-            reticled.add(t); const spin = this.time.now / 900;
-            gg.lineStyle(2.5, 0xff5a36, 0.95); gg.strokeEllipse(q1.x, q1.y, 60, 30);
-            for (let k = 0; k < 4; k++) { const an = spin + k * Math.PI / 2, c = Math.cos(an), sn = Math.sin(an); gg.lineBetween(q1.x + c * 22, q1.y + sn * 11, q1.x + c * 40, q1.y + sn * 20); }
-            gg.fillStyle(0xff5a36, 0.9); gg.fillEllipse(q1.x, q1.y, 6, 3);
-          }
+          reticled.add(t);
           const wk = this.attackWalk(u, i);
           if (wk) at = wk[wk.length - 1];
         } else if (st.k === 'move') {
@@ -1553,6 +1608,13 @@ export class World extends Phaser.Scene {
           }
         }
       }
+    }
+    for (const t of reticled) {
+      if (!t.alive || !this.seen(t)) continue;
+      const q = toScreen(t.px + (t.x - t.px) * a, t.py + (t.y - t.py) * a), spin = this.time.now / 900;
+      gg.lineStyle(2.5, 0xff5a36, 0.95); gg.strokeEllipse(q.x, q.y, 60, 30);
+      for (let k = 0; k < 4; k++) { const an = spin + k * Math.PI / 2, c = Math.cos(an), sn = Math.sin(an); gg.lineBetween(q.x + c * 22, q.y + sn * 11, q.x + c * 40, q.y + sn * 20); }
+      gg.fillStyle(0xff5a36, 0.9); gg.fillEllipse(q.x, q.y, 6, 3);
     }
     for (const m of this.markers) {
       m.t -= dt; const q = toScreen(m.x, m.y), k = 1 - m.t / 0.9;
@@ -1647,10 +1709,9 @@ export class World extends Phaser.Scene {
     this.beams = this.beams.filter(b => b.t > 0);
 
     // health bars and target brackets
-    const tg = this.top; tg.clear();
     this.drawFocus(focus,a);
-    if (this.coach?.at && !focus) {
-      const t = this.coach.at, q = toScreen(t.x, t.y), up = ('hp' in t ? 78 : 26) + Math.abs(Math.sin(this.time.now / 260)) * 10;
+    if (hint) {
+      const q = toScreen(hint.x, hint.y), up = ('hp' in hint ? 78 : 26) + Math.abs(Math.sin(this.time.now / 260)) * 10;
       tg.fillStyle(0xffc24a, 1); tg.fillTriangle(q.x - 13, q.y - up - 16, q.x + 13, q.y - up - 16, q.x, q.y - up);
     }
     for (const v of this.views) {
@@ -1723,14 +1784,6 @@ export class World extends Phaser.Scene {
       if (ff.b) {
         const bl = this.blds.find(q => q.b === ff.b);
         if (bl) { const f = ff.b.hp / ff.b.maxHp, by = bl.top - 8; tg.fillStyle(0x000000, 0.6); tg.fillRect(bl.x - 21, by - 1, 42, 5); tg.fillStyle(0xffc24a); tg.fillRect(bl.x - 20, by, 40 * f, 3); }
-      }
-    }
-    for (const aim of new Set(this.live().map(m => m.target ?? m.aim))) {
-      if (!aim || !aim.alive || !this.seen(aim)) continue;
-      const s = toScreen(aim.x, aim.y), r = 30, yy = s.y - 26, k = 7;
-      tg.lineStyle(2, 0xff5a36, 1);
-      for (const [sx, sy] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
-        tg.beginPath(); tg.moveTo(s.x + sx * r, yy + sy * r - sy * k); tg.lineTo(s.x + sx * r, yy + sy * r); tg.lineTo(s.x + sx * r - sx * k, yy + sy * r); tg.strokePath();
       }
     }
   }

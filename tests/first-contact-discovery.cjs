@@ -30,7 +30,7 @@ async function play(browser, direct, automatic) {
       const w = window.game.scene.getScene('world');
       return [w.zoom,w.paused,document.querySelector('.coach').getBoundingClientRect().bottom <= document.querySelector('#combat footer').getBoundingClientRect().top];
     });
-    assert.deepEqual(result,[.99,paused,true],title+' zoom, pause and HUD clearance');
+    assert.deepEqual(result,[.882,paused,true],title+' zoom, pause and HUD clearance');
     console.log('PASS',direct?'direct':'hangar',automatic?'auto':'manual',title);
   };
   const marker = async () => {
@@ -46,6 +46,7 @@ async function play(browser, direct, automatic) {
     if (direct) assert.deepEqual(await page.evaluate(() => [localStorage.getItem('mech-proto-mission-v1'),localStorage.getItem('mech-proto-mission-id')]),['untouched','dustline']);
     await tap('card0');
     await check('Plot a route',true);
+    assert.ok(await page.locator('[data-cmd=card0] .unit-frame').isHidden());
     await marker();
     await check('Route set',true);
     // Speed up simulation ticks only. The normal HUD still handles every tap.
@@ -56,6 +57,8 @@ async function play(browser, direct, automatic) {
       await tap('coachnext');
     }
     await check('Turret Spotted',automatic);
+    assert.ok(await page.locator('.unit-focus .unit-beacon').isVisible());
+    assert.equal(await page.locator('.unit-focus svg:not(.unit-beacon):visible').count(),0);
     await marker();
     if (automatic) {
       await check('Target locked',true);
@@ -63,14 +66,144 @@ async function play(browser, direct, automatic) {
     }
     await check('Stay on Target',false);
     await check('Collect Salvage',false);
+    // The pickup button disappears on release. A compatibility click hitting
+    // the canvas underneath would replace the salvage order with a ground move.
+    await page.evaluate(() => {
+      const w = window.game.scene.getScene('world'), move = w.groupMove.bind(w);
+      window.pickupMoves = [];
+      w.groupMove = (x,y,...args) => {
+        window.pickupMoves.push([x,y]);
+        return move(x,y,...args);
+      };
+    });
+    const crate = await page.evaluate(() => {
+      const p = window.game.scene.getScene('world').coach.at;
+      return [p.x,p.y];
+    });
     await tap('pickup');
     await check('Damage Report',false);
+    assert.deepEqual(await page.evaluate(() => window.pickupMoves),[crate]);
     assert.equal(await page.locator('.report td').count(),5);
     await tap('coachnext');
     await check('System Damage',false);
     assert.equal(await page.locator('.system-effects li').count(),3);
     await tap('coachnext');
     await check('Recon',false);
+    await marker();
+    await check('Tank Spotted',automatic);
+    const contact = await page.evaluate(() => {
+      const w = window.game.scene.getScene('world'), s = w.sim, k = s.player[0], tank = s.enemies[1];
+      return { x:k.x, y:k.y, sight:s.teamSees('player',tank), blocked:!s.lof(k,k.x,k.y,tank),
+        sightMargin:s.sight(k)-s.dist(k,tank), cover:s.coverInfo(k,tank.x,tank.y)?.h,
+        next:w.coach.next?.label, seen:s.contactHistory.seen.includes(tank.id) };
+    });
+    assert.match(await page.locator('.coach').innerText(), /lasers sit too low/i);
+    assert.ok(Math.hypot(contact.x-18.5,contact.y-24.2)<.3, 'first discovery at the wall');
+    assert.ok(contact.sight && contact.blocked && contact.sightMargin >= 0 && contact.sightMargin < .2 && contact.seen && contact.cover === 2);
+    assert.equal(contact.next,'Call for reinforcements');
+    await tap('coachnext');
+    await page.waitForFunction(() => window.game.scene.getScene('world').sim.units.some(u=>u.rise && u.rise < 4.8));
+    assert.ok(await page.locator('.coach').isHidden(),'the lift plays without a coach card');
+    await page.waitForFunction(() => window.game.scene.getScene('world').tst.bastionOnline != null);
+    const checkFocus = async () => {
+      const rect = q => page.locator(q).boundingBox();
+      const card = await rect('.coach'), arrow = await rect('.unit-focus .unit-beacon');
+      const frame = await rect('.unit-focus'), tray = await rect('#combat footer');
+      assert.ok(arrow.y >= card.y+card.height && frame.y+frame.height <= tray.y,'selection marker clears coach and tray');
+    };
+    await check('Meet the Artillery',false);
+    await checkFocus();
+    assert.match(await page.locator('.coach-description').innerText(), /heavily armored artillery mech.*long range/i);
+    assert.equal(await page.locator('.coach-instruction span').innerText(),'Tap Bastion to select it.');
+    await tap('card1');
+    await check('Indirect fire',false);
+    await checkFocus();
+    assert.equal(await page.locator('.coach-description').innerText(), 'Bastion can fire rockets over barriers.');
+    assert.equal(await page.locator('.coach-instruction span').innerText(),'Tap the tank to target it.');
+    // Selecting the mech alone should never start the attack.
+    await page.waitForFunction(() => {
+      const w = window.game.scene.getScene('world');
+      return w.sim.time > w.tst.bastionOnline + 4;
+    });
+    const position = () => page.evaluate(() => {
+      const w = window.game.scene.getScene('world'), s = w.sim, b = s.player[1], tank = s.enemies[1];
+      return { moved:s.dist(b,s.map.hatch), range:s.dist(b,tank), reach:b.maxRange,
+        fired:w.tst.salvo !== undefined, spotted:s.teamSees('player',tank), targeted:b.target === tank };
+    });
+    const ready = await position();
+    assert.ok(ready.spotted && !ready.fired && ready.moved < .01 && ready.range > ready.reach);
+    await marker();
+    await page.waitForFunction(() => window.game.scene.getScene('world').tst.salvo !== undefined, null, {timeout:15000});
+    const firing = await position();
+    assert.ok(firing.fired && firing.targeted && firing.moved > 2.8 && firing.range <= firing.reach + .01);
+    await check('Reloading',false);
+    assert.ok(await page.locator('[data-cmd=gun-1-0].coach-point').isVisible());
+    assert.equal(await page.locator('.coach-instruction, .coach button').count(),0);
+    const aligned = await page.locator('#combat article').evaluateAll(rows => rows.map(row => {
+      const card = row.querySelector('[data-cmd^=card]').getBoundingClientRect();
+      const guns = row.querySelectorAll('.guns button');
+      return Math.abs(card.left-guns[0].getBoundingClientRect().left)<1 &&
+        Math.abs(card.right-guns[guns.length-1].getBoundingClientRect().right)<1;
+    }));
+    assert.deepEqual(aligned,[true,true],'both mech cards line up with their weapons');
+    await tap('gun-1-0');
+    await page.locator('[data-cmd=gun-1-0].inspect').waitFor({timeout:2000});
+    assert.equal(await page.evaluate(()=>!!window.game.scene.getScene('world').sim.player[1].weapons[0].rest),false,'inspecting LRM keeps it enabled');
+    await page.waitForFunction(() => {
+      const w = window.game.scene.getScene('world');
+      return w.sim.time - w.tst.observations.reload >= 9;
+    });
+    assert.ok(await page.locator('[data-cmd=gun-1-0].coach-point').isVisible(), 'LRM stays highlighted past eight seconds');
+    await check('Salvage',false);
+    assert.equal(await page.locator('.guns .coach-point').count(),0);
+    assert.ok(await page.locator('[data-cmd=card0].coach-tap').isVisible());
+    await tap('card0');
+    await page.waitForSelector('[data-cmd=pickup]:visible');
+    assert.deepEqual(await page.evaluate(()=>{const w=window.game.scene.getScene('world'); return [w.paused,...w.live().map(u=>u.name)];}),[false,'Kestrel']);
+    await tap('pickup');
+    await page.waitForFunction(()=>{const w=window.game.scene.getScene('world'); return !w.sim.crates.includes(w.tst.prize);});
+    await check('Take cover',false);
+    const destination = await page.evaluate(() => {
+      const w = window.game.scene.getScene('world'), pin = w.ui.texts.pin6;
+      return {at:w.coach.at, time:w.sim.time, beacon:pin.visible && pin.text, edge:w.ui.W-pin.x,
+        spotted:w.sim.teamSees('player',w.tst.one), selected:w.live().map(u=>u.name)};
+    });
+    assert.equal(destination.beacon,'A');
+    assert.ok(destination.edge > 0 && destination.edge < 50 && !destination.spotted);
+    assert.deepEqual(destination.selected,['Kestrel']);
+    assert.equal(await page.locator('.coach-instruction span').innerText(),'Tap the gold ring to move Kestrel into cover.');
+    assert.ok(await page.locator('.cover-focus .unit-frame').isHidden(),'cover uses the standard map cue');
+    await tap('takeCover');
+    await page.waitForFunction(() => window.game.scene.getScene('world').sim.player[0].path.length > 0);
+    const moving = await page.evaluate(() => {
+      const w = window.game.scene.getScene('world'), k = w.sim.player[0];
+      return {x:k.dest.x,y:k.dest.y,paused:w.paused,time:w.sim.time};
+    });
+    assert.deepEqual([moving.x,moving.y,moving.paused],[destination.at.x,destination.at.y,false]);
+    assert.ok(moving.time > destination.time);
+    await page.waitForFunction(() => {
+      const w = window.game.scene.getScene('world');
+      return w.sim.contactHistory.seen.includes(w.tst.one.id) && !w.ui.texts.pin6.visible;
+    });
+    assert.equal(await page.evaluate(()=>window.game.scene.getScene('world').paused),automatic,'only discovery may pause the encounter');
+    await page.waitForFunction(() => {
+      const w = window.game.scene.getScene('world');
+      return w.tst.step === 'coverContact' && !w.tst.look && !w.cameras.main.panEffect.isRunning;
+    },null,{timeout:5000});
+    const framing = await page.evaluate(() => {
+      const w = window.game.scene.getScene('world'), cam = w.cameras.main, origin = w.toWorldPx(0,0);
+      const box = document.querySelector('canvas').getBoundingClientRect(), scale = cam.zoom*box.width/cam.width;
+      const top = document.querySelector('.coach').getBoundingClientRect().bottom;
+      const bottom = document.querySelector('#combat footer').getBoundingClientRect().top;
+      const visible = u => {
+        const sprite = w.views.find(v=>v.u===u).low;
+        const x = box.left+(sprite.x-origin.x)*scale, y = box.top+(sprite.y-origin.y)*scale;
+        return x-36*scale>box.left && x+36*scale<box.right && y-80*scale>top && y+20*scale<bottom;
+      };
+      return [w.zoom,w.paused,visible(w.sim.player[0]),visible(w.tst.one)];
+    });
+    assert.deepEqual(framing,[.882,automatic,true,true],'Kestrel and the incoming tank fit between the HUD panels at fixed zoom');
+    console.log('PASS cover contact framing',page.viewportSize().width);
     assert.deepEqual(errors,[]);
   } catch (e) {
     console.error(await page.evaluate(()=>{const w = window.game.scene.getScene('world'), s = w.sim; return {time:s.time,crates:s.crates,loot:w.tst.loot,k:[s.player[0].x,s.player[0].y],sees:s.teamSees('player',s.enemies[1]),errors:localStorage.getItem('mc_errors')}}));

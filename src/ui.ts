@@ -698,8 +698,10 @@ export class UI extends Phaser.Scene {
     objs.forEach((o, i) => {
       const lab = T[`pin${i}`], show = !end && ((o.active && !o.done && (!w.tut?.coach || !!w.coach?.free)) || w.coach?.pin === o.id); // guided training has its own marker
       lab.setVisible(show); if (!show) return;
-      const s0 = toScreen(o.x, o.y), sx = (s0.x - wv.x) * cam.zoom / DPR, sy = (s0.y - (o.kind === 'kill' ? 118 : 60) - wv.y) * cam.zoom / DPR;
-      const minY = this.portrait ? Math.max(topY + 20, w.coach?.free && w.coach.text ? this.portrait.coachBottom() / UIS + 18 : 0) : Math.max(sx < ox + objW + 24 ? oy + oh + 20 : (T.banner.visible ? 100 : 30) + SAFE.t, topY + 20), maxY = this.stackTop - 24, minX = 22, maxX = this.W - 22;
+      const approach = w.coach?.pin === o.id ? w.coach.pinAt : undefined;
+      const site = approach ?? o, scale = approach ? 1.18 / UIS : 1;
+      const s0 = toScreen(site.x, site.y), sx = (s0.x - wv.x) * cam.zoom / DPR, sy = (s0.y - (o.kind === 'kill' ? 118 : 60) - wv.y) * cam.zoom / DPR;
+      const minY = this.portrait ? Math.max(topY + 20, (approach || w.coach?.free) && w.coach?.text ? this.portrait.coachBottom() / UIS + 22*scale : 0) : Math.max(sx < ox + objW + 24 ? oy + oh + 20 : (T.banner.visible ? 100 : 30) + SAFE.t, topY + 20), maxY = this.stackTop - 24*scale, minX = 22*scale, maxX = this.W - 22*scale;
       let px = Phaser.Math.Clamp(sx, minX, maxX), py = Phaser.Math.Clamp(sy, minY, maxY);
       const off = px !== sx || py !== sy;
       // pins stacked on the same stretch of edge slide apart
@@ -709,10 +711,15 @@ export class UI extends Phaser.Scene {
       if (!this.portrait && px > this.W - 290) py = Math.max(py, (this.dbgOpen ? 196 : 76) + SAFE.t); // keep clear of the time controls and debug menu
       placed.push({ x: px, y: py });
       const col = o.kind === 'extract' ? 0x8fe388 : o.optional ? 0x7fdcff : 0xffc24a;
-      if (off) { const a = Math.atan2(sy - py, sx - px); g.fillStyle(col, 0.95); g.fillTriangle(px + Math.cos(a) * 20, py + Math.sin(a) * 20, px + Math.cos(a + 0.5) * 13, py + Math.sin(a + 0.5) * 13, px + Math.cos(a - 0.5) * 13, py + Math.sin(a - 0.5) * 13); }
-      else { g.lineStyle(2, col, 0.9); g.lineBetween(px, py + 11, px, py + 26); }
-      g.fillStyle(0x0b0d0f, 0.7); g.fillCircle(px, py, 13); g.fillStyle(col); g.fillCircle(px, py, 11);
-      lab.setPosition(px, py).setText(o.kind === 'extract' ? 'EX' : o.id);
+      g.save().translateCanvas(px, py).scaleCanvas(scale, scale);
+      if (off) {
+        const a = Math.atan2(sy - py, sx - px);
+        g.fillStyle(col, 0.95);
+        g.fillTriangle(Math.cos(a)*20, Math.sin(a)*20, Math.cos(a+.5)*13, Math.sin(a+.5)*13, Math.cos(a-.5)*13, Math.sin(a-.5)*13);
+      } else { g.lineStyle(2, col, 0.9); g.lineBetween(0, 11, 0, 26); }
+      g.fillStyle(0x0b0d0f, 0.7); g.fillCircle(0, 0, 13); g.fillStyle(col); g.fillCircle(0, 0, 11);
+      g.restore();
+      lab.setPosition(px, py).setScale(scale).setText(o.kind === 'extract' ? 'EX' : o.id);
     });
     // weapon preview: for each selected mech, which weapons can hit the previewed enemy
     {

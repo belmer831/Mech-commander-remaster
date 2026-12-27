@@ -1,3 +1,4 @@
+import { reviewBuild, nextPrompt, previousPrompt, recordPrompt, leaveReviewStep } from './reviewSteps';
 import { music } from './music';
 import { sfx } from './sound';
 import { rangeText } from './items';
@@ -62,8 +63,11 @@ export class Portrait {
     this.ui = ui;
     const root = this.root;
     root.id = 'combat';
+    const review = reviewBuild && this.w.mission === 'tut0';
+    root.classList.toggle('review', review);
     root.innerHTML = `<header>
       ${button('goals','Objectives','<b></b><span><strong></strong><small></small></span><i></i>')}
+      ${review ? button('previous','Previous tutorial step','« Prev') + button('step','Next tutorial step','Next »') + button('resumeReview','Resume gameplay','Play') : ''}
       ${button('slow','Game speed','1×')}${button('menu','More commands','•••')}
     </header><div class="skills abilities"></div><div class="readout"></div>
     <div class="skills targeting">${button('fire','Force fire at a building or the ground',`<span>${icon('fire')}</span>`)}</div>
@@ -79,7 +83,11 @@ export class Portrait {
       <div class="squad"></div>
       <div class="cmds">${button('beh','AI behavior','AI Behavior')}${button('stop','Stop')}${button('pause','Wait')}
         ${button('mode','Execute orders and start time','EXECUTE')}</div>
-    </footer>${button('cancelFire','Cancel force fire','Tap a building or the ground <b>×</b>')}<div class="unit-focus" hidden>${unitFrame()}<button type="button" data-cmd="pickup" aria-label="Move to the salvage crate"><span>Salvage</span></button></div><div class="coach" hidden></div><div class="notice"></div><div class="shade" hidden><section><div class="heading"><strong></strong>${button('close','Close','×')}</div><main></main></section></div>`;
+    </footer>${button('cancelFire','Cancel force fire','Tap a building or the ground <b>×</b>')}
+    <div class="unit-focus" hidden>${unitFrame()}
+      <button type="button" data-cmd="pickup" aria-label="Move to the salvage crate"><span>Salvage</span></button>
+      <button type="button" data-cmd="takeCover" aria-label="Move Kestrel into cover"></button>
+    </div><div class="coach" hidden></div><div class="notice"></div><div class="shade" hidden><section><div class="heading"><strong></strong>${button('close','Close','×')}</div><main></main></section></div>`;
     document.body.appendChild(root);
     this.focusMark = this.find('.unit-focus');
     this.observer = new ResizeObserver(() => this.measure());
@@ -102,7 +110,7 @@ export class Portrait {
     // Prevent the compatibility click from hitting the canvas or a newly opened sheet.
     root.addEventListener('touchstart', e => {
       e.stopPropagation();
-      if ((e.target as Element).closest('header,footer,.skills,[data-cmd=cancelFire],[data-cmd=pickup],[data-cmd=coachnext]') && e.cancelable) e.preventDefault();
+      if ((e.target as Element).closest('header,footer,.skills,[data-cmd=cancelFire],.unit-focus button,[data-cmd=coachnext]') && e.cancelable) e.preventDefault();
     }, { passive:false });
     for (const ev of ['touchmove','mousedown','wheel']) root.addEventListener(ev, e => e.stopPropagation(), { passive:true });
   }
@@ -135,12 +143,20 @@ export class Portrait {
   private action(id: string) {
     const ui = this.ui, w = this.w;
     if (w.sim.result || w.briefing) return;
-    if (id === 'pickup') {
-      const crate = w.sim.crates.find(c => c === w.coach?.at);
-      if (crate && w.coach?.pickup && w.live().length) {
+    if (reviewBuild && w.mission === 'tut0') {
+      if (id === 'previous') return previousPrompt(w);
+      if (id === 'step') return nextPrompt(w);
+      leaveReviewStep();
+    }
+    w.reviewHeld = false;
+    if (id === 'resumeReview') return;
+    if (id === 'pickup' || id === 'takeCover') {
+      const c = w.coach, at = c?.at;
+      const valid = id === 'pickup' ? c?.pickup && w.sim.crates.some(crate => crate === at) : c?.coverMark;
+      if (at && valid && w.live().length) {
         ui.clearAim();
-        w.groupMove(crate.x,crate.y);
-        w.mark(crate.x,crate.y,0x8fe388);
+        w.groupMove(at.x,at.y);
+        w.mark(at.x,at.y,0x8fe388);
         w.updateCoach();
       }
       return;
@@ -462,6 +478,12 @@ export class Portrait {
     // the drill's target can be changed until the clock starts
     this.find('.drill').hidden = w.mission !== 'sandbox' || sim.time > 0;
     for (const d of DRILL_TARGETS) this.control('drill-' + d.id).setAttribute('aria-pressed', String(sim.map.spawns[0]?.type === d.id));
+    if (reviewBuild && w.mission === 'tut0') {
+      this.control('previous').toggleAttribute('disabled', !recordPrompt(w));
+      this.control('resumeReview').hidden = !w.reviewHeld;
+      this.control('slow').hidden = w.reviewHeld;
+      this.control('step').toggleAttribute('disabled',w.coach?.step === 'mop');
+    }
     setText(this.control('slow'),w.speed===1?'1×':'½×');
     const wait = this.control('pause');
     setText(wait, ui.allHeld() ? 'Resume' : 'Wait');
@@ -509,6 +531,7 @@ export class Portrait {
     const c = w.coach, coach = this.find('.coach');
     this.root.classList.toggle('pause-lesson',!!c?.pauseLesson);
     this.find('footer').inert = !!c?.pauseLesson;
+    coach.classList.toggle('recon', c?.frameWith?.kind === 'tank');
     coach.hidden = !c?.text;
     this.root.classList.toggle('basics',!!w.tut?.coach);
     this.root.classList.toggle('powers',!!c?.powers);

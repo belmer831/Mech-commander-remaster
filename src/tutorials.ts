@@ -39,8 +39,9 @@ export interface TutDef {
 // and, when a new part (or a new step within it) begins, whether to stop or run time and where to turn the camera.
 // point: a part of the squad bar to look at, not tap; shield: keep this mech's cover visible; powers: show the selected mechs' ability buttons; heat: show the Wait button; rear: show the enemies' rear arcs while time runs too; select: pick this mech when the step begins; free: the player is on their own (no panel unless there is text, and the objective pins show); pin: show the pin of this objective, though it has not started; clock: seconds to show next to the title; next: a button in the panel itself; report: show this mech's damage
 export interface Coach { part: number; parts: number; title: string; text: string; step?: string; at?: { x: number; y: number }; btn?: string; point?: string; shield?: Unit; powers?: boolean; heat?: boolean; rear?: boolean; free?: boolean; pin?: string; clock?: number; select?: Unit; next?: { label: string; plan?: boolean; go: () => void };
+  pinAt?: { x: number; y: number }; // temporary approach marker, independent of the objective's position
   description?: string; report?: Record<Loc, number>; systems?: boolean;
-  pauseLesson?: boolean; combatTip?: boolean; frameWith?: Unit; frameTarget?: boolean; pickup?: boolean;
+  pauseLesson?: boolean; combatTip?: boolean; frameWith?: Unit; frameTarget?: boolean; pickup?: boolean; coverMark?: boolean;
   pause?: boolean; run?: boolean; look?: { x: number; y: number } }
 // armed: the mech whose ability is waiting for a spot on the map
 export interface CoachView { paused: boolean; selected: Unit[]; armed?: Unit | null }
@@ -104,8 +105,9 @@ const pct = (a: number, b: number) => (b > 0 ? Math.round((a / b) * 100) : 0);
 const grp = (s: Sim, g: string) => s.enemies.filter(e => e.group === g);
 
 // First contact, in arena coordinates: the Kestrel's first marker (to the right on screen: +x, -y), the gun turret, the Kestrel's spot at the wall, the tank,
-// and the hatch the Bastion comes up through. The Bastion's missiles reach the tank from the hatch, but it stands well beyond
-// its own sight (8.5 tiles): only the Kestrel can spot the tank.
+// and Bastion's lift. The tank is 9.90 tiles from the lookout, just inside Kestrel's 10-tile sight.
+// Keep it centered on its tile so fog and unit detection agree. Bastion starts outside missile range on the original lift.
+// Targeting the tank brings Bastion into range while Kestrel keeps spotting.
 // The cover beats play north of the wall: a barricade, the spots either side of it, and where the two light tanks wait, each
 // out of the Kestrel's sight (10 tiles) when it is put there.
 // The power beats: a tank drives up from the south to the spot across the wall from the barricade (more than 5 tiles from the
@@ -114,7 +116,7 @@ const entry=(id:string,lane=0)=>approachSpawn(FIRST_CONTACT_INLETS.find(a=>a.id=
 const FIRST: Record<'a' | 'turret' | 'wall' | 'tank' | 'hatch' | 'left' | 'right' | 'east' | 'west' | 'south' | 'raid' | 'corner' | 'nearN' | 'nearS', [number, number]> = {
   south: entry('east-raid'), raid: [17.6, 11.8], corner: entry('south-raider'), nearN: [15.5, 6.5], nearS: [15.5, 15.5],
   left: [13.5, 5.5], right: [15.5, 5.5], east: entry('east-light'), west: entry('west-light'),
-  a: [12, 20], turret: [20, 15.5], wall: [9.5, 10.5], tank: [10, 5], hatch: [13, 15] };
+  a: [12, 20], turret: [20, 15.5], wall: [8.5, 10.2], tank: [6.5, 0.5], hatch: [13, 15] };
 // where the long wall is only sandbag high: either side of the lookout spot, and never between the lookout and the tank
 const FIRST_LOW = [6, 7, 11, 12];
 // the side of the barricade (at x = 14) that has it between the Kestrel and this tank, wherever the tank has got to: the middle
@@ -183,6 +185,12 @@ function finale(s: Sim, st: TutState) {
     W.active = true; st.t0 = s.time;
   }
   const up = grp(s, 'wave').filter(e => e.alive);
+  // A squad parked against the wall can leave the gate tanks without a
+  // route to the nearest mech. Get stalled arrivals through the entrance.
+  for (const e of up) if (e.kind === 'tank' && s.time - st.t0 > 4) {
+    if (e.approach && e.x >= X0 + 5) e.approach = undefined;
+    else if (e.x < X0 && !e.path.length && !s.teamSees('player', e)) e.approach = L(6.5, 11.5);
+  }
   for (const e of up) if (e.kind === 'mech' && e.target && s.lof(e, e.x, e.y, e.target)) standOff(e, e.target);
   // the objective is kept here and not by the sim, which would call it done when the tanks are dead
   if (!W.done) {
@@ -243,8 +251,8 @@ export const TUTS: Record<TutId, TutDef> = {
       k.guard = 0.4; st.hits = 0;
       k.sink = 32; // heat is a later lesson: no overheat warning in the middle of this one, torso damage or not
       gun.name = 'Gun turret'; gun.hp = gun.maxHp = 110;
-      s.onHurt = (u, _n, _x, _y, from) => { if (u === k && from === 'enemy' && u.alive) st.hits++; };
-      // dug in behind the wall. It takes the Bastion, or a Kestrel that trades shots with it through one of the low spots
+      s.onHurt = (u, _n, _x, _y, from) => { if (u === s.player[0] && from === 'enemy' && u.alive) st.hits++; };
+      // dug in behind the wall. It takes the Bastion, or a Kestrel that moves around the wall to engage it
       tank.name = 'Heavy tank'; tank.cls = 'Heavy'; tank.speed = 0; tank.hp = tank.maxHp = 130;
     },
     ratio: 3.5,
@@ -256,7 +264,10 @@ export const TUTS: Record<TutId, TutDef> = {
       const [gun, tank] = s.enemies, o = s.objectives, k = s.player[0];
       const crateOf = (e: Unit) => s.crates.find(c => dist(c, e) < 0.1);
       if (!gun.alive) st.loot ??= crateOf(gun); if (!tank.alive) st.prize ??= crateOf(tank);
-      for (const ev of s.events) if (ev.e === 'fire' && ev.u === s.player[1]) st.salvo ??= s.time;
+      for (const ev of s.events) {
+        if (ev.e === 'risen' && ev.u === s.player[1]) st.bastionOnline = s.time;
+        if (ev.e === 'fire' && ev.u === s.player[1]) st.salvo ??= s.time;
+      }
       // Give each wreck a moment before pointing out its salvage.
       if (!tank.alive) st.tankDown ??= s.time;
       if (!gun.alive) st.calm = (st.calm ?? 0) + DT;
@@ -282,7 +293,6 @@ export const TUTS: Record<TutId, TutDef> = {
         st.one = light(FIRST.east, 'Light tank'); st.cov = { ...s.cov }; o[3].active = true;
       }
       const one: Unit = st.one, stopped = s.cov.blocked - st.cov.blocked;
-      if (at(one)) st.took = true;
       st.wait1 = (st.wait1 ?? 0) + DT;
       if (!st.two && (at(one) || !one.alive || stopped >= 2 || st.wait1 > 15)) {
         one.speed = 1.5;
@@ -293,7 +303,14 @@ export const TUTS: Record<TutId, TutDef> = {
         st.two.approach = L(11.5, 5.5);
       }
       const two: Unit | undefined = st.two; if (!two) return;
-      if (one.alive) { st.first = stopped; return; }
+      if (one.alive) {
+        // After a solo tank kill, pursuit can fail to route to Kestrel's occupied
+        // tile by the barricade. Give a stalled arrival a clear firing position.
+        st.advance = (st.advance ?? 0) + DT;
+        if (st.advance > 4 && st.advance < 12 && one.x > X0 + 18.8 && !one.path.length && !s.enemyCanSee(one, k)) one.approach = L(18.5, 5.5);
+        if (one.approach && (one.x < X0 + 18.8 || st.advance > 15)) one.approach = undefined;
+        st.first = stopped; return;
+      }
       st.lull = (st.lull ?? 0) + DT;
       if (st.lull > 1.5) { two.speed = 2; two.held = false; }
       // Approach far enough for the Kestrel to shoot from the far side
@@ -400,7 +417,7 @@ export const TUTS: Record<TutId, TutDef> = {
         if (p !== u && own(u)) return v.paused ? { ...execute('Tap Execute to try your plan.'), at: p } : { text: '' };
         if (p !== u && !asked.includes(p) && !(asked.length && !('hp' in p) && dist(asked[asked.length - 1], p) < 0.1)) asked.push(p);
         if (p !== u && !('hp' in p) && u.path.length && bound(u, p)) return execute();
-        if (!v.paused && (part < 2 || part > 5)) return { text: 'Tap Pause to give orders.', btn: 'mode' };
+        if (!v.paused && (part < 2 || part > 7)) return { text: 'Tap Pause to give orders.', btn: 'mode' };
         return only(u) ? { text, at: p } : { text: `Tap ${u.name} to select it.`, at: u, btn: 'card' + s.player.indexOf(u) };
       };
       const observe = (key: string, text: string, point?: string, duration = 4) => {
@@ -463,38 +480,65 @@ export const TUTS: Record<TutId, TutDef> = {
           report, look: k, next: { label: 'Continue', go: () => { st.readReport = true; } } });
       }
       if (part === 4) {
-        if (s.teamSees('player', tank) && (there(k, W) || !k.path.length || k.loop || tank.hp < tank.maxHp)) st.seen = true;
-        if (!st.seen && !bound(k, W)) return C('Recon', { ...order(k, W, 'Move up to the wall for a look.'), look: midway(k,W) });
-        if (st.seen) return C('Tank spotted', { step: 'seen', look: midway(tank,W), text: 'Kestrel can see over the wall. Its lasers can’t clear it.',
+        const visible = s.teamSees('player', tank);
+        // Vision can refresh on the last stride, before the move order clears.
+        const atWall = dist(k, W) < 0.3 && !s.lof(k, k.x, k.y, tank);
+        if (visible && (atWall || there(k, W) || !k.path.length || k.loop || tank.hp < tank.maxHp)) st.seen = true;
+        if (!st.seen && (!bound(k, W) || (!visible && !k.path.length && dist(k, W) > 0.08))) return C('Recon', { ...order(k, W, 'Move up to the wall for a look.'), look: midway(k,W) });
+        if (st.seen) return C('Tank Spotted', { step: 'seen', look: midway(tank,k), frameWith: tank,
+          text: atWall ? 'Kestrel can see the tank over this wall, but its lasers sit too low to fire over it.'
+            : 'Kestrel has spotted a heavy tank. Call in Bastion for missile support.',
           next: { label: 'Call for reinforcements', go: () => { st.called = true; s.raise(squadOf(BASTION), H.x, H.y); } } });
-        if (v.paused && s.teamSees('player', tank)) return C('Tank Spotted', { ...execute('Tap Execute to reach the wall.'), description: 'Kestrel has spotted a heavy tank beyond the wall.' });
+        if (v.paused && visible) return C('Tank Spotted', { ...execute('Tap Execute to continue to the wall.'), description: 'Kestrel has spotted a heavy tank beyond the wall.' });
         return C('Recon', execute('Tap Execute to advance.'));
       }
       if (part === 5) {
-        if (!b) return C('Reinforcements', { step: 'rise', run: true, look: H, ...v.paused ? execute() : observe('rise', 'Bastion reporting in.') });
+        // Give the lift and BASTION ONLINE callout the screen for one second
+        // at normal speed. An early selection or order still works immediately.
+        if (!b) return C('Reinforcements', { step: 'rise', run: true, look: H, ...execute() });
+        if (!v.paused && !only(b) && !attacks(b,tank) && s.time - st.bastionOnline < 0.6)
+          return C('Reinforcements', { step: 'rise', look: H, text: '' });
         const now = { step: 'up', look: midway(tank,H) };
         if (!s.teamSees('player', tank)) return C('Lost sight of the tank', { ...bound(k,W) ? execute() : order(k,W,'Send Kestrel back to the wall.'), ...now });
-        if (!attacks(b, tank)) return C(only(b) ? 'Indirect fire' : 'Missiles ready', { ...order(b,tank,'Tap the tank Kestrel spotted.'), ...now });
+        if (!attacks(b, tank)) {
+          const target = order(b,tank,'Tap the tank to target it.');
+          if (target.btn === 'card1') return C('Meet the Artillery', { ...target, step: 'introduce', look: H, frameWith: b,
+            description: 'We’ve deployed Bastion to your position. This heavily armored artillery mech excels at striking enemies from long range.' });
+          return C('Indirect fire', { ...now, ...target, ...(target.at === tank && !target.btn && target.text ?
+            { step: 'aimTank', description: 'Bastion can fire rockets over barriers.', frameTarget: true } : {}) });
+        }
         if (v.paused) return C('Indirect fire', { ...execute('Tap Execute to launch missiles.'), ...now });
-        if (s.time > st.salvo + 2.5) return C('Reloading', { ...observe('reload','The pink bar fills as missiles reload.','gun-1-0',8), ...now });
-        return C('Indirect fire', { ...observe('spot','Kestrel guides Bastion’s missiles over the wall.'), ...now });
+        // Leave the approach and first volley unobstructed.
+        if (st.salvo === undefined || s.time <= st.salvo + 2.5) return C('Indirect fire', { text: '', ...now, frameWith: b });
+        return C('Reloading', { ...now, combatTip: true,
+          ...observe('reload','Each weapon reloads between shots. When the pink LRM bar at the bottom fills up, Bastion can fire again.','gun-1-0',10) });
       }
       if (part === 6) {
         const crate = st.prize;
         if (!crate || !s.crates.includes(crate) || (!v.paused && s.time - st.tankDown < 1.5)) return C('Tank down', { text: '' });
         const now = { step: 'tankLoot', look: crate };
         if (s.player.some(u => u.alive && bound(u, crate))) return C('Salvage', { ...now, ...execute('Tap Execute to recover the crate.') });
-        if (!v.selected.length) return C('Salvage', { ...now, text: 'Select either mech.' });
+        const scout = k.alive ? k : b;
+        if (!only(scout)) return C('Salvage', { step: 'selectCollector', look: scout, frameWith: scout,
+          description: scout === k ? 'Kestrel can reach the salvage faster than Bastion.' : undefined,
+          text: `Tap ${scout.name} to select it.`, at: scout, btn: scout === k ? 'card0' : 'card1' });
         return C('Salvage', { ...now, text: 'Tap the salvage crate.', at: crate, frameTarget: true, pickup: true });
       }
       if (part === 7) {
-        const spot = shelter(s,one!), now = { select: k, look: { x: spot.x + 1, y: spot.y } };
+        const spot = shelter(s,one!), spotted = s.contactHistory.seen.includes(one!.id);
+        // First sighting triggers one pan, even if the cover prompt hasn't changed or auto-pause is off.
+        const now = spotted
+          ? { step: 'coverContact', look: midway(k,one!), frameWith: one }
+          : { select: k, look: midway(k,spot) };
+        const approach = spotted ? {} : { pin: 'A', pinAt: L(...FIRST.east) };
         const hid = covered(s,k,one!), big = b && dist(b.dest && b.path.length ? b.dest : b, L(14.5,5.5)) < 2.6;
         if (!bound(k,spot) && !hid) {
           if (big && !only(k)) return C('Use Kestrel', { ...order(k,spot,''), text: 'The barricade is too low for Bastion.', ...now });
-          return C(st.took ? 'Exposed' : 'Tank on the right', { ...order(k,spot,'Move Kestrel behind the barricade.'), ...now });
+          const move = order(k,spot,'Tap the gold ring to move Kestrel into cover.');
+          return C('Take cover', { ...now, ...approach, ...move, ...(move.at === spot && !move.btn && move.text ? {
+            frameTarget: true, coverMark: true, description: approach.pin ? 'An enemy tank is approaching from A.' : 'An enemy tank is closing in.' } : {}) });
         }
-        if (!there(k,spot) && !hid) return C('Take cover', { ...execute('Tap Execute to take cover.'), ...now });
+        if (!there(k,spot) && !hid) return C('Take cover', { ...execute('Tap Execute to take cover.'), ...now, ...approach });
         if (!v.paused && s.cov.blocked > st.cov.blocked) return C('Shot blocked', { ...observe('blocked','The barricade shields Kestrel’s torso and legs.'), ...now });
         return C('In cover', { ...v.paused ? execute() : observe('covered','The green line marks your protected side.'), ...now });
       }
