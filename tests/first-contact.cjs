@@ -205,7 +205,8 @@ const fighter = () => {
             else if (c.next) c.next.go();
             else if (c.btn === 'mode') v.paused = !v.paused;
             else if (c.btn === 'ab0') v.armed = k;
-            else if (c.btn === 'pause') { s.setHeld(k, true); waits++; }
+            else if (c.btn === 'stop') s.orderStop(v.selected[0]);
+            else if (c.btn === 'pause') { s.setHeld(v.selected[0], !v.selected[0].held); waits++; }
             else if (c.btn === 'ab1') { s.useAbility(b); over++; }
             else if (c.btn) v.selected = [s.player[+c.btn.slice(4)]];
             else if (c.at) { const u = v.selected[0]; if (v.armed) { s.useAbility(v.armed, c.at.x, c.at.y); v.armed = null; jumps++; } else if ('hp' in c.at) s.orderAttack(u, c.at); else go(u, c.at); }
@@ -291,7 +292,13 @@ const fighter = () => {
     // the wave is a real fight, so luck can cost a star now and then
     let gold = 0; for (const [n, r] of Object.entries(res)) if (n.startsWith('script')) { if (r.stars.every(Boolean)) gold++; check(r.sal === '370/370', `${n} can collect every wreck's salvage: ${r.sal}`); assert.deepEqual([r.own, r.early], [0, 0], 'the Bastion never sees the tank itself, and never fires before its part'); }
     check(gold >= 17, `good play earns three stars nearly every time: ${gold} of 20`);
-    const lost = n => res.waves[n].reduce((a, q) => a + parseInt(q.lost), 0) / 20; check(lost('steady') < 32 && lost('idle') > 60, `the wave tells good play from none: ${lost('steady')}% lost against ${lost('idle')}%`);
+    // Both mechs now start with full armor. Active defense should comfortably
+    // earn the <35% loss star, with idle play missing it by a clear margin.
+    const lost = n => res.waves[n].reduce((a,q) => a + parseInt(q.lost), 0) / res.waves[n].length;
+    const active = lost('steady'), idle = lost('idle');
+    check(active < 32 && idle > 35 && idle - active >= 20,
+      `wave armor lost: ${active}% with active defense, ${idle}% idle`);
+    check(res.waves.idle.every(q => q.r), 'an unarmed attacker cannot stall the wave inside missile range');
     // without the Kestrel looking, the Bastion on the hatch has nothing to shoot at, and it sees nothing until it is up
     const alone = await page.evaluate(() => {
       const T = window.__tut, t = T.TUTS.tut0, s = new window.__Sim(t.map(), T.tutSquad(t)), st = {}; T.setupTut(s, t, st); const [k] = s.player;

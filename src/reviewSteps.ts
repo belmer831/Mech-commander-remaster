@@ -83,8 +83,11 @@ function follow(w: World, c: Coach) {
   } else if (c.btn === 'mode') w.togglePause();
   else if (c.btn?.startsWith('card')) { ui.clearAim(); ui.onCard(+c.btn.slice(4)); }
   else if (c.btn?.startsWith('ab')) ui.onAbility(+c.btn.slice(2));
-  else if (c.btn === 'pause') s.setHeld(s.player[0], true);
-  else if (c.at) {
+  else if (c.btn === 'pause' || c.btn === 'stop') ui.cmd(c.btn);
+  else if (c.btn?.startsWith('gun-')) {
+    const [,i,j]=c.btn.split('-');
+    s.setRest(s.player[+i].weapons[+j],false);
+  } else if (c.at) {
     const {x, y} = c.at;
     if (ui.mode === 'ability' && ui.abUnit) {
       w.castAt(ui.abUnit, x, y);

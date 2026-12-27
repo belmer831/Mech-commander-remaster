@@ -139,6 +139,7 @@ export const RISE = { open: 1.4, lift: 3.4, lock: 0.7, get secs() { return this.
 // lock-on (Brent, 2026-12-23): an enemy stays on one target whoever comes closer. Only after this many seconds without a shot
 // at it does it turn on another unit, and only on one that has hit it within the same time. There is no warning, by design.
 export const LOCK_S = 3;
+export const LANDING_RADIUS = 1.4;
 export const REAR = 1.75, REAR_ARC = Math.PI * 2 / 3;
 export interface Proj {
   id: number; kind: WKind; team: Team;
@@ -179,7 +180,7 @@ export type Ev =
   | { e: 'hatch'; u: Unit } // a hatch starts opening with this mech below
   | { e: 'risen'; u: Unit }
   | { e: 'fallback'; u: Unit }
-  | { e: 'rear'; u: Unit; n: number }
+  | { e: 'rear'; u: Unit; n: number; src?: Unit }
   | { e: 'ping'; x: number; y: number };
 export interface Objective extends Site { done: boolean; prog: number; active: boolean }
 // an enemy the squad knows about: in view now, or remembered where it was last seen
@@ -781,7 +782,7 @@ export class Sim {
         const pad = this.jumpPad(u, { x: j.sx, y: j.sy }, j.tx, j.ty, true);
         if (pad.ok) { u.x = pad.x; u.y = pad.y; }
         this.settle(u); this.events.push({ e: 'land', u });
-        for (const f of this.units) if (f.alive && f.team !== u.team && Math.hypot(f.x - u.x, f.y - u.y) < 1.4) { this.tally(f, 12, u.team, u, 'jump'); this.damage(f, 12); }
+        for (const f of this.units) if (f.alive && f.team !== u.team && Math.hypot(f.x - u.x, f.y - u.y) < LANDING_RADIUS) { this.tally(f, 12, u.team, u, 'jump'); this.damage(f, 12); }
       }
       return;
     }
@@ -1750,7 +1751,7 @@ export class Sim {
   hurt(u: Unit, n: number, sx: number, sy: number, from: Team, loc?: Loc, src?: Unit) {
     if (!u.alive || this.result) return;
     const rear = this.fromRear(u, sx, sy);
-    if (rear) { n *= REAR; this.events.push({ e: 'rear', u, n }); }
+    if (rear) { n *= REAR; this.events.push({ e: 'rear', u, n, src }); }
     this.tally(u, n, from, src, rear ? 'behind' : this.coverInfo(u, sx, sy)?.lvl ? 'cover' : 'open'); if (rear && from === 'player' && u.team === 'enemy') this.rearDealt += n;
     this.onHurt?.(u, n, sx, sy, from);
     this.damage(u, n, loc);
