@@ -88,12 +88,14 @@ export class Portrait {
     <div class="unit-focus" hidden>${unitFrame()}
       <button type="button" data-cmd="pickup" aria-label="Move to the salvage gear"><span>Salvage</span></button>
       <button type="button" data-cmd="takeCover" aria-label="Move Kestrel into cover"></button>
-    </div><div class="coach" hidden></div><div class="notice"></div><div class="shade" hidden><section><div class="heading"><strong></strong>${button('close','Close','×')}</div><main></main></section></div>`;
+    </div><div class="coach" hidden></div><div class="notice"></div><div class="shade" hidden>
+      <svg class="card-link" aria-hidden="true"><path/><path/><circle r="4"/></svg><section><div class="heading"><strong></strong>${button('close','Close','×')}</div><main></main></section></div>`;
     document.body.appendChild(root);
     this.focusMark = this.find('.unit-focus');
     this.observer = new ResizeObserver(() => this.measure());
     this.observer.observe(this.find('footer'));
     this.observer.observe(this.find('header'));
+    if (reviewBuild) this.observer.observe(this.find('.battle-status'));
     root.addEventListener('click', e => {
       const el = (e.target as Element).closest<HTMLElement>('[data-cmd]');
       if (el) this.action(el.dataset.cmd!);
@@ -133,6 +135,37 @@ export class Portrait {
     this.mapTop = (header + 47) / UIS;
     this.root.style.setProperty('--header', header + 'px');
     this.root.style.setProperty('--tray-top', this.ui.stackTop * UIS + 'px');
+    if (this.panel === 'damage') this.linkCard();
+  }
+
+  // Anchor to the card as the tray changes from stacked orders to a single row.
+  private linkCard() {
+    const u=this.ui.sysUnit();
+    if (!u) return;
+    const card=this.root.querySelector<HTMLElement>(`[data-cmd="card${this.w.sim.player.indexOf(u)}"]`);
+    if (!card) return; // Roster may still be mounting on review entry.
+    const shade=this.find('.shade'), panel=this.find('.shade section');
+    const bar=this.find('.squadbar').getBoundingClientRect();
+    const bounds=shade.getBoundingClientRect(), box=card.getBoundingClientRect();
+    const icon=card.querySelector('.part-icon')!.getBoundingClientRect();
+    const x=Math.round(icon.left+icon.width/2-bounds.left);
+    const y=Math.round(box.top-bounds.top)-(this.w.paused ? 4 : 0);
+    const top=Math.round(bar.top-bounds.top);
+    const status=this.find('.battle-status').offsetHeight;
+    shade.style.setProperty('--status-height',status+'px');
+    shade.style.setProperty('--card-x',x+'px');
+    const start=Math.round(panel.getBoundingClientRect().bottom-bounds.top);
+    const below=this.w.paused && card.parentElement?.previousElementSibling;
+    const tipX=below ? Math.round(box.left-bounds.left)-4 : x;
+    const tipY=below ? Math.round(icon.top+icon.height/2-bounds.top) : y;
+    // The left gutter passes the other order rows without crossing their names.
+    const d=below ? `M${x} ${start} V${top+5} L4 ${top+x+1} V${tipY-5} l5 5 H${tipX}`
+      : `M${x} ${start} V${tipY}`;
+    const link=shade.querySelector('svg.card-link')!;
+    link.querySelectorAll('path').forEach(path=>path.setAttribute('d',d));
+    const dot=link.querySelector('circle')!;
+    dot.setAttribute('cx',String(tipX));
+    dot.setAttribute('cy',String(tipY));
   }
   private open(panel: string) {
     this.panel = panel;
@@ -141,6 +174,7 @@ export class Portrait {
     this.find('.shade').classList.toggle('bottom', panel === 'systems');
     this.find('.shade').classList.toggle('damage', panel === 'damage');
     if (panel) this.sheet();
+    if (panel === 'damage') this.linkCard();
   }
   showDamage() {
     if (reviewBuild && this.ui.sysUnit()) this.open('damage');
@@ -345,7 +379,7 @@ export class Portrait {
     } else if (reviewBuild && this.panel === 'damage') {
       const u=ui.sysUnit();
       if (!u) return this.open('');
-      title=u.name+' · Damage report';
+      title=u.name;
       body=this.damageReport(u);
     } else if (this.panel === 'menu') {
       title = 'Mission controls';
@@ -380,7 +414,7 @@ export class Portrait {
     const row = (name:string,hp:number,max:number) => {
       const armor=remaining(hp,max);
       return `<tr style="--part:${armor ? partColor(hp/max) : '#ff8372'}"><th scope="row">${name}</th>
-        <td>${100-armor}%</td><td><i style="--left:${armor}%"></i>${armor}%</td></tr>`;
+        <td><i style="--left:${armor}%"></i>${armor}%</td></tr>`;
     };
     const parts=u.parts;
     const labels: [Loc,string][]=[['t','Torso'],['la','Left arm'],['ra','Right arm'],['ll','Left leg'],['rl','Right leg']];
@@ -397,13 +431,7 @@ export class Portrait {
       }).map(([key,d])=>{const p=parts[key as Loc];return `<path fill="${partColor(p.hp/p.max)}" d="${d}"/>`;}).join('')}
       </g><path fill="#14242d" d="M37 19H63L59 26H41Z"/><path stroke="#14242d" stroke-width="3" d="M43 41H57M43 35H57"/>
     </svg>` : '';
-    const legs=parts ? Number(!parts.ll.hp)+Number(!parts.rl.hp) : 0;
-    const effects=parts ? [`Cooling ${this.cool(u)}%`, legs ? `Speed ${legs===1?'68':'35'}%` : '',
-      u.weapons.some(w=>w.off) ? 'Weapon offline' : ''].filter(Boolean).join(' · ') : '';
-    return `<aside>${drawing}<b>${remaining(u.hp,u.maxHp)}%</b>Armor left</aside>
-      <table><thead><tr><th scope="col">Part</th><th scope="col">Damage</th><th scope="col">Armor left</th></tr></thead>
-      <tbody>${rows}</tbody></table>
-      <p>${parts ? 'Parts fail at 0% armor.' : 'Hull failure at 0% armor.'} <strong>${effects}</strong></p>`;
+    return `${drawing}<table aria-label="Armor remaining"><tbody>${rows}</tbody></table>`;
   }
 
   private roster() {
