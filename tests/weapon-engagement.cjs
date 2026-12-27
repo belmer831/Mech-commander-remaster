@@ -11,6 +11,7 @@ const assert = require('node:assert/strict');
     await p.goto(process.env.URL || 'http://localhost:4173/');
     const cmd = id=>p.tap('[data-cmd="'+id+'"]');
     const gun = id=>p.locator('[data-cmd=gun-'+id+']');
+    await require('./training-progress.cjs')(p);
     await p.tap('[data-a=missions]'); await p.tap('[data-a=deploy]');
     await p.waitForSelector('#combat.plan .track');
     assert.equal(await p.locator('.guns').count(),0);

@@ -18,9 +18,21 @@ export const REPAIR_PER_POINT = 3; // credits per armor point
 export const WIN_PAY = 900, LOSS_PAY = 250;
 
 export function maxArmor(m: RosterMech) { return CHASSIS[m.chassis].parts; }
+// The campaign roster contains owned mechs only. Training supplies its own squad.
+export const BAY_ORDER = ['Warden', 'Kestrel', 'Bastion'] as const;
+function stockMech(chassis: RosterMech['chassis']): RosterMech {
+  return { chassis, loadout: HARDPOINTS[chassis].stock.slice(), armor: { ...CHASSIS[chassis].parts } };
+}
 export function fresh(): Campaign {
-  const mk = (chassis: RosterMech['chassis']): RosterMech => ({ chassis, loadout: HARDPOINTS[chassis].stock.slice(), armor: { ...CHASSIS[chassis].parts } });
-  return { v: 1, credits: 600, salvage: 0, missions: 0, wins: 0, roster: [mk('Warden'), mk('Kestrel'), mk('Bastion')], researched: [], last: null };
+  return { v: 1, credits: 600, salvage: 0, missions: 0, wins: 0, roster: [stockMech('Kestrel')], researched: [], last: null };
+}
+export function unlockMechs(...names: RosterMech['chassis'][]) {
+  const { roster } = campaign();
+  const additions = BAY_ORDER.filter(name => names.includes(name) && !roster.some(m => m.chassis === name));
+  if (!additions.length) return;
+  roster.push(...additions.map(stockMech));
+  roster.sort((a,b) => BAY_ORDER.indexOf(a.chassis) - BAY_ORDER.indexOf(b.chassis));
+  saveCampaign();
 }
 let cur: Campaign | null = null;
 export function campaign(): Campaign {

@@ -11,6 +11,7 @@ const { chromium } = require('playwright');
 
   // ---- sandbox: kill the Warlord, the run's only enemy ----
   await p.goto('http://localhost:4173/'); await p.evaluate(() => localStorage.clear()); await p.reload(); await p.waitForTimeout(1500);
+  await require('./training-progress.cjs')(p);
   await p.click('[data-a=missions]'); await p.click('[data-a="sandbox"]'); await p.waitForTimeout(300); await p.evaluate(() => window.game.scene.getScene('world').setPaused(false)); // levels open in Plan
   await p.waitForTimeout(1200);
   const k0 = await W(W => {

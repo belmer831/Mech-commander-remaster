@@ -124,6 +124,14 @@ body #hud.s3-garage .s3-record {
 body #hud.s3-garage .s3-record:is(:hover,:active) {background:#1a2a32}
 body #hud .s3-record canvas {width:clamp(47px,15.2vw,70px);flex:none;height:auto;filter:drop-shadow(0 2px 2px #04060880)}
 body #hud .s3-item {flex:1;min-width:0;font-size:16px;line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+body #hud .s3-category {
+  display:inline-grid;place-items:center;box-sizing:border-box;flex:none;
+  width:23px;height:23px;border-radius:50%;border:1px solid currentColor;
+  border-color:color-mix(in srgb,currentColor 54%,transparent);
+  background:color-mix(in srgb,currentColor 10%,transparent);
+}
+body #hud .s3-category svg {width:15px;height:15px;stroke-width:2}
+body #hud .s3-description .s3-category {margin-right:6px;vertical-align:middle}
 body #hud .s3-B {color:#ffc888}
 body #hud .s3-E {color:#8ee0ef}
 body #hud .s3-M {color:#dda9f9}
@@ -147,6 +155,54 @@ body #hud.s3-garage .s3-deploy button.go {width:100%;min-height:45px;background:
 body #hud.s3-garage button.s3-mode {display:flex;align-items:center;gap:16px;width:100%;color:#bed0d6;font-weight:400;padding:18px 2px;border:0;border-top:1px solid var(--line);border-radius:0;text-align:left;background:transparent}
 body #hud.s3-garage button.s3-mode svg:first-child {width:31px;height:31px;color:#89dbec}
 body #hud.s3-garage button.s3-mode svg:last-child {margin-left:auto}
+body #hud .s3-deploy.training-card {
+  position:relative;isolation:isolate;overflow:hidden;border-color:#9d7645;
+  background:linear-gradient(98deg,#1f2526 12%,#593a26 68%,#97603b);
+  padding:clamp(14px,4vw,22px);
+}
+body #hud .training-card h3 {margin:0;letter-spacing:.07em}
+body #hud .training-card h3 small {margin-left:auto;font:12px S3Label,monospace;letter-spacing:0;color:#ffe4af}
+body #hud .training-copy {display:flex;flex-direction:column;justify-content:center;min-height:196px;width:61%;padding-block:20px}
+body #hud .training-copy b {font-size:clamp(31px,9.5vw,48px);line-height:1.02;text-wrap:balance}
+body #hud .training-copy p {color:#f1e5d7;font:500 15px/1.42 S3Body,sans-serif;margin:8px 0 0;max-width:32ch;text-wrap:pretty}
+body #hud .training-scene {
+  position:absolute;inset:0;z-index:-1;pointer-events:none;
+  background:linear-gradient(#201f21cc,transparent 28%,transparent 61%,#211f20 94%),
+    radial-gradient(circle at 80% 37%,#ffebaf 0 6%,#fabe6c 6.4%,#d88349 22%,transparent 51%);
+  mask-image:linear-gradient(100deg,transparent 20%,#000 76%);
+}
+body #hud .training-scene:before,body #hud .training-scene:after {
+  content:"";position:absolute;inset:20% 0 0;background:#9b4e33;
+  clip-path:polygon(0 55%,34% 50%,49% 37%,52% 25%,55% 22%,57% 13%,65% 13%,67% 26%,70% 31%,73% 38%,87% 41%,91% 28%,97% 27%,100% 22%,100% 100%,0 100%);
+}
+body #hud .training-scene:after {
+  background:linear-gradient(#663821,#372a23 63%,#1b1d1e);
+  clip-path:polygon(0 48%,32% 54%,67% 42%,82% 49%,95% 36%,100% 36%,100% 100%,0 100%);
+}
+body #hud .training-scene img {
+  position:absolute;right:3%;top:46%;width:37%;height:63%;object-fit:contain;z-index:1;
+  transform:translateY(-50%) scaleX(-1);filter:drop-shadow(3px 7px 4px #211b1b85);
+}
+body #hud #training-lock {color:#bdd0d7;font-size:14px;margin:22px auto 14px;text-wrap:pretty}
+body #hud.s3-garage button.s3-mode:disabled {opacity:1;color:#a1b5bd;cursor:default}
+body #hud.s3-garage button.s3-mode:disabled b {color:#c3d1d5}
+body #hud.s3-garage button.s3-mode:disabled svg {flex:none;color:#8da5ad}
+body #hud .training-replay {display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:22px 0}
+body #hud .training-replay h3 {width:100%;margin:0}
+body #hud .training-replay select {flex:1;min-width:0;height:44px;background:#1c2d34;color:#e3eff2;border:1px solid #50666e;border-radius:5px;font:600 15px S3Body,sans-serif;padding:0 6px}
+@media(max-height:665px) {
+  body #hud .training-copy {min-height:154px;padding-block:12px}
+  body #hud .training-copy p {font-size:14px;margin-top:5px}
+  body #hud .training-scene img {height:55%}
+  body #hud #training-lock {margin:13px auto}
+  body #hud.s3-garage button.s3-mode {padding-block:12px}
+}
+@media(max-height:620px) {
+  body #hud .s3-mode:disabled .mode-description {display:none}
+  body #hud.s3-garage button.s3-mode:disabled {padding-block:9px}
+  body #hud .s3-mode:disabled b {margin:0}
+}
+body #hud.s3-wide .s3-missions .hd {margin-inline:auto}
 .s3-running {display:inline-flex;gap:4px;align-items:baseline}
 .s3-dots {display:inline-flex;gap:3px;align-items:baseline}
 .s3-dots i {display:block;width:.29em;height:.29em;border-radius:50%;background:currentColor}
@@ -166,6 +222,7 @@ body #hud.s3-garage button.s3-mode svg:last-child {margin-left:auto}
   body #hud .garage-bar small {font-size:9px}
   body #hud.s3-garage .garage-bar {padding-inline:9px}
   body #hud.s3-garage .s3-record {gap:6px}
+  body #hud .s3-category {width:21px;height:21px}
   body #hud .s3-item,body #hud .s3-price {font-size:14px}
   body #hud .s3-mounted {font-size:12px}
   body #hud .s3-lab h3 {font-size:13px}
@@ -185,6 +242,8 @@ body #hud.s3-garage .s3-bay {padding:12px 14px 14px;gap:9px}
 body #hud .s3-bay .tabs button {
   border:1px solid #42555e;border-radius:5px;font-weight:700;background:#14252d;color:#c1d0d3;
 }
+body #hud .s3-bay .tabs button:disabled {color:#94a5ac;background:#152129;border-color:#33444b;opacity:1}
+body #hud .s3-bay .tabs button:disabled svg {width:13px;height:13px;flex:none}
 body #hud.s3-garage .dock.s3-bay .tabs button.on {color:#fff0cb;background:#413429;border-color:#d6a55c;box-shadow:inset 0 -2px #e2a447}
 body #hud .s3-bay .identity {display:flex;align-items:baseline;gap:9px}
 body #hud .s3-bay .identity b {font:700 25px/1 S3Head,sans-serif;text-transform:uppercase;color:#fff6df}

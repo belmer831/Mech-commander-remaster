@@ -7,6 +7,7 @@ const { chromium } = require('playwright');
   const errs = []; p.on('pageerror', e => { errs.push(e.message); console.log('ERR', e.message); });
   const url = process.env.URL || 'http://localhost:4173/';
   await p.goto(url); await p.evaluate(() => localStorage.clear()); await p.reload(); await p.waitForTimeout(1500);
+  await require('./training-progress.cjs')(p);
   await p.click('[data-a=missions]'); await p.click('[data-a="sandbox"]'); await p.waitForTimeout(1500);
   const out = await p.evaluate(() => {
     const W = window.game.scene.getScene('world'); W.setPaused(true);

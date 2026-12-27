@@ -8,6 +8,7 @@ const { chromium } = require('playwright');
   const errs = [];
   p.on('pageerror', e => { errs.push(e.message); console.log('ERR', e.message); });
   await p.goto(process.env.URL || 'http://localhost:4173/'); await p.evaluate(() => localStorage.clear()); await p.reload();
+  await require('./training-progress.cjs')(p);
   await p.tap('[data-a=missions]'); await p.tap('[data-a="deploy"]'); await p.waitForSelector('#combat.plan .track');
   const res = await p.evaluate(() => {
     const Sim = window.__Sim, mk = window.__mk, out = [];

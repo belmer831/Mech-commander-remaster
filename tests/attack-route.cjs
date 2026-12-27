@@ -51,7 +51,7 @@ const { chromium } = require('playwright');
       const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
       for (const [i, [mode, where, x, y, off]] of list.entries()) {
         const p = await ctx.newPage(), t0 = Date.now(); p.on('pageerror', e => errs.push(e.message));
-        await p.goto(process.env.URL || 'http://localhost:4173/'); await p.tap('[data-a=missions]'); await p.tap('[data-a="training"]'); await p.tap('#sbx [data-a="tut0"]'); await p.tap('#sbx [data-a="go"]'); await p.waitForSelector('#combat .coach:not([hidden])');
+        await p.goto(process.env.URL || 'http://localhost:4173/'); await p.tap('[data-a=missions]'); await p.tap('[data-a="training"]'); await p.tap('#sbx [data-a="go"]'); await p.waitForSelector('#combat .coach:not([hidden])');
         await p.evaluate(([x, y]) => { const W = window.game.scene.getScene('world'), s = W.sim, k = s.player[0], st = W.tst; k.x = k.px = 18.5; k.y = k.py = 24.2; s.updateVision(); s.enemies[0].alive = false; s.enemies[0].hp = 0; st.checked = true; W.tut.coach(s, { paused: true, selected: [k] }, 4, st).next.go(); s.units.at(-1).rise = 0.01; s.step(); s.events.length = 0; const b = s.player[1]; b.x = b.px = x; b.y = b.py = y; s.updateVision(); if (y > 30) W.tut = { ...W.tut, coach: undefined }; }, [x, y]);
         if (mode === 'execute') await p.tap('[data-cmd=mode]');
         await p.tap('[data-cmd=card1]');

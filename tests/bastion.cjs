@@ -10,6 +10,7 @@ const assert=require('node:assert/strict');
     await page.route('https://fonts.googleapis.com/**',r=>r.fulfill({contentType:'text/css',body:''}));
     await page.goto('http://localhost:4173/');
     await page.waitForSelector('[data-a=missions]');
+    await require('./training-progress.cjs')(page);
     await page.evaluate(()=>game.scene.keys.hangar.goPage(2));
     await page.waitForFunction(()=>game.scene.keys.hangar.bastion?.cached);
     const refit=await page.evaluate(()=>{

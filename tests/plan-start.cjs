@@ -16,6 +16,7 @@ const { chromium } = require('playwright');
     };
     const opened = (name, a) => rec(`${name} opens in Plan`, a.paused && a.t === 0 && a.lit > 50 && a.fog, `plan ${a.paused}, clock ${a.t}, ${a.lit} tiles visible, fog drawn ${a.fog}`);
     await p.goto('http://localhost:4173/'); await p.waitForTimeout(2000);
+    await require('./training-progress.cjs')(p);
     await p.click('[data-a=missions]'); await p.click(`[data-a="${id}"]`); await p.waitForTimeout(2000);
     opened(id, await st());
     await p.screenshot({ path: `/tmp/plan-start-${id}.png` });

@@ -25,7 +25,7 @@ async function start() {
   const query = new URLSearchParams(location.search);
   const smokeLab = import.meta.env.MODE === 'smoke';
   const direct = query.get('training') === 'first-contact' && query.get('vfx') !== 'bastion';
-  preloadHunter(direct ? 'kestrel/k02' : 'hunter/d1');
+  preloadHunter(direct || campaign().roster[0]?.chassis === 'Kestrel' ? 'kestrel/k02' : 'hunter/d1');
   if (!direct && !smokeLab) try { await Promise.race([document.fonts.load('600 16px "Chakra Petch"'), new Promise(r => setTimeout(r, 1500))]); } catch { /* fonts optional */ }
   readSafe();
   const host = document.getElementById('game')!;
@@ -67,13 +67,19 @@ async function start() {
     : query.get('v') === '6' ? [(await import('./bastionV6')).BastionV6]
     : [(await import('./destructionLab')).DestructionLab];
   const game = new Phaser.Game({
-    type: Phaser.AUTO, parent: 'game', width: s.w, height: s.h, zoom: 1 / RES,
+    type: query.get('launchCanvas') === '1' ? Phaser.CANVAS : Phaser.AUTO, parent: 'game', width: s.w, height: s.h, zoom: 1 / RES,
     pixelArt: true, backgroundColor: '#1a1d1a',
     scale: { mode: Phaser.Scale.NONE },
     input: { activePointers: 3 },
     scene: scenes,
     callbacks: { postBoot: game => sfx.init(game) },
   });
+  const ready = () => {
+    if (!game.scene.getScenes(true).length) return;
+    game.events.off(Phaser.Core.Events.POST_RENDER, ready);
+    window.dispatchEvent(new Event('game-ready'));
+  };
+  game.events.on(Phaser.Core.Events.POST_RENDER, ready);
   (window as unknown as { game: Phaser.Game }).game = game;
   (window as unknown as { __mk: typeof makeMap }).__mk = makeMap;
   (window as unknown as { __mkSandbox: typeof makeSandbox }).__mkSandbox = makeSandbox;

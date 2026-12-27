@@ -2,6 +2,9 @@ import { campaign } from '../campaign';
 import { HARDPOINTS, LOC_NAME, type Item } from '../items';
 import { duration, projectLabels } from './project';
 
+// Keep the existing action IDs independent of the labels shown in navigation.
+export const garageLabels = { bay: 'Bay', research: 'Lab', missions: 'Missions' } as const;
+export const weaponGlyph = { B: 'cannon', E: 'bolt', M: 'rocket' } as const;
 export const typeName = { B: 'Ballistic', E: 'Energy', M: 'Missile' };
 export const sizeName = ['', 'Small', 'Medium', 'Large'];
 const paths = {
@@ -27,17 +30,17 @@ const paths = {
   settings: 'M3 7h10m4 0h4M3 17h4m4 0h10M13 4h4v6h-4zM7 14h4v6H7z',
   salvage: 'M3 7l9-5 9 5v10l-9 5-9-5zM8 10l4-2 4 2v4l-4 2-4-2z',
   campaign: 'M3 12h6m6 0h6M12 3v6m0 6v6M20 12a8 8 0 1 1-16 0 8 8 0 1 1 16 0',
+  lock: 'M6 10h12a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2M7 10V7a5 5 0 0 1 10 0v3m-5 5v2',
   training: 'M2 9l10-5 10 5-10 5L2 9M6 11v6l6 3 6-3v-6M22 9v7',
   sandbox: 'M3 7l9-5 9 5-9 5-9-5v10l9 5 9-5V7M12 12v10',
 };
 export const glyph = (name: keyof typeof paths) => `<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="${paths[name]}"/></svg>`;
 // Keep these descriptive tiles subordinate to the two research requirements.
 export function weaponSpecs(item:Item) {
-  const family = ({B:'cannon', E:'bolt', M:'rocket'} as const)[item.type];
   const tile = (label:string, value:string, symbol:keyof typeof paths) =>
     `<div><dt>${label}</dt><dd>${glyph(symbol)}${value}</dd></div>`;
   return `<dl aria-label="Weapon specifications" class="s3-specs" data-family="${item.type}">
-    ${tile('Weapon type',typeName[item.type],family)}
+    ${tile('Weapon type',typeName[item.type],weaponGlyph[item.type])}
     ${tile('Min. hardpoint',sizeName[item.size],'mount')}
     ${tile(item.id==='drum' ? 'Weight / gun' : 'Weight',item.tons+' tons','weight')}
     ${tile('Damage/shot',String(item.dmg),'crosshair')}

@@ -6,7 +6,7 @@ import Phaser from 'phaser';
 import { DPR, UIS, World, saveStore, missionStore } from './world';
 import { showMissionReport, showReport, hideReport } from './sandboxReport';
 import { showDebrief } from './debrief';
-import { showTutReport, nextTut, retryFrom } from './tutorials';
+import { showTutReport, nextTraining, retryFrom } from './tutorials';
 import { showBreakdown, unitIcon } from './damageReport';
 import { REAR, LOCK_S } from './sim';
 import { toScreen } from './iso';
@@ -733,7 +733,7 @@ export class UI extends Phaser.Scene {
           this.report = true;
           return;
         }
-        const nx = nextTut(w.tut.id);
+        const nx = w.tres.win ? nextTraining()?.id : undefined;
         this.report = showTutReport(w.tres, w.tut, { again: () => this.restart(), leave: () => this.toHangar(), breakdown: w.tut.id === 'tut0' && sim.log.length ? () => showBreakdown(sim, a => unitIcon(this.textures, a)) : undefined, retry: !w.tres.win && w.tst.mark ? () => { retryFrom(w.tut!.id, w.tst); this.restart(); } : null, next: nx ? () => { missionStore.set(nx); this.restart(); } : null });
       } else if (!w.tut) this.report = showReport(() => this.restart(), () => this.toHangar());
     }

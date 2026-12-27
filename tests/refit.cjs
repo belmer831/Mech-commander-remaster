@@ -26,6 +26,20 @@ const {chromium}=require('playwright');
         r.left>innerWidth/2 && r.bottom>innerHeight-65;
     });
     await page.waitForSelector('.s3-bay');
+    // Kestrel is the sole starter, but occupies the middle physical pad.
+    const starter=await camera();
+    await tap('refit');
+    await settle();
+    assert.ok(await page.evaluate(()=>{
+      const h=game.scene.keys.hangar,c=h.cameras.main;
+      return h.refit.i===0 && Math.abs(c.scrollX+c.width/(2*c.zoom)-h.bayX[1])<2;
+    }),'keep the starter on the middle pad');
+    await tap('back-bay');
+    await settle();
+    assert.deepEqual(await camera(),starter);
+    await require('./training-progress.cjs').fullRoster(page);
+    await page.reload();
+    await page.waitForSelector('.s3-bay');
     await tap('open');
     assert.equal(await nav.count(),0);
     await tap('close');

@@ -1,0 +1,96 @@
+// Exercise the production garage and real settlement code with forced outcomes.
+// Serve dist at URL or localhost:4173, then run node tests/mission-progression.cjs.
+const assert = require('node:assert/strict');
+const {chromium} = require('playwright');
+
+(async () => {
+  const browser = await chromium.launch({executablePath:process.env.CHROME});
+  try {
+    const page = await browser.newPage({viewport:{width:390,height:844},hasTouch:true,isMobile:true});
+    page.setDefaultTimeout(15000);
+    const errors = [];
+    page.on('pageerror', e => errors.push(e.message));
+    await page.route('https://fonts.googleapis.com/**',r=>r.fulfill({contentType:'text/css',body:''}));
+    const url = process.env.URL || 'http://127.0.0.1:4173/';
+    const tap = key => page.tap('[data-a="'+key+'"]');
+    const modes = page.locator('.s3-missions button:is([data-a=deploy],[data-a=sandbox])');
+    const open = async n => {
+      await tap('missions');
+      await page.waitForSelector('.s3-missions');
+      assert.deepEqual(await modes.evaluateAll(nodes=>nodes.map(el=>el.disabled)),[n<10,n<10]);
+      if (n===10) return;
+      const card=page.locator('.training-card');
+      assert.equal(await card.locator('small').textContent(),'Mission '+(n+1)+' of 10');
+      assert.equal(await card.locator('button').getAttribute('data-v'),'tut'+n);
+      assert.equal(await page.locator('.training-replay').count(),0);
+      if(n===0) assert.equal(await card.locator('b').textContent(),'First Contact');
+      if(n===1) assert.equal(await card.locator('b').textContent(),'Pinned at the crossing');
+    };
+    const run = async (n,result,fromTab=true) => {
+      if(fromTab) await tap('training');
+      await page.waitForSelector('#sbx [data-a=go]');
+      assert.equal(await page.locator('#sbx .tl').count(),0);
+      assert.equal(await page.evaluate(()=>game.scene.keys.world.mission),'tut'+n);
+      await tap('go');
+      await page.waitForFunction(()=>!game.scene.keys.world.briefing);
+      await page.evaluate(outcome=>{
+        const w=game.scene.keys.world;
+        w.sim.finish(outcome); w.sim.outro=0; w.settle();
+      },result);
+      await page.waitForSelector(n===0 && result==='win'?'#mission-debrief #hangar':'#sbx [data-a=leave]');
+      assert.equal(await page.locator('#sbx [data-a=next]').count(), Number(n>0 && n<9 && result==='win'));
+    };
+    const owned = () => page.evaluate(()=>__camp().roster.map(m=>m.chassis));
+    await page.goto(url);
+    await open(0);
+    // A disabled button cannot be used to bypass the training requirement.
+    await modes.first().evaluate(el=>{el.disabled=false; el.click()});
+    assert.equal(await modes.first().isDisabled(),true);
+    await run(0,'lose');
+    assert.deepEqual(await owned(),['Kestrel']);
+    await tap('leave');
+    await open(0);
+    await run(0,'win');
+    assert.deepEqual(await owned(),['Kestrel','Bastion']);
+    await page.tap('#hangar');
+    await open(1);
+    await run(1,'lose');
+    await tap('leave');
+    await page.reload();
+    await open(1);
+    assert.deepEqual(await owned(),['Kestrel','Bastion']);
+    console.log('PASS first win, loss, reload and lock');
+    for(let n=1;n<10;n++) {
+      await run(n,'win',n!==2);
+      assert.deepEqual(await owned(),['Kestrel','Bastion']);
+      if (n===1) { await tap('next'); continue; }
+      await tap('leave');
+      await open(n+1);
+    }
+    console.log('PASS next briefing, all 10 missions and unlock');
+    await page.reload();
+    await open(10);
+    await page.selectOption('.training-replay select','tut4');
+    await tap('training');
+    await page.waitForSelector('#sbx [data-a=go]');
+    assert.equal(await page.evaluate(()=>game.scene.keys.world.mission),'tut4');
+    await tap('leave');
+    await open(10);
+    await tap('sandbox');
+    await page.waitForFunction(()=>game.scene.keys.world?.mission==='sandbox');
+    await page.evaluate(()=>game.scene.keys.ui.toHangar());
+    await open(10);
+    await tap('deploy');
+    await page.waitForFunction(()=>game.scene.keys.world?.mission==='dustline');
+    assert.deepEqual(await page.evaluate(()=>game.scene.keys.world.sim.player.map(u=>u.name)),['Kestrel','Bastion']);
+    await page.evaluate(()=>{const w=game.scene.keys.world;w.settle('retreat'); w.ui.toHangar()});
+    await page.waitForSelector('#hud .garage-tabs');
+    await page.evaluate(()=>localStorage.setItem('mech-tutorial-stars',JSON.stringify({tut0:1,tut2:2})));
+    await page.reload();
+    await tap('missions');
+    assert.equal(await page.locator('[data-a=training]').getAttribute('data-v'),'tut1');
+    assert.equal(await modes.first().isEnabled(),true);
+    assert.deepEqual(errors,[]);
+    console.log('PASS replays, both modes, existing campaign and out-of-order training saves');
+  } finally {await browser.close()}
+})().catch(e=>{console.error(e);process.exitCode=1});
