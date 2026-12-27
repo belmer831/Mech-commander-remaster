@@ -39,8 +39,9 @@ export interface TutDef {
 // and, when a new part (or a new step within it) begins, whether to stop or run time and where to turn the camera.
 // point: a part of the squad bar to look at, not tap; shield: keep this mech's cover visible; powers: show the selected mechs' ability buttons; heat: show the Wait button; rear: show the enemies' rear arcs while time runs too; select: pick this mech when the step begins; free: the player is on their own (no panel unless there is text, and the objective pins show); pin: show the pin of this objective, though it has not started; clock: seconds to show next to the title; next: a button in the panel itself; report: show this mech's damage
 export interface Coach { part: number; parts: number; title: string; text: string; step?: string; at?: { x: number; y: number }; btn?: string; point?: string; shield?: Unit; powers?: boolean; heat?: boolean; rear?: boolean; free?: boolean; pin?: string; clock?: number; select?: Unit; next?: { label: string; plan?: boolean; go: () => void };
+  pinAt?: { x: number; y: number }; // temporary approach marker, independent of the objective's position
   description?: string; report?: Record<Loc, number>; systems?: boolean;
-  pauseLesson?: boolean; combatTip?: boolean; frameWith?: Unit; frameTarget?: boolean; pickup?: boolean;
+  pauseLesson?: boolean; combatTip?: boolean; frameWith?: Unit; frameTarget?: boolean; pickup?: boolean; coverMark?: boolean;
   pause?: boolean; run?: boolean; look?: { x: number; y: number } }
 // armed: the mech whose ability is waiting for a spot on the map
 export interface CoachView { paused: boolean; selected: Unit[]; armed?: Unit | null }
@@ -292,7 +293,6 @@ export const TUTS: Record<TutId, TutDef> = {
         st.one = light(FIRST.east, 'Light tank'); st.cov = { ...s.cov }; o[3].active = true;
       }
       const one: Unit = st.one, stopped = s.cov.blocked - st.cov.blocked;
-      if (at(one)) st.took = true;
       st.wait1 = (st.wait1 ?? 0) + DT;
       if (!st.two && (at(one) || !one.alive || stopped >= 2 || st.wait1 > 15)) {
         one.speed = 1.5;
@@ -417,7 +417,7 @@ export const TUTS: Record<TutId, TutDef> = {
         if (p !== u && own(u)) return v.paused ? { ...execute('Tap Execute to try your plan.'), at: p } : { text: '' };
         if (p !== u && !asked.includes(p) && !(asked.length && !('hp' in p) && dist(asked[asked.length - 1], p) < 0.1)) asked.push(p);
         if (p !== u && !('hp' in p) && u.path.length && bound(u, p)) return execute();
-        if (!v.paused && (part < 2 || part > 5)) return { text: 'Tap Pause to give orders.', btn: 'mode' };
+        if (!v.paused && (part < 2 || part > 7)) return { text: 'Tap Pause to give orders.', btn: 'mode' };
         return only(u) ? { text, at: p } : { text: `Tap ${u.name} to select it.`, at: u, btn: 'card' + s.player.indexOf(u) };
       };
       const observe = (key: string, text: string, point?: string, duration = 4) => {
@@ -511,7 +511,7 @@ export const TUTS: Record<TutId, TutDef> = {
         // Leave the approach and first volley unobstructed.
         if (st.salvo === undefined || s.time <= st.salvo + 2.5) return C('Indirect fire', { text: '', ...now, frameWith: b });
         return C('Reloading', { ...now, combatTip: true,
-          ...observe('reload','Each weapon reloads between shots. When its bar at the bottom of the screen is full, it’s ready to fire again.','gun-1-0',8) });
+          ...observe('reload','Each weapon reloads between shots. When the pink LRM bar at the bottom fills up, Bastion can fire again.','gun-1-0',10) });
       }
       if (part === 6) {
         const crate = st.prize;
@@ -525,13 +525,17 @@ export const TUTS: Record<TutId, TutDef> = {
         return C('Salvage', { ...now, text: 'Tap the salvage crate.', at: crate, frameTarget: true, pickup: true });
       }
       if (part === 7) {
-        const spot = shelter(s,one!), now = { select: k, look: { x: spot.x + 1, y: spot.y } };
+        const spot = shelter(s,one!), now = { select: k, look: midway(k,spot) };
+        // Mark the entrance until contact. Never track a hidden tank or move the final wave's objective.
+        const approach = s.contactHistory.seen.includes(one!.id) ? {} : { pin: 'A', pinAt: L(...FIRST.east) };
         const hid = covered(s,k,one!), big = b && dist(b.dest && b.path.length ? b.dest : b, L(14.5,5.5)) < 2.6;
         if (!bound(k,spot) && !hid) {
           if (big && !only(k)) return C('Use Kestrel', { ...order(k,spot,''), text: 'The barricade is too low for Bastion.', ...now });
-          return C(st.took ? 'Exposed' : 'Tank on the right', { ...order(k,spot,'Move Kestrel behind the barricade.'), ...now });
+          const move = order(k,spot,'Tap the gold ring to move Kestrel into cover.');
+          return C('Take cover', { ...now, ...approach, ...move, ...(move.at === spot && !move.btn && move.text ? {
+            frameTarget: true, coverMark: true, description: approach.pin ? 'An enemy tank is approaching from A.' : 'An enemy tank is closing in.' } : {}) });
         }
-        if (!there(k,spot) && !hid) return C('Take cover', { ...execute('Tap Execute to take cover.'), ...now });
+        if (!there(k,spot) && !hid) return C('Take cover', { ...execute('Tap Execute to take cover.'), ...now, ...approach });
         if (!v.paused && s.cov.blocked > st.cov.blocked) return C('Shot blocked', { ...observe('blocked','The barricade shields Kestrel’s torso and legs.'), ...now });
         return C('In cover', { ...v.paused ? execute() : observe('covered','The green line marks your protected side.'), ...now });
       }

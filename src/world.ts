@@ -352,23 +352,24 @@ export class World extends Phaser.Scene {
     if (!frame) return;
     if (frame.hidden === !!at) frame.hidden = !at;
     if (!at) return;
-    const pickup = !!this.coach?.pickup;
+    const pickup = !!this.coach?.pickup, cover = !!this.coach?.coverMark;
+    frame.classList.toggle('cover-focus', cover);
     frame.classList.toggle('salvage-focus', pickup);
-    const unit = pickup ? undefined : at as Unit;
+    const unit = pickup || cover ? undefined : at as Unit;
     frame.classList.toggle('enemy-focus', unit?.team === 'enemy');
     const pos = unit ? toScreen(unit.px+(unit.x-unit.px)*alpha,unit.py+(unit.y-unit.py)*alpha) : toScreen(at.x,at.y);
     const origin = this.toWorldPx(0,0), scale = this.zoom * UIS;
     const x = Math.round((pos.x-origin.x+(pickup ? 10 : 0))*scale), y = Math.round((pos.y-origin.y+(pickup ? 6 : 0))*scale);
     const size = unit ? this.scaleOf(unit) : 1;
     const crateScale = this.pickupScale() * scale;
-    let half = pickup ? Math.max(34,Math.round(15*crateScale)+10) : Math.max(29,Math.round(41*size*scale)+7);
+    let half = cover ? 22 : pickup ? Math.max(34,Math.round(15*crateScale)+10) : Math.max(29,Math.round(41*size*scale)+7);
     if (unit?.kind === 'turret') {
       const room = Math.min(x,this.cameras.main.width/RES-x)-4;
       half = Math.min(half,Math.max(this.focusInset(unit)-4,Math.floor(room)));
     }
     const height = this.focusHeight(unit);
-    const above = pickup ? Math.max(42,Math.round(30*crateScale)+4) : Math.round(height*scale)+11;
-    const below = pickup ? Math.max(16,Math.round(6*crateScale)+8) : Math.max(16,Math.round(17*size*scale)+6);
+    const above = cover ? 11 : pickup ? Math.max(42,Math.round(30*crateScale)+4) : Math.round(height*scale)+11;
+    const below = cover ? 11 : pickup ? Math.max(16,Math.round(6*crateScale)+8) : Math.max(16,Math.round(17*size*scale)+6);
     const placement = [x,y,half,above,below].join(',');
     if (frame.dataset.placement === placement) return;
     frame.dataset.placement = placement;
@@ -395,13 +396,13 @@ export class World extends Phaser.Scene {
         const subject = c.frameWith ?? (c.frameTarget ? c.at : undefined);
         if (subject && this.ui.portrait) {
           const target = toScreen(subject.x, subject.y), scale = this.zoom*UIS;
-          const inset = this.focusInset(c.pickup ? undefined : subject as Unit, c.pickup);
+          const inset = c.coverMark ? 32 : this.focusInset(c.pickup ? undefined : subject as Unit, c.pickup);
           const half = Math.max(0,cam.width/RES/2-inset)/scale;
           p.x = Phaser.Math.Clamp(p.x, target.x-half, target.x+half);
           const room = (this.ui.stackTop-top)*UIS;
           // A distant tank has no tap marker during recon. Allow room for
           // its health bar while keeping the scout below it on short screens.
-          const topInset = c.btn?.startsWith('card') ? this.focusHeight(subject as Unit)*scale+76
+          const topInset = c.coverMark ? 56 : c.btn?.startsWith('card') ? this.focusHeight(subject as Unit)*scale+76
             : c.frameWith?.kind === 'tank' ? 44*scale+5 : this.focusHeight(subject as Unit)*scale+48;
           const margin = Math.min(room-42,c.pickup ? 112 : topInset);
           p.y = Phaser.Math.Clamp(p.y, target.y-(room/2-40)/scale, target.y+(room/2-margin)/scale);
@@ -417,10 +418,10 @@ export class World extends Phaser.Scene {
         const cam = this.cameras.main, q = toScreen(c.at!.x, c.at!.y), o = this.toWorldPx(0, 0);
         const x = (q.x - o.x) * this.zoom * UIS, y = (q.y - o.y) * this.zoom * UIS, W = cam.width / RES;
         const head = this.ui.portrait.coachBottom(), foot = this.ui.stackTop * UIS;
-        const edge = c.frameTarget ? this.focusInset(c.pickup ? undefined : c.at as Unit, c.pickup)-1 : 60;
+        const edge = c.coverMark ? 32 : c.frameTarget ? this.focusInset(c.pickup ? undefined : c.at as Unit, c.pickup)-1 : 60;
         const unit = c.btn?.startsWith('card') ? c.at as Unit : undefined;
         const height = this.focusHeight(c.at as Unit)*this.zoom*UIS;
-        const margin = Math.min(foot-head-42, c.pickup ? 112 : c.frameTarget ? height+48 : unit ? height+76 : 70);
+        const margin = Math.min(foot-head-42, c.coverMark ? 56 : c.pickup ? 112 : c.frameTarget ? height+48 : unit ? height+76 : 70);
         const dx = x < edge ? x - edge : x > W - edge ? x - W + edge : 0;
         const dy = y < head + margin ? y - head - margin : y > foot - 40 ? y - foot + 40 : 0;
         if (dx || dy) cam.pan(cam.midPoint.x + dx / this.zoom / UIS, cam.midPoint.y + dy / this.zoom / UIS, 300, 'Sine.easeOut');

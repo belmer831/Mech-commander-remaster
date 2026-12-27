@@ -139,13 +139,42 @@ async function play(browser, direct, automatic) {
     await check('Reloading',false);
     assert.ok(await page.locator('[data-cmd=gun-1-0].coach-point').isVisible());
     assert.equal(await page.locator('.coach-instruction, .coach button').count(),0);
+    await page.waitForFunction(() => {
+      const w = window.game.scene.getScene('world');
+      return w.sim.time - w.tst.observations.reload >= 9;
+    });
+    assert.ok(await page.locator('[data-cmd=gun-1-0].coach-point').isVisible(), 'LRM stays highlighted past eight seconds');
     await check('Salvage',false);
+    assert.equal(await page.locator('.guns .coach-point').count(),0);
     assert.ok(await page.locator('[data-cmd=card0].coach-tap').isVisible());
     await tap('card0');
     await page.waitForSelector('[data-cmd=pickup]:visible');
     assert.deepEqual(await page.evaluate(()=>{const w=window.game.scene.getScene('world'); return [w.paused,...w.live().map(u=>u.name)];}),[false,'Kestrel']);
     await tap('pickup');
     await page.waitForFunction(()=>{const w=window.game.scene.getScene('world'); return !w.sim.crates.includes(w.tst.prize);});
+    await check('Take cover',false);
+    const destination = await page.evaluate(() => {
+      const w = window.game.scene.getScene('world'), pin = w.ui.texts.pin6;
+      return {at:w.coach.at, time:w.sim.time, beacon:pin.visible && pin.text, edge:w.ui.W-pin.x,
+        spotted:w.sim.teamSees('player',w.tst.one), selected:w.live().map(u=>u.name)};
+    });
+    assert.equal(destination.beacon,'A');
+    assert.ok(destination.edge > 0 && destination.edge < 50 && !destination.spotted);
+    assert.deepEqual(destination.selected,['Kestrel']);
+    assert.equal(await page.locator('.coach-instruction span').innerText(),'Tap the gold ring to move Kestrel into cover.');
+    await tap('takeCover');
+    await page.waitForFunction(() => window.game.scene.getScene('world').sim.player[0].path.length > 0);
+    const moving = await page.evaluate(() => {
+      const w = window.game.scene.getScene('world'), k = w.sim.player[0];
+      return {x:k.dest.x,y:k.dest.y,paused:w.paused,time:w.sim.time};
+    });
+    assert.deepEqual([moving.x,moving.y,moving.paused],[destination.at.x,destination.at.y,false]);
+    assert.ok(moving.time > destination.time);
+    await page.waitForFunction(() => {
+      const w = window.game.scene.getScene('world');
+      return w.sim.contactHistory.seen.includes(w.tst.one.id) && !w.ui.texts.pin6.visible;
+    });
+    assert.equal(await page.evaluate(()=>window.game.scene.getScene('world').paused),automatic,'only discovery may pause the encounter');
     assert.deepEqual(errors,[]);
   } catch (e) {
     console.error(await page.evaluate(()=>{const w = window.game.scene.getScene('world'), s = w.sim; return {time:s.time,crates:s.crates,loot:w.tst.loot,k:[s.player[0].x,s.player[0].y],sees:s.teamSees('player',s.enemies[1]),errors:localStorage.getItem('mc_errors')}}));

@@ -81,7 +81,11 @@ export class Portrait {
       <div class="squad"></div>
       <div class="cmds">${button('beh','AI behavior','AI Behavior')}${button('stop','Stop')}${button('pause','Wait')}
         ${button('mode','Execute orders and start time','EXECUTE')}</div>
-    </footer>${button('cancelFire','Cancel force fire','Tap a building or the ground <b>×</b>')}<div class="unit-focus" hidden>${unitFrame()}<button type="button" data-cmd="pickup" aria-label="Move to the salvage crate"><span>Salvage</span></button></div><div class="coach" hidden></div><div class="notice"></div><div class="shade" hidden><section><div class="heading"><strong></strong>${button('close','Close','×')}</div><main></main></section></div>`;
+    </footer>${button('cancelFire','Cancel force fire','Tap a building or the ground <b>×</b>')}
+    <div class="unit-focus" hidden>${unitFrame()}
+      <button type="button" data-cmd="pickup" aria-label="Move to the salvage crate"><span>Salvage</span></button>
+      <button type="button" data-cmd="takeCover" aria-label="Move Kestrel into cover"></button>
+    </div><div class="coach" hidden></div><div class="notice"></div><div class="shade" hidden><section><div class="heading"><strong></strong>${button('close','Close','×')}</div><main></main></section></div>`;
     document.body.appendChild(root);
     this.focusMark = this.find('.unit-focus');
     this.observer = new ResizeObserver(() => this.measure());
@@ -104,7 +108,7 @@ export class Portrait {
     // Prevent the compatibility click from hitting the canvas or a newly opened sheet.
     root.addEventListener('touchstart', e => {
       e.stopPropagation();
-      if ((e.target as Element).closest('header,footer,.skills,[data-cmd=cancelFire],[data-cmd=pickup],[data-cmd=coachnext]') && e.cancelable) e.preventDefault();
+      if ((e.target as Element).closest('header,footer,.skills,[data-cmd=cancelFire],.unit-focus button,[data-cmd=coachnext]') && e.cancelable) e.preventDefault();
     }, { passive:false });
     for (const ev of ['touchmove','mousedown','wheel']) root.addEventListener(ev, e => e.stopPropagation(), { passive:true });
   }
@@ -144,12 +148,13 @@ export class Portrait {
     }
     w.reviewHeld = false;
     if (id === 'resumeReview') return;
-    if (id === 'pickup') {
-      const crate = w.sim.crates.find(c => c === w.coach?.at);
-      if (crate && w.coach?.pickup && w.live().length) {
+    if (id === 'pickup' || id === 'takeCover') {
+      const c = w.coach, at = c?.at;
+      const valid = id === 'pickup' ? c?.pickup && w.sim.crates.some(crate => crate === at) : c?.coverMark;
+      if (at && valid && w.live().length) {
         ui.clearAim();
-        w.groupMove(crate.x,crate.y);
-        w.mark(crate.x,crate.y,0x8fe388);
+        w.groupMove(at.x,at.y);
+        w.mark(at.x,at.y,0x8fe388);
         w.updateCoach();
       }
       return;
