@@ -204,18 +204,31 @@ async function play(browser, direct, automatic) {
     });
     assert.deepEqual(framing,[.882,automatic,true,true],'Kestrel and the incoming tank fit between the HUD panels at fixed zoom');
     console.log('PASS cover contact framing',page.viewportSize().width);
-    if (automatic) await tap('mode');
+    if (automatic) {
+      await check('Behind the Barricade',true);
+      assert.match(await page.locator('.coach-description').innerText(),/new tank.*tactical pause.*green arc/);
+      assert.match(await page.locator('.coach-instruction').innerText(),/Execute/);
+      await tap('mode');
+    }
     await check('Behind the Barricade',false);
+    await page.waitForFunction(()=>document.querySelector('.coach-description')?.textContent.includes('which side'));
+    assert.doesNotMatch(await page.locator('.coach-description').innerText(),/tactical pause/i);
     await check('Incoming Fire',false);
     assert.ok(await page.locator('.coach-instruction').isHidden());
     if (automatic) {
-      await page.waitForFunction(()=>{const w=window.game.scene.getScene('world');return w.paused || w.coach?.title==='Switch Sides';});
-      if (await page.evaluate(()=>window.game.scene.getScene('world').paused)) await tap('mode');
+      await check('Second Tank Spotted',true);
+      assert.match(await page.locator('.coach-instruction span').innerText(), /gold ring.*Kestrel.*other side/);
+      await tap('takeCover');
+      await check('Switch Sides',true);
+      assert.match(await page.locator('.coach').innerText(), /Execute/);
+      await tap('mode');
+    } else {
+      // A player who waits to move still sees the exposed-side explanation.
+      await check('Switch Sides',false);
+      assert.match(await page.locator('.coach-description').innerText(), /red arrow/);
+      assert.match(await page.locator('.coach-instruction span').innerText(), /gold ring/);
+      await tap('takeCover');
     }
-    await check('Switch Sides',false);
-    assert.match(await page.locator('.coach-description').innerText(), /red arrow/);
-    assert.match(await page.locator('.coach-instruction span').innerText(), /gold ring/);
-    await tap('takeCover');
     await page.waitForFunction(()=>window.game.scene.getScene('world').tst.turned);
     assert.equal(await page.evaluate(()=>window.game.scene.getScene('world').coach?.text),'');
     console.log('PASS crossed to cover without a follow-up tip',page.viewportSize().width);

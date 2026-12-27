@@ -63,10 +63,23 @@ const assert = require('node:assert/strict');
       assert.equal(a.paused,false);
     }
     if(a.title==='Behind the Barricade'){
-      assert.match(await page.locator('.coach-description').innerText(),/green arc.*legs and torso/);
+      const description=await page.locator('.coach-description').innerText();
+      assert.match(description,/green arc.*legs and torso/);
+      assert.equal(/new tank.*tactical pause/.test(description), a.paused);
+      if(visited.at(-2).title==='Take cover') assert.ok(a.paused);
       assert.equal(a.btn,a.paused?'mode':undefined);
     }
-    if(a.title==='Incoming Fire'||a.title==='Switch Sides'){
+    if(a.title==='Second Tank Spotted'){
+      assert.ok(a.paused);
+      assert.match(a.text,/gold ring.*Kestrel.*other side/);
+      assert.ok(await page.locator('[data-cmd=takeCover]').isVisible());
+    }
+    if(a.title==='Switch Sides' && a.paused){
+      assert.equal(visited.at(-2).title,'Second Tank Spotted');
+      assert.equal(a.btn,'mode');
+      assert.match(a.text,/Execute/);
+    }
+    if(a.title==='Incoming Fire'||(a.title==='Switch Sides'&&!a.paused)){
       const exposed=a.title==='Switch Sides';
       const info=await page.evaluate(()=>{
         const w=window.game.scene.getScene('world'), cue=w.coach.coverCue, k=w.sim.player[0];
@@ -90,7 +103,7 @@ const assert = require('node:assert/strict');
       await page.tap('[data-cmd=resumeReview]');
       await page.waitForFunction(t=>window.game.scene.getScene('world').sim.time > t+0.15,a.time);
     }
-    if(process.env.SHOTS && ['Behind the Barricade','Incoming Fire','Switch Sides'].includes(a.title)){
+    if(process.env.SHOTS && ['Behind the Barricade','Incoming Fire','Second Tank Spotted','Switch Sides'].includes(a.title)){
       await page.waitForTimeout(1050);
       await page.screenshot({path:'/tmp/step-'+width+'-'+j+'.png'});
     }
@@ -103,8 +116,8 @@ const assert = require('node:assert/strict');
     await step.tap({timeout:4000});
   }
   assert.ok(wall);
-  const lessons=visited.filter(a=>[7,8].includes(a.part)&&!a.paused).map(a=>a.title);
-  assert.deepEqual([...new Set(lessons)],['Take cover','Behind the Barricade','Incoming Fire','Switch Sides']);
+  const lessons=visited.filter(a=>[7,8].includes(a.part)).map(a=>a.title);
+  assert.deepEqual([...new Set(lessons)],['Take cover','Behind the Barricade','Incoming Fire','Second Tank Spotted','Switch Sides']);
   assert.ok(!titles.has('Back in cover') && !titles.has('Shot blocked'));
   for(const title of ['Tactical Pause','Turret Spotted','Target locked','Collect Salvage','Damage Report','System Damage','Meet the Artillery','Reloading','Jump jets','Overcharge','Incoming wave','Yard secure']) assert.ok(titles.has(title),title);
   console.log('PASS',width);

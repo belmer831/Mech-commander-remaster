@@ -536,45 +536,52 @@ export const TUTS: Record<TutId, TutDef> = {
           ? { step: 'coverContact', look: midway(k,one!), frameWith: one }
           : { select: k, look: midway(k,spot) };
         const approach = spotted ? {} : { pin: 'A', pinAt: L(...FIRST.east) };
+        const discovery = v.paused && st.pauseContact === one!.id
+          ? 'Kestrel spotted a new tank, triggering a tactical pause.' : '';
         const hid = covered(s,k,one!), big = b && dist(b.dest && b.path.length ? b.dest : b, L(14.5,5.5)) < 2.6;
         if (!bound(k,spot) && !hid) {
           if (big && !only(k)) return C('Use Kestrel', { ...order(k,spot,''), text: 'The barricade is too low for Bastion.', ...now });
           const move = order(k,spot,'Tap the gold ring to move Kestrel into cover.');
           return C('Take cover', { ...now, ...approach, ...move, ...(move.at === spot && !move.btn && move.text ? {
-            frameTarget: true, coverMark: true, description: approach.pin ? 'An enemy tank is approaching from A.' : 'An enemy tank is closing in.' } : {}) });
+            frameTarget: true, coverMark: true, description: discovery || (approach.pin ? 'An enemy tank is approaching from A.' : 'An enemy tank is closing in.') } : {}) });
         }
-        if (!there(k,spot) && !hid) return C('Take cover', { ...execute('Tap Execute to take cover.'), ...now, ...approach });
-        // A discovery pause can land just after arrival. Keep the same explanation
-        // above Execute and let only simulation time count toward reading it.
+        // Arrival can precede contact by a fraction of a second. Introduce
+        // the arc once the tank is visible, even if auto-pause is disabled.
+        if (!spotted || !hid || s.coverInfo(k,one!.x,one!.y)?.lvl !== 2)
+          return C('Take cover', { ...now, ...approach, description: discovery || undefined,
+            ...execute(hid ? 'Tap Execute to continue.' : 'Tap Execute to take cover.') });
         const explain = (title: string, body: string, cue: CoverCue) => C(title, {
           ...now, shield: k, coverCue: body ? cue : undefined,
           ...(v.paused ? { description: body, ...execute() } : { combatTip: true, text: body })
         });
-        if (!hid || s.coverInfo(k,one!.x,one!.y)?.lvl !== 2) return C('Take cover', { ...now, ...execute() });
-        const arc = observe('covered','The green arc shows which side of Kestrel is protected. This barricade shields its legs and torso.',undefined,5);
+        const arc = observe('covered', discovery
+          ? discovery + ' The green arc shows where the barricade protects Kestrel’s legs and torso.'
+          : 'The green arc shows which side of Kestrel is protected. This barricade shields its legs and torso.',undefined,5);
         if (arc.text) return explain('Behind the Barricade',arc.text,'arc');
         const shot = st.coverShot;
         // Wait for a visible shot aimed at the scout, whether or not it hits.
         if (shot?.id === one!.id && (s.time - shot.time <= 1.15 || st.observations.incoming !== undefined)) {
-          const tip = observe('incoming','Arrows show where fire is coming from. A green arrow means Kestrel has cover in that direction.',undefined,5);
+          const tip = observe('incoming','Arrows show where fire is coming from. A green arrow means Kestrel has cover in that direction. Red means it’s exposed.',undefined,5);
           return explain('Incoming Fire',tip.text,shot);
         }
         return C('Behind the Barricade', { ...now, ...execute() });
       }
       if (part === 8) {
-        if (!two || !st.flanked) return C(two && s.teamSees('player',two) ? 'Second Tank Spotted' : 'Tank down', execute());
+        // Give the move on sight, while the player can still plan it before
+        // the first shot. Only describe a red arrow if one has actually appeared.
+        if (!two || (!st.flanked && !s.teamSees('player',two))) return C('Tank down', execute());
         const spot = shelter(s,two), hid = covered(s,k,two);
         const now = { step: 'flank', select: k, look: midway(spot,two), shield: k };
         if (!bound(k,spot) && !hid) {
-          const move = order(k,spot,'Tap the gold ring to switch sides of the barricade.');
+          const move = order(k,spot,'Tap the gold ring to move Kestrel to the other side of the barricade.');
           const shot = st.coverShot;
           const exposed = shot?.id === two.id && !s.coverInfo(k,two.x,two.y)?.lvl && s.teamSees('player',two);
-          return C('Switch Sides', { ...now, ...move, ...(move.at === spot && !move.btn && move.text ? {
+          return C(exposed ? 'Switch Sides' : 'Second Tank Spotted', { ...now, ...move, ...(move.at === spot && !move.btn && move.text ? {
             frameTarget: true, coverMark: true, coverCue: exposed ? shot : undefined,
-            description: exposed ? 'The red arrow means Kestrel has no cover against the second tank.' : 'The second tank is on the other side of the barricade.'
+            description: exposed ? 'The red arrow means Kestrel has no cover against the second tank.' : 'A second tank is approaching from Kestrel’s unprotected side.'
           } : {}) });
         }
-        return C('Switch Sides', { ...now, ...execute(hid ? 'Tap Execute to continue.' : 'Tap Execute to cross.') });
+        return C('Switch Sides', { ...now, ...execute(hid ? 'Tap Execute to continue.' : 'Tap Execute to move Kestrel into cover.') });
       }
       if (part === 9) {
         if (!st.raid) return C('Sector clear', execute());
