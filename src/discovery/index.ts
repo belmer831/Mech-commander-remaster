@@ -1,0 +1,313 @@
+// The report inspects recovered hardware. Only the garage can review a proposed conversion.
+import { ITEMS } from '../items';
+import { campaign, unlocked } from '../campaign';
+import { designName, duration, fitOptions, markRevealed, missionCount, pendingIds, projectLabels, projectStage, startResearch } from './project';
+import { copies, glyph, progressHeading, weaponSpecs, type LabAction } from './lab';
+import { decode, draw, orbitBounds } from './forge.js';
+import sentry from './sentry.mesh?url';
+import twin from './twin.mesh?url';
+import bastion from './bastion.mesh?url';
+import './workshop.css';
+
+const sources = { sentry, twin, bastion };
+type Mesh = keyof typeof sources;
+const loaded = new Map<Mesh, Promise<unknown>>();
+function load(id: Mesh) {
+  let job = loaded.get(id);
+  if (!job) {
+    job = fetch(sources[id]).then(async response => {
+      if (!response.ok) throw new Error('Unable to load ' + id);
+      return decode(id, await response.arrayBuffer());
+    }).catch(err => { loaded.delete(id); throw err; });
+    loaded.set(id, job);
+  }
+  return job;
+}
+
+const glyphs = {
+  next: '<path d="M5 12h14m-6-6 6 6-6 6"/>',
+  time: '<circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/>',
+  reset: '<path d="M4 5v6h6M4.5 10a8 8 0 1 1 2 8"/>',
+  turn: '<path d="M16 16c4-1 6-2 6-5S17 6 12 6 2 8 2 11s4 5 10 5m-3-3 3 3-3 3"/>',
+  eye: '<path d="M2 12Q12-4 22 12 12 28 2 12Z"/><circle cx="12" cy="12" r="3"/>',
+};
+const icon = (id: keyof typeof glyphs) =>
+  `<svg aria-hidden="true" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" fill="none">${glyphs[id]}</svg>`;
+const home = { solo: [.59, .36], pair: [.77, .47], mech: [.59, 0] };
+
+// The same recovered gun follows the player from results to the project.
+export async function renderSource(canvas: HTMLCanvasElement) {
+  await load('sentry');
+  if (canvas.isConnected) {
+    draw(canvas, { id: 'sentry', mode: 'solo', yaw: 1.078, pitch: .383 },
+      { px: .03, py: .04, wire: false });
+  }
+}
+
+export function inspect(origin: 'debrief' | 'lab', trigger?: HTMLButtonElement, onAction?: (action: LabAction) => void) {
+  const lab = origin === 'lab', id = 'drum', item = ITEMS[id];
+  const isNew = lab && pendingIds().includes(id);
+  let reveal = isNew;
+  const back = 'Back to results';
+  if (document.querySelector('dialog.s3')) return;
+  const dialog = document.createElement('dialog');
+  dialog.className = 's3';
+  dialog.dataset.origin=origin;
+  dialog.setAttribute('aria-labelledby', 's3-title');
+  dialog.innerHTML = `
+    <header>
+      <b>${lab?'Research Lab':'Mission report'}</b>
+      <span class="context"></span>
+    </header>
+    <div class="work-area">
+      <div class="scene">
+        <div class="env"></div><div class="grid"></div><div class="shadow"></div>
+        <canvas tabindex="0" role="img" aria-describedby="s3-guide"></canvas>
+        <div class="scene-head"><span></span>${lab ? '<button class="switch-view" hidden></button>' : ''}</div>
+        <div class="tools"><span id="s3-guide">${icon('turn')} Drag to rotate</span>
+          <button class="reset" aria-label="Reset view">${icon('reset')}</button></div>
+        <div class="loading" role="status"></div>
+      </div>
+      <section>
+        <div class="details" aria-live="polite"></div>
+        <div class="controls">
+          <button class="primary"></button>
+          ${lab?'<button type="button" class="inspect-back" aria-label="Back to Research Lab">'+glyph('down')+'Lab</button>':''}
+        </div>
+      </section>
+    </div>`;
+  document.body.append(dialog);
+  const get = <T extends HTMLElement = HTMLElement>(q: string) => dialog.querySelector<T>(q)!;
+  const canvas = get<HTMLCanvasElement>('canvas');
+  const scene = get('.scene'), shade = get('.shadow'), loader = get('.loading');
+  const primary = get<HTMLButtonElement>('.primary');
+  let mode: keyof typeof home = 'solo';
+  let lastPlan: 'pair' | 'mech' = 'pair';
+  let afterClose: LabAction = 'refresh';
+  const previous = dialog.querySelector<HTMLButtonElement>('.inspect-back');
+  const angles = new Map<keyof typeof home, [number,number]>();
+  function updateBack() {
+    // The source has one return action of its own, to the exact parent view.
+    if (previous) previous.hidden=mode==='solo';
+    primary.classList.toggle('return-only',mode==='solo');
+    get('.context').textContent =
+      mode === 'solo' ? 'First Contact' : 'Bastion';
+  }
+  let [yaw, pitch] = home[mode];
+  let bounds: ReturnType<typeof orbitBounds> | undefined;
+  let drag: { id: number; x: number; y: number } | undefined;
+  let frame = 0, revision = 0, ready = false;
+
+  function paint() {
+    frame = 0;
+    const { width: cw, height: ch } = canvas.getBoundingClientRect();
+    if (!ready || !bounds || !cw || !ch || !dialog.open) return;
+    const scale = drag ? Math.min(1.05, 540 / cw) : Math.min(2.25, Math.max(devicePixelRatio, 1.6), 1180 / cw, 1160 / ch);
+    const w = Math.round(cw * scale), h = Math.round(ch * scale);
+    if (canvas.width !== w) canvas.width = w;
+    if (canvas.height !== h) canvas.height = h;
+    const original=mode==='solo';
+    const view = { id: original ? 'sentry' : 'twin', mode, yaw, pitch };
+    const settings = { px:.025,py:.03,wire:dialog.dataset.wire==='true',orbit:{bounds,width:cw,height:ch} };
+    const { project, units } = draw(canvas, view, settings);
+    if (!settings.wire) {
+      const [x,y] = project(original ? -.33 : bounds.x, 0, 0);
+      if (mode==='mech') {
+        // Both the floor and its contact shadow are pinned to the painted
+        // lane even when a short display changes the canvas aspect ratio.
+        canvas.style.top = (scene.clientHeight * .85 - y*ch/h)+'px';
+      }
+      shade.style.left = (canvas.offsetLeft + x*cw/w)+'px';
+      shade.style.top = (canvas.offsetTop + y*ch/h)+'px';
+      shade.style.width = units * (original ? 3.15 : 5.4)+'px';
+      shade.style.height = units * 1.05+'px';
+    }
+    if (reveal && !original && mode!=='mech') {
+      reveal=false;
+      markRevealed(id);
+      if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        // Both layers share the exact pose and fixed camera. Sweep the blueprint
+        // off the painted mesh once, then discard the extra pixels.
+        const tracing = document.createElement('canvas');
+        tracing.width=w; tracing.height=h;
+        tracing.className='s3-tracing';
+        tracing.setAttribute('aria-hidden','true');
+        draw(tracing,view,{...settings,wire:true});
+        canvas.after(tracing);
+        scene.classList.add('revealing');
+        tracing.onanimationend=clearTracing;
+      }
+    }
+    canvas.style.visibility = ''; shade.hidden = false;
+  }
+  function clearTracing() {
+    scene.classList.remove('revealing');
+    scene.querySelector('.s3-tracing')?.remove();
+  }
+  const redraw = () => { if (!frame) frame = requestAnimationFrame(paint); };
+  const reset = () => { [yaw, pitch] = home[mode]; redraw(); };
+  const turn = (x: number, y: number) => {
+    clearTracing();
+    yaw += x;
+    if (mode!=='mech') pitch = Math.max(-.24, Math.min(1.15, pitch + y));
+    redraw();
+  };
+  scene.onpointerdown = e => {
+    if (!ready || drag || e.button !== 0 || (e.target as Element).closest('button')) return;
+    scene.setPointerCapture(e.pointerId);
+    drag = { id: e.pointerId, x: e.clientX, y: e.clientY };
+  };
+  scene.onpointermove = e => {
+    if (drag?.id !== e.pointerId) return;
+    turn((e.clientX - drag.x) * 5.5 / scene.clientWidth, (drag.y - e.clientY) * 2 / scene.clientHeight);
+    drag.x = e.clientX; drag.y = e.clientY;
+  };
+  scene.onlostpointercapture = e => { if (drag?.id === e.pointerId) { drag = undefined; redraw(); } };
+  canvas.onkeydown = e => {
+    if (!e.key.startsWith('Arrow')) return;
+    e.preventDefault();
+    turn(e.key === 'ArrowRight' ? .17 : e.key === 'ArrowLeft' ? -.17 : 0,
+      e.key === 'ArrowUp' ? .12 : e.key === 'ArrowDown' ? -.12 : 0);
+  };
+
+  function renderProject() {
+    const stage = projectStage(id);
+    if (stage === 'hidden') { dialog.close(); return; }
+    const available = campaign().salvage, cost = item.research;
+    const complete = stage === 'complete', active = stage === 'active';
+    const remaining = campaign().projects?.[id] ?? duration(id);
+    const canAfford = available >= cost;
+    const need = cost - available;
+    const short = stage === 'ready' && !canAfford;
+    const header = active ? progressHeading(id) :
+      `${complete ? (isNew ? 'Research complete' : 'Unlocked technology') : short ? 'Needs salvage' : projectLabels.ready}
+       <span class="s3-hint">${complete ? '' : available+' available'}</span>`;
+    const unsupported = complete && !fitOptions(id).length;
+    const action = complete ? (unsupported ? 'No compatible hardpoint' : 'View in Bay') : active ? 'Choose mission' : short
+      ? 'Insufficient salvage' : 'Start research · '+cost+' salvage';
+    const description = complete ? 'Fit one drum cannon on each arm to cover Bastion’s missile blind spot.'
+      : 'Adapt the S3’s drum feed so Bastion can hit enemies too close for its missiles.';
+    primary.disabled = short || unsupported;
+    primary.innerHTML = complete && !unsupported ? glyph('bay') + action : action + (primary.disabled ? '' : icon('next'));
+    get('.details').innerHTML = `
+      <div class="eyebrow project-state" data-stage="${short ? 'short' : stage}">${header}</div>
+      <h1 id="s3-title">${designName(id)}</h1>
+      <button class="s3-origin">
+        <canvas width="200" height="126" aria-hidden="true"></canvas>
+        <span><small>${complete ? 'Developed from' : 'Research unlocked by'}</small><b>S3 sentry cannon</b></span>
+        ${icon('eye')}
+      </button>
+      ${active ? '' : `<p>${description}</p>`}
+      ${weaponSpecs(item)}
+      ${complete ? `<div class="s3-figures">${item.heat} heat · ${item.arc*2}° firing arc</div>${copies(id)}` : `
+       <dl class="s3-requirements">
+         <div><dt>${active ? 'Salvage spent' : 'Salvage cost'}</dt>
+           <dd>${glyph('salvage')}${cost}${short ? `<small>${need} short</small>` : ''}</dd></div>
+         <div><dt>${active ? 'Time remaining' : 'Research time'}</dt>
+           <dd>${icon('time')}${missionCount(remaining)}</dd></div>
+       </dl>`}`;
+    {
+      const source = get('.s3-origin');
+      const thumbnail = source.querySelector('canvas')!;
+      renderSource(thumbnail).catch(() => { thumbnail.hidden = true; });
+      source.onclick = () => show('solo');
+    }
+  }
+
+  async function show(next: keyof typeof home) {
+    if (!lab && next !== 'solo') return;
+    const ticket = ++revision;
+    clearTracing();
+    if (ready) angles.set(mode,[yaw,pitch]);
+    mode = next;
+    const original = mode === 'solo', fitted = mode === 'mech';
+    ready = false;
+    dialog.dataset.view = mode;
+    canvas.style.removeProperty('top');
+    const blueprint = !original && !fitted && !unlocked(id);
+    dialog.dataset.wire=String(blueprint);
+    canvas.style.visibility = 'hidden'; shade.hidden = true;
+    canvas.setAttribute('aria-label', (original ? 'S3 sentry cannon' : fitted ? 'Bastion with twin cannons' : (designName(id))+(blueprint?' blueprint':'')) + (fitted ? '. Use left and right arrows to rotate.' : '. Use arrow keys to rotate.'));
+    loader.textContent = 'Loading model…';
+    get('.scene-head span').textContent = original ? 'Recovered' : fitted ? 'Fit preview' : blueprint ? 'Blueprint' : 'Weapon';
+    if (lab) {
+      const toggle = get('.switch-view');
+      toggle.hidden = original;
+      toggle.innerHTML = icon('eye') + (fitted ? (unlocked(id) ? 'View weapon' : 'View blueprint') : 'View on Bastion');
+      if (next !== 'solo') lastPlan = next;
+    }
+    updateBack();
+    dialog.scrollTop=0;
+    if (original) {
+      primary.disabled = false;
+      const backLabel = lab ? (lastPlan !== 'mech' ? (unlocked(id) ? 'Back to weapon' : 'Back to blueprint') : 'Back to Bastion') : back;
+      primary.innerHTML = glyph('back') + backLabel;
+      get('.details').innerHTML = `
+        <div class="eyebrow">${lab || trigger?.querySelector('small')?.textContent === 'Recovered' ? 'Recovered in First Contact' : 'New discovery'}</div>
+        <h1 id="s3-title">S3 sentry cannon</h1>
+        <p>This gun guarded the scrapyard. We pulled its drum feed out of the wreck in one piece.</p>
+        <div class="chief"><div class="portrait" role="img" aria-label="Chief mechanic"></div>
+          <div><b>Chief mechanic</b>“Bastion’s missiles can’t hit anything inside ${ITEMS.lrm.min} tiles. Give me one mission and I’ll put a gun on each arm.”</div>
+        </div>`;
+    } else {
+      renderProject();
+    }
+    try {
+      if (original) await load('sentry');
+      else if (fitted) await Promise.all([load('bastion'), load('twin')]);
+      else await load('twin');
+      if (ticket !== revision || !dialog.open) return;
+      bounds = orbitBounds(original ? 'sentry' : 'twin', next);
+      ready = true;
+      loader.textContent = '';
+      [yaw,pitch] = angles.get(next) ?? home[next];
+      redraw();
+    } catch {
+      if (ticket !== revision || !dialog.open) return;
+      loader.innerHTML = '<button>Reload 3D model</button>';
+      get('.loading button').onclick = () => show(next);
+    }
+  }
+  function goBack() {
+    if (lab && mode === 'solo') {
+      void show(lastPlan);
+      get('.s3-origin').focus({preventScroll:true});
+    } else dialog.close();
+  }
+  if (previous) previous.onclick = goBack;
+  get('.reset').onclick = () => { clearTracing(); reset(); };
+  dialog.oncancel = e => { e.preventDefault(); goBack(); };
+  if (lab) {
+    get('.switch-view').onclick = () => show(mode === 'pair' ? 'mech' : 'pair');
+    primary.onclick = () => {
+      if (mode === 'solo') { goBack(); return; }
+      const stage = projectStage(id);
+      if (stage === 'ready') {
+        startResearch(id);
+        renderProject();
+        return;
+      }
+      if (stage !== 'complete' && stage !== 'active') return;
+      afterClose = stage === 'complete' ? 'bay' : 'missions';
+      dialog.close();
+    };
+  } else {
+    primary.onclick = goBack;
+  }
+  const observer = new ResizeObserver(redraw);
+  observer.observe(scene);
+  dialog.onclose = () => {
+    revision++;
+    observer.disconnect();
+    cancelAnimationFrame(frame);
+    dialog.remove();
+    if (lab) onAction?.(afterClose);
+    else if (trigger?.isConnected) {
+      trigger.querySelector('small')!.textContent = 'Recovered';
+      trigger.focus({ preventScroll: true });
+    }
+  };
+  updateBack();
+  dialog.showModal();
+  void show(lab ? lastPlan : 'solo');
+}

@@ -1,7 +1,8 @@
 // Training: nine short staged fights, each teaching one system the game runs on. Every vignette is graded the way a
 // mission is: damage ratio (damage dealt to enemy forces per damage the squad sustained) first, then salvage recovered,
 // then the vignette's own lesson metric. Three stars: complete it, hit the lesson metric, beat the ratio target.
-// Nothing that happens in training comes home: the squad is the vignette's own and no pay or salvage is banked.
+// The training squad stays here. First Contact has a separate one-time S3 reward.
+import { startRecord } from './debrief/record';
 import { MW, MH } from './iso';
 import { rng, T, type GameMap, type Building, type Spawn, type Site } from './map';
 import { makeSandbox } from './map';
@@ -990,13 +991,14 @@ function squadOf(d: SquadDef): RosterMech {
 export function setupTut(s: Sim, t: TutDef, st: TutState) {
   t.squad.forEach((d, i) => { const u = s.player[i]; if (!u) return; const p = L(d.at[0], d.at[1]); u.x = u.px = p.x; u.y = u.py = p.y; });
   t.setup?.(s, st);
+  if (t.id === 'tut0') startRecord(s, X0, Y0);
   st.salvageMax = s.enemies.reduce((a, e) => a + s.wreckValue(e, true), 0) + s.crates.reduce((a, c) => a + c.v, 0)
     + s.objectives.filter(o => o.kind === 'hold').length * 120;
   s.updateVision();
 }
 
 // ---- grading ----
-export interface TutResult { id: TutId; win: boolean; ratio: number; perfect: boolean; dealt: number; taken: number; salvage: number; salvageMax: number; lesson: { v: string; ok: boolean }; stars: boolean[]; time: number }
+export interface TutResult { banked?: number; id: TutId; win: boolean; ratio: number; perfect: boolean; dealt: number; taken: number; salvage: number; salvageMax: number; lesson: { v: string; ok: boolean }; stars: boolean[]; time: number }
 const STARS_KEY = 'mech-tutorial-stars';
 export function loadStars(): Partial<Record<TutId, number>> { try { const v = JSON.parse(localStorage.getItem(STARS_KEY) ?? '{}'); return v && typeof v === 'object' ? v : {}; } catch { return {}; } }
 export function grade(s: Sim, t: TutDef, st: TutState): TutResult {
@@ -1115,7 +1117,7 @@ export function showTutReport(r: TutResult, t: TutDef, acts: { again: () => void
 export function showTrainingList(onPick: (id: TutId) => void, onClose: () => void) {
   const el = host(), stars = loadStars();
   el.innerHTML = `<div class="card">
-    <div><h2>Training</h2><div class="sub">Short staged fights, one system each. Graded like a mission: damage ratio first, then salvage. Nothing here comes home.</div></div>
+    <div><h2>Training</h2><div class="sub">Short staged fights, one system each. Graded like a mission: damage ratio first, then salvage. Win First Contact to recover the S3 sentry cannon for research.</div></div>
     <div class="tl">${TUT_LIST.map(t => `<button data-a="${t.id}"><span class="n">${t.n}</span><span class="nm">${esc(t.title)}<small>${esc(t.teaches)}</small></span><span>${[0, 1, 2].map(i => star(i < (stars[t.id] ?? 0))).join('')}</span></button>`).join('')}</div>
     <div class="acts"><button data-a="close">Close</button></div>
   </div>`;

@@ -7,6 +7,9 @@ export interface RosterMech { chassis: 'Warden' | 'Kestrel' | 'Bastion'; loadout
 export interface Campaign {
   v: 1; credits: number; salvage: number; missions: number; wins: number;
   roster: RosterMech[]; researched: string[];
+  s3Banked?: boolean;
+  projects?: Record<string, number>;
+  reveals?: string[];
   last: null | { result: 'win' | 'lose' | 'retreat'; credits: number; salvage: number };
 }
 const KEY = 'mech-proto-campaign-v1';
@@ -26,7 +29,7 @@ export function campaign(): Campaign {
   return cur ??= fresh();
 }
 export function saveCampaign() { try { localStorage.setItem(KEY, JSON.stringify(campaign())); } catch { /* storage blocked */ } }
-export function resetCampaign() { cur = fresh(); saveCampaign(); }
+export function resetCampaign() { cur = fresh(); cur.s3Banked = false; saveCampaign(); }
 
 export const unlocked = (id: string) => ITEMS[id].research === 0 || campaign().researched.includes(id);
 export function damage(m: RosterMech) { const mx = maxArmor(m); return LOCS.reduce((a, l) => a + (mx[l] - m.armor[l]), 0); }
@@ -60,7 +63,7 @@ export function repair(m: RosterMech, loc?: Loc) {
 }
 export function research(id: string) {
   const c = campaign(), i = ITEMS[id];
-  if (unlocked(id) || c.salvage < i.research) return false;
+  if (!i || i.project || unlocked(id) || c.salvage < i.research) return false;
   c.salvage -= i.research; c.researched.push(id); saveCampaign(); return true;
 }
 export function loadoutTons(m: RosterMech) { return m.loadout.reduce((a, id) => a + (id ? ITEMS[id].tons : 0), 0); }

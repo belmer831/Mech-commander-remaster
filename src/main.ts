@@ -5,7 +5,7 @@ import { preloadHunter } from './hunterRenderer';
 import { campaign, saveCampaign } from './campaign';
 import { World, RES, UIS, updateScale, uiSizePref, missionStore } from './world';
 import { UI, SAFE } from './ui';
-import { Hangar } from './hangar';
+import { ResearchHangar } from './discovery/bridge';
 import { makeDrill, makeMap, makeSandbox } from './map';
 import * as tut from './tutorials';
 import { Sim } from './sim';
@@ -61,7 +61,7 @@ async function start() {
     missionStore.linkedTraining = 'tut0';
   }
   if (query.get('vfx') !== 'bastion') updates.start();
-  const scenes = query.get('vfx') !== 'bastion' ? [Hangar, World, UI]
+  const scenes = query.get('vfx') !== 'bastion' ? [ResearchHangar, World, UI]
     : query.get('v') === '7' ? [(await import('./bastionField')).BastionField]
     : query.get('v') === '6' ? [(await import('./bastionV6')).BastionV6]
     : [(await import('./destructionLab')).DestructionLab];

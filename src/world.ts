@@ -29,6 +29,9 @@ import { MISSIONS, makeDrill, DRILL_TARGETS, type DrillTarget, type MissionId, t
 import { Sim, DT, Unit, ABILITY, REAR_ARC, PING, PING_COL, RISE, coolShare } from './sim';
 import type { UI } from './ui';
 import { recordRun } from './sandboxReport';
+import { announceSentry } from './discovery/field';
+import { advanceResearch, awardSentry } from './discovery/project';
+import { recordPositions } from './debrief/record';
 import { TUTS, isTut, tutSquad, setupTut, takeCheckpoint, grade, recordTut, showBrief, hideBrief, type Coach, type TutDef, type TutId, type TutState, type TutResult } from './tutorials';
 import { campaign, finishMission, maxArmor, type RosterMech } from './campaign';
 import { LOCS, type Loc, type Proj } from './sim';
@@ -973,7 +976,18 @@ export class World extends Phaser.Scene {
     if (this.paid || (!this.sim.result && !force)) return; this.paid = true;
     if (this.mission === 'tut0') music.stop();
     if (this.mission === 'sandbox') { if (!force) recordRun(this.sim); return; }
-    if (this.tut) { if (!force) { this.tres = grade(this.sim, this.tut, this.tst); if (!this.tst.reviewed) recordTut(this.tres); } return; }
+    if (!force && !this.tst.reviewed && this.sim.result === 'win') advanceResearch();
+    if (this.tut) {
+      if (!force) {
+        if (this.sim.battle) recordPositions(this.sim.battle, this.sim, true);
+        this.tres = grade(this.sim, this.tut, this.tst);
+        if (!this.tst.reviewed) {
+          recordTut(this.tres);
+          if (this.tut.id === 'tut0' && this.tres.win) this.tres.banked = awardSentry();
+        }
+      }
+      return;
+    }
     const armor: Record<Loc, number>[] = [];
     for (const u of this.sim.player) if (u.roster >= 0 && u.parts) armor[u.roster] = Object.fromEntries(LOCS.map(l => [l, u.alive ? u.parts![l].hp : 0])) as Record<Loc, number>;
     finishMission(force ?? this.sim.result!, this.sim.salvage, armor);
@@ -1116,6 +1130,10 @@ export class World extends Phaser.Scene {
         const s = salvagePoint(ev);
         this.sparks(s.x, s.y - 12, 0xffd07a, 8);
         this.salvageReward(s.x, s.y, ev.v);
+        if (this.mission === 'tut0' && !this.tst.reviewed && !campaign().s3Banked &&
+            this.sim.enemies.some(u => u.id === ev.sourceId && u.kind === 'turret' && u.group === 'gun')) {
+          announceSentry(this.ui?.portrait?.root);
+        }
       } else if (ev.e === 'reinforce') {
         const s = toScreen(ev.x, ev.y); this.flash(s.x, s.y, 0xffb050, 2.5); this.puffs(s.x, s.y, 6, 0x8a8174); this.mark(ev.x, ev.y, 0xff5a36);
       } else if (ev.e === 'obj') {
