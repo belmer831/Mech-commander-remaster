@@ -17,6 +17,12 @@ dialog.s3[open] {display:flex;flex-direction:column}
 .s3 button {font:inherit;color:inherit;display:flex;align-items:center;justify-content:center;gap:8px;border:0;padding:0;background:none;cursor:pointer;touch-action:manipulation;min-height:44px}
 .s3 button:enabled:active {filter:brightness(.8)}
 .s3 :focus-visible {outline:3px solid #ffda8b;outline-offset:-4px}
+/* The dialog focuses the rotatable model on open. Mark its control hint
+   for keyboard users without framing the transparent drawing surface. */
+.s3 .scene > canvas:focus {outline:none}
+.s3 .scene > canvas:focus-visible ~ .tools #s3-guide {
+  color:#89e3d1;text-decoration:underline 2px;text-underline-offset:4px;
+}
 .s3 svg {width:21px;height:21px;flex:none}
 .s3 header {
   position:sticky;top:0;z-index:8;flex:none;display:flex;align-items:center;gap:10px;
