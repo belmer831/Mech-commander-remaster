@@ -1,3 +1,4 @@
+import { buildLabel, updates } from './updates';
 import { reviewBuild, nextPrompt, previousPrompt, recordPrompt, leaveReviewStep } from './reviewSteps';
 import { music } from './music';
 import { sfx } from './sound';
@@ -333,7 +334,8 @@ export class Portrait {
         + button('hint','Mission hint') + button('fps',ui.fpsOn?'Hide frame rate':'Show frame rate')
         + button('sfx',sfx.enabled ? 'Mute sound effects' : 'Enable sound effects')
         + (w.mission === 'tut0' ? button('music',music.enabled ? 'Mute music' : 'Enable music') : '')
-        + button('err','Last error') + button('restart','Restart mission') + button('retreat','Retreat to hangar');
+        + button('err','Last error') + button('restart','Restart mission') + button('retreat','Retreat to hangar')
+        + `<p>${buildLabel}${updates.available ? ' · Update available in the hangar' : ''}</p>`;
     } else {
       const u = ui.sysUnit();
       if (!u) return this.open('');

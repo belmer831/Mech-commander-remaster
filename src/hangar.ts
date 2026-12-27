@@ -1,5 +1,6 @@
 // The hangar: a tall bay you swipe up and down through, with the squad standing huge over a tiny crew.
 // Phaser draws the space; the menus (repair, refit, research, deploy) are an HTML layer on top, which suits lists and touch.
+import { buildLabel, updates } from './updates';
 import Phaser from 'phaser';
 import { Hunter } from './hunter';
 import { makeArt, SPR, SPR_CX, SPR_CY } from './art';
@@ -72,6 +73,9 @@ export class Hangar extends Phaser.Scene {
     this.scale.on('resize', this.onResize, this);
     this.events.once('shutdown', () => { this.scale.off('resize', this.onResize, this); this.hud?.remove(); closeBehavior(); });
     this.makeHud();
+    const showUpdate = () => this.renderUpdate();
+    updates.addEventListener('change', showUpdate);
+    this.events.once('shutdown', () => updates.removeEventListener('change', showUpdate));
     const last = campaign().last;
     const notices: string[] = [];
     if (last) {
@@ -292,13 +296,15 @@ export class Hangar extends Phaser.Scene {
     document.body.appendChild(this.hud);
     this.hud.addEventListener('click', e => this.onClick(e));
     // keep swipes on menus from scrolling the hangar behind them
-    for (const ev of ['pointerdown', 'touchstart', 'wheel']) this.hud.addEventListener(ev, e => { if ((e.target as HTMLElement).closest('.sheet,.scrim,.bay,.bar,.dock')) e.stopPropagation(); }, { passive: true });
+    for (const ev of ['pointerdown', 'touchstart', 'wheel']) this.hud.addEventListener(ev, e => { if ((e.target as HTMLElement).closest('.sheet,.scrim,.bay,.bar,.dock,.build-notice')) e.stopPropagation(); }, { passive: true });
     this.renderHud();
   }
 
   onClick(e: Event) {
     const el = (e.target as HTMLElement).closest('[data-a]') as HTMLElement | null; if (!el || (el as HTMLButtonElement).disabled) return;
     const a = el.dataset.a!, v = el.dataset.v ?? '', c = campaign();
+    if (a === 'update') { updates.activate(); return; }
+    if (a === 'later') { updates.later(); return; }
     if (a === 'open') this.open = { kind: 'mech', i: +v, slot: -1 };
     else if (a === 'close') this.open = null;
     else if (a === 'page') { this.goPage(+v); return; }
@@ -372,7 +378,20 @@ export class Hangar extends Phaser.Scene {
       body = `<div class="bar">${res}<span class="grow"></span><button class="icon" data-a="settings" aria-label="Settings">⚙</button><button data-a="research">Research</button><button data-a="training">Training</button><button data-a="sandbox">Sandbox</button>${go}</div>` + (this.open ? '' : c.roster.map((_, i) => this.plate(i, `style="left:${(this.bayX[i] / this.W) * 100}%"`)).join(''));
     }
     const msg = this.msgT > 0 ? `<div class="msg">${this.msg}</div>` : '';
-    this.hud.innerHTML = body + msg + (this.open ? `<div class="scrim" data-a="close"></div>${this.sheet()}` : '');
+    this.hud.innerHTML = body + msg + (this.open ? `<div class="scrim" data-a="close"></div>${this.sheet()}` : '<aside aria-live="polite"></aside>');
+    this.renderUpdate();
+  }
+
+  // Only the hangar offers to refresh. Leave active missions and other sheets alone.
+  private renderUpdate() {
+    const slot = this.hud.querySelector('aside');
+    if (!slot) return;
+    const action = `<button class="build-action" data-a="update" ${updates.checking ? 'disabled' : ''}>${updates.action}</button>`;
+    if (this.open?.kind === 'settings') {
+      slot.innerHTML = `<div class="build-row"><div><b>${buildLabel}</b>${updates.enabled ? `<div class="dim">${updates.status}</div>` : ''}</div>${updates.enabled ? action : ''}</div>`;
+    } else {
+      slot.innerHTML = updates.prompt && this.msgT <= 0 ? `<div class="build-notice build-row"><div><b>Update available</b><div class="dim">Build ${updates.available}</div></div><button data-a="later">Later</button>${action}</div>` : '';
+    }
   }
 
   sheet() {
@@ -382,6 +401,7 @@ export class Hangar extends Phaser.Scene {
       const cur = uiSizePref(), names = ['Small', 'Standard', 'Large'];
       const sizes = UI_SIZES.map((v, k) => `<button class="${Math.abs(v - cur) < 0.01 ? 'on' : ''}" data-a="uisize" data-v="${v}">${names[k]}</button>`).join('');
       return `<div class="sheet"><div class="hd"><h2>Settings</h2>${close}</div>
+        <aside aria-live="polite"></aside>
         <h3>Sound effects</h3><div class="seg">${['On','Off'].map((label,i) => `<button class="${sfx.enabled === (i === 0) ? 'on' : ''}" aria-pressed="${sfx.enabled === (i === 0)}" data-a="sfx" data-v="${label.toLowerCase()}">${label}</button>`).join('')}</div>
         <h3>Music</h3><div class="seg">${['On','Off'].map((label,i) => `<button class="${music.enabled === (i === 0) ? 'on' : ''}" aria-pressed="${music.enabled === (i === 0)}" data-a="music" data-v="${label.toLowerCase()}">${label}</button>`).join('')}</div>
         <h3>Interface size</h3><div class="dim" style="margin-bottom:8px">Scales buttons, panels and text, and how much of the battlefield fits on screen. It already adapts to your screen; this nudges it.</div><div class="seg">${sizes}</div>

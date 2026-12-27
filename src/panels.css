@@ -136,3 +136,14 @@ body #dmg h2 { flex:1; margin:0; font-size:19px; font-weight:800; letter-spacing
 #dmg .pic img { width:100%; height:100% }
 #dmg .flame { width:16px; height:20px; border-radius:50%/70% 70% 30% 30%; background:#f6a23c }
 @media(max-width:350px){ #dmg .when button { padding:0 8px; font-size:12px } #dmg .when .sq { width:40px } #dmg .pic { width:32px; height:32px } #dmg th div { gap:7px } #dmg header span { font-size:11px } }
+
+/* Release status stays clear of the hangar controls and iPhone safe areas. */
+body #hud .build-row { display:flex; align-items:center; gap:8px; padding:10px 12px; border:1px solid #35484e; border-radius:7px; background:#19262c; line-height:1.4 }
+body #hud .build-row>div { flex:1; font-variant-numeric:tabular-nums }
+body #hud .build-row button { min-height:44px; padding:0 11px; border-radius:5px; font-size:13px }
+body #hud .build-row .build-action { background:#a5dca3; border-color:#a5dca3; color:#122118; font-weight:750 }
+body #hud .build-notice { position:absolute; z-index:4; pointer-events:auto; left:50%; transform:translateX(-50%); top:calc(60px + var(--safe-top)); width:min(380px,95%); background:#111b20; border-color:#719c86; box-shadow:0 5px 18px #0005 }
+@media (max-width:360px) {
+  body #hud .build-notice { gap:5px; padding:8px; font-size:12px }
+  body #hud .build-notice button { padding:0 8px }
+}
