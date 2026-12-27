@@ -41,7 +41,14 @@ export function campaign(): Campaign {
   return cur ??= fresh();
 }
 export function saveCampaign() { try { localStorage.setItem(KEY, JSON.stringify(campaign())); } catch { /* storage blocked */ } }
-export function resetCampaign() { cur = fresh(); cur.s3Banked = false; saveCampaign(); }
+// Remove only this game's records. Other games can share the same storage origin.
+export function resetCampaign() {
+  for (const key of [KEY, 'mech-proto-mission-v1', 'mech-proto-mission-id', 'mech-drill-target',
+    's3-blueprint-seen', 'mech-pause-on-discovery', 'mech-ui-size', 'mech-sound-effects', 'mech-music']) {
+    localStorage.removeItem(key);
+  }
+  cur = fresh();
+}
 
 export const unlocked = (id: string) => ITEMS[id].research === 0 || campaign().researched.includes(id);
 export function damage(m: RosterMech) { const mx = maxArmor(m); return LOCS.reduce((a, l) => a + (mx[l] - m.armor[l]), 0); }

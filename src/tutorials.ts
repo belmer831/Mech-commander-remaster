@@ -1019,6 +1019,11 @@ export function grade(s: Sim, t: TutDef, st: TutState): TutResult {
 }
 // ---- checkpoints: after a lost fight, start again from st.mark and not from the top ----
 let pending: { id: TutId; mark: Checkpoint } | null = null;
+export function resetTraining() {
+  // Clear stars before the Bay checks legacy saves for a First Contact win.
+  localStorage.removeItem(STARS_KEY);
+  pending = null;
+}
 export function retryFrom(id: TutId, st: TutState) { pending = { id, mark: st.mark }; }
 // put a fresh sim back at the checkpoint asked for, if there is one
 export function takeCheckpoint(s: Sim, t: TutDef, st: TutState) {

@@ -10,6 +10,14 @@ const KEEP = 12;
 let target = 'Warlord';
 const key = () => target === 'Warlord' ? 'mech-sandbox-runs' : `mech-sandbox-runs-${target}`;
 
+export function resetRuns() {
+  for (const k of Object.keys(localStorage)) {
+    if (k === 'mech-sandbox-runs' || k.startsWith('mech-sandbox-runs-')) localStorage.removeItem(k);
+  }
+  latest = undefined;
+  target = 'Warlord';
+}
+
 export function loadRuns(): Run[] { try { const v = JSON.parse(localStorage.getItem(key()) ?? '[]'); return Array.isArray(v) ? v : []; } catch { return []; } }
 export function recordRun(s: Sim) {
   target = s.map.spawns[0].type;

@@ -16,7 +16,8 @@ import {
 } from './campaign';
 import { defaultBehavior, presetName, profileLabel, PRESETS } from './behavior';
 import { openBehavior, closeBehavior } from './behaviorPanel';
-import { loadStars, TUT_LIST } from './tutorials';
+import { loadStars, resetTraining, TUT_LIST } from './tutorials';
+import { resetRuns } from './sandboxReport';
 import { inspectSlot, loadoutStrip, bindArsenal, applyRefit, chooseWeapon, drawChoices, previewSlots, refitDock, selectSlot, visitDesign, type Refit } from './discovery/refit';
 import { missionAccess, missionSheet } from './discovery/missions';
 import { drawPad, ground } from './discovery/bay';
@@ -38,7 +39,7 @@ export class Hangar extends Phaser.Scene {
   get wide() { return !this.tall && this.W >= 790; }
   live!: Phaser.GameObjects.Graphics; crew: Crew[] = []; crane = { x: 100, v: 26, carry: 0 };
   hud!: HTMLDivElement; open: { kind: 'mech'; i: number } | { kind: 'settings' } | null = null;
-  drag: { x: number; y: number; sx: number; swiping: boolean } | null = null; sparkT = 0; confirmReset = false; msg = ''; msgT = 0;
+  drag: { x: number; y: number; sx: number; swiping: boolean } | null = null; sparkT = 0; msg = ''; msgT = 0;
   constructor() { super('hangar'); }
 
   create() {
@@ -460,11 +461,39 @@ export class Hangar extends Phaser.Scene {
       const selected = c.roster[this.page];
       unlockMechs(...BAY_ORDER);
       Hangar.lastPage = c.roster.indexOf(selected);
-      this.confirmReset = false;
       this.scene.restart();
       return;
     }
-    else if (a === 'reset') { if (this.confirmReset) { this.confirmReset = false; resetCampaign(); Hangar.lastPage = 0; this.open = null; this.scene.restart(); return; } this.confirmReset = true; }
+    else if (a === 'reset') {
+      // Closing or rebuilding Settings discards the confirmation with this button.
+      if (!el.dataset.confirm) {
+        el.dataset.confirm = 'true';
+        el.textContent = 'Tap again to erase all progress, training and settings';
+        return;
+      }
+      try {
+        resetTraining();
+        resetRuns();
+        // The audio setters also persist their values. Restore the live defaults
+        // before removing the preference records along with the campaign.
+        sfx.setEnabled(true);
+        music.setEnabled(true);
+        resetCampaign();
+      } catch {
+        delete el.dataset.confirm;
+        el.textContent = 'Could not finish reset. Check storage and try again.';
+        return;
+      }
+      missionStore.linkedTraining = null;
+      this.garageTab = 'bay';
+      Hangar.lastPage = 0;
+      this.open = null;
+      this.refit = undefined;
+      this.msgT = 0;
+      window.dispatchEvent(new Event('resize'));
+      this.scene.restart();
+      return;
+    }
     else if (a === 'training') {
       const { next } = missionAccess();
       const replay = this.hud.querySelector<HTMLSelectElement>('.training-replay select')?.value;
@@ -589,7 +618,7 @@ export class Hangar extends Phaser.Scene {
         <h3>Music</h3><div class="seg">${['On','Off'].map((label,i) => `<button class="${music.enabled === (i === 0) ? 'on' : ''}" aria-pressed="${music.enabled === (i === 0)}" data-a="music" data-v="${label.toLowerCase()}">${label}</button>`).join('')}</div>
         <h3>Interface size</h3><div class="dim" style="margin-bottom:8px">Scales buttons, panels and text, and how much of the battlefield fits on screen. It already adapts to your screen; this nudges it.</div><div class="seg">${sizes}</div>
         <h3>Debug</h3><button class="sm" data-a="unlock-mechs" ${allOwned ? 'disabled' : ''}>${allOwned ? 'All mechs unlocked' : 'Unlock all mechs'}</button>
-        <h3>Campaign</h3><button class="sm" data-a="reset">${this.confirmReset ? 'Tap again to wipe credits, salvage, research and loadouts' : 'Start a new campaign'}</button>${returnBar()}</div>`;
+        <h3>Campaign</h3><button class="sm" data-a="reset">Start a new campaign</button>${returnBar()}</div>`;
     }
     const m = c.roster[o.i], ch = CHASSIS[m.chassis], hp = HARDPOINTS[m.chassis], mx = maxArmor(m), tons = loadoutTons(m), st = this.state(m), all = repairCost(m);
     const allAction=all ? `<button class="fix grow" data-a="repair" data-v="${o.i}" ${all > c.credits ? 'disabled' : ''} aria-label="Repair all · ${all} credits">Repair all · ${all} cr</button>` : '<span class="ok">Fully repaired</span>';
