@@ -29,7 +29,7 @@ const fighter = () => {
       const page = await own.newPage({ viewport: { width: w, height: h }, deviceScaleFactor: process.env.SHOTS ? 2 : 1, hasTouch: true, isMobile: true });
       const errors = []; page.on('pageerror', e => errors.push(e.message));
       await page.addInitScript(fighter); await page.goto(URL); await page.tap('[data-a=missions]'); await page.tap('[data-a="training"]');
-      await page.tap('#sbx [data-a="tut0"]'); await page.waitForSelector('#sbx [data-a="go"]');
+      await page.waitForSelector('#sbx [data-a="go"]');
       await page.waitForTimeout(600); await page.screenshot({ path: `/tmp/first-${w}-brief.png` });
       await page.tap('#sbx [data-a="go"]'); await page.waitForSelector('#combat .coach:not([hidden])');
       // one phone plays it Brent's way (2026-12-23): Kestrel collects without pausing, then Bastion reaches the barricade first

@@ -56,6 +56,7 @@ const engine = process.argv[2] === 'webkit' ? webkit : chromium;
       await edge('#hud .garage-tabs');
       const dock = await bounds('#hud .dock'), nav = await bounds('#hud .garage-tabs');
       assert(Math.abs(dock.y+ dock.height-nav.y)<1, name+' bay rests above navigation');
+      await require('./training-progress.cjs')(page);
       await page.tap('[data-a=missions]');
       const deploy=await bounds('[data-a=deploy]');
       const hangarTop=await page.locator('#hud .bar').evaluate(el=>parseFloat(getComputedStyle(el).paddingTop));

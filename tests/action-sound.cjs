@@ -50,6 +50,7 @@ assert.equal(Object.keys(samples).length, files.length);
     await p.tap('[data-a=settings]');
     assert.equal(await p.getAttribute('[data-a=sfx][data-v=off]', 'aria-pressed'), 'true');
     await p.tap('button[data-a=close]');
+    await require('./training-progress.cjs')(p);
     await p.tap('[data-a=missions]'); await p.tap('[data-a=deploy]');
     await p.waitForSelector('[data-cmd=mode]');
     await tap('card0');

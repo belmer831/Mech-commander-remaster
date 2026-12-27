@@ -1,4 +1,4 @@
-// Headless checks for the training vignettes: each loads from the hangar's Training list, its brief opens the level in Plan, Execute starts the fight,
+// Headless checks for the training vignettes: each loads from the Missions tab, its brief opens the level in Plan, Execute starts the fight,
 // and a scripted squad can finish it. Build, run `npx vite preview --port 4173`, then `node tests/tutorials.cjs`.
 // Screenshots go to /tmp/tut-*.png.
 const { chromium } = require('playwright');
@@ -12,10 +12,11 @@ const ONLY = process.argv[2];
   const out = [];
   const rec = (name, pass, detail) => { out.push(`${pass ? 'PASS' : 'FAIL'}  ${name}: ${detail}`); console.log(out[out.length - 1]); };
   const ids = ONLY ? [ONLY] : ['tut1', 'tut2', 'tut3', 'tut4', 'tut5', 'tut6', 'tut7', 'tut8', 'tut9'];
-  // 1. each vignette opens from the hangar list, shows its brief, opens in Plan on Start, and only runs on Execute
+  // 1. each vignette opens as the next mission, shows its brief, opens in Plan on Start, and only runs on Execute
   for (const id of ids) {
-    await p.click('[data-a=missions]'); await p.click('[data-a="training"]'); await p.waitForTimeout(300);
-    await p.click(`#sbx [data-a="${id}"]`); await p.waitForTimeout(1500);
+    await require('./training-progress.cjs')(p, Number(id.slice(3)));
+    await p.click('[data-a=missions]'); await p.click('[data-a="training"]');
+    await p.waitForSelector('#sbx [data-a=go]');
     const before = await p.evaluate(() => { const W = window.game.scene.getScene('world'); return { m: W.mission, t: W.sim.time, brief: !!document.querySelector('#sbx [data-a="go"]'), n: W.sim.enemies.length, sal: W.tst.salvageMax }; });
     await p.screenshot({ path: `/tmp/tut-${id}-brief.png` });
     await p.click('#sbx [data-a="go"]'); await p.waitForTimeout(700);

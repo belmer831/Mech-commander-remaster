@@ -9,6 +9,7 @@ const { chromium } = require('playwright');
     const p = await b.newPage({ viewport: { width: vw, height: vh }, deviceScaleFactor: 2, hasTouch: true });
     p.on('pageerror', e => errs.push(e.message));
     await p.goto('http://localhost:4173/'); await p.evaluate(() => localStorage.clear()); await p.reload(); await p.waitForTimeout(1500);
+    await require('./training-progress.cjs')(p);
     await p.click('[data-a=missions]'); await p.click('[data-a="deploy"]'); await p.waitForTimeout(1500);
     const tag = `${vw}x${vh}`;
     // Plan: every mech heads for a known enemy, the jump mech with a jump queued; select the whole squad (the widest row)

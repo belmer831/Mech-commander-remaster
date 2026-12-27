@@ -12,6 +12,7 @@ const assert = require('node:assert/strict');
     await page.addInitScript(() => localStorage.clear()); // no resuming the last battle
     const open = async () => {
       await page.goto('http://localhost:4173/');
+      await require('./training-progress.cjs')(page);
       await page.tap('[data-a=missions]'); await page.tap('[data-a=deploy]'); await page.waitForSelector('#combat.plan .track');
       // a harmless, immobile, visible target; the rest of the enemies out of the way. Record every line drawn on the ground layer.
       await page.evaluate(() => {

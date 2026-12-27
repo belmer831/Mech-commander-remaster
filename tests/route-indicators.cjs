@@ -9,6 +9,7 @@ const assert = require('node:assert/strict');
     const errors = [];
     page.on('pageerror', e => errors.push(e.message));
     await page.goto('http://localhost:4173/');
+    await require('./training-progress.cjs')(page);
     await page.tap('[data-a=missions]'); await page.tap('[data-a=sandbox]');
     await page.waitForSelector('#combat.plan .track');
     await page.evaluate(() => {

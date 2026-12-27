@@ -50,6 +50,7 @@ const { chromium } = require('playwright');
     for (const r of res) rec(...r);
 
     // the range display, on a phone
+    await require('./training-progress.cjs')(p);
     await p.tap('[data-a=missions]'); await p.tap('[data-a=deploy]'); await p.waitForSelector('#combat.plan');
     for (const [name, load] of [['stock', null], ['lrm', 'lrm']]) {
       await p.evaluate(load => {

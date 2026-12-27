@@ -1,5 +1,5 @@
 import { inspect, preloadDrums, renderDesign, renderSource } from './index';
-import { dots, glyph, mountsFor, progressHeading, typeName, type LabAction } from './details';
+import { dots, garageLabels, glyph, mountsFor, progressHeading, typeName, weaponGlyph, type LabAction } from './details';
 import { campaign, unlocked, wrecked } from '../campaign';
 import { ITEMS } from '../items';
 import { activeIds, pendingIds, designName, missionCount, projectStage, twinDrumCannons } from './project';
@@ -7,7 +7,7 @@ import { activeIds, pendingIds, designName, missionCount, projectStage, twinDrum
 const key = 's3-blueprint-seen';
 const seen = () => { try { return localStorage.getItem(key) === '1'; } catch { return false; } };
 export const labCompletionPending = () => pendingIds().length > 0;
-export type GarageTab = 'bay' | 'research' | 'missions';
+export type GarageTab = keyof typeof garageLabels;
 
 export function garageChrome(tab:GarageTab) {
   const c = campaign(), n = c.roster.filter(m=>!wrecked(m)).length;
@@ -15,7 +15,7 @@ export function garageChrome(tab:GarageTab) {
   const status = fresh ? '<i class="s3-pip" aria-hidden="true"></i>' : active.length ? dots : '';
   const tabs = (['bay','research','missions'] as const).map(t => `
     <button data-a="${t}" ${t===tab ? 'aria-current="page"' : ''}>
-      ${glyph(t)}<span>${t[0].toUpperCase()+t.slice(1)}${t === 'research' ? status : ''}</span>
+      ${glyph(t)}<span>${garageLabels[t]}${t === 'research' ? status : ''}</span>
     </button>`).join('');
   return `<header class="bar garage-bar">
       <div><small>Squad ready</small><b class="cr">${n} / ${c.roster.length}</b></div>
@@ -26,29 +26,12 @@ export function garageChrome(tab:GarageTab) {
     <nav class="garage-tabs" aria-label="Garage">${tabs}</nav>`;
 }
 
-export function missionSheet(go:string) {
-  const c = campaign(), active = activeIds();
-  const project = active.length ? `<button data-a="research" class="s3-job">
-      <span class="s3-line">${progressHeading(active[0])}</span>
-      <b>${designName(active[0])}${active.length > 1 ? ' + ' + (active.length-1) : ''}</b>
-      <span>Time remaining · ${missionCount(c.projects![active[0]])}</span></button>` : '';
-  return `<div class="sheet garage-page s3-missions">
-    <div class="hd"><h2>Missions</h2></div>
-    ${project}
-    <section class="s3-deploy">
-      <h3>${glyph('campaign')}Campaign · Mission ${c.missions+1}</h3>
-      <b>Dustline</b><p>Lead your squad into town. Bring home salvage and credits for the garage.</p>
-      ${go}
-    </section>
-    <button class="s3-mode" data-a="training">${glyph('training')}<span><b>Training</b>Short missions with practice squads. Wins count toward research.</span>${glyph('next')}</button>
-    <button class="s3-mode" data-a="sandbox">${glyph('sandbox')}<span><b>Sandbox</b>Try tactics without affecting research or rewards.</span>${glyph('next')}</button>
-  </div>`;
-}
-
 function record(id:string) {
   const item=ITEMS[id], stage=projectStage(id), ready=stage==='ready';
   const fresh=pendingIds().includes(id), active=stage==='active', twin = id==='drum';
   const title=designName(id);
+  const category = typeName[item.type];
+  const badge = `<span class="s3-category s3-${item.type}" title="${category}" aria-hidden="true">${glyph(weaponGlyph[item.type])}</span>`;
   // Only an ongoing project or a new unlock needs the larger action card.
   if (active || fresh) {
     const caption = twin ? 'Bastion' : typeName[item.type];
@@ -56,7 +39,7 @@ function record(id:string) {
     return `<button class="s3-project" data-design="${id}" data-stage="${stage}">
       <span class="s3-plan">
         <span class="s3-description">
-          <b>${title}</b>
+          <b>${badge}${title}</b>
           <span class="s3-destination">${state}</span>
           <strong>${active ? 'View progress' : 'Reveal weapon'}</strong>
         </span>
@@ -69,8 +52,9 @@ function record(id:string) {
   const short = ready && item.research > campaign().salvage;
   const value = ready ? item.research+' salvage' : mountsFor(id).length+' equipped';
   return `<button class="s3-record" data-design="${id}" data-stage="${stage}" data-short="${short}"
-    aria-label="${title}, ${value}">
+    aria-label="${title}, ${category}, ${value}">
     <canvas width="152" height="100" aria-hidden="true"></canvas>
+    ${badge}
     <b class="s3-item">${title}</b>
     ${ready ? `<span class="s3-price">${glyph('salvage')}${item.research}</span>` :
       `<span class="s3-mounted">${value}</span>`}
@@ -92,7 +76,7 @@ export function labSheet() {
     <p>Unlock once. Fit unlimited copies for free in the Bay.</p>
     ${owned.map(record).join('')}</section>`;
   return `<div class="sheet garage-page s3-lab">
-    <div class="hd"><h2>Research Lab</h2></div>${prompt}${ongoing}
+    <div class="hd"><h2>${garageLabels.research}</h2></div>${prompt}${ongoing}
     ${fresh.length ? unlockedSection+projects : projects+unlockedSection}
   </div>`;
 }

@@ -12,6 +12,7 @@ const { chromium } = require('playwright');
     const url = process.env.URL || 'http://127.0.0.1:4173/';
     const tap = key => page.tap(`button[data-a="${key}"]`);
     const camp = () => page.evaluate(() => window.__camp());
+    const bastionLoadout = async () => (await camp()).roster.find(m=>m.chassis==='Bastion').loadout;
     const primary = page.locator('dialog.s3 .primary');
     const project = page.locator('[data-design=drum]');
     const model = page.locator('dialog.s3 .scene canvas[role=img]');
@@ -32,8 +33,9 @@ const { chromium } = require('playwright');
       assert.equal(await page.locator('#s3-guide').evaluate(el => getComputedStyle(el).textDecorationLine), 'underline');
       return initial;
     };
-    const win = async () => {
-      await page.waitForSelector('#combat .coach:not([hidden])');
+    const win = async (first = true) => {
+      if (first) await page.waitForSelector('#combat .coach:not([hidden])');
+      else await page.waitForFunction(() => window.game?.scene?.keys.world?.tut && !game.scene.keys.world.briefing);
       await page.evaluate(() => {
         const w = window.game.scene.keys.world;
         w.sim.finish('win');
@@ -41,11 +43,38 @@ const { chromium } = require('playwright');
         w.settle();
         w.settle(); // even if the next frame also settles, payout is unique
       });
-      await page.waitForSelector('#mission-debrief #hangar');
+      await page.waitForSelector(first ? '#mission-debrief #hangar' : '#sbx [data-a=leave]');
     };
     await page.goto(url);
-    await tap('research');
+    const labTab = page.getByRole('navigation', {name:'Garage'}).getByRole('button', {name:/^Lab$/i});
+    await labTab.tap();
+    assert.equal(await labTab.getAttribute('aria-current'),'page');
+    assert.equal(await page.locator('.s3-lab h2').textContent(),'Lab');
+    await tap('settings');
+    const back = page.getByRole('button', {name:'Back to Lab',exact:true});
+    assert.equal(await back.textContent(),'Lab');
+    await back.tap();
     assert.equal(await project.count(),0);
+    const badges = await page.locator('.s3-record').evaluateAll(buttons => buttons.map(row => {
+      const badge = row.querySelector('canvas + .s3-category');
+      const name = badge.nextElementSibling;
+      const box = badge.getBoundingClientRect();
+      return { id:row.dataset.design, category:badge.title, label:row.getAttribute('aria-label'),
+        icon:badge.querySelector('svg path').getAttribute('d'), round:box.width===box.height && getComputedStyle(badge).borderRadius==='50%',
+        aligned:box.left >= badge.previousElementSibling.getBoundingClientRect().right && box.right <= name.getBoundingClientRect().left,
+        fits:name.matches('.s3-item') && name.scrollWidth<=name.clientWidth };
+    }));
+    const symbols = new Map();
+    for (const [id,category] of [['ac','Ballistic'],['plas','Energy'],['lrm','Missile']]) {
+      const sample = badges.find(b=>b.id===id);
+      assert.equal(sample.category,category);
+      symbols.set(category,sample.icon);
+    }
+    assert.equal(new Set(symbols.values()).size,3);
+    for (const b of badges) {
+      assert.equal(b.icon,symbols.get(b.category));
+      assert.ok(b.label.includes(b.category) && b.round && b.aligned && b.fits, b.label);
+    }
     const blueprints = page.locator('.s3-record[data-stage=ready]');
     const rows = await blueprints.evaluateAll(buttons => buttons.map(button => {
       const name = button.querySelector('.s3-item').getBoundingClientRect();
@@ -64,7 +93,9 @@ const { chromium } = require('playwright');
     assert.match(await page.innerText('dialog.s3 .s3-requirements'),/1 mission/i);
     assert.equal(await primary.innerText().then(s=>s.toLowerCase()),'insufficient salvage');
     assert.equal(await primary.isDisabled(),true);
-    await page.tap('dialog.s3 .inspect-back');
+    assert.equal(await page.locator('dialog.s3 header b').textContent(),'Lab');
+    assert.equal(await back.textContent(),'Lab');
+    await back.tap();
     await page.tap('.s3-locked a');
     await win();
     assert.equal((await camp()).salvage,10);
@@ -74,9 +105,9 @@ const { chromium } = require('playwright');
     assert.match(await primary.innerText(),/back to results/i);
     await primary.tap();
     await page.tap('#hangar');
-    await tap('research');
+    await labTab.tap();
     assert.equal(await project.getAttribute('data-stage'),'ready');
-    assert.equal(await project.getAttribute('aria-label'),'Twin drum cannons, 10 salvage');
+    assert.equal(await project.getAttribute('aria-label'),'Twin drum cannons, Ballistic, 10 salvage');
     await project.tap();
     assert.match(await primary.innerText(),/10 salvage/i);
     const blueprint = await checkPreviewFocus();
@@ -95,22 +126,22 @@ const { chromium } = require('playwright');
     assert.equal((await camp()).salvage,0);
     assert.equal((await camp()).projects.drum,1);
     await primary.tap();
+    assert.equal(await page.locator('[data-a=training]').getAttribute('data-v'),'tut1');
     await tap('training');
-    await tap('tut0');
-    await page.getByRole('button',{name:'Start mission'}).tap();
-    await win();
+    await page.tap('#sbx [data-a=go]');
+    await win(false);
     assert.equal((await camp()).salvage,0);
     assert.deepEqual((await camp()).researched,['drum']);
-    assert.equal(await page.locator('#banked').textContent(),'Previously');
-    await page.tap('#hangar');
-    await tap('research');
+    await page.tap('#sbx [data-a=leave]');
+    assert.match(await page.locator('#hud .msg').textContent(),/Open the Lab/);
+    await labTab.tap();
     assert.equal(await project.getAttribute('data-stage'),'complete');
     await project.tap();
     assert.match(await primary.innerText(),/view in bay/i);
-    const before = (await camp()).roster[2].loadout;
+    const before = await bastionLoadout();
     await primary.tap();
     await page.waitForSelector('.s3-refit [data-a=equip]');
-    assert.deepEqual((await camp()).roster[2].loadout,before,'preview preserves the campaign');
+    assert.deepEqual(await bastionLoadout(),before,'preview preserves the campaign');
     await tap('equip');
     await page.tap('[data-a=hardpoint][data-v="1"]');
     await page.tap('[data-a=try-on][data-v=drum]');
@@ -127,7 +158,11 @@ const { chromium } = require('playwright');
     assert.equal((await camp()).salvage,0);
     await page.goto(url);
     await page.waitForSelector('.s3-bay');
-    assert.deepEqual((await camp()).roster[2].loadout,['drum','drum',before[2]]);
+    assert.deepEqual(await bastionLoadout(),['drum','drum',before[2]]);
+    assert.equal((await camp()).salvage,0);
+    await page.goto(url+'?training=first-contact');
+    await win();
+    assert.equal(await page.locator('#banked').textContent(),'Previously');
     assert.equal((await camp()).salvage,0);
     assert.deepEqual(errors,[]);
     console.log('PASS S3 results, recovery, blueprint, one paid project, repeat win, reveal and two persisted mounts');

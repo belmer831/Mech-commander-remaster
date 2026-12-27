@@ -10,6 +10,8 @@ const assert=require('node:assert/strict');
     p.on('pageerror',e=>errors.push(e.message));
     await p.route('https://fonts.googleapis.com/**',r=>r.fulfill({contentType:'text/css',body:''}));
     await p.goto(process.env.URL||'http://127.0.0.1:4173/');
+    await require('./training-progress.cjs')(p);
+    await p.tap('[data-a=page][data-v="0"]');
     await p.waitForFunction(()=>window.game?.scene.keys.hangar?.hunter?.modelReady,null,{timeout:60000});
     const bay=await p.evaluate(()=>{
       const h=game.scene.keys.hangar.hunter;
