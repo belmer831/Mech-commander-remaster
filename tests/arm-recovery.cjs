@@ -9,7 +9,7 @@ const { chromium } = require('playwright');
     page.setDefaultTimeout(60000);
     await page.goto('http://127.0.0.1:4173/', { waitUntil: 'domcontentloaded' });
     const deploy = page.locator('[data-a=deploy]');
-    await deploy.waitFor();
+    await page.waitForSelector('[data-a=missions]');
     // A save from before automatic arm recovery. Keep a wreck and some leg
     // damage in the roster to catch any accidental campaign-wide repair.
     await page.evaluate(() => {
@@ -20,13 +20,13 @@ const { chromium } = require('playwright');
       window.__saveCamp();
     });
     await page.reload({ waitUntil: 'domcontentloaded' });
-    await deploy.waitFor();
+    await page.waitForSelector('[data-a=missions]');
     const bay = await page.evaluate(() => window.__camp());
     const [hunter, light, heavy] = bay.roster;
     assert.deepEqual([hunter.armor.la, hunter.armor.ra, hunter.armor.ll], [18, 18, 32]);
     assert.deepEqual([light.armor.la, light.armor.ra, heavy.armor.la, heavy.armor.t], [14, 45, 0, 0]);
 
-    await deploy.tap();
+    await page.tap('[data-a=missions]'); await deploy.tap();
     await page.waitForFunction(() => window.game.scene.isActive('world'));
     await page.evaluate(() => {
       const world = window.game.scene.keys.world;
@@ -43,11 +43,11 @@ const { chromium } = require('playwright');
     assert.deepEqual(await arms(), [[0, true], [0, true]]);
     await page.tap('[data-cmd=menu]');
     await page.tap('[data-cmd=retreat]');
-    await deploy.waitFor();
+    await page.waitForSelector('[data-a=missions]');
     const returned = await page.evaluate(() => window.__camp());
     assert.equal(returned.credits, bay.credits);
     assert.deepEqual(returned.roster, bay.roster);
-    await deploy.tap();
+    await page.tap('[data-a=missions]'); await deploy.tap();
     await page.waitForFunction(() => window.game.scene.isActive('world') && !window.game.scene.keys.world.resumed);
     assert.deepEqual(await arms(), [[18, false], [18, false]]);
     console.log('PASS arm recovery, existing roster, resume and redeployment');

@@ -140,5 +140,13 @@ for(const u of arrivals)u.alive=false;
 wave.time=11;t.track!(wave,st);wave.time=18;t.track!(wave,st);
 arrivals=wave.enemies.filter(e=>e.group==='wave'&&e.alive);
 assert(arrivals.length===2&&arrivals.every(inPort)&&arrivals.every(u=>u.kind==='mech'),'second-wave mechs use the very same marked inlet');
+// A squad staying against the wall used to leave the second wave off-map.
+const parked = wave.player[0];
+parked.x=23.5; parked.y=24.5;
+wave.time=23;
+for (const u of arrivals) { u.target=parked; u.path=[]; }
+wave.updateVision();
+t.track!(wave,st);
+assert(arrivals.every(u=>u.path.length && u.path[u.path.length-1].x>u.x),'stalled second wave routes out of the inlet');
 console.log(`PASS: ${points.length} tutorial/attack anchors, ${free} walkable tiles, void collision, spotting/direct-fire, chassis cover and firing thresholds, both cover sides, jump reach, raid route, six connected approach modules and both finale waves, other levels unchanged`);
 

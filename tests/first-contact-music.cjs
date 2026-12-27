@@ -97,7 +97,7 @@ const url = process.env.URL || 'http://127.0.0.1:4173/';
     // load either of the First Contact recordings.
     const count = requests.length;
     await p.tap('button[data-a=close]');
-    await p.tap('[data-a=deploy]');
+    await p.tap('[data-a=missions]'); await p.tap('[data-a=deploy]');
     await p.waitForSelector('[data-cmd=mode]');
     await wait(() => loops.every(l => l.stopped));
     await tap('menu');

@@ -16,15 +16,15 @@ const { chromium } = require('playwright');
     };
     const opened = (name, a) => rec(`${name} opens in Plan`, a.paused && a.t === 0 && a.lit > 50 && a.fog, `plan ${a.paused}, clock ${a.t}, ${a.lit} tiles visible, fog drawn ${a.fog}`);
     await p.goto('http://localhost:4173/'); await p.waitForTimeout(2000);
-    await p.click(`[data-a="${id}"]`); await p.waitForTimeout(2000);
+    await p.click('[data-a=missions]'); await p.click(`[data-a="${id}"]`); await p.waitForTimeout(2000);
     opened(id, await st());
     await p.screenshot({ path: `/tmp/plan-start-${id}.png` });
-    await tap('exec'); await p.waitForFunction(() => window.game.scene.getScene('world').sim.time > 0.5, null, { timeout: 15000 }).catch(() => {});
+    await tap('mode'); await p.waitForFunction(() => window.game.scene.getScene('world').sim.time > 0.5, null, { timeout: 60000 });
     const run = await st(); rec(`${id} runs on Execute`, !run.paused && run.t > 0.5, `plan ${run.paused}, clock ${run.t.toFixed(1)}s`);
     if (id === 'deploy') {
       await p.evaluate(() => window.game.scene.getScene('world').saveNow()); await p.reload(); await p.waitForTimeout(2500);
       const r = await st(); rec('A resumed mission opens in Plan', r.resumed && r.paused && r.t > 0.5 && r.fog, `resumed ${r.resumed}, plan ${r.paused}, clock ${r.t.toFixed(1)}s`);
-      await tap('exec'); await p.waitForTimeout(500);
+      await tap('mode'); await p.waitForTimeout(500);
     }
     await p.evaluate(() => window.game.scene.getScene('ui').restart()); await p.waitForTimeout(1500);
     opened(`${id} after a restart`, await st());

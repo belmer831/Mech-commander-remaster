@@ -7,7 +7,7 @@ const { chromium } = require('playwright');
   const errs = []; p.on('pageerror', e => { errs.push(e.message); console.log('ERR', e.message); });
   const url = process.env.URL || 'http://localhost:4173/';
   await p.goto(url); await p.evaluate(() => localStorage.clear()); await p.reload(); await p.waitForTimeout(1500);
-  await p.click('[data-a="sandbox"]'); await p.waitForTimeout(1500);
+  await p.click('[data-a=missions]'); await p.click('[data-a="sandbox"]'); await p.waitForTimeout(1500);
   const out = await p.evaluate(() => {
     const W = window.game.scene.getScene('world'); W.setPaused(true);
     const out = [], rec = (n, ok, d) => out.push(`${ok ? 'PASS' : 'FAIL'}  ${n}: ${d}`), D = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
@@ -44,8 +44,11 @@ const { chromium } = require('playwright');
     }
     {
       const s = mk(), [a, k] = s.player; s.orderMove(a, T.x, T.y); s.orderMove(k, start.x + 2, start.y + 1);
-      s.plan(k, { k: 'ability', x: T.x, y: T.y }); const st = k.queue[0], off = D(st, T); run(s, 25);
-      rec('A jump planned onto a taken tile lands beside it', off > 0.85 && gap(s) > 0.85 && shuffle(s) < 0.01 && !k.queue.length, `planned ${off.toFixed(2)} off; ${at([a, k])}`);
+      // Mirror World.castAt. Resolve the jump from the end of the walk and queue the displayed pad.
+      const pad = s.abilityTarget({ ...k, ...k.dest }, T.x, T.y);
+      s.plan(k, { k: 'ability', x: pad.x, y: pad.y });
+      const st = k.queue[0], off = D(st, T); run(s, 25);
+      rec('A jump planned onto a taken tile lands beside it', pad.ok && off > 0.85 && D(k,pad)<.2 && gap(s) > 0.85 && shuffle(s) < 0.01 && !k.queue.length, `planned ${off.toFixed(2)} off; ${at([a, k])}`);
       const s2 = mk(), [c, d] = s2.player; const t = s2.abilityTarget(d, c.x, c.y); rec('Jump aim avoids a standing mech', t.ok && D(t, c) > 0.85, `lands ${D(t, c).toFixed(2)} from it`);
     }
     {

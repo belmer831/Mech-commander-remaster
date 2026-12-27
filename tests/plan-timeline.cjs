@@ -9,7 +9,7 @@ const { chromium } = require('playwright');
     const p = await b.newPage({ viewport: { width: vw, height: vh }, deviceScaleFactor: 2, hasTouch: true });
     p.on('pageerror', e => errs.push(e.message));
     await p.goto('http://localhost:4173/'); await p.evaluate(() => localStorage.clear()); await p.reload(); await p.waitForTimeout(1500);
-    await p.click('[data-a="deploy"]'); await p.waitForTimeout(1500);
+    await p.click('[data-a=missions]'); await p.click('[data-a="deploy"]'); await p.waitForTimeout(1500);
     const tag = `${vw}x${vh}`;
     // Plan: every mech heads for a known enemy, the jump mech with a jump queued; select the whole squad (the widest row)
     await p.evaluate(() => {
@@ -68,7 +68,8 @@ const { chromium } = require('playwright');
     const c2 = await p.evaluate(() => window.game.scene.getScene('world').fcClock);
     rec(`${tag}: Changing orders keeps the scrubbed moment`, Math.abs(c2 - c1) < 0.01 || c2 > 0.5, `${c1.toFixed(2)} -> ${c2.toFixed(2)}`);
     // tap the play button at the timeline's left: the ghosts run on their own again
-    await p.mouse.click((t.x + 22) * k, y); await p.waitForTimeout(500);
+    await p.mouse.click((t.x + 22) * k, y);
+    await p.waitForFunction(c => Math.abs(window.game.scene.keys.world.fcClock - c) > .1, c2);
     const pl = await p.evaluate(() => { const W = window.game.scene.getScene('world'); return { hold: W.fcHold, clock: W.fcClock }; });
     rec(`${tag}: Play button lets the forecast sweep again`, !pl.hold && Math.abs(pl.clock - c2) > 0.1, JSON.stringify(pl));
     // Execute hides the timeline

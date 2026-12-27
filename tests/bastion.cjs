@@ -9,7 +9,7 @@ const assert=require('node:assert/strict');
     page.on('pageerror',e=>errors.push(e.message));
     await page.route('https://fonts.googleapis.com/**',r=>r.fulfill({contentType:'text/css',body:''}));
     await page.goto('http://localhost:4173/');
-    await page.waitForSelector('[data-a=deploy]');
+    await page.waitForSelector('[data-a=missions]');
     await page.evaluate(()=>game.scene.keys.hangar.goPage(2));
     await page.waitForFunction(()=>game.scene.keys.hangar.bastion?.cached);
     const refit=await page.evaluate(()=>{
@@ -27,7 +27,7 @@ const assert=require('node:assert/strict');
       return results;
     });
     assert.deepEqual(refit,[[true,true,true],[false,true,true],[true,false,true],[true,true,false]]);
-    await page.tap('[data-a=deploy]');
+    await page.tap('[data-a=missions]'); await page.tap('[data-a=deploy]');
     await page.waitForFunction(()=>game.scene.keys.world?.views?.filter(v=>v.hunter?.cached).length===3);
     const result=await page.evaluate(()=>{
       game.loop.sleep();

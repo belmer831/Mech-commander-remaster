@@ -1,7 +1,7 @@
 import { Sim } from '../src/sim';
 import { TUTS, tutSquad, setupTut, grade, retryFrom, takeCheckpoint, type TutState } from '../src/tutorials';
 import { battleReport } from '../src/debrief/record';
-import { campaign, research, unlocked } from '../src/campaign';
+import { campaign, unlocked } from '../src/campaign';
 import { awardSentry, projectStage, startResearch, advanceResearch, fitOptions } from '../src/discovery/project';
 
 // This test is type-checked by the browser build, without Node type declarations.
@@ -48,7 +48,7 @@ assert(!('battle' in JSON.parse(ordinary.save())), 'Ordinary saves have no extra
 const c = campaign();
 assert(projectStage() === 'hidden' && !startResearch(), 'A new roster needs the recovery first');
 assert(awardSentry() === 10 && awardSentry() === 0 && c.salvage === 10, 'Grant the recovery only once');
-assert(!research('drum') && projectStage() === 'ready', 'Do not sell the design as instant research');
+assert(!unlocked('drum') && projectStage() === 'ready', 'Do not sell the design as instant research');
 assert(startResearch() && !startResearch() && c.salvage === 0, 'Charge the project once');
 assert(projectStage() === 'active' && !unlocked('drum'), 'Require another mission');
 advanceResearch();
@@ -56,4 +56,9 @@ advanceResearch();
 assert(projectStage() === 'complete' && c.researched.join(',') === 'drum', 'Unlock one design');
 assert(awardSentry() === 0 && c.salvage === 0, 'A replay gives no additional salvage');
 assert(fitOptions('drum').filter(o => !o.blocked && o.mech.chassis === 'Bastion').length === 2, 'Both arms are eligible');
+assert(!startResearch('hac'), 'Insufficient salvage must block a catalog project');
+c.salvage = 120;
+assert(startResearch('hac') && !unlocked('hac') && c.salvage === 0, 'Standard designs also cost salvage and take time');
+advanceResearch();
+assert(unlocked('hac') && !startResearch('hac'), 'Completed designs are permanently available');
 console.log('PASS: damage, paths, checkpoint retry, training isolation, S3 recovery, project cost and unlock.');

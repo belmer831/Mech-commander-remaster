@@ -5,7 +5,7 @@ const { chromium } = require('playwright');
   const p = await b.newPage({ viewport: { width: 844, height: 390 } });
   p.on('pageerror', e => console.log('ERR', e.message));
   await p.goto('http://localhost:4173/'); await p.evaluate(() => localStorage.clear()); await p.reload(); await p.waitForTimeout(1500);
-  await p.click('[data-a="deploy"]'); await p.waitForTimeout(1500);
+  await p.click('[data-a=missions]'); await p.click('[data-a="deploy"]'); await p.waitForTimeout(1500);
   const res = await p.evaluate(() => {
     const W = window.game.scene.getScene('world'); W.setPaused(true);
     const Sim = W.sim.constructor, mk = window.__mk;

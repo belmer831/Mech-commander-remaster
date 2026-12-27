@@ -6,7 +6,7 @@ const { chromium } = require('playwright');
   const b = await chromium.launch(), p = await b.newPage({ viewport: { width: 390, height: 844 } });
   const errs = []; p.on('pageerror', e => errs.push(e.message));
   await p.goto('http://localhost:4173/'); await p.evaluate(() => localStorage.clear()); await p.reload(); await p.waitForTimeout(1500);
-  await p.click('[data-a="deploy"]'); await p.waitForTimeout(1500);
+  await p.click('[data-a=missions]'); await p.click('[data-a="deploy"]'); await p.waitForTimeout(1500);
   const out = await p.evaluate(() => {
     const Sim = window.__Sim, res = [];
     for (const [name, over] of [['Kestrel', false], ['Bastion', false], ['Bastion', true]]) {

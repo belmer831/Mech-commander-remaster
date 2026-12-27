@@ -14,7 +14,7 @@ const ONLY = process.argv[2];
   const ids = ONLY ? [ONLY] : ['tut1', 'tut2', 'tut3', 'tut4', 'tut5', 'tut6', 'tut7', 'tut8', 'tut9'];
   // 1. each vignette opens from the hangar list, shows its brief, opens in Plan on Start, and only runs on Execute
   for (const id of ids) {
-    await p.click('[data-a="training"]'); await p.waitForTimeout(300);
+    await p.click('[data-a=missions]'); await p.click('[data-a="training"]'); await p.waitForTimeout(300);
     await p.click(`#sbx [data-a="${id}"]`); await p.waitForTimeout(1500);
     const before = await p.evaluate(() => { const W = window.game.scene.getScene('world'); return { m: W.mission, t: W.sim.time, brief: !!document.querySelector('#sbx [data-a="go"]'), n: W.sim.enemies.length, sal: W.tst.salvageMax }; });
     await p.screenshot({ path: `/tmp/tut-${id}-brief.png` });
@@ -52,6 +52,10 @@ const ONLY = process.argv[2];
     const near = (c, u, g) => c.alive(g).sort((a, b) => c.d(u, a) - c.d(u, b))[0];
     const keepOn = (c, u, g) => { if (!u.alive) return; const e = near(c, u, g); if (e && (u.order !== 'attack' || !u.target?.alive)) c.s.orderAttack(u, e); };
     const at = (c, u, p, r = 0.8) => c.d(u, p) < r;
+    // Use Bastion's burst when enemies are in range, including from cover.
+    const overcharge = (c, b) => {
+      if (b.alive && c.s.canUse(b) && c.alive().some(e => e.active && c.d(b, e) < 9)) c.s.useAbility(b);
+    };
     const bots = {
       // stage out of the turrets' sight, one lane each, then go in together
       tut1: (c) => { const [w, b] = c.P;
@@ -65,7 +69,7 @@ const ONLY = process.argv[2];
         if (c.phase === 0) { for (const u of c.P) u.beh = { ...u.beh, range: 'hold' }; c.s.orderMove(k, L(4.5, 14.5).x, L(4.5, 14.5).y); c.s.orderMove(w, L(12.5, 14.5).x, L(12.5, 14.5).y); c.s.orderMove(b, L(14.5, 14.5).x, L(14.5, 14.5).y); c.phase = 1; }
         // the flanker: the Kestrel steps round to the east side of its barricade's line... simply turn the squad onto it
         if (c.phase === 1 && c.P.every(u => !u.path.length)) c.phase = 2;
-        if (c.phase === 2) { const awake = c.alive().filter(e => e.active), t = awake.sort((a, b) => c.d(a, w) - c.d(b, w))[0]; if (t) for (const u of c.P) if (u.alive && u.target !== t && c.d(u, t) < 9) c.s.orderAttack(u, t); } },
+        if (c.phase === 2) { overcharge(c, b); const awake = c.alive().filter(e => e.active), t = awake.sort((a, b) => c.d(a, w) - c.d(b, w))[0]; if (t) for (const u of c.P) if (u.alive && u.target !== t && c.d(u, t) < 9) c.s.orderAttack(u, t); } },
       // hug the wall north of the gap and shoot the tanks over it; then walk through and finish the mast
       tut4: (c) => { const [w, k] = c.P;
         if (c.phase === 0) { w.beh = { ...w.beh, range: 'hold' }; k.beh = { ...k.beh, range: 'hold' }; c.s.orderMove(w, L(13.5, 6.5).x, L(13.5, 6.5).y); c.s.orderMove(k, L(10.5, 9.5).x, L(10.5, 9.5).y); c.phase = 1; }
@@ -80,20 +84,20 @@ const ONLY = process.argv[2];
         if (c.phase === 0) { c.s.orderAttack(w, t); c.s.orderMove(k, 37.5, 18.5); c.s.appendMove(k, 41.5, 28.5); c.phase = 1; }
         else if (c.phase === 1 && !k.path.length) { c.s.orderAttack(k, t); c.phase = 2; } },
       // focus fire, one Raider at a time
-      tut6: (c) => { const [w, b] = c.P; const e = c.alive()[0]; if (!e) return; for (const u of [w, b]) if (u.alive && u.target !== e) c.s.orderAttack(u, e); },
+      tut6: (c) => { const [w, b] = c.P; const e = c.alive()[0]; if (!e) return; overcharge(c, b); for (const u of [w, b]) if (u.alive && u.target !== e) c.s.orderAttack(u, e); },
       // wait for the lance to walk the north side, run the Kestrel along the south lane, hold the core, come back the same way
       tut7: (c) => { const [k, w] = c.P, lance = c.alive('lance'), north = lance.every(e => e.y < Y0 + 2.5 && e.x < X0 + 15);
         w.beh = { ...w.beh, range: 'hold' }; k.beh = { ...k.beh, range: 'hold' };
         if (c.phase === 0 && north) { c.s.orderMove(k, L(8, 15).x, L(8, 15).y); c.s.appendMove(k, L(28, 15).x, L(28, 15).y); c.s.appendMove(k, L(30, 12).x, L(30, 12).y); c.phase = 1; }
         else if (c.phase === 1 && c.s.objectives[0].done) c.phase = 2;
         else if (c.phase === 2 && north) { c.s.orderMove(k, L(28, 15).x, L(28, 15).y); c.s.appendMove(k, L(8, 15).x, L(8, 15).y); c.s.appendMove(k, L(3.5, 13.5).x, L(3.5, 13.5).y); c.phase = 3; } },
-      // smoke the gap, Bastion through it; Kestrel jumps the wall near the Warlord; overcharge once the Warlord faces the Kestrel
+      // smoke the gap, Bastion through it; Kestrel jumps the wall near the Warlord; overcharge after the jump once the Warlord is in range
       tut8: (c) => { const [w, k, b] = c.P, boss = c.alive('boss')[0], gap = L(13.5, 9);
         if (c.phase === 0) { c.s.orderMove(w, L(9, 9).x, L(9, 9).y); c.s.orderMove(b, L(10, 9).x, L(10, 9).y); c.s.orderMove(k, L(10, 7).x, L(10, 7).y); c.phase = 1; }
         else if (c.phase === 1 && !w.path.length && !b.path.length && !k.path.length) { c.s.useAbility(w, gap.x, gap.y); c.s.orderMove(b, L(15.5, 9).x, L(15.5, 9).y); c.phase = 2; }
         else if (c.phase === 2 && !b.path.length) { if (boss) c.s.useAbility(k, boss.x - 1.5, boss.y - 1.5); c.phase = 3; }
         else if (c.phase === 3 && !k.jump) { for (const u of c.P) keepOn(c, u, 'boss'); c.phase = 4; }
-        else if (c.phase === 4) { if (boss && boss.target === k && c.s.canUse(b) && c.d(b, boss) < 7) c.s.useAbility(b); for (const u of c.P) keepOn(c, u, c.alive('boss').length ? 'boss' : undefined); } },
+        else if (c.phase === 4) { if (boss && c.s.canUse(b) && c.d(b, boss) < 9) c.s.useAbility(b); for (const u of c.P) keepOn(c, u, c.alive('boss').length ? 'boss' : undefined); } },
       // northeast first (flank its wall from the south-east), then the mast, then the core, then extract
       tut9: (c) => { const ob = c.s.objectives;
         // attack-move between corners: with narrow firing arcs a mech has to stop and face whatever jumps it on the way

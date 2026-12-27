@@ -8,7 +8,7 @@ const { chromium } = require('playwright');
   const p = await b.newPage({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true });
   p.on('pageerror', e => errs.push(e.message));
   await p.goto('http://localhost:4173/'); await p.evaluate(() => localStorage.clear()); await p.reload();
-  await p.tap('[data-a="training"]'); await p.tap('#sbx [data-a="tut0"]'); await p.waitForSelector('#sbx [data-a="go"]'); await p.tap('#sbx [data-a="go"]');
+  await p.tap('[data-a=missions]'); await p.tap('[data-a="training"]'); await p.tap('#sbx [data-a="tut0"]'); await p.waitForSelector('#sbx [data-a="go"]'); await p.tap('#sbx [data-a="go"]');
   await p.waitForSelector('#combat .coach:not([hidden])'); await p.waitForTimeout(600);
   // finger taps at tile coordinates (dy: css px above the ground, to hit a mech's body)
   const tapAt = async (x, y, dy = 0) => {

@@ -1,69 +1,133 @@
-import { campaign } from '../campaign';
-import { HARDPOINTS, LOC_NAME, type Item } from '../items';
-import { duration, projectLabels } from './project';
+import { inspect, preloadDrums, renderDesign, renderSource } from './index';
+import { dots, glyph, mountsFor, progressHeading, sizeName, typeName, type LabAction } from './details';
+import { campaign, unlocked, wrecked } from '../campaign';
+import { ITEMS } from '../items';
+import { activeIds, pendingIds, designName, duration, missionCount, projectStage, twinDrumCannons } from './project';
 
-export const typeName = { B: 'Ballistic', E: 'Energy', M: 'Missile' };
-export const sizeName = ['', 'Small', 'Medium', 'Large'];
-const paths = {
-  info: 'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0M12 11v5m0-9v.4',
-  down: 'M5 9l7 7 7-7',
-  plus: 'M5 12h14M12 5v14',
-  research: 'M8 3h8M10 3v7L4 19q-1 2 2 2h12q3 0 2-2l-6-9V3M8 14h8',
-  cannon: 'M3 16V8h8l3 2h7v4h-7l-3 2zm4-8v8m7-6v4m4-4v4M5 16v3h5v-3',
-  bolt: 'M14 2 4 14h7l-1 8 10-12h-7z',
-  rocket: 'M9 14 7 9l6-6 8-1-1 8-6 6zM7 9l-5 4 5 1m7 2-3 5-1-5M6 18l-3 3m11-12 1 1',
-  crosshair: 'M3 12h4m10 0h4m-9-9v4m0 10v4M4 12a8 8 0 1 1 16 0 8 8 0 1 1-16 0M11 12h2',
-  mount: 'M4 8V4h4m8 0h4v4m0 8v4h-4M8 20H4v-4M8 10l4-2 4 2v4l-4 2-4-2z',
-  weight: 'M9 8a3 3 0 1 1 6 0M6 8h12l3 12H3z',
-  reach: 'M3 6v12M21 6v12M4 12h16M8 8l-4 4 4 4m8-8 4 4-4 4',
-  cycle: 'M4 11a8 8 0 1 1 1 5m-1-5V5m0 6h6m2-4v5l3 2',
-  repair: 'M21 6a6 6 0 0 1-7.8 7.8l-7 7a2.2 2.2 0 0 1-3-3l7-7A6 6 0 0 1 18 3l-4 4 3 3z',
-  refit: 'M3 5h10l2 2h7v4h-7l-2 2H3zM6 5v8m6-8v8m5-6v4M5 13v4h7v-4M3 20h11',
-  bay: 'M2 21V8l10-5 10 5v13h-5V10H7v11H2M9 14h6M9 18h6',
-  missions: 'M4 21V4l5-1 6 2 5-1v11l-5 1-6-2-5 1',
-  check: 'M4 12l5 5L20 6',
-  next: 'M9 5l7 7-7 7',
-  back: 'M19 12H5m6-6-6 6 6 6',
-  settings: 'M3 7h10m4 0h4M3 17h4m4 0h10M13 4h4v6h-4zM7 14h4v6H7z',
-  salvage: 'M3 7l9-5 9 5v10l-9 5-9-5zM8 10l4-2 4 2v4l-4 2-4-2z',
-  campaign: 'M3 12h6m6 0h6M12 3v6m0 6v6M20 12a8 8 0 1 1-16 0 8 8 0 1 1 16 0',
-  training: 'M2 9l10-5 10 5-10 5L2 9M6 11v6l6 3 6-3v-6M22 9v7',
-  sandbox: 'M3 7l9-5 9 5-9 5-9-5v10l9 5 9-5V7M12 12v10',
-};
-export const glyph = (name: keyof typeof paths) => `<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="${paths[name]}"/></svg>`;
-// Keep these descriptive tiles subordinate to the two research requirements.
-export function weaponSpecs(item:Item) {
-  const family = ({B:'cannon', E:'bolt', M:'rocket'} as const)[item.type];
-  const tile = (label:string, value:string, symbol:keyof typeof paths) =>
-    `<div><dt>${label}</dt><dd>${glyph(symbol)}${value}</dd></div>`;
-  return `<dl aria-label="Weapon specifications" class="s3-specs" data-family="${item.type}">
-    ${tile('Weapon type',typeName[item.type],family)}
-    ${tile('Min. hardpoint',sizeName[item.size],'mount')}
-    ${tile(item.id==='drum' ? 'Weight / gun' : 'Weight',item.tons+' tons','weight')}
-    ${tile('Damage/shot',String(item.dmg),'crosshair')}
-    ${tile('Range',item.min+'–'+item.range+' tiles','reach')}
-    ${tile('Fire cycle',(item.shots>1 ? item.shots+' shots/' : '')+item.cd+' s','cycle')}
-  </dl>`;
+const key = 's3-blueprint-seen';
+const seen = () => { try { return localStorage.getItem(key) === '1'; } catch { return false; } };
+export const labCompletionPending = () => pendingIds().length > 0;
+export type GarageTab = 'bay' | 'research' | 'missions';
+
+export function garageChrome(tab:GarageTab) {
+  const c = campaign(), n = c.roster.filter(m=>!wrecked(m)).length;
+  const active = activeIds(), fresh = labCompletionPending() || (projectStage() === 'ready' && !seen());
+  const status = fresh ? '<i class="s3-pip" aria-hidden="true"></i>' : active.length ? dots : '';
+  const tabs = (['bay','research','missions'] as const).map(t => `
+    <button data-a="${t}" ${t===tab ? 'aria-current="page"' : ''}>
+      ${glyph(t)}<span>${t[0].toUpperCase()+t.slice(1)}${t === 'research' ? status : ''}</span>
+    </button>`).join('');
+  return `<header class="bar garage-bar">
+      <div><small>Squad ready</small><b class="cr">${n} / ${c.roster.length}</b></div>
+      <div><small>Credits</small><b>${c.credits}</b></div>
+      <div><small>Salvage</small><b class="sv">${glyph('salvage')}${c.salvage}</b></div>
+      <button aria-label="Settings" data-a="settings">${glyph('settings')}</button>
+    </header>
+    <nav class="garage-tabs" aria-label="Garage">${tabs}</nav>`;
 }
 
-export type LabAction = 'refresh' | 'missions' | 'bay';
-const dots = '<i class="s3-dots" aria-hidden="true"><i></i><i></i><i></i></i>';
-export function progressHeading(id: string) {
-  const remaining = campaign().projects![id], total = duration(id);
-  const segments = Array.from({length:total}, (_, n) =>
-    `<i class="${n < total - remaining ? 'done' : n === total - remaining ? 'now' : ''}"></i>`).join('');
-  return `<span class="s3-running">${projectLabels.active}${dots}</span>
-    <span class="s3-track" aria-hidden="true">${segments}</span>`;
-}
-
-// Count only committed copies. A preview is never part of this summary.
-export function mountsFor(id:string) {
-  return campaign().roster.flatMap(m=>m.loadout.flatMap((w,k)=>w===id ?
-    [m.chassis+' · '+LOC_NAME[HARDPOINTS[m.chassis].slots[k].loc].toLowerCase()] : []));
-}
-export function copies(id:string) {
-  const mounts=mountsFor(id);
-  return `<div class="s3-copies"><div><strong>Unlimited copies</strong><b>${mounts.length} equipped</b></div>
-    ${mounts.length ? `<small>${mounts.join(' &nbsp; / &nbsp; ')}</small>` : '<small>Free to fit on compatible hardpoints.</small>'}
+export function missionSheet(go:string) {
+  const c = campaign(), active = activeIds();
+  const project = active.length ? `<button data-a="research" class="s3-job">
+      <span class="s3-line">${progressHeading(active[0])}</span>
+      <b>${designName(active[0])}${active.length > 1 ? ' + ' + (active.length-1) : ''}</b>
+      <span>Time remaining · ${missionCount(c.projects![active[0]])}</span></button>` : '';
+  return `<div class="sheet garage-page s3-missions">
+    <div class="hd"><h2>Missions</h2></div>
+    ${project}
+    <section class="s3-deploy">
+      <h3>${glyph('campaign')}Campaign · Mission ${c.missions+1}</h3>
+      <b>Dustline</b><p>Lead your squad into town. Bring home salvage and credits for the garage.</p>
+      ${go}
+    </section>
+    <button class="s3-mode" data-a="training">${glyph('training')}<span><b>Training</b>Short missions with practice squads. Wins count toward research.</span>${glyph('next')}</button>
+    <button class="s3-mode" data-a="sandbox">${glyph('sandbox')}<span><b>Sandbox</b>Try tactics without affecting research or rewards.</span>${glyph('next')}</button>
   </div>`;
 }
+
+function record(id:string) {
+  const item=ITEMS[id], stage=projectStage(id), ready=stage==='ready', complete=stage==='complete';
+  const fresh=pendingIds().includes(id), active=stage==='active', twin = id==='drum';
+  const left=active ? campaign().projects![id] : duration(id);
+  const time = missionCount(left) + (active?' left':'');
+  const title=designName(id);
+  const mounted = mountsFor(id).length;
+  const short = ready && item.research > campaign().salvage;
+  if (twin || active || fresh) {
+    const caption = twin ? 'Bastion' : typeName[item.type];
+    const state = mounted ? mounted+' equipped' : fresh ? 'Research complete' : caption+' · Ready to fit';
+    return `<button class="s3-project" data-design="${id}" data-stage="${stage}">
+      <span class="s3-plan">
+        <span class="s3-description">
+          <b>${title}</b>
+          <span class="s3-destination">${complete ? state : ready ? item.research+' salvage · '+time : caption+' · '+time}</span>
+          <strong>${ready ? 'Review project' : active ? 'View progress' : fresh ? 'Reveal weapon' : 'View weapon'}</strong>
+        </span>
+        <canvas class="s3-twins" width="420" height="285" aria-hidden="true"></canvas>
+      </span>
+      ${twin && !complete ? `<span class="s3-cause"><canvas width="180" height="114" aria-hidden="true"></canvas>
+        <span>Unlocked by <b>S3 sentry cannon</b></span></span>` : ''}
+    </button>`;
+  }
+  return `<button class="s3-record" data-design="${id}" data-short="${short}">
+    <canvas width="152" height="100" aria-hidden="true"></canvas>
+    <span class="s3-item"><b>${title}</b><span><i class="s3-${item.type}">${typeName[item.type]}</i> · ${sizeName[item.size]} · ${item.tons} tons</span></span>
+    ${ready ? `<span class="s3-price">${item.research} salvage<small>${time}</small></span>` :
+      `<span class="s3-mounted">${mounted} equipped</span>`}
+    ${glyph('next')}
+  </button>`;
+}
+
+export function labSheet() {
+  const ids = ['drum',...Object.keys(ITEMS).filter(id=>id!=='drum')];
+  const active = activeIds(), ready=ids.filter(id=>projectStage(id)==='ready');
+  const fresh=pendingIds(), owned=ids.filter(id=>unlocked(id) && !fresh.includes(id));
+  const {prerequisite} = twinDrumCannons;
+  const prompt = projectStage()==='hidden' ? `<div class="s3-locked"><div><small>First discovery</small>
+    <b>Complete ${prerequisite.title}</b></div><a href="${prerequisite.link}">Play mission</a></div>` : '';
+  const ongoing = active.map(id=>`<section class="s3-feature" data-stage="active"><h3>${glyph('research')}${progressHeading(id)}</h3>${record(id)}</section>`).join('');
+  const readyTitle = ready.some(id => ITEMS[id].research <= campaign().salvage) ? 'Ready to research' : 'Research blueprints';
+  const projects = ready.length ? `<section class="s3-feature"><h3>${glyph('research')}${readyTitle}</h3>${ready.map(record).join('')}</section>` : '';
+  const unlockedSection = `<section class="s3-owned"><h3>${glyph('check')}Unlocked technology <span>${fresh.length+owned.length}</span></h3>
+    ${fresh.map(record).join('')}
+    <p>Unlock once. Fit unlimited copies for free in the Bay.</p>
+    ${owned.map(record).join('')}</section>`;
+  return `<div class="sheet garage-page s3-lab">
+    <div class="hd"><h2>Research Lab</h2></div>${prompt}${ongoing}
+    ${fresh.length ? unlockedSection+projects : projects+unlockedSection}
+  </div>`;
+}
+
+export const renderLab = (hud:HTMLElement, onAction:(a:LabAction,design:string)=>void) => {
+  if (campaign().roster.some(m=>m.loadout.includes('drum'))) preloadDrums().catch(()=>{});
+  for (const card of hud.querySelectorAll<HTMLButtonElement>('[data-design]')) {
+    const id = card.dataset.design!;
+    const show = () => {
+      card.disabled=true;
+      try {
+        if (!card.isConnected) return;
+        // Anchor the selected record at its current screen position even if
+        // the refreshed list changes order after a start, reveal or refit.
+        const top = card.getBoundingClientRect().top;
+        inspect('lab', card, action => {
+          onAction(action,id);
+          if (action !== 'refresh') return;
+          const page = hud.querySelector<HTMLElement>('.s3-lab');
+          const anchor = page?.querySelector<HTMLButtonElement>(`[data-design="${id}"]`);
+          if (!page || !anchor) return;
+          page.scrollTop += anchor.getBoundingClientRect().top - top;
+          anchor.focus({ preventScroll:true });
+        }, id);
+        if (id === 'drum') try { localStorage.setItem(key,'1'); } catch { /* storage blocked */ }
+      } catch {
+        card.disabled=false;
+        card.insertAdjacentText('beforeend',' Retry');
+      } finally { card.disabled=false; }
+    };
+    card.onclick=show;
+    const source=card.querySelector<HTMLCanvasElement>('.s3-cause canvas');
+    if(source) renderSource(source).catch(()=>{source.hidden=true;});
+    const thumb=card.querySelector('canvas')!;
+    renderDesign(thumb,id,!unlocked(id)||pendingIds().includes(id)).catch(()=>{thumb.hidden=true;});
+  }
+};

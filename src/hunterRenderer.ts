@@ -1,3 +1,5 @@
+import { bayLens, bayFrame, bayAnchor } from './discovery/bay';
+import { bayMounts } from './discovery/mounts';
 import { kitePaint } from './kite';
 
 // A shared offscreen renderer. Phaser still owns depth sorting, masks, camera,
@@ -14,7 +16,10 @@ layout(location=1) in vec3 normal;
 layout(location=2) in float bone;
 layout(location=3) in vec2 uv;
 layout(location=4) in float emissive;
+layout(location=5) in vec3 enamel;
+flat out vec3 coat;
 uniform mat4 pose[64];
+uniform vec4 lens;
 out vec2 st;
 out vec3 local;
 flat out highp int joint;
@@ -29,25 +34,37 @@ void main() {
   float y = .8660254*p.y + .35355339*(p.x - p.z);
   gl_Position = vec4((vec2(x,y)*12.5 - vec2(0.,32.))/72.,
                      dot(p, vec3(.612372,-.5,-.612372))*.08, 1.);
+  if (lens.z > 0.) {
+    // Tilt around the bay centre, then shift the perspective image so
+    // ground zero stays at the same anchor for each chassis and its attachments.
+    float d = .70710678 * (p.z - p.x);
+    float z = lens.x*d + lens.y*p.y;
+    float w = 1. - z*lens.z;
+    y = lens.x*p.y - lens.y*d - lens.w*z*lens.z;
+    gl_Position = vec4((vec2(x,y)*12.5 - vec2(0.,${bayAnchor-bayFrame/2}.)*w)/${bayFrame/2}., -z*.08, w);
+  }
   st = uv;
   local = point / 4096.;
   joint = int(bone);
   N = mat3(m)*normal;
   glow = emissive;
+  coat = enamel;
 }`;
 const fragment = (paintFunction: string) => `#version 300 es
 precision highp float;
 in vec2 st;
 in vec3 N;
 in float glow;
+flat in vec3 coat;
 uniform sampler2D paint;
+uniform vec4 lens;
 out vec4 pixel;
 ${paintFunction}
 void main() {
   vec3 n = normalize(N);
-  vec3 eye = vec3(-.612372,.5,.612372);
+  vec3 eye = lens.z>0. ? vec3(-.70710678*lens.x,lens.y,.70710678*lens.x) : vec3(-.612372,.5,.612372);
   vec3 light = normalize(vec3(-.25,1.,.62));
-  vec3 albedo = finishPaint(texture(paint,st).rgb);
+  vec3 albedo = dot(coat,coat)>0. ? coat : finishPaint(texture(paint,st).rgb);
   float direct = max(0., dot(light,n));
   float rim = pow(1.-clamp(dot(n,eye),0.,1.),3.);
   vec3 rgb = albedo*(vec3(.64,.675,.745)+n.y*.115+vec3(.61,.565,.475)*direct)
@@ -134,6 +151,7 @@ export class HunterRenderer {
   readonly layout: Layout;
   readonly samples: Int16Array;
   readonly id: Record<string,number>;
+  private lens: WebGLUniformLocation;
   private uniform: WebGLUniformLocation;
   constructor(bytes: ArrayBuffer, image: HTMLImageElement, key: ModelKey) {
     const n = new DataView(bytes).getUint32(0,true);
@@ -167,6 +185,7 @@ export class HunterRenderer {
     this.depth=attachment(gl.TEXTURE2,gl.NEAREST);
     gl.activeTexture(gl.TEXTURE0);
     gl.useProgram(program);
+    this.lens=gl.getUniformLocation(program,'lens')!;
     this.uniform=gl.getUniformLocation(program,'pose[0]')!;
     this.vao=gl.createVertexArray()!; gl.bindVertexArray(this.vao);
     gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());
@@ -202,6 +221,61 @@ export class HunterRenderer {
     }
     return true;
   }
+  // Only render the ID buffer on a tap. Reuse the exact pose, depth test,
+  // camera and replacement meshes from the frame currently on the pad.
+  private picker?:WebGLProgram;
+  pickBayWeapon(m:Float32Array, slots:(string|null)[], u:number, v:number, reach:number) {
+    const gl=this.gl, side=384;
+    if (gl.isContextLost() || u<0 || u>=1 || v<0 || v>=1) return -1;
+    const fitted=bayMounts(gl,this.id,slots,m);
+    const program=this.picker??=link(gl,vertex,`#version 300 es
+      precision highp float;
+      flat in highp int joint;
+      out vec4 pixel;
+      void main(){pixel=vec4(float(joint+1)/255.,0.,0.,1.);}`);
+    gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D,this.color);
+    gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D,this.depth);
+    gl.activeTexture(gl.TEXTURE0);
+    if (!this.beginTarget(side)) return -1;
+    const r=Math.min(24,Math.ceil(side*reach)), x=Math.floor(u*side), y=side-1-Math.floor(v*side);
+    const left=Math.max(0,x-r), bottom=Math.max(0,y-r);
+    const w=Math.min(side,x+r+1)-left,h=Math.min(side,y+r+1)-bottom;
+    const data=new Uint8Array(w*h*4);
+    try {
+      gl.viewport(0,0,side,side);
+      gl.enable(gl.SCISSOR_TEST);gl.scissor(left,bottom,w,h);
+      gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+      gl.useProgram(program); gl.bindVertexArray(this.vao);
+      const pose=gl.getUniformLocation(program,'pose[0]');
+      gl.uniform4fv(gl.getUniformLocation(program,'lens'),bayLens);
+      gl.uniformMatrix4fv(pose,false,fitted?.body??m);
+      gl.drawElements(gl.TRIANGLES,this.layout.indices,gl.UNSIGNED_SHORT,0);
+      if (fitted) { gl.uniformMatrix4fv(pose,false,m); fitted.draw(); }
+      gl.readPixels(left,bottom,w,h,gl.RGBA,gl.UNSIGNED_BYTE,data);
+    } finally {
+      gl.disable(gl.SCISSOR_TEST);
+      gl.bindFramebuffer(gl.FRAMEBUFFER,null);
+      gl.viewport(0,0,this.canvas.width,this.canvas.height);
+    }
+    const scout=this.id.Kestrel_Root!==undefined;
+    const parts=this.layout.names.map((_,index)=>{
+      for(let j=index;j>=0 && j<this.layout.names.length;j=this.layout.parents[j]) {
+        if (j===this.id.R_Weapon_Hardpoint) return scout?1:0;
+        if (j===this.id.L_Weapon_Hardpoint) return scout?0:1;
+        if (j===this.id.Missile_Bay || j===this.id.Dorsal_Hardpoint_Slide) return 2;
+        if (this.layout.parents[j]===j) break;
+      }
+      return -1;
+    });
+    let best=-1, distance=r*r+1;
+    for(let k=0;k<w*h;k++) {
+      const slot=parts[data[4*k]-1];
+      if (!slots[slot]) continue;
+      const d=(left+k%w-x)**2+(bottom+Math.floor(k/w)-y)**2;
+      if(d<distance) {best=slot;distance=d;}
+    }
+    return best;
+  }
   private readback?:Uint8Array;
   private rows:Uint8Array[]=[];
   // Keep the last valid sprite in Phaser across empty frames or context
@@ -233,12 +307,15 @@ export class HunterRenderer {
     out.bindTexture(out.TEXTURE_2D,previous);
     return true;
   }
-  draw(m:Float32Array, texture:Phaser.Textures.Texture, radius:number, ranges?:readonly TriangleRange[]) {
+  draw(m:Float32Array, texture:Phaser.Textures.Texture, radius:number, ranges?:readonly TriangleRange[], baySlots?:(string|null)[]) {
     const gl=this.gl;
     if (gl.isContextLost()) return false;
     const size=texture.source[0].width;
     if (this.canvas.width!==size) this.canvas.width=this.canvas.height=size;
+    const fitted=baySlots ? bayMounts(gl,this.id,baySlots,m) : undefined;
     gl.useProgram(this.mesh);
+    if (baySlots) gl.uniform4fv(this.lens,bayLens);
+    else gl.uniform4f(this.lens,0,0,0,0);
     gl.bindVertexArray(this.vao);
     gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D,this.depth);
     gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D,this.color);
@@ -248,10 +325,14 @@ export class HunterRenderer {
     const outlined=radius>0 && this.beginTarget(size*2);
     gl.viewport(0,0,outlined?size*2:size,outlined?size*2:size);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-    gl.uniformMatrix4fv(this.uniform,false,m);
+    gl.uniformMatrix4fv(this.uniform,false,fitted?.body ?? m);
     if (ranges) {
       for (const [first,count] of ranges) gl.drawElements(gl.TRIANGLES,count*3,gl.UNSIGNED_SHORT,first*6);
     } else gl.drawElements(gl.TRIANGLES,this.layout.indices,gl.UNSIGNED_SHORT,0);
+    if (fitted) {
+      gl.uniformMatrix4fv(this.uniform,false,m);
+      fitted.draw();
+    }
     if (outlined) {
       gl.bindFramebuffer(gl.FRAMEBUFFER,null);
       gl.viewport(0,0,size,size);

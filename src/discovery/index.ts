@@ -2,7 +2,8 @@
 import { ITEMS } from '../items';
 import { campaign, unlocked } from '../campaign';
 import { designName, duration, fitOptions, markRevealed, missionCount, pendingIds, projectLabels, projectStage, startResearch } from './project';
-import { copies, glyph, progressHeading, weaponSpecs, type LabAction } from './lab';
+import { copies, glyph, progressHeading, typeName, weaponSpecs, type LabAction } from './details';
+import { buildWeapon } from './weapons.js';
 import { decode, draw, orbitBounds } from './forge.js';
 import sentry from './sentry.mesh?url';
 import twin from './twin.mesh?url';
@@ -24,6 +25,8 @@ function load(id: Mesh) {
   return job;
 }
 
+export const preloadDrums = () => load('twin');
+
 const glyphs = {
   next: '<path d="M5 12h14m-6-6 6 6-6 6"/>',
   time: '<circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/>',
@@ -33,7 +36,7 @@ const glyphs = {
 };
 const icon = (id: keyof typeof glyphs) =>
   `<svg aria-hidden="true" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" fill="none">${glyphs[id]}</svg>`;
-const home = { solo: [.59, .36], pair: [.77, .47], mech: [.59, 0] };
+const home = { item:[.98,.32], solo: [.59, .36], pair: [.77, .47], mech: [.59, 0] };
 
 // The same recovered gun follows the player from results to the project.
 export async function renderSource(canvas: HTMLCanvasElement) {
@@ -44,8 +47,22 @@ export async function renderSource(canvas: HTMLCanvasElement) {
   }
 }
 
-export function inspect(origin: 'debrief' | 'lab', trigger?: HTMLButtonElement, onAction?: (action: LabAction) => void) {
-  const lab = origin === 'lab', id = 'drum', item = ITEMS[id];
+export async function renderDesign(canvas:HTMLCanvasElement, id:string, wire:boolean, single=false) {
+  const twin=id==='drum';
+  if (twin) await load('twin'); else buildWeapon(id);
+  if (canvas.isConnected) {
+    draw(canvas,{id:twin?'twin':id,mode:twin && !single?'pair':'solo',yaw:single?1.22:twin ? .77 : 1.05,pitch:single?.27:twin ? .47 : .38},
+      {px:.035,py:.065,wire});
+  }
+}
+
+type InspectFrom = 'debrief' | 'lab' | 'bay' | 'refit';
+export function inspect(origin:InspectFrom, trigger?:HTMLButtonElement, onAction?: (action: LabAction) => void, id='drum',
+  mount?:{ location:string; installed:boolean }) {
+  const bay = origin==='bay' || origin==='refit', lab=origin==='lab', catalog=bay||lab;
+  const parentView=origin==='refit'?'Refit':'Bay';
+  const singleId=id==='drum'?'twin':id;
+  const item = ITEMS[id], twin = id==='drum';
   const isNew = lab && pendingIds().includes(id);
   let reveal = isNew;
   const back = 'Back to results';
@@ -56,7 +73,7 @@ export function inspect(origin: 'debrief' | 'lab', trigger?: HTMLButtonElement, 
   dialog.setAttribute('aria-labelledby', 's3-title');
   dialog.innerHTML = `
     <header>
-      <b>${lab?'Research Lab':'Mission report'}</b>
+      <b>${mount?.location ?? (lab?'Research Lab':'Mission report')}</b>
       <span class="context"></span>
     </header>
     <div class="work-area">
@@ -82,16 +99,15 @@ export function inspect(origin: 'debrief' | 'lab', trigger?: HTMLButtonElement, 
   const scene = get('.scene'), shade = get('.shadow'), loader = get('.loading');
   const primary = get<HTMLButtonElement>('.primary');
   let mode: keyof typeof home = 'solo';
-  let lastPlan: 'pair' | 'mech' = 'pair';
+  let lastPlan: 'pair' | 'mech' | 'item' = twin && !bay ? 'pair' : 'item';
   let afterClose: LabAction = 'refresh';
   const previous = dialog.querySelector<HTMLButtonElement>('.inspect-back');
   const angles = new Map<keyof typeof home, [number,number]>();
   function updateBack() {
     // The source has one return action of its own, to the exact parent view.
     if (previous) previous.hidden=mode==='solo';
-    primary.classList.toggle('return-only',mode==='solo');
-    get('.context').textContent =
-      mode === 'solo' ? 'First Contact' : 'Bastion';
+    primary.classList.toggle('return-only',bay || mode==='solo');
+    get('.context').textContent = mode === 'solo' ? 'First Contact' : twin && lab ? 'Bastion' : typeName[item.type];
   }
   let [yaw, pitch] = home[mode];
   let bounds: ReturnType<typeof orbitBounds> | undefined;
@@ -106,8 +122,8 @@ export function inspect(origin: 'debrief' | 'lab', trigger?: HTMLButtonElement, 
     const w = Math.round(cw * scale), h = Math.round(ch * scale);
     if (canvas.width !== w) canvas.width = w;
     if (canvas.height !== h) canvas.height = h;
-    const original=mode==='solo';
-    const view = { id: original ? 'sentry' : 'twin', mode, yaw, pitch };
+    const original=mode==='solo', single=mode==='item';
+    const view = { id: original ? 'sentry' : single ? singleId : 'twin', mode: mode === 'item' ? 'solo' as const : mode, yaw, pitch };
     const settings = { px:.025,py:.03,wire:dialog.dataset.wire==='true',orbit:{bounds,width:cw,height:ch} };
     const { project, units } = draw(canvas, view, settings);
     if (!settings.wire) {
@@ -119,7 +135,7 @@ export function inspect(origin: 'debrief' | 'lab', trigger?: HTMLButtonElement, 
       }
       shade.style.left = (canvas.offsetLeft + x*cw/w)+'px';
       shade.style.top = (canvas.offsetTop + y*ch/h)+'px';
-      shade.style.width = units * (original ? 3.15 : 5.4)+'px';
+      shade.style.width = units * (original || single ? 3.15 : 5.4)+'px';
       shade.style.height = units * 1.05+'px';
     }
     if (reveal && !original && mode!=='mech') {
@@ -179,25 +195,26 @@ export function inspect(origin: 'debrief' | 'lab', trigger?: HTMLButtonElement, 
     const canAfford = available >= cost;
     const need = cost - available;
     const short = stage === 'ready' && !canAfford;
-    const header = active ? progressHeading(id) :
+    const header = bay ? (mount?.installed?'Equipped':'Refit preview') : active ? progressHeading(id) :
       `${complete ? (isNew ? 'Research complete' : 'Unlocked technology') : short ? 'Needs salvage' : projectLabels.ready}
        <span class="s3-hint">${complete ? '' : available+' available'}</span>`;
-    const unsupported = complete && !fitOptions(id).length;
+    const unsupported = lab && complete && !fitOptions(id).length;
     const action = complete ? (unsupported ? 'No compatible hardpoint' : 'View in Bay') : active ? 'Choose mission' : short
       ? 'Insufficient salvage' : 'Start research · '+cost+' salvage';
-    const description = complete ? 'Fit one drum cannon on each arm to cover Bastion’s missile blind spot.'
-      : 'Adapt the S3’s drum feed so Bastion can hit enemies too close for its missiles.';
-    primary.disabled = short || unsupported;
-    primary.innerHTML = complete && !unsupported ? glyph('bay') + action : action + (primary.disabled ? '' : icon('next'));
+    const description = twin ? (complete ? 'Fit one drum cannon on each arm to cover Bastion’s missile blind spot.'
+      : 'Adapt the S3’s drum feed so Bastion can hit enemies too close for its missiles.') : item.blurb;
+    primary.disabled = !bay && (short || unsupported);
+    primary.innerHTML = bay ? glyph('down') + 'Back to ' + parentView
+      : complete && !unsupported ? glyph('bay') + action : action + (primary.disabled ? '' : icon('next'));
     get('.details').innerHTML = `
       <div class="eyebrow project-state" data-stage="${short ? 'short' : stage}">${header}</div>
-      <h1 id="s3-title">${designName(id)}</h1>
-      <button class="s3-origin">
+      <h1 id="s3-title">${bay?item.name:designName(id)}</h1>
+      ${twin ? `<button class="s3-origin">
         <canvas width="200" height="126" aria-hidden="true"></canvas>
         <span><small>${complete ? 'Developed from' : 'Research unlocked by'}</small><b>S3 sentry cannon</b></span>
         ${icon('eye')}
-      </button>
-      ${active ? '' : `<p>${description}</p>`}
+      </button>` : ''}
+      ${active ? '' : `<p>${bay && twin?'A compact drum feed for close targets inside missile range.':description}</p>`}
       ${weaponSpecs(item)}
       ${complete ? `<div class="s3-figures">${item.heat} heat · ${item.arc*2}° firing arc</div>${copies(id)}` : `
        <dl class="s3-requirements">
@@ -206,7 +223,7 @@ export function inspect(origin: 'debrief' | 'lab', trigger?: HTMLButtonElement, 
          <div><dt>${active ? 'Time remaining' : 'Research time'}</dt>
            <dd>${icon('time')}${missionCount(remaining)}</dd></div>
        </dl>`}`;
-    {
+    if (twin) {
       const source = get('.s3-origin');
       const thumbnail = source.querySelector('canvas')!;
       renderSource(thumbnail).catch(() => { thumbnail.hidden = true; });
@@ -215,7 +232,7 @@ export function inspect(origin: 'debrief' | 'lab', trigger?: HTMLButtonElement, 
   }
 
   async function show(next: keyof typeof home) {
-    if (!lab && next !== 'solo') return;
+    if (!catalog && next !== 'solo') return;
     const ticket = ++revision;
     clearTracing();
     if (ready) angles.set(mode,[yaw,pitch]);
@@ -227,12 +244,12 @@ export function inspect(origin: 'debrief' | 'lab', trigger?: HTMLButtonElement, 
     const blueprint = !original && !fitted && !unlocked(id);
     dialog.dataset.wire=String(blueprint);
     canvas.style.visibility = 'hidden'; shade.hidden = true;
-    canvas.setAttribute('aria-label', (original ? 'S3 sentry cannon' : fitted ? 'Bastion with twin cannons' : (designName(id))+(blueprint?' blueprint':'')) + (fitted ? '. Use left and right arrows to rotate.' : '. Use arrow keys to rotate.'));
+    canvas.setAttribute('aria-label', (original ? 'S3 sentry cannon' : fitted ? 'Bastion with twin cannons' : (bay?item.name:designName(id))+(blueprint?' blueprint':'')) + (fitted ? '. Use left and right arrows to rotate.' : '. Use arrow keys to rotate.'));
     loader.textContent = 'Loading model…';
     get('.scene-head span').textContent = original ? 'Recovered' : fitted ? 'Fit preview' : blueprint ? 'Blueprint' : 'Weapon';
     if (lab) {
       const toggle = get('.switch-view');
-      toggle.hidden = original;
+      toggle.hidden = original || !twin;
       toggle.innerHTML = icon('eye') + (fitted ? (unlocked(id) ? 'View weapon' : 'View blueprint') : 'View on Bastion');
       if (next !== 'solo') lastPlan = next;
     }
@@ -240,12 +257,12 @@ export function inspect(origin: 'debrief' | 'lab', trigger?: HTMLButtonElement, 
     dialog.scrollTop=0;
     if (original) {
       primary.disabled = false;
-      const backLabel = lab ? (lastPlan !== 'mech' ? (unlocked(id) ? 'Back to weapon' : 'Back to blueprint') : 'Back to Bastion') : back;
+      const backLabel = catalog ? (lastPlan !== 'mech' ? (unlocked(id) ? 'Back to weapon' : 'Back to blueprint') : 'Back to Bastion') : back;
       primary.innerHTML = glyph('back') + backLabel;
       get('.details').innerHTML = `
-        <div class="eyebrow">${lab || trigger?.querySelector('small')?.textContent === 'Recovered' ? 'Recovered in First Contact' : 'New discovery'}</div>
+        <div class="eyebrow">${catalog || trigger?.querySelector('small')?.textContent === 'Recovered' ? 'Recovered in First Contact' : 'New discovery'}</div>
         <h1 id="s3-title">S3 sentry cannon</h1>
-        <p>This gun guarded the scrapyard. We pulled its drum feed out of the wreck in one piece.</p>
+        <p>This is the gun that hit Kestrel. We pulled its drum feed out of the wreck in one piece.</p>
         <div class="chief"><div class="portrait" role="img" aria-label="Chief mechanic"></div>
           <div><b>Chief mechanic</b>“Bastion’s missiles can’t hit anything inside ${ITEMS.lrm.min} tiles. Give me one mission and I’ll put a gun on each arm.”</div>
         </div>`;
@@ -255,9 +272,10 @@ export function inspect(origin: 'debrief' | 'lab', trigger?: HTMLButtonElement, 
     try {
       if (original) await load('sentry');
       else if (fitted) await Promise.all([load('bastion'), load('twin')]);
+      else if(next==='item' && !twin) buildWeapon(id);
       else await load('twin');
       if (ticket !== revision || !dialog.open) return;
-      bounds = orbitBounds(original ? 'sentry' : 'twin', next);
+      bounds = next==='item' ? orbitBounds(singleId,'solo') : orbitBounds(original ? 'sentry' : 'twin', next);
       ready = true;
       loader.textContent = '';
       [yaw,pitch] = angles.get(next) ?? home[next];
@@ -269,7 +287,7 @@ export function inspect(origin: 'debrief' | 'lab', trigger?: HTMLButtonElement, 
     }
   }
   function goBack() {
-    if (lab && mode === 'solo') {
+    if (catalog && mode === 'solo') {
       void show(lastPlan);
       get('.s3-origin').focus({preventScroll:true});
     } else dialog.close();
@@ -302,6 +320,7 @@ export function inspect(origin: 'debrief' | 'lab', trigger?: HTMLButtonElement, 
     cancelAnimationFrame(frame);
     dialog.remove();
     if (lab) onAction?.(afterClose);
+    else if (bay) { if (trigger?.isConnected) trigger.focus({preventScroll:true}); }
     else if (trigger?.isConnected) {
       trigger.querySelector('small')!.textContent = 'Recovered';
       trigger.focus({ preventScroll: true });
@@ -309,5 +328,5 @@ export function inspect(origin: 'debrief' | 'lab', trigger?: HTMLButtonElement, 
   };
   updateBack();
   dialog.showModal();
-  void show(lab ? lastPlan : 'solo');
+  void show(catalog ? lastPlan : 'solo');
 }

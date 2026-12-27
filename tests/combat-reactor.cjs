@@ -39,7 +39,7 @@ const base=process.env.URL||'http://127.0.0.1:4173/';
       }
     });
     await p.goto(base);
-    await p.tap('[data-a=deploy]');
+    await p.tap('[data-a=missions]'); await p.tap('[data-a=deploy]');
     await ready();
     const result=await p.evaluate(()=>{
       w.cameras.main.centerOn(rigs[0].high.x,rigs[0].high.y-40);
@@ -104,7 +104,7 @@ const base=process.env.URL||'http://127.0.0.1:4173/';
     await p.evaluate(()=>sessionStorage.setItem('reactor-test','reset'));
 
     await p.goto(base);
-    await p.tap('[data-a=training]');
+    await p.tap('[data-a=missions]'); await p.tap('[data-a=training]');
     await p.tap('#sbx [data-a=tut0]');
     await p.tap('#sbx [data-a=go]');
     await p.waitForSelector('#combat .coach:not([hidden])');
@@ -130,13 +130,13 @@ const base=process.env.URL||'http://127.0.0.1:4173/';
     console.log('First Contact',arms.length,'fragments from the missile-only loadout');
     assert.ok(arms.some(s=>s.includes('missile rack')));
     assert.ok(!arms.some(s=>/gun (barrel|mount)/.test(s)));
-    await p.waitForSelector('[data-a=deploy]');
+    await p.waitForSelector('[data-a=missions]');
     assert.deepEqual(await p.evaluate(()=>game.textures.getTextureKeys().filter(k=>/fragment-|reactor-volume-/.test(k))),[]);
     await clean();
 
     await p.emulateMedia({reducedMotion:'reduce'});
     await p.goto(base);
-    await p.waitForSelector('[data-a=deploy]');
+    await p.waitForSelector('[data-a=missions]');
     await p.evaluate(()=>{
       localStorage.setItem('mech-proto-mission-id','sandbox');
       const h=game.scene.keys.hangar;

@@ -9,7 +9,7 @@ const assert = require('node:assert/strict');
     const errors = [];
     page.on('pageerror', e => errors.push(e.message));
     await page.goto('http://localhost:4173/');
-    await page.tap('[data-a=sandbox]');
+    await page.tap('[data-a=missions]'); await page.tap('[data-a=sandbox]');
     await page.waitForSelector('#combat.plan .track');
     await page.evaluate(() => {
       const w = window.W = game.scene.getScene('world'), s = window.S = w.sim;

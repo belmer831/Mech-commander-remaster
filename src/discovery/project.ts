@@ -41,7 +41,7 @@ export function markRevealed(id:string) {
 }
 export function startResearch(id='drum') {
   const c = campaign();
-  if (!ITEMS[id]?.project || projectStage(id) !== 'ready' || c.salvage < ITEMS[id].research) return false;
+  if (!ITEMS[id] || projectStage(id) !== 'ready' || c.salvage < ITEMS[id].research) return false;
   c.salvage -= ITEMS[id].research;
   (c.projects ??= {})[id] = duration(id);
   saveCampaign();
@@ -71,4 +71,11 @@ export function fitOptions(id:string) {
       return [{i,k,mech,loc:slot.loc,old,tons,limit:hp.tons,blocked}];
     });
   }).sort((a,b) => id === 'drum' ? Number(b.mech.chassis === 'Bastion') - Number(a.mech.chassis === 'Bastion') : 0);
+}
+export function equip(id:string, i:number, k:number) {
+  const option = fitOptions(id).find(o => o.i === i && o.k === k);
+  if (!option || option.blocked) return false;
+  option.mech.loadout[k] = id;
+  saveCampaign();
+  return true;
 }

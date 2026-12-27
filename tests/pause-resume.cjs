@@ -7,7 +7,7 @@ const { chromium } = require('playwright');
   const errs = [];
   p.on('pageerror', e => { errs.push(e.message); console.log('ERR', e.message); });
   await p.goto('http://localhost:4173/'); await p.evaluate(() => localStorage.clear()); await p.reload(); await p.waitForTimeout(1500);
-  await p.click('[data-a="deploy"]'); await p.waitForTimeout(300); await p.evaluate(() => window.game.scene.getScene('world').setPaused(false)); // levels open in Plan
+  await p.click('[data-a=missions]'); await p.click('[data-a="deploy"]'); await p.waitForTimeout(300); await p.evaluate(() => window.game.scene.getScene('world').setPaused(false)); // levels open in Plan
   await p.waitForTimeout(1500);
   const out = [];
   const rec = (name, pass, detail) => out.push(`${pass ? 'PASS' : 'FAIL'}  ${name}: ${detail}`);
@@ -30,7 +30,7 @@ const { chromium } = require('playwright');
   rec('Pause holds the selected mech', b1.held && Math.hypot(b2.x - b1.x, b2.y - b1.y) < 0.01, `held ${b1.held}, moved ${Math.hypot(b2.x - b1.x, b2.y - b1.y).toFixed(3)} tiles in 60 ticks`);
   rec('It keeps its route while paused', b2.path > 0 && b2.order === 'move', `order ${b2.order}, ${b2.path} path points left`);
   const ui = await p.evaluate(() => { const U = window.game.scene.getScene('ui'); return { all: U.allHeld(), card: U.texts.cc0.text }; });
-  rec('Button turns into Resume and card says Paused', ui.all && ui.card === 'Paused', `resume shown ${ui.all}, card "${ui.card}"`);
+  rec('Button turns into Resume and card says Waiting', ui.all && ui.card === 'Waiting', `resume shown ${ui.all}, card "${ui.card}"`);
   await p.waitForTimeout(300); await p.screenshot({ path: '/tmp/pause-held.png' });
   await tap('pause');
   const c1 = await pos(); await run(30); const c2 = await pos();

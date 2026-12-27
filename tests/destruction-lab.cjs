@@ -49,7 +49,7 @@ const {chromium}=require('playwright');
     assert.deepEqual(errors,[]);
     console.log('PASS: real mesh, 25 smaller shards, 176 sparks, 24 chips, structural wreck, illustrated cel atlas, pause, landing, reset, hostile status, no runtime errors');
     await page.goto('http://127.0.0.1:4173/');
-    await page.waitForSelector('[data-a=deploy]');
+    await page.waitForSelector('[data-a=missions]');
     assert.equal(await page.locator('#destruction-lab-ui').count(),0);
     console.log('PASS: normal entry still opens hangar');
   }finally{await browser.close()}

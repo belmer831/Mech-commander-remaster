@@ -10,7 +10,7 @@ const assert = require('node:assert/strict');
     const tap = id=>page.tap('[data-cmd="'+id+'"]');
     const armed = async on=>page.waitForSelector('[data-cmd=fire][aria-pressed="'+on+'"]');
     await page.goto('http://localhost:4173/');
-    await page.tap('[data-a=deploy]');
+    await page.tap('[data-a=missions]'); await page.tap('[data-a=deploy]');
     await page.waitForSelector('#combat.plan .track');
     await tap('card0');
     await tap('fire'); await armed(true);

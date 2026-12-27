@@ -10,7 +10,7 @@ const assert = require('node:assert/strict');
     page.on('pageerror', e => errors.push(e.message));
     await page.route('https://fonts.googleapis.com/**', route => route.fulfill({contentType:'text/css', body:''}));
     await page.goto('http://localhost:4173/');
-    await page.tap('[data-a=deploy]');
+    await page.tap('[data-a=missions]'); await page.tap('[data-a=deploy]');
     await page.waitForFunction(() => window.game.scene.keys.world?.views?.filter(v => v.hunter?.cached && ['Kestrel','Warden'].includes(v.u.name)).length === 2, null, {timeout:60000});
     const result = await page.evaluate(() => {
       game.loop.sleep();

@@ -61,11 +61,6 @@ export function repair(m: RosterMech, loc?: Loc) {
   for (const l of loc ? [loc] : LOCS) m.armor[l] = maxArmor(m)[l];
   saveCampaign(); return true;
 }
-export function research(id: string) {
-  const c = campaign(), i = ITEMS[id];
-  if (!i || i.project || unlocked(id) || c.salvage < i.research) return false;
-  c.salvage -= i.research; c.researched.push(id); saveCampaign(); return true;
-}
 export function loadoutTons(m: RosterMech) { return m.loadout.reduce((a, id) => a + (id ? ITEMS[id].tons : 0), 0); }
 // mission over: pay out, bank salvage, and carry the squad's damage home
 export function finishMission(result: 'win' | 'lose' | 'retreat', salvage: number, armor: Record<Loc, number>[]) {
