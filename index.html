@@ -4,6 +4,41 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <title>Mech Commander Remaster</title>
+<script>
+// A cached page can outlive its versioned entry files on Pages. Recover
+// here because the in-game update checker lives inside that same bundle.
+(() => {
+  const url = new URL(location.href);
+  const key = 'launchRetry';
+  let failed = false;
+  function retry() {
+    url.searchParams.set(key, String(Date.now()));
+    location.replace(url.href);
+  }
+  function entryError(event) {
+    const tag = event.target;
+    if (failed || !(tag instanceof HTMLElement)) return;
+    if (!tag.matches('script[type="module"][src], link[rel="stylesheet"][href^="./assets/"]')) return;
+    failed = true;
+    if (!url.searchParams.has(key) && navigator.onLine) return retry();
+    function showRetry() {
+      const panel = document.getElementById('launch-error');
+      panel.hidden = false;
+      panel.querySelector('button').onclick = retry;
+    }
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', showRetry, {once:true});
+    else showRetry();
+  }
+  window.addEventListener('error', entryError, true);
+  window.addEventListener('load', () => {
+    window.removeEventListener('error', entryError, true);
+    if (!failed && url.searchParams.has(key)) {
+      url.searchParams.delete(key);
+      history.replaceState(history.state, '', url.href);
+    }
+  }, {once:true});
+})();
+</script>
 <link rel="stylesheet" href="/src/panels.css">
 <link rel="stylesheet" href="/src/portrait.css">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -15,7 +50,7 @@
 <link rel="icon" type="image/png" href="./icon-192.png">
 <meta name="claude:search" content="A playable prototype of an isometric real-time mech tactics game for phones. Tap to move a walking mech, tap enemies to attack, drag to draw a path and pause to give orders while turrets and a tank fight back. Placeholder pixel-style art on an isometric town map.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@600;700&display=swap" rel="stylesheet">
+<link media="print" onload="this.media='all'" href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@600;700&display=swap" rel="stylesheet">
 <style>
 html,body{margin:0;height:100%;overscroll-behavior:none;background:#10191e;overflow:hidden;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 /* Let an installed app request the whole screen at launch. The game and
@@ -31,10 +66,18 @@ body #hud,body #beh{position:absolute}
 body #sbx{padding-bottom:max(8px,var(--control-bottom))}
 
 canvas{display:block}
+#launch-error{position:fixed;inset:0;z-index:1000;background:#10191e;color:#eef1f4;text-align:center;font:16px/1.5 system-ui;padding:0 24px}
+#launch-error:not([hidden]){display:grid;place-content:center}
+#launch-error button{margin:auto;padding:14px 28px;background:#ffc36a;color:#10191e;border:0;border-radius:5px;font:inherit;font-weight:700}
 </style>
 </head>
 <body>
 <div id="game"></div>
+<div id="launch-error" role="alert" hidden>
+  <strong>Couldn’t load the game</strong>
+  <p>Check your connection and try again.</p>
+  <button type="button">Try again</button>
+</div>
 <script type="module" src="/src/main.ts"></script>
 </body>
 </html>
