@@ -38,6 +38,7 @@ const { chromium } = require('playwright');
       else await page.waitForFunction(() => window.game?.scene?.keys.world?.tut && !game.scene.keys.world.briefing);
       await page.evaluate(() => {
         const w = window.game.scene.keys.world;
+        if (w.tut.id === 'tut0') w.sim.salvage = 10;
         w.sim.finish('win');
         w.sim.outro = 0;
         w.settle();

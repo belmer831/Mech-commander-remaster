@@ -31,7 +31,7 @@ export function showDebrief(sim: Sim, grade: TutResult, target: number, leave: (
   root.querySelector<HTMLElement>('.finds')!.hidden = !recoveredSentry;
   const find = root.querySelector<HTMLButtonElement>('#inspect-s3')!;
   if (recoveredSentry) {
-    if (grade.banked) root.querySelector('#banked')!.textContent = '+' + grade.banked;
+    if (grade.banked != null) root.querySelector('#banked')!.textContent = '+' + grade.banked;
     else {
       find.querySelector('small')!.textContent = 'Recovered';
       const stage = projectStage();

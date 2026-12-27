@@ -1,6 +1,6 @@
 // Campaign state between missions: money, salvage, the squad's loadouts and damage, research. Saved on the device.
-import { CHASSIS, LOCS, type Loc } from './sim';
-import { ITEMS, HARDPOINTS } from './items';
+import { CHASSIS, LOCS, type Loc, type Unit } from './sim';
+import { BASTION_START, ITEMS, HARDPOINTS } from './items';
 import type { Behavior } from './behavior';
 
 export interface RosterMech { chassis: 'Warden' | 'Kestrel' | 'Bastion'; loadout: (string | null)[]; armor: Record<Loc, number>; beh?: Behavior }
@@ -21,18 +21,21 @@ export function maxArmor(m: RosterMech) { return CHASSIS[m.chassis].parts; }
 // The campaign roster contains owned mechs only. Training supplies its own squad.
 export const BAY_ORDER = ['Warden', 'Kestrel', 'Bastion'] as const;
 function stockMech(chassis: RosterMech['chassis']): RosterMech {
-  return { chassis, loadout: HARDPOINTS[chassis].stock.slice(), armor: { ...CHASSIS[chassis].parts } };
+  const loadout = chassis === 'Bastion' ? [...BASTION_START] : HARDPOINTS[chassis].stock.slice();
+  return { chassis, loadout, armor: { ...CHASSIS[chassis].parts } };
 }
 export function fresh(): Campaign {
   return { v: 1, credits: 600, salvage: 0, missions: 0, wins: 0, roster: [stockMech('Kestrel')], researched: [], last: null };
 }
 export function unlockMechs(...names: RosterMech['chassis'][]) {
-  const { roster } = campaign();
+  if (addMechs(campaign(), names)) saveCampaign();
+}
+function addMechs({ roster }: Campaign, names: RosterMech['chassis'][]) {
   const additions = BAY_ORDER.filter(name => names.includes(name) && !roster.some(m => m.chassis === name));
-  if (!additions.length) return;
+  if (!additions.length) return false;
   roster.push(...additions.map(stockMech));
   roster.sort((a,b) => BAY_ORDER.indexOf(a.chassis) - BAY_ORDER.indexOf(b.chassis));
-  saveCampaign();
+  return true;
 }
 let cur: Campaign | null = null;
 export function campaign(): Campaign {
@@ -50,7 +53,8 @@ export function resetCampaign() {
   cur = fresh();
 }
 
-export const unlocked = (id: string) => ITEMS[id].research === 0 || campaign().researched.includes(id);
+export const unlocked = (id: string) => ITEMS[id].research === 0 || campaign().researched.includes(id)
+  || (id === 'lrm' && campaign().roster.some(m => m.chassis === 'Bastion'));
 export function damage(m: RosterMech) { const mx = maxArmor(m); return LOCS.reduce((a, l) => a + (mx[l] - m.armor[l]), 0); }
 export const repairCost = (m: RosterMech, loc?: Loc) => REPAIR_PER_POINT * (loc ? maxArmor(m)[loc] - m.armor[loc] : damage(m));
 export const wrecked = (m: RosterMech) => m.armor.t <= 0;
@@ -81,6 +85,46 @@ export function repair(m: RosterMech, loc?: Loc) {
   saveCampaign(); return true;
 }
 export function loadoutTons(m: RosterMech) { return m.loadout.reduce((a, id) => a + (id ? ITEMS[id].tons : 0), 0); }
+export function remainingArmor(u: Unit): RosterMech['armor'] {
+  return Object.fromEntries(LOCS.map(l => [l, u.alive ? u.parts![l].hp : 0])) as RosterMech['armor'];
+}
+
+// This training win transfers the squad and the haul once, without campaign
+// pay or mission credit. The S3 wreck is already included in the haul.
+export function finishFirstContact(run: { salvage: number; player: Unit[] }) {
+  const c = campaign();
+  if (c.s3Banked) return null; // A replay must not undo repairs or pay twice.
+  addMechs(c, ['Bastion']);
+  for (const u of run.player) {
+    // The reinforcement comes from a hatch and has no campaign roster index.
+    const mech = c.roster.find(m => m.chassis === u.name);
+    if (mech && u.parts) mech.armor = remainingArmor(u);
+  }
+  c.s3Banked = true;
+  c.salvage += run.salvage;
+  saveCampaign();
+  return run.salvage;
+}
+
+// Older saves have a completion star but no record of the squad's final
+// armor or total haul. Keep their balance and any player refits intact.
+export function restoreFirstContact() {
+  const c = campaign();
+  let changed = addMechs(c, ['Bastion']);
+  if (c.s3Banked === undefined) {
+    // Preserve the original one-time grant for pre-Lab saves.
+    if (!c.researched.includes('drum') && !c.projects?.drum) c.salvage += 10;
+    c.s3Banked = true;
+    changed = true;
+  }
+  const b = c.roster.find(m => m.chassis === 'Bastion')!;
+  if (!c.missions && !c.researched.length && b.loadout.join(',') === 'ac,ac,srm6') {
+    b.loadout = [...BASTION_START];
+    changed = true;
+  }
+  if (changed) saveCampaign();
+}
+
 // mission over: pay out, bank salvage, and carry the squad's damage home
 export function finishMission(result: 'win' | 'lose' | 'retreat', salvage: number, armor: Record<Loc, number>[]) {
   // a retreat keeps the salvage already picked up but earns no pay

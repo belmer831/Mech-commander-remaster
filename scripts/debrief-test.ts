@@ -1,8 +1,8 @@
 import { Sim } from '../src/sim';
 import { TUTS, tutSquad, setupTut, grade, retryFrom, takeCheckpoint, type TutState } from '../src/tutorials';
 import { battleReport } from '../src/debrief/record';
-import { campaign, unlocked } from '../src/campaign';
-import { awardSentry, projectStage, startResearch, advanceResearch, fitOptions } from '../src/discovery/project';
+import { campaign, finishFirstContact, unlocked } from '../src/campaign';
+import { projectStage, startResearch, advanceResearch, fitOptions } from '../src/discovery/project';
 
 // This test is type-checked by the browser build, without Node type declarations.
 function assert(ok: unknown, message: string) {
@@ -25,6 +25,7 @@ assert(s.battle!.hits.length === 3, 'Record individual damage events');
 scout.x += 1;
 s.step();
 assert(s.battle!.paths.Kestrel.length > 1, 'Capture movement');
+s.salvage = 10;
 state.prep = true;
 t.track!(s, state);
 const checkpoint = structuredClone(s.battle);
@@ -47,14 +48,16 @@ assert(!('battle' in JSON.parse(ordinary.save())), 'Ordinary saves have no extra
 
 const c = campaign();
 assert(projectStage() === 'hidden' && !startResearch(), 'A new roster needs the recovery first');
-assert(awardSentry() === 10 && awardSentry() === 0 && c.salvage === 10, 'Grant the recovery only once');
+assert(retry.salvage === 10 && finishFirstContact(retry) === 10 && finishFirstContact(retry) === null && c.salvage === 10, 'Grant the recovery only once');
 assert(!unlocked('drum') && projectStage() === 'ready', 'Do not sell the design as instant research');
+assert(['ac','lac','drum','hac'].every(id => !fitOptions(id).length), 'No unresearched guns on the starter Bastion');
+assert(fitOptions('lrm').some(o => o.old === 'lrm'), 'The issued launcher can be refitted');
 assert(startResearch() && !startResearch() && c.salvage === 0, 'Charge the project once');
 assert(projectStage() === 'active' && !unlocked('drum'), 'Require another mission');
 advanceResearch();
 advanceResearch();
 assert(projectStage() === 'complete' && c.researched.join(',') === 'drum', 'Unlock one design');
-assert(awardSentry() === 0 && c.salvage === 0, 'A replay gives no additional salvage');
+assert(finishFirstContact(retry) === null && c.salvage === 0, 'A replay gives no additional salvage');
 assert(fitOptions('drum').filter(o => !o.blocked && o.mech.chassis === 'Bastion').length === 2, 'Both arms are eligible');
 assert(!startResearch('hac'), 'Insufficient salvage must block a catalog project');
 c.salvage = 120;

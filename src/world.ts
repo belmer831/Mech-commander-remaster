@@ -31,11 +31,11 @@ import { Sim, DT, Unit, ABILITY, SMOKE, REAR_ARC, PING, PING_COL, RISE, coolShar
 import type { UI } from './ui';
 import { recordRun } from './sandboxReport';
 import { announceSentry } from './discovery/field';
-import { advanceResearch, awardSentry } from './discovery/project';
+import { advanceResearch } from './discovery/project';
 import { recordPositions } from './debrief/record';
 import { TUTS, isTut, tutSquad, setupTut, takeCheckpoint, grade, recordTut, showBrief, hideBrief, type Coach, type TutDef, type TutId, type TutState, type TutResult } from './tutorials';
-import { campaign, finishMission, maxArmor, type RosterMech } from './campaign';
-import { LOCS, type Loc, type Proj } from './sim';
+import { campaign, finishFirstContact, finishMission, maxArmor, remainingArmor, type RosterMech } from './campaign';
+import type { Loc, Proj } from './sim';
 import type { Forecast } from './forecast';
 import { Planner } from './planner';
 import { frames } from './performance';
@@ -1008,13 +1008,13 @@ export class World extends Phaser.Scene {
         this.tres = grade(this.sim, this.tut, this.tst);
         if (!this.tst.reviewed) {
           recordTut(this.tres);
-          if (this.tut.id === 'tut0' && this.tres.win) this.tres.banked = awardSentry();
+          if (this.tut.id === 'tut0' && this.tres.win) this.tres.banked = finishFirstContact(this.sim);
         }
       }
       return;
     }
     const armor: Record<Loc, number>[] = [];
-    for (const u of this.sim.player) if (u.roster >= 0 && u.parts) armor[u.roster] = Object.fromEntries(LOCS.map(l => [l, u.alive ? u.parts![l].hp : 0])) as Record<Loc, number>;
+    for (const u of this.sim.player) if (u.roster >= 0 && u.parts) armor[u.roster] = remainingArmor(u);
     finishMission(force ?? this.sim.result!, this.sim.salvage, armor);
   }
   // slow motion for the whole scene: the battle clock, tweens and timers together

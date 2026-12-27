@@ -1,8 +1,8 @@
 import { inspect, renderDesign } from './index';
-import { campaign, loadoutTons, saveCampaign, unlocked, type RosterMech } from '../campaign';
+import { campaign, loadoutTons, saveCampaign, type RosterMech } from '../campaign';
 import { fits, HARDPOINTS, ITEMS, LOC_NAME } from '../items';
 import { glyph, sizeName, typeName } from './details';
-import { equip, fitOptions } from './project';
+import { availableFor, equip, fitOptions } from './project';
 
 // A preview is local to this bay visit. Neither the campaign nor a mission
 // ever sees the candidate loadout before the player confirms it here.
@@ -34,7 +34,7 @@ export function previewSlots(mech:RosterMech, edit?:Refit) {
 }
 export function chooseWeapon(edit:Refit, id:string) {
   const mech=campaign().roster[edit.i], slot=HARDPOINTS[mech.chassis].slots[edit.slot];
-  if (ITEMS[id] && unlocked(id) && fits(slot,ITEMS[id])) edit.choice=id;
+  if (ITEMS[id] && availableFor(mech,id) && fits(slot,ITEMS[id])) edit.choice=id;
 }
 export function applyRefit(edit:Refit, action:'equip'|'remove') {
   const mech=campaign().roster[edit.i];
@@ -71,7 +71,7 @@ export function refitDock(edit:Refit) {
     <button data-a="hardpoint" data-v="${k}" aria-pressed="${slot===k}">
       <b>${LOC_NAME[s.loc]}</b><small class="s3-${s.type}">${typeName[s.type]} · ${sizeName[s.size]}</small>
     </button>`).join('');
-  const weapons=Object.values(ITEMS).filter(w=>fits(hp.slots[slot],w) && unlocked(w.id));
+  const weapons=Object.values(ITEMS).filter(w=>fits(hp.slots[slot],w) && availableFor(mech,w.id));
   const options=weapons.map(w=>{
     const mounted=mech.loadout[slot]===w.id;
     const stats=`${w.shots>1?w.shots+' × ':''}${w.dmg} dmg · ${w.min}–${w.range} tiles · ${w.cd} s`;
@@ -90,7 +90,7 @@ export function refitDock(edit:Refit) {
       <div class="arsenal-title" aria-live="polite">${item && !installed ? 'Preview · '+item.name : 'Compatible weapons · '+weapons.length}
         <span class="scroll-cue" aria-hidden="true">Scroll ${glyph('down')}</span>
       </div>
-      <div class="weapons" role="region" aria-label="Compatible weapons">${options}</div>
+      <div class="weapons" role="region" aria-label="Compatible weapons">${options || '<p class="empty-mount">Research Twin Drum Cannons in the Lab to equip this arm.</p>'}</div>
     </div>
     <footer>
       <button class="weapon-details" data-a="inspect-slot" data-v="${slot}"
