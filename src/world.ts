@@ -1,3 +1,4 @@
+import { TargetCards } from './targetCards';
 import { makeSalvage, placeSalvage, preloadSalvage, salvagePoint, showSalvage } from './salvage';
 import { reviewBuild, beginReview, leaveReviewStep } from './reviewSteps';
 import { music } from './music';
@@ -136,6 +137,7 @@ export class World extends Phaser.Scene {
   pinch0 = 0; zoom0 = 1; drawn: { x: number; y: number }[] = []; uiPointers = new Set<number>();
   private audio!: BattleSound;
   constructor() { super('world'); }
+  private targetCards = new TargetCards();
   get ui() { return this.scene.get('ui') as UI; }
 
   preload() {
@@ -220,6 +222,7 @@ export class World extends Phaser.Scene {
     this.reactorFlash = this.add.graphics().setDepth(200010);
     this.reactorNotice = ''; this.reactorNoticeTime = 0; this.lastImpulse = -1000;
     this.events.once('shutdown', () => {
+      this.targetCards.clear();
       for (const v of this.views) { v.reactor?.destroy(); v.reactor = undefined; }
     });
     this.selected = this.tut?.coach ? [] : this.sim.player.slice();
@@ -1728,6 +1731,7 @@ export class World extends Phaser.Scene {
     this.punch.finish();
     this.beams = this.beams.filter(b => b.t > 0);
 
+    const cardUnits = this.targetCards.draw(this,a,UIS,RES);
     // health bars and target brackets
     this.drawFocus(focus,a);
     if (hint) {
@@ -1736,6 +1740,7 @@ export class World extends Phaser.Scene {
     }
     for (const v of this.views) {
       const u = v.u; if (!u.alive || u.rise) continue;
+      if (cardUnits.has(u)) continue;
       if (u.team === 'enemy' && ((!u.active && u.hp === u.maxHp) || !this.seen(u))) continue;
       const s = toScreen(u.px + (u.x - u.px) * a, u.py + (u.y - u.py) * a);
       // Keep the health bar clear of the roof, antenna and launcher at every heading.
