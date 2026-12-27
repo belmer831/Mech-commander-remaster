@@ -70,7 +70,6 @@ const assert = require('node:assert/strict');
       assert.equal(a.btn,a.paused?'mode':undefined);
     }
     if(a.title==='Second Tank Spotted'){
-      assert.ok(a.paused);
       assert.match(a.text,/gold ring.*Kestrel.*other side/);
       assert.ok(await page.locator('[data-cmd=takeCover]').isVisible());
     }

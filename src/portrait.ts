@@ -139,11 +139,25 @@ export class Portrait {
     this.ui.dbgOpen = panel === 'menu';
     this.find('.shade').hidden = !panel;
     this.find('.shade').classList.toggle('bottom', panel === 'systems');
+    this.find('.shade').classList.toggle('damage', panel === 'damage');
     if (panel) this.sheet();
+  }
+  showDamage() {
+    if (reviewBuild && this.ui.sysUnit()) this.open('damage');
   }
   private action(id: string) {
     const ui = this.ui, w = this.w;
     if (w.sim.result || w.briefing) return;
+    // Inspecting a unit never advances a held review, changes orders or pauses play.
+    if (reviewBuild && id.startsWith('card') && ui.sysUnit() === w.sim.player[+id.slice(4)]) {
+      if (this.panel === 'damage') this.open('');
+      else { w.centerOnSel(); this.showDamage(); }
+      return;
+    }
+    if (this.panel === 'damage') {
+      this.open('');
+      if (id === 'close') return;
+    }
     if (reviewBuild && w.mission === 'tut0') {
       if (id === 'previous') return previousPrompt(w);
       if (id === 'step') return nextPrompt(w);
@@ -328,6 +342,11 @@ export class Portrait {
       title = `Objectives · ${goals.filter(o=>o.done).length} of ${goals.length} complete`;
       body = goals.map((o,i) => button('goal-'+i,o.name,
         `<b>${o.done?'✓':o.id}</b><span>${o.name}${o.optional?' · Optional':''}</span><small>${progress(o)}</small>`)).join('');
+    } else if (reviewBuild && this.panel === 'damage') {
+      const u=ui.sysUnit();
+      if (!u) return this.open('');
+      title=u.name+' · Damage report';
+      body=this.damageReport(u);
     } else if (this.panel === 'menu') {
       title = 'Mission controls';
       body = button('move','Move') + button('attackmove','Attack-move')
@@ -353,6 +372,38 @@ export class Portrait {
     }
     setText(this.find('.heading strong'),title);
     setHTML(this.find('section main'),body);
+  }
+
+  private damageReport(u: Unit) {
+    // Never round a nearly destroyed part down to a false failure.
+    const remaining = (hp:number,max:number) => hp<=0 ? 0 : hp>=max ? 100 : Math.max(1,Math.min(99,Math.round(100*hp/max)));
+    const row = (name:string,hp:number,max:number) => {
+      const armor=remaining(hp,max);
+      return `<tr style="--part:${armor ? partColor(hp/max) : '#ff8372'}"><th scope="row">${name}</th>
+        <td>${100-armor}%</td><td><i style="--left:${armor}%"></i>${armor}%</td></tr>`;
+    };
+    const parts=u.parts;
+    const labels: [Loc,string][]=[['t','Torso'],['la','Left arm'],['ra','Right arm'],['ll','Left leg'],['rl','Right leg']];
+    const rows=parts ? labels.map(([key,label])=>row(label,parts[key].hp,parts[key].max)).join('') : row('Hull',u.hp,u.maxHp);
+    const drawing=parts ? `<svg viewBox="0 0 100 120" aria-hidden="true">
+      <path d="M20 30H80M42 44V94M58 44V94" stroke="#475861" stroke-width="8"/>
+      <g stroke="#0a161c" stroke-width="2.5">
+      ${Object.entries({
+        t:'M36 9H64L72 17V38L62 52H38L28 38V17Z M36 53H64L60 64H40Z',
+        la:'M7 22L15 17H27V41H7Z M7 42H24V67L19 73H7Z',
+        ra:'M93 22L85 17H73V41H93Z M93 42H76V67L81 73H93Z',
+        ll:'M27 65H48V87H27L23 82Z M27 88H47V111H19V104L26 99Z',
+        rl:'M73 65H52V87H73L77 82Z M73 88H53V111H81V104L74 99Z'
+      }).map(([key,d])=>{const p=parts[key as Loc];return `<path fill="${partColor(p.hp/p.max)}" d="${d}"/>`;}).join('')}
+      </g><path fill="#14242d" d="M37 19H63L59 26H41Z"/><path stroke="#14242d" stroke-width="3" d="M43 41H57M43 35H57"/>
+    </svg>` : '';
+    const legs=parts ? Number(!parts.ll.hp)+Number(!parts.rl.hp) : 0;
+    const effects=parts ? [`Cooling ${this.cool(u)}%`, legs ? `Speed ${legs===1?'68':'35'}%` : '',
+      u.weapons.some(w=>w.off) ? 'Weapon offline' : ''].filter(Boolean).join(' · ') : '';
+    return `<aside>${drawing}<b>${remaining(u.hp,u.maxHp)}%</b>Armor left</aside>
+      <table><thead><tr><th scope="col">Part</th><th scope="col">Damage</th><th scope="col">Armor left</th></tr></thead>
+      <tbody>${rows}</tbody></table>
+      <p>${parts ? 'Parts fail at 0% armor.' : 'Hull failure at 0% armor.'} <strong>${effects}</strong></p>`;
   }
 
   private roster() {

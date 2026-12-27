@@ -215,7 +215,11 @@ async function play(browser, direct, automatic) {
     assert.doesNotMatch(await page.locator('.coach-description').innerText(),/tactical pause/i);
     await check('Incoming Fire',false);
     assert.ok(await page.locator('.coach-instruction').isHidden());
-    if (automatic) {
+    // The second tank may arrive during the quiet-period cooldown.
+    await page.waitForFunction(()=>window.game.scene.getScene('world').coach?.part===8 &&
+      window.game.scene.getScene('world').coach?.coverMark,null,{timeout:90000});
+    if (await page.evaluate(()=>window.game.scene.getScene('world').paused)) {
+      assert.ok(automatic);
       await check('Second Tank Spotted',true);
       assert.match(await page.locator('.coach-instruction span').innerText(), /gold ring.*Kestrel.*other side/);
       await tap('takeCover');

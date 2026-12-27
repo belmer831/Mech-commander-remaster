@@ -151,7 +151,8 @@ export function nextPrompt(w: World) {
 
 // Deep-link to the first covered position using the same orders as Next.
 // Consume the link once so Previous and a mission restart still work normally.
-let seekCover = reviewBuild && new URLSearchParams(location.search).get('review') === 'cover';
+const reviewAt = reviewBuild ? new URLSearchParams(location.search).get('review') : null;
+let seekCover = reviewAt === 'cover' || reviewAt === 'damage';
 export function openCoverReview(w: World) {
   if (!seekCover || w.mission !== 'tut0' || !w.ui?.portrait || !w.coach?.text || w.briefing) return;
   seekCover = false;
@@ -163,4 +164,5 @@ export function openCoverReview(w: World) {
   // Start on the scout instead of panning all the way from the deployment zone.
   const k = w.sim.player[0], point = toScreen(k.x,k.y);
   w.cameras.main.centerOn(point.x,point.y);
+  if (reviewAt === 'damage') w.ui.portrait.showDamage();
 }

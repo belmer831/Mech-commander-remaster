@@ -417,3 +417,50 @@ body #sbx.arrival .acts .go{flex:2}
 #combat.review header [data-cmd=resumeReview] { width:42px; font-size:11px }
 #combat.review header [data-cmd=goals] small { white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
 @media(max-width:460px) { #combat.review header [data-cmd=goals] b { display:none } }
+
+/* Use the coach area for inspection and leave the tray controls available. */
+#combat .shade.damage {
+  bottom:calc(100% - var(--tray-top)); align-items:flex-start; justify-content:center;
+  z-index:5; padding:6px; background:#06121840;
+}
+#combat:has(.shade.damage) .coach { visibility:hidden }
+#combat .damage section {
+  max-width:420px; border:1px solid #587279; border-radius:7px; padding:0 13px;
+  background:#101c22; box-shadow:0 5px 22px #05090c80;
+}
+#combat .damage .heading {
+  padding:0; color:#eff5f6; font-size:16px; border-bottom:1px solid var(--edge);
+}
+#combat .damage .heading button { font-size:24px; width:44px; margin-right:-10px; color:var(--muted) }
+#combat .damage main {
+  display:grid; grid-template-columns:24% 1fr; column-gap:14px; align-items:center;
+  padding-top:8px; font-size:13px;
+}
+#combat .damage aside {
+  display:flex; flex-direction:column; align-items:center; color:var(--muted);
+  font-size:10px; letter-spacing:.06em; text-transform:uppercase; white-space:nowrap;
+}
+#combat .damage aside svg { width:100%; max-width:84px }
+#combat .damage aside b { color:#eef6f7; font-size:20px; margin-top:3px }
+#combat .damage table { border-collapse:collapse; width:100%; font-size:inherit }
+#combat .damage th { text-align:left; font-weight:600; white-space:nowrap }
+#combat .damage thead th { font-size:10px; text-transform:uppercase; color:var(--muted); letter-spacing:.04em; line-height:23px }
+#combat .damage th+th,#combat .damage td { text-align:right }
+#combat .damage tbody tr { height:28px; border-top:1px solid #2a3a41 }
+#combat .damage td:last-child { position:relative; color:var(--part); font-weight:750; white-space:nowrap; width:43% }
+#combat .damage td i {
+  position:absolute; right:45px; top:calc(50% - 2px); width:clamp(21px,9vw,40px); height:5px; border-radius:1px;
+  background:linear-gradient(to right,var(--part) var(--left),#394a51 var(--left));
+}
+#combat .damage main p {
+  grid-column:1/-1; margin:8px 0 0; padding:10px 0; border-top:1px solid var(--edge);
+  display:flex; flex-wrap:wrap; justify-content:space-between; gap:4px; color:var(--muted); font-size:12px;
+}
+#combat .damage p strong { color:var(--blue) }
+@media(max-width:360px){
+  #combat .damage section { padding:0 10px }
+  #combat .damage main { font-size:12px; grid-template-columns:22% 1fr; column-gap:10px }
+  #combat .damage aside { font-size:9px; letter-spacing:.025em }
+  #combat .damage thead th { font-size:9px }
+  #combat .damage td i { width:22px }
+}
