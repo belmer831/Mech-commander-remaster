@@ -84,7 +84,7 @@ export let UIS = calcUIS();
 export let DPR = RES * UIS;
 export function updateScale() { UIS = calcUIS(); DPR = RES * UIS; }
 // zoom is fixed: one tuned distance for every screen (tweak here)
-export const ZOOM = 0.99;
+export const ZOOM = 0.84;
 // Game clock at the 1× setting: 20% slower than the previous 0.75 baseline; ½× remains half of normal.
 export const BASE_SPEED = 0.60;
 const MOVE_PX = 10;

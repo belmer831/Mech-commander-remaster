@@ -30,7 +30,7 @@ async function play(browser, direct, automatic) {
       const w = window.game.scene.getScene('world');
       return [w.zoom,w.paused,document.querySelector('.coach').getBoundingClientRect().bottom <= document.querySelector('#combat footer').getBoundingClientRect().top];
     });
-    assert.deepEqual(result,[.99,paused,true],title+' zoom, pause and HUD clearance');
+    assert.deepEqual(result,[.84,paused,true],title+' zoom, pause and HUD clearance');
     console.log('PASS',direct?'direct':'hangar',automatic?'auto':'manual',title);
   };
   const marker = async () => {
