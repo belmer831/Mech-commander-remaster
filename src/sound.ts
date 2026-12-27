@@ -3,7 +3,7 @@ import { music } from './music';
 import type Phaser from 'phaser';
 
 export type Cue =
-  | 'power_on' | 'traverse' | 'vent' | 'shutdown'
+  | 'power_on' | 'bastion_online' | 'traverse' | 'vent' | 'shutdown'
   | 'kestrel_step' | 'warden_step' | 'bastion_step'
   | 'jump_jets' | 'landing' | 'smoke' | 'overcharge'
   | 'laser' | 'autocannon' | 'sidewinder'
@@ -138,7 +138,8 @@ class SoundEffects {
     }
     const now = ctx.currentTime;
     if (now - (this.last.get(cue) ?? -Infinity) < (gap[cue] ?? .035)) return;
-    const priority = cue === 'salvage' || cue === 'power_on' || cue === 'reactor' || cue === 'contact' || cue === 'heat' || cue === 'shutdown' ? 3
+    const priority = cue === 'bastion_online' ? 4
+      : cue === 'salvage' || cue === 'power_on' || cue === 'reactor' || cue === 'contact' || cue === 'heat' || cue === 'shutdown' ? 3
       : cue.endsWith('_step') || cue === 'traverse' ? 0 : gain < .45 ? 1 : 2;
     // Reserve room for alerts, direct fire and a dying reactor in a busy fight.
     if (this.voices.size >= 12) {
