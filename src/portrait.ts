@@ -95,7 +95,7 @@ export class Portrait {
     this.observer = new ResizeObserver(() => this.measure());
     this.observer.observe(this.find('footer'));
     this.observer.observe(this.find('header'));
-    if (reviewBuild) this.observer.observe(this.find('.battle-status'));
+    this.observer.observe(this.find('.battle-status'));
     root.addEventListener('click', e => {
       const el = (e.target as Element).closest<HTMLElement>('[data-cmd]');
       if (el) this.action(el.dataset.cmd!);
@@ -177,15 +177,19 @@ export class Portrait {
     if (panel === 'damage') this.linkCard();
   }
   showDamage() {
-    if (reviewBuild && this.ui.sysUnit()) this.open('damage');
+    if (this.ui.sysUnit()) this.open('damage');
   }
   private action(id: string) {
     const ui = this.ui, w = this.w;
     if (w.sim.result || w.briefing) return;
     // Inspecting a unit never advances a held review, changes orders or pauses play.
-    if (reviewBuild && id.startsWith('card') && ui.sysUnit() === w.sim.player[+id.slice(4)]) {
+    if (id.startsWith('card') && ui.sysUnit() === w.sim.player[+id.slice(4)]) {
       if (this.panel === 'damage') this.open('');
-      else { w.centerOnSel(); this.showDamage(); }
+      else {
+        // Preserve the coach's framing so its next tap stays on screen.
+        if (!w.coach?.at) w.centerOnSel();
+        this.showDamage();
+      }
       return;
     }
     if (this.panel === 'damage') {
@@ -376,7 +380,7 @@ export class Portrait {
       title = `Objectives · ${goals.filter(o=>o.done).length} of ${goals.length} complete`;
       body = goals.map((o,i) => button('goal-'+i,o.name,
         `<b>${o.done?'✓':o.id}</b><span>${o.name}${o.optional?' · Optional':''}</span><small>${progress(o)}</small>`)).join('');
-    } else if (reviewBuild && this.panel === 'damage') {
+    } else if (this.panel === 'damage') {
       const u=ui.sysUnit();
       if (!u) return this.open('');
       title=u.name;

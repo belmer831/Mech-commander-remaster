@@ -47,6 +47,16 @@ async function play(browser, direct, automatic) {
     await tap('card0');
     await check('Plot a route',true);
     assert.ok(await page.locator('[data-cmd=card0] .unit-frame').isHidden());
+    // The armor panel ships with the game. Jumping to a review step does not.
+    assert.equal(await page.locator('[data-cmd=step]').count(),0);
+    await tap('card0');
+    const armor = page.locator('.shade.damage:not([hidden])');
+    await armor.waitFor();
+    assert.equal(await armor.locator('.heading strong').innerText(),'Kestrel');
+    assert.equal(await armor.locator('tbody td').count(),5);
+    await tap('card0');
+    await armor.waitFor({state:'hidden'});
+    await check('Plot a route',true);
     await marker();
     await check('Route set',true);
     // Speed up simulation ticks only. The normal HUD still handles every tap.
