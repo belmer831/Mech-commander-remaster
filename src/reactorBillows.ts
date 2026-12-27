@@ -1,3 +1,4 @@
+import { frames } from './performance';
 import {BillowField,billowNoise} from './billowField';
 import Phaser from 'phaser';
 import {rng} from './map';
@@ -195,7 +196,8 @@ export class ReactorVolume extends BillowField {
     // Update at most once per rendered beat, and less often for the small
     // lingering plume. All motion comes from effect age, including replay.
     const frame=t<3.4?Math.floor(40*t):136+Math.floor((t-3.4)*18);
-    if(frame===this.last)return;
+    // Reduce only the lingering smoke refresh rate under sustained pressure.
+    if(frame===this.last || (frames.busy && t>3.4 && frame===this.last+1))return;
     this.last=frame;
     this.clearField();
     this.shape(t);

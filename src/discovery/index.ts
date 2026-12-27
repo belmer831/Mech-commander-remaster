@@ -46,12 +46,22 @@ export async function renderSource(canvas: HTMLCanvasElement) {
   }
 }
 
+// Keep only small, reusable raster thumbnails. Never retain detached DOM trees.
+const thumbs = new Map<string,HTMLCanvasElement>();
 export async function renderDesign(canvas:HTMLCanvasElement, id:string, wire:boolean, single=false) {
+  const key=[id,wire,single,canvas.width,canvas.height].join(':');
+  const cached=thumbs.get(key);
+  if (cached) { canvas.getContext('2d')!.drawImage(cached,0,0); return; }
   const twin=id==='drum';
   if (twin) await load('twin'); else buildWeapon(id);
   if (canvas.isConnected) {
     draw(canvas,{id:twin?'twin':id,mode:twin && !single?'pair':'solo',yaw:single?1.22:twin ? .77 : 1.05,pitch:single?.27:twin ? .47 : .38},
       {px:.035,py:.065,wire});
+    const copy = document.createElement('canvas');
+    copy.width=canvas.width; copy.height=canvas.height;
+    copy.getContext('2d')!.drawImage(canvas,0,0);
+    if (thumbs.size >= 40) thumbs.delete(thumbs.keys().next().value!);
+    thumbs.set(key,copy);
   }
 }
 
@@ -314,6 +324,7 @@ export function inspect(origin:InspectFrom, trigger?:HTMLButtonElement, onAction
     observer.disconnect();
     cancelAnimationFrame(frame);
     dialog.remove();
+    if (bay) window.dispatchEvent(new Event('bay-inspector'));
     if (lab) onAction?.(afterClose);
     else if (bay) { if (trigger?.isConnected) trigger.focus({preventScroll:true}); }
     else if (trigger?.isConnected) {
@@ -323,5 +334,6 @@ export function inspect(origin:InspectFrom, trigger?:HTMLButtonElement, onAction
   };
   updateBack();
   dialog.showModal();
+  if (bay) window.dispatchEvent(new Event('bay-inspector'));
   void show(catalog ? lastPlan : 'solo');
 }

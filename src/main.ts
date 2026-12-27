@@ -1,9 +1,11 @@
+import { frames } from './performance';
+import { prioritizeBay } from './launch';
 import { updates } from './updates';
 import { sfx } from './sound';
 import Phaser from 'phaser';
 import { preloadHunter } from './hunterRenderer';
 import { campaign, saveCampaign } from './campaign';
-import { World, RES, UIS, updateScale, uiSizePref, missionStore } from './world';
+import { World, saveStore, RES, UIS, updateScale, uiSizePref, missionStore } from './world';
 import { UI, SAFE } from './ui';
 import { Hangar } from './hangar';
 import { makeDrill, makeMap, makeSandbox } from './map';
@@ -25,8 +27,12 @@ async function start() {
   const query = new URLSearchParams(location.search);
   const smokeLab = import.meta.env.MODE === 'smoke';
   const direct = query.get('training') === 'first-contact' && query.get('vfx') !== 'bastion';
-  preloadHunter(direct || campaign().roster[0]?.chassis === 'Kestrel' ? 'kestrel/k02' : 'hunter/d1');
-  if (!direct && !smokeLab) try { await Promise.race([document.fonts.load('600 16px "Chakra Petch"'), new Promise(r => setTimeout(r, 1500))]); } catch { /* fonts optional */ }
+  const bay = !direct && !smokeLab && query.get('vfx') !== 'bastion' && !saveStore.get();
+  if (bay) prioritizeBay();
+  const first = direct ? 'Kestrel' : campaign().roster[0]?.chassis;
+  preloadHunter(first==='Kestrel' ? 'kestrel/k02' : first==='Bastion' ? 'bastion/h1-07a' : 'hunter/d1');
+  // Garage layout already realigns when fonts finish loading.
+  if (bay) void document.fonts?.load('600 16px "Chakra Petch"').catch(() => {});
   readSafe();
   const host = document.getElementById('game')!;
   const installed = matchMedia('(display-mode: standalone), (display-mode: fullscreen)');
@@ -68,12 +74,15 @@ async function start() {
     : [(await import('./destructionLab')).DestructionLab];
   const game = new Phaser.Game({
     type: query.get('launchCanvas') === '1' ? Phaser.CANVAS : Phaser.AUTO, parent: 'game', width: s.w, height: s.h, zoom: 1 / RES,
+    // The game uses its own outlines. No object uses Phaser's pre-FX target pool.
+    disablePreFX: true,
     pixelArt: true, backgroundColor: '#1a1d1a',
     scale: { mode: Phaser.Scale.NONE },
     input: { activePointers: 3 },
     scene: scenes,
     callbacks: { postBoot: game => sfx.init(game) },
   });
+  game.events.on(Phaser.Core.Events.PRE_STEP, frames.frame);
   const ready = () => {
     if (!game.scene.getScenes(true).length) return;
     game.events.off(Phaser.Core.Events.POST_RENDER, ready);

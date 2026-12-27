@@ -37,6 +37,9 @@ const progress = (o: Objective) => o.done ? 'Complete' : !o.active ? 'Locked'
 const pct = (f: number) => Math.round(100 * Math.max(0, Math.min(1, f))) + '%';
 const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2,'0')}`;
 const button = (id: string, title: string, label = title) => `<button data-cmd="${id}" aria-label="${title}">${label}</button>`;
+const attribute = (el:Element, key:string, value:string) => {
+  if (el.getAttribute(key) !== value) el.setAttribute(key,value);
+};
 const setText = (el: Element, value: string) => { if (el.textContent !== value) el.textContent = value; };
 const setHTML = (el: HTMLElement, html: string) => {
   if (cache.get(el) !== html) { el.innerHTML = html; cache.set(el, html); }
@@ -541,8 +544,8 @@ export class Portrait {
         el.classList.toggle('rest',!!wp.rest && !wp.off);
         el.classList.toggle('blocked',state.blocked);
         el.classList.toggle('inspect',expanded);
-        el.setAttribute('aria-label',u.name+' '+wp.name+' · '+state.label);
-        el.setAttribute('aria-pressed',String(!wp.off && !wp.rest));
+        attribute(el, 'aria-label', u.name+' '+wp.name+' · '+state.label);
+        attribute(el, 'aria-pressed', String(!wp.off && !wp.rest));
         setText(el.querySelector('em')!,expanded ? state.label : '');
         el.querySelector('i')!.style.width = wp.off || wp.rest || state.blocked ? '0%' : pct(1 - wp.t / wp.cd);
       });
@@ -560,7 +563,7 @@ export class Portrait {
   frame(now: number, dt: number, prompt: string) {
     const ui = this.ui, w = this.w, sim = w.sim;
     ui.hintT -= dt; ui.toastT -= dt;
-    this.root.hidden = !!sim.result || w.briefing;
+    this.root.toggleAttribute('hidden', !!sim.result || w.briefing);
     if (this.root.hidden) return;
     const key = String(w.paused) + sim.player.map(u=>u.id).join(',');
     if (key !== this.shapeKey) { this.cancel?.(); this.shapeKey = key; this.roster(); }
@@ -576,12 +579,12 @@ export class Portrait {
       : `Salvage ${sim.salvage}` + (w.tut ? `/${w.tst.salvageMax??0} · Ratio ${sim.taken?(sim.dealt/sim.taken).toFixed(1)+'×':sim.dealt?'Clean':'–'}` : '');
     setText(header.querySelector('small')!, [current && progress(current),metrics].filter(Boolean).join(' · '));
     // the drill's target can be changed until the clock starts
-    this.find('.drill').hidden = w.mission !== 'sandbox' || sim.time > 0;
-    for (const d of DRILL_TARGETS) this.control('drill-' + d.id).setAttribute('aria-pressed', String(sim.map.spawns[0]?.type === d.id));
+    this.find('.drill').toggleAttribute('hidden', w.mission !== 'sandbox' || sim.time > 0);
+    for (const d of DRILL_TARGETS) attribute(this.control('drill-' + d.id), 'aria-pressed', String(sim.map.spawns[0]?.type === d.id));
     if (reviewBuild && w.mission === 'tut0') {
       this.control('previous').toggleAttribute('disabled', !recordPrompt(w));
-      this.control('resumeReview').hidden = !w.reviewHeld;
-      this.control('slow').hidden = w.reviewHeld;
+      this.control('resumeReview').toggleAttribute('hidden', !w.reviewHeld);
+      this.control('slow').toggleAttribute('hidden', w.reviewHeld);
       this.control('step').toggleAttribute('disabled',w.coach?.step === 'mop');
     }
     const speed = this.control('slow');
@@ -592,15 +595,15 @@ export class Portrait {
     }
     const wait = this.control('pause');
     setText(wait, ui.allHeld() ? 'Resume' : 'Wait');
-    if (wait.getAttribute('aria-label') !== wait.textContent) wait.setAttribute('aria-label', wait.textContent!);
-    this.control('sys').hidden = !ui.sysUnit();
+    attribute(wait, 'aria-label', wait.textContent!);
+    this.control('sys').toggleAttribute('hidden', !ui.sysUnit());
     this.control('beh').toggleAttribute('disabled',!ui.btn('beh').show());
     this.control('allbtn').classList.toggle('active',sim.player.every(u=>!u.alive||w.selected.includes(u)));
     sim.player.forEach((u,i)=>{
       this.card(u,i);
       if (!u.ability) return;
       const el = this.control('ab'+i);
-      el.hidden = !ui.btn('ab'+i).show();
+      el.toggleAttribute('hidden', !ui.btn('ab'+i).show());
       const live = u.over>0 || !!u.jump;
       el.classList.toggle('active',live || (ui.mode==='ability' && ui.abUnit===u));
       el.classList.toggle('cool',!live&&!sim.canUse(u));
@@ -616,18 +619,18 @@ export class Portrait {
       return `<div class="${ready ? 'vent-ready' : ''}"><strong>${u.name} overheating</strong><span>${status}</span>${ready ? button('vent-'+sim.player.indexOf(u), 'Emergency coolant flush for '+u.name, 'VENT') : ''}</div>`;
     }).join(''));
     const fire = this.control('fire'), armed = ui.mode === 'fire';
-    fire.setAttribute('aria-pressed', String(armed));
+    attribute(fire, 'aria-pressed', String(armed));
     fire.toggleAttribute('disabled', !w.selected.some(u=>u.alive));
-    this.control('cancelFire').hidden = !armed;
+    this.control('cancelFire').toggleAttribute('hidden', !armed);
     const ping = this.control('ping'), pg = sim.ping;
-    ping.hidden = !ui.btn('ping').show();
+    ping.toggleAttribute('hidden', !ui.btn('ping').show());
     ping.classList.toggle('active',ui.mode==='ping');
     ping.classList.toggle('cool',!sim.canPing());
     setText(ping.querySelector('small')!,!pg.left?'0':pg.cd>0?Math.ceil(pg.cd)+'s':'●'.repeat(pg.left));
     if (w.paused) {
       const span = w.fcSpan, time = Math.min(w.fcClock,span);
       this.find('.squad').style.setProperty('--clock',pct(time/(span||1)));
-      this.control('play').hidden = !span;
+      this.control('play').toggleAttribute('hidden', !span);
       this.control('play').classList.toggle('held',w.fcHold);
       setText(this.control('play'),w.fcHold?'Preview':'Hold preview');
       setText(this.find('.preview span'),span ? `${time.toFixed(1)} / ${span.toFixed(1)} s` : armed ? 'Force fire' : w.coach?.text ? 'Orders' : 'Tap the map to plan a route');
@@ -638,7 +641,7 @@ export class Portrait {
     this.find('footer').inert = !!c?.pauseLesson;
     coach.classList.toggle('recon', c?.frameWith?.kind === 'tank');
     // Let the first pickup read before the damage report covers the yard.
-    coach.hidden = !c?.text || (!!c.report && w.fxNow < w.rewardUntil);
+    coach.toggleAttribute('hidden', !c?.text || (!!c.report && w.fxNow < w.rewardUntil));
     this.root.classList.toggle('basics',!!w.tut?.coach);
     this.root.classList.toggle('powers',!!c?.powers);
     if (c?.text) {

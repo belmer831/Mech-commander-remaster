@@ -25,6 +25,10 @@ export class TankView {
               private high:Phaser.GameObjects.Image, heavy:boolean) {
     this.asset=heavy?'tanks/H1E':'tanks/L1A';
     preloadHunter(this.asset);
+    // Direct uploads may have newer pixels than Phaser's recovery copy.
+    const repaint=()=>{ this.last=undefined; };
+    scene.game.canvas.addEventListener('webglcontextrestored',repaint);
+    scene.events.once('shutdown',()=>scene.game.canvas.removeEventListener('webglcontextrestored',repaint));
     scene.events.once('shutdown',()=>{
       if (this.texture && scene.textures.exists(this.key)) scene.textures.remove(this.key);
     });

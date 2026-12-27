@@ -1303,8 +1303,12 @@ export class Sim {
   los(ax: number, ay: number, bx: number, by: number, block = 2, as = 0, bs = 0) {
     const d = Math.hypot(bx - ax, by - ay), n = Math.ceil(d / 0.25);
     const sx = Math.floor(ax), sy = Math.floor(ay), ex = Math.floor(bx), ey = Math.floor(by);
+    let lastX = sx, lastY = sy;
     for (let i = 1; i < n; i++) {
       const x = Math.floor(ax + (bx - ax) * i / n), y = Math.floor(ay + (by - ay) * i / n);
+      // Terrain is constant within each tile. Smoke still needs every sub-tile sample.
+      if (!this.smokes.length && x === lastX && y === lastY) continue;
+      lastX = x; lastY = y;
       if ((x === sx && y === sy) || (x === ex && y === ey)) continue;
       const h = this.hgt(x, y);
       if (h >= block) {
