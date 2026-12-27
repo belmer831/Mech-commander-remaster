@@ -1,0 +1,19 @@
+#smoke-lab{position:absolute;inset:0;z-index:100;pointer-events:none;color:#f3f5ef;font:600 14px system-ui,sans-serif;background:linear-gradient(#08151af0,transparent 160px,transparent 70%,#091116b0);--ice:#a6e7f6}
+#smoke-lab header,#smoke-lab .buttons,#smoke-lab .readout{display:flex;align-items:center;justify-content:space-between;gap:6px}
+#smoke-lab header{padding:calc(20px + var(--safe-top)) clamp(16px,4vw,42px)}
+#smoke-lab small{font:700 11px ui-monospace,monospace;letter-spacing:1.7px;color:var(--ice);text-transform:uppercase}
+#smoke-lab h1{font:bold clamp(24px,4vw,32px)/1.1 system-ui;margin:4px 0;letter-spacing:-.6px}
+#smoke-lab section{position:absolute;bottom:calc(var(--control-bottom) + 16px);left:50%;transform:translateX(-50%);width:min(480px,94%);box-sizing:border-box;padding:15px;background:#0b171ded;border:1px solid #9dd5e35e;border-radius:10px;pointer-events:auto;box-shadow:0 6px 22px #07151b55}
+#smoke-lab button{cursor:pointer;pointer-events:auto;color:#ebf5f7;background:#12222cee;border:1px solid #64808c80;min-width:42px;padding:0 12px;height:42px;border-radius:5px;font:inherit}
+#smoke-lab [data-play]{width:72px}
+#smoke-lab .versions{display:flex;gap:2px;margin-left:auto}
+#smoke-lab [aria-pressed=true]{background:var(--ice);color:#0c1c26}
+#smoke-lab button:active{filter:brightness(.8)}
+#smoke-lab svg{display:block;fill:none;width:19px;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+#smoke-lab output{font:12px ui-monospace,monospace;color:#c8d0d4}
+#smoke-lab input{appearance:none;width:100%;height:34px;cursor:pointer;margin:0 0 3px;background:linear-gradient(90deg,var(--ice) var(--fill),#475964 var(--fill)) center/100% 3px no-repeat}
+#smoke-lab input::-webkit-slider-thumb{appearance:none;width:15px;height:15px;background:var(--ice);border-radius:50%}
+@media(max-width:370px){#smoke-lab button{padding:0 7px;font-size:13px}#smoke-lab section{padding:11px}}
+@media(max-height:520px){#smoke-lab header{padding:8px 16px}#smoke-lab section{bottom:6px;padding:6px 12px}#smoke-lab .readout{display:none}#smoke-lab input{height:22px}}
+#smoke-lab .cast-hint{position:absolute;bottom:calc(100% + 10px);left:50%;transform:translateX(-50%);white-space:nowrap;color:#f6f6ef;background:#0c1c26c7;border-radius:4px;font-size:12px;font-weight:500;padding:6px 12px;pointer-events:none}
+@media(max-height:585px){#smoke-lab .cast-hint{display:none}}

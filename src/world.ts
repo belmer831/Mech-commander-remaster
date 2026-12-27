@@ -13,6 +13,7 @@ import { AutocannonFX } from './autocannon';
 import { Hunter, jumpHeight, jumpPhase } from './hunter';
 import { TankView } from './tank';
 import { preloadHunter } from './hunterRenderer';
+import { SmokeScreen } from './smokeScreen';
 import { CombatReactor, reactorTint } from './combatReactor';
 import { profileFor } from './reactorProfiles';
 import { RUPTURE } from './reactorChoreography';
@@ -26,7 +27,7 @@ const DRUM_SCALE = 1.18;
 const DRUM_RECOIL_TRAVEL = 4.5; // model units, matches the deepest baked pose
 function drumRecoilPose(ms: number) { return ms < 45 ? 3 : ms < 95 ? 2 : ms < 155 ? 1 : 0; }
 import { MISSIONS, makeDrill, DRILL_TARGETS, type DrillTarget, type MissionId, type Building, type Prop } from './map';
-import { Sim, DT, Unit, ABILITY, REAR_ARC, PING, PING_COL, RISE, coolShare } from './sim';
+import { Sim, DT, Unit, ABILITY, SMOKE, REAR_ARC, PING, PING_COL, RISE, coolShare } from './sim';
 import type { UI } from './ui';
 import { recordRun } from './sandboxReport';
 import { announceSentry } from './discovery/field';
@@ -127,7 +128,7 @@ export class World extends Phaser.Scene {
   autocannon!: AutocannonFX;
   crateViews = new Map<number, Phaser.GameObjects.Image>();
   fireViews = new Map<object, { lit: boolean; imgs: { img: Phaser.GameObjects.Image; s: number; ph: number }[] }>();
-  smokeViews: { sm: Sim['smokes'][number]; imgs: Phaser.GameObjects.Image[]; gone: boolean }[] = [];
+  private smokeViews = new Map<Sim['smokes'][number], SmokeScreen>();
   ground!: Phaser.GameObjects.Graphics; fog!: Phaser.GameObjects.Graphics; fogRT!: Phaser.GameObjects.RenderTexture; fogV = -1; rocks: { img: Phaser.GameObjects.Image; x: number; y: number }[] = []; top!: Phaser.GameObjects.Graphics; fx!: Phaser.GameObjects.Graphics;
   private desertHatch?: Phaser.GameObjects.Image;
   private desertShaft?: Phaser.GameObjects.Graphics;
@@ -199,7 +200,7 @@ export class World extends Phaser.Scene {
     } else this.briefing = false;
     map = sim.map;
     this.limbAt.clear(); this.rearT.clear();
-    this.views = []; this.turretShots.clear(); this.smokeViews = []; this.fireViews.clear(); this.crateViews.clear(); this.beams = []; this.markers = []; this.acc = 0;
+    this.views = []; this.turretShots.clear(); this.fireViews.clear(); this.crateViews.clear(); this.beams = []; this.markers = []; this.acc = 0;
     // every level opens in Plan: nothing moves until the player taps Execute. The clock hasn't run yet, so light up what the squad sees now
     if (!frame) {
       sim.updateVision();
@@ -235,6 +236,8 @@ export class World extends Phaser.Scene {
     this.reactorNotice = ''; this.reactorNoticeTime = 0; this.lastImpulse = -1000;
     this.events.once('shutdown', () => {
       this.targetCards.clear();
+      for (const screen of this.smokeViews.values()) screen.destroy();
+      this.smokeViews.clear();
       for (const v of this.views) { v.reactor?.destroy(); v.reactor = undefined; }
     });
     this.selected = this.tut?.coach ? [] : this.sim.player.slice();
@@ -849,10 +852,10 @@ export class World extends Phaser.Scene {
     return q;
   }
   // smoke: the cloud's footprint at a point
-  smokeArea(gg: Phaser.GameObjects.Graphics, p: { x: number; y: number }, al = 1) {
+  smokeArea(gg: Phaser.GameObjects.Graphics, p: { x: number; y: number }, al = 1, ok = true) {
     const q = toScreen(p.x, p.y);
-    gg.fillStyle(0xc9cfd4, 0.22 * al); gg.fillEllipse(q.x, q.y, 2.3 * 2 * 45.25, 2.3 * 2 * 22.63);
-    gg.lineStyle(2, 0xe9ecef, 0.9 * al); gg.strokeEllipse(q.x, q.y, 2.3 * 2 * 45.25, 2.3 * 2 * 22.63);
+    gg.fillStyle(0xc9cfd4, 0.22 * al); gg.fillEllipse(q.x, q.y, SMOKE.radius * TW * Math.SQRT2, SMOKE.radius * TH * Math.SQRT2);
+    gg.lineStyle(2, ok ? 0xe9ecef : 0xff5a36, 0.9 * al); gg.strokeEllipse(q.x, q.y, SMOKE.radius * TW * Math.SQRT2, SMOKE.radius * TH * Math.SQRT2);
   }
   // The timeline and all ground indicators share one forecast and playhead.
   updateForecast(dt: number) {
@@ -1114,18 +1117,7 @@ export class World extends Phaser.Scene {
         this.shock(s.x, s.y, 0x7fdcff);
         if (ev.a === 'jump') { this.flash(s.x, s.y, 0xffb050, 1.6); this.puffs(s.x, s.y, 5, 0x8a8174); }
         else if (ev.a === 'overcharge') { this.flash(s.x, s.y - 36, 0x7fdcff, 2.2); this.sparks(s.x, s.y - 36, 0x9fe8ff, 12); }
-        else {
-          const sm = this.sim.smokes[this.sim.smokes.length - 1], imgs: Phaser.GameObjects.Image[] = [];
-          for (let k = 0; k < 18; k++) {
-            const r = Math.sqrt(Math.random()) * sm.r * 0.85, a = Math.random() * Math.PI * 2;
-            const q = toScreen(sm.x + Math.cos(a) * r, sm.y + Math.sin(a) * r);
-            const img = this.add.image(q.x, q.y - 10, 'puff').setTint(0xb9bcb8).setAlpha(0).setScale(0.6).setDepth(q.y + 20);
-            this.tweens.add({ targets: img, alpha: 0.82, scale: 2.4 + Math.random() * 1.2, y: q.y - 18 - Math.random() * 14, duration: 700 + Math.random() * 500 });
-            imgs.push(img);
-          }
-          this.smokeViews.push({ sm, imgs, gone: false });
-          this.flash(s.x, s.y - 40, 0xffe08a, 0.6);
-        }
+        else this.flash(s.x, s.y - 40, 0xffe08a, 0.6);
       } else if (ev.e === 'salvage') {
         const s = salvagePoint(ev);
         this.sparks(s.x, s.y - 12, 0xffd07a, 8);
@@ -1759,11 +1751,17 @@ export class World extends Phaser.Scene {
       gg.lineStyle(2, m.c, Math.max(0, m.t)); gg.strokeEllipse(q.x, q.y, 20 + k * 40, 10 + k * 20);
     }
     this.markers = this.markers.filter(m => m.t > 0);
-    for (const sv of this.smokeViews) if (!sv.gone && !this.sim.smokes.includes(sv.sm)) {
-      sv.gone = true;
-      for (const img of sv.imgs) this.tweens.add({ targets: img, alpha: 0, scale: img.scale * 1.3, duration: 900, onComplete: () => img.destroy() });
+    // Follow the actual obstructions, including simultaneous drops and saved games.
+    for (const [sm,screen] of this.smokeViews) if (!this.sim.smokes.includes(sm)) {
+      screen.destroy(); this.smokeViews.delete(sm);
     }
-    this.smokeViews = this.smokeViews.filter(sv => !sv.gone);
+    for (const sm of this.sim.smokes) {
+      let screen=this.smokeViews.get(sm);
+      if (!screen) { screen=new SmokeScreen(this,sm); this.smokeViews.set(sm,screen); }
+      const age=SMOKE.duration-sm.t+this.alpha*DT;
+      if (this.paused && age<.42) this.smokeArea(gg,sm);
+      screen.update(age,this.sim.player);
+    }
     this.drawFires(gg, dt);
     // hold and extraction zones: a ring that fills as the timer runs
     for (const o of this.sim.objectives) {
@@ -1811,8 +1809,7 @@ export class World extends Phaser.Scene {
           this.jumpArc(gg, au, t, col);
           for (const e of this.sim.enemies) if (e.alive && this.seen(e) && Math.hypot(e.x - t.x, e.y - t.y) < 1.4) { const s2 = toScreen(e.x, e.y); gg.lineStyle(3, 0xff5a36, 1); gg.strokeEllipse(s2.x, s2.y, 60, 30); }
         } else if (au.ability === 'smoke') {
-          gg.fillStyle(0xc9cfd4, 0.22); gg.fillEllipse(q.x, q.y, 2.3 * 2 * 45.25, 2.3 * 2 * 22.63);
-          gg.lineStyle(2, t.ok ? 0xe9ecef : 0xff5a36, 0.9); gg.strokeEllipse(q.x, q.y, 2.3 * 2 * 45.25, 2.3 * 2 * 22.63);
+          this.smokeArea(gg,t,1,t.ok);
           gg.lineStyle(1.5, 0xe9ecef, 0.5); gg.lineBetween(c.x, c.y - 40, q.x, q.y);
         }
       }

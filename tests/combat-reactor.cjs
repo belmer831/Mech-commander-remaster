@@ -12,13 +12,14 @@ const base=process.env.URL||'http://127.0.0.1:4173/';
     p.on('pageerror',e=>errors.push(e.message));
     await p.route('https://fonts.googleapis.com/**',r=>r.fulfill({contentType:'text/css',body:''}));
     const ready=async()=>{
-      await p.waitForFunction(()=>window.game?.scene.keys.world?.views?.filter(v=>v.hunter?.modelReady).length===3,
+      await p.waitForFunction(()=>window.game?.scene.keys.world?.views?.filter(v=>v.u.team==='player'&&v.hunter?.modelReady).length===3,
         null,{timeout:45000});
       await p.evaluate(()=>{
         game.loop.sleep();
         window.w=game.scene.keys.world;
         window.tm=performance.now();
-        window.rigs=w.views.filter(v=>v.hunter);
+        // Enemy Jackals now use the articulated renderer too.
+        window.rigs=w.views.filter(v=>v.u.team==='player'&&v.hunter);
         window.resources=()=>game.textures.getTextureKeys().filter(k=>/fragment-|reactor-volume-/.test(k));
         window.frame=ms=>game.step(tm+=ms,0);
       });

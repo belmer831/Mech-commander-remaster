@@ -20,9 +20,10 @@ export type Step = { k: 'move'; x: number; y: number; atk?: boolean; ask?: { x: 
 // one signature ability per chassis, on its own cooldown
 export type Ability = 'jump' | 'smoke' | 'overcharge';
 export const OVERCHARGE_SECONDS = 8;
+export const SMOKE = { radius: 2.3, duration: 12 } as const;
 export const ABILITY = {
   jump: { name: 'Jump jets', cd: 14, range: 7, target: true, desc: 'Leap up to 7 tiles, over walls and buildings. The landing hits enemies close by.' },
-  smoke: { name: 'Smoke', cd: 24, range: 8, target: true, desc: 'A smoke cloud for 12s. Nothing can see or shoot into or through it.' },
+  smoke: { name: 'Smoke', cd: 24, range: 8, target: true, desc: `A smoke cloud for ${SMOKE.duration}s. Nothing can see or shoot into or through it.` },
   overcharge: { name: 'Overcharge', cd: 26, range: 0, target: false, desc: `Weapons cycle twice as fast at half heat for ${OVERCHARGE_SECONDS}s.` },
 } as const;
 // Overheating (Brent, 2026-12-22): guns fire freely until heat reaches 100; then the mech shuts down for `secs`, longer with a damaged torso (it can't move,
@@ -698,7 +699,7 @@ export class Sim {
       u.path = []; u.loop = null; u.post = null; u.order = u.target || u.fire ? u.order : 'idle'; u.dest = null; u.heat += 20;
       u.face = Math.atan2(ty - u.y, tx - u.x);
     } else if (a === 'smoke') {
-      this.smokes.push({ x, y, r: 2.3, t: 12 }); this.updateVision();
+      this.smokes.push({ x, y, r: SMOKE.radius, t: SMOKE.duration }); this.updateVision();
     } else u.over = OVERCHARGE_SECONDS;
     u.abT = A.cd;
     this.events.push({ e: 'ability', u, a, x, y });
