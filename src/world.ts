@@ -1,3 +1,4 @@
+import { milestone } from './playtest';
 import { TargetCards } from './targetCards';
 import { makeSalvage, placeSalvage, preloadSalvage, salvagePoint, showSalvage } from './salvage';
 import { reviewBuild, beginReview, leaveReviewStep, openCoverReview } from './reviewSteps';
@@ -191,6 +192,7 @@ export class World extends Phaser.Scene {
       this.briefing = !frame && !takeCheckpoint(sim, this.tut, this.tst) && missionStore.linkedTraining !== 'tut0';
       if (this.briefing) showBrief(this.tut, () => {
         this.briefing = false;
+        milestone(this.mission+'.start');
         sfx.deploy();
         if (this.mission === 'tut0') music.start(this.sound, 'first-contact');
         this.ui?.showHint();
@@ -201,6 +203,7 @@ export class World extends Phaser.Scene {
       }, () => this.ui?.toHangar());
       this.events.once('shutdown', hideBrief);
     } else this.briefing = false;
+    if (!this.tst.reviewed) milestone(this.mission+(this.briefing?'.briefing':resumed?'.resume':'.start'));
     map = sim.map;
     this.limbAt.clear(); this.rearT.clear();
     this.views = []; this.turretShots.clear(); this.fireViews.clear(); this.crateViews.clear(); this.beams = []; this.markers = []; this.acc = 0;
@@ -482,6 +485,11 @@ export class World extends Phaser.Scene {
       }
       this.tst.at = key;
       return;
+    }
+    if(this.mission==='tut0'&&!this.tst.reviewed){
+      if(c.part!==was)milestone('lesson'+c.part);
+      if(c.part===2&&c.step==='loot')milestone('turretDown');
+      if(c.part===13&&c.step)milestone(c.step);
     }
     this.tst.part = c.part; this.tst.step = c.step ?? ''; this.tst.at = '';
     if (c.part !== was && was >= 9 && this.ui?.mode === 'ability' && !this.ui.dragCast) this.ui.clearAim();
@@ -1005,6 +1013,7 @@ export class World extends Phaser.Scene {
   // first frame after the mission ends: pay out and carry the squad's damage back to the hangar
   settle(force?: 'retreat') {
     if (this.paid || (!this.sim.result && !force)) return; this.paid = true;
+    if (!this.tst.reviewed) milestone(this.mission+'.'+(force??this.sim.result));
     if (this.mission === 'tut0') music.stop();
     if (this.mission === 'sandbox') { if (!force) recordRun(this.sim); return; }
     if (!force && !this.tst.reviewed && this.sim.result === 'win') advanceResearch();
