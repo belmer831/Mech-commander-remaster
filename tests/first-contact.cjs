@@ -57,6 +57,9 @@ const fighter = () => {
         }
         if (s.over) { done = true; break; }
         if (s.wave && !s.result) {
+          // Once the coach lets go, resume each new sighting just as a player
+          // would. After a quiet interval both waves can trigger a tactical pause.
+          if (s.paused) { await page.tap('[data-cmd=mode]'); continue; }
           if (!shown && !s.text) {
             // The HUD updates on the next render after the simulation drops its cue.
             await page.waitForFunction(() => {
@@ -70,6 +73,7 @@ const fighter = () => {
         }
         if (!s.text || s.result) continue;
         if (s.text !== last) {
+          if (process.env.TRACE) console.log(w, s.part, s.text);
           await page.waitForTimeout(process.env.SHOTS ? 700 : 250); last = s.text; seen.push(`${s.part}: ${s.text}`);
           if (process.env.SHOTS) await page.screenshot({ path: `/tmp/first-${w}-${String(seen.length).padStart(2, '0')}.png` });
           if (s.rise && process.env.SHOTS) for (let i = 0; i < 9; i++) { await page.waitForTimeout(400); await page.screenshot({ path: `/tmp/first-${w}-rise${i}.png` }); }
