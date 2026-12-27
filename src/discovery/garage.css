@@ -290,10 +290,10 @@ body #hud.s3-garage .bay-loadout button {
   justify-content:space-between;background:linear-gradient(150deg,#233740,#18272e);
   padding:5px 6px 6px;border:1px solid #405660;border-radius:5px;color:#eef2ed;gap:1px;
 }
-body #hud .bay-loadout small {font:600 12px/1.2 S3Body,sans-serif;display:flex;align-items:center;justify-content:space-between}
+body #hud .bay-loadout small {height:15px;white-space:nowrap;font:600 12px/1.2 S3Body,sans-serif;display:flex;align-items:center;justify-content:space-between}
 body #hud .bay-loadout small svg {height:15px;width:15px;opacity:.87}
 body #hud .bay-loadout canvas,body #hud .bay-loadout .vacant {height:29px;width:100%;object-fit:contain;filter:drop-shadow(0 3px 2px #07101485)}
-body #hud .bay-loadout b {font:700 16px/1.03 S3Head,sans-serif;text-wrap:balance;overflow-wrap:anywhere}
+body #hud .bay-loadout b {font:700 16px/1.03 S3Head,sans-serif;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 body #hud .bay-loadout .vacant {position:relative}
 body #hud .bay-loadout .vacant:before {content:'';display:block;width:40px;margin:14px auto;border-top:1px dashed #789099}
 body #hud.s3-garage .bay-loadout [data-a=empty-slot] {border-style:dashed;background:#17242c;color:#afc3ce}

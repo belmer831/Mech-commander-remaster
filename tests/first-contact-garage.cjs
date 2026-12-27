@@ -46,6 +46,42 @@ const assert = require('node:assert/strict');
     assert.deepEqual(after.roster[1].loadout,[null,null,'lrm']);
     assert.equal(after.missions,0);
     assert.equal(after.credits,600);
+
+    // Exercise the live transition before a reload can mask a scene restart.
+    const tray=()=>page.evaluate(()=>['.s3-bay','.bay-loadout','.bay-actions'].map(sel=>{
+      const {top,height}=document.querySelector(sel).getBoundingClientRect();
+      return [top,height];
+    }));
+    const steady=()=>page.waitForFunction(()=>{
+      const h=game.scene.keys.hangar;
+      return !h.tweens.isTweening(h.cameras.main) && !document.querySelector('.dock')?.getAnimations().length;
+    });
+    await page.evaluate(()=>document.fonts.ready.then(()=>true));
+    const kestrel=await tray();
+    assert.equal(await page.locator('.bay-actions small').textContent(),'29 cr');
+    const stableView=async()=>page.evaluate(async()=>{
+      const h=game.scene.keys.hangar, cam=h.cameras.main, start=[cam.scrollX,cam.scrollY,cam.zoom];
+      // Phaser polls shifted canvas bounds after a dialog closes, emitting
+      // multiple RESIZE events even though the drawing size did not change.
+      for(let i=0;i<4;i++){
+        game.scale.refresh();
+        await new Promise(requestAnimationFrame);
+        if(h.cameras.main!==cam || h.tweens.isTweening(cam) ||
+          [cam.scrollX,cam.scrollY,cam.zoom].some((n,k)=>n!==start[k]))return false;
+      }
+      return true;
+    });
+    assert.ok(await stableView(),'return to Bay keeps its original camera');
+    await page.tap('[data-a=page][data-v="1"]'); await steady();
+    assert.deepEqual(await tray(),kestrel,'empty mounts and a long weapon name must not shift the Bay');
+    assert.equal(await page.locator('.bay-actions small').textContent(),'69 cr');
+    await tap('refit'); await steady();
+    assert.ok(await stableView(),'Refit zoom stays put through repeated scale refreshes');
+    await tap('back-bay'); await steady();
+    assert.deepEqual(await tray(),kestrel);
+    await tap('open');
+    assert.equal(await page.locator('[data-a=repair][data-v="1:t"]').getAttribute('aria-label'),'Repair Torso for 47 credits');
+    await tap('close');
     await page.reload(); await bay();
     assert.deepEqual(await camp(),after);
     await page.tap('[data-a=page][data-v="1"]');
@@ -61,7 +97,8 @@ const assert = require('node:assert/strict');
     await tap('open'); await page.locator('button[aria-label^="Repair all"]').tap();
     await page.getByText('Fully repaired',{exact:true}).waitFor(); await tap('close'); await bay();
     const repaired = await camp();
-    assert.equal(repaired.credits,600-46*3);
+    assert.equal(repaired.credits,600-69,'round the whole 46-point repair once');
+    assert.equal(repaired.salvage,370,'repairs do not consume research salvage');
     await page.goto(url+'?training=first-contact');
     assert.equal((await play(250)).banked,'Previously');
     assert.deepEqual(await camp(),repaired);

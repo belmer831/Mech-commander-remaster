@@ -37,6 +37,7 @@ export class Hangar extends Phaser.Scene {
   garageTab: GarageTab = 'bay';
   refit?:Refit;
   private focusedBay=false;
+  private resizePending=false;
   W = 0; H = 0; HH = 0; floorY = 0; S = 4; bayX: number[] = []; bayW = 100; tall = false; page = 0;
   get wide() { return !this.tall && this.W >= 790; }
   live!: Phaser.GameObjects.Graphics; crew: Crew[] = []; crane = { x: 100, v: 26, carry: 0 };
@@ -55,8 +56,8 @@ export class Hangar extends Phaser.Scene {
     }
     // a mission interrupted mid-fight picks straight back up
     if (saveStore.get()) { this.scene.start('world'); this.scene.launch('ui'); return; }
-    // One layout change can cause several Phaser restarts in succession.
-    // Keep the same preview until the player changes tabs or exits Refit.
+    this.resizePending=false;
+    // Preserve the selected hardpoint across real layout changes.
     if (this.open || this.garageTab!=='bay') this.refit=undefined;
     this.focusedBay=false;
     this.warmAt = this.time.now + 500;
@@ -135,7 +136,14 @@ export class Hangar extends Phaser.Scene {
     if (patched) notices.push(`Arms patched to ${Math.round(PATCH_FRACTION * 100)}% at no charge.`);
     if (notices.length) this.flash(notices.join(' '));
   }
-  onResize() { coverGame(this.game,false); this.scene.restart(); }
+  onResize() {
+    // Phaser also emits RESIZE when polling a shifted canvas after a dialog
+    // closes. Rebuilding at the same size resets the crew, rigs and Refit tween.
+    if (this.resizePending || (this.W===this.scale.width/DPR && this.H===this.scale.height/DPR)) return;
+    this.resizePending=true;
+    coverGame(this.game,false);
+    this.scene.restart();
+  }
   // Page indices address the owned roster. Each chassis keeps its physical bay.
   private scrollFor(i:number) { return BAY_ORDER.indexOf(campaign().roster[i].chassis) * this.W; }
   private modelFor(chassis:RosterMech['chassis']) {
@@ -377,7 +385,7 @@ export class Hangar extends Phaser.Scene {
     this.hud.addEventListener('click', e => this.onClick(e));
     // Keep gestures on menus from reaching the hangar behind them.
     for (const ev of ['pointerdown', 'touchstart', 'wheel']) this.hud.addEventListener(ev, e => { if ((e.target as HTMLElement).closest('.sheet,.scrim,.bay,.bar,.dock,.garage-tabs,.build-notice')) e.stopPropagation(); }, { passive: true });
-    this.renderHud();
+    this.renderHud(true);
     // On narrow phones the fallback font can wrap the nameplate. Settle the
     // deck when the fonts load so the first sideways swipe won't shift it.
     const hud = this.hud;
@@ -392,15 +400,19 @@ export class Hangar extends Phaser.Scene {
 
   // The same camera follows the selected pad into Refit. Size the shot from
   // the actual space above the tray, or to its left in landscape.
-  private alignPad() {
+  private alignPad(immediate=false) {
     const dock=this.hud.querySelector<HTMLElement>('.dock');
     if(!dock) return;
+    // Use the catalog's short label only when the full name won't fit.
+    for(const name of dock.querySelectorAll<HTMLElement>('.bay-loadout b[data-short]')) {
+      if(name.scrollWidth>name.clientWidth) name.textContent=name.dataset.short!;
+    }
     const c=this.cameras.main, base=this.HH-this.H, scale=this.tall?UIS:1;
 
     const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
     const move=(scrollX:number,scrollY:number,zoom:number)=>{
       this.tweens.killTweensOf(c);
-      if(reduced) c.setScroll(scrollX,scrollY).setZoom(zoom);
+      if(immediate || reduced) c.setScroll(scrollX,scrollY).setZoom(zoom);
       else this.tweens.add({targets:c,scrollX,scrollY,zoom,duration:340,ease:'Sine.easeInOut'});
     };
     if(this.refit) {
@@ -547,7 +559,7 @@ export class Hangar extends Phaser.Scene {
     return { f, cls, label, bar: wrecked(m) ? '#ff5a36' : f > 0.6 ? '#8fe388' : '#ffc24a' };
   }
 
-  renderHud() {
+  renderHud(initial=false) {
     if (!this.hud) return;
     music.setPanelOpen(this.open !== null || !!this.refit || this.garageTab !== 'bay');
     const c = campaign(), anyReady = c.roster.some(m => !wrecked(m));
@@ -583,7 +595,7 @@ export class Hangar extends Phaser.Scene {
     const message = this.msgT>0 ? `<div class="msg" role="status">${this.msg}</div>` : '';
     const overlay = this.open ? `<div class="scrim" data-a="close"></div>${this.sheet()}` : '';
     const notice = !this.open && !this.refit && tab==='bay' ? '<aside aria-live="polite"></aside>' : '';
-    const entering=!!this.refit && !this.focusedBay;
+    const entering=!initial && !!this.refit && !this.focusedBay;
     const leaving=!this.refit && this.focusedBay;
     this.hud.innerHTML = (this.refit?'':garageChrome(tab)) + content + message + overlay + notice;
     if(this.open) {
@@ -601,7 +613,7 @@ export class Hangar extends Phaser.Scene {
     if (tab === 'missions' && missionAccess().next?.id === 'tut0') warmDesert();
     if (tab==='bay') {
       drawChoices(this.hud);
-      this.alignPad();
+      this.alignPad(initial);
     }
     if (!this.open && !this.refit && tab==='research') renderLab(this.hud, (action,design) => {
       if (!this.hud?.isConnected || this.garageTab !== 'research') return;
