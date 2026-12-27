@@ -1,3 +1,4 @@
+import { bayYaw, drawContacts, bayFrame, bayAnchor, bayPixels } from './discovery/bay';
 import Phaser from 'phaser';
 import { SPR } from './art';
 import { DT, type Unit, type Loc, type WKind, type Sim } from './sim';
@@ -150,6 +151,7 @@ export function poseCovers(image:Phaser.GameObjects.Image,x:number,y:number) {
 
 type Armor=Record<Loc,number>;
 export class Hunter {
+  private contacts?: Phaser.GameObjects.Graphics;
   private rig?:Rig;
   private texture?: Phaser.Textures.Texture;
   private failed=0;
@@ -383,14 +385,15 @@ export class Hunter {
     // position. On a sustained failure let World draw its original sprites.
     return ++this.failed<=6 && this.cached && this.high.texture===this.texture;
   }
-  private paint(dt:number,pose:(rig:Rig)=>void) {
+  private paint(dt:number,pose:(rig:Rig)=>void, baySlots?:(string|null)[]) {
     this.elapsed+=dt;
     const model=renderer(this.asset);
     if (!model) return this.keepPose();
     if (this.rig?.model!==model) { this.rig=new Rig(model); this.next=-1; }
     if (this.elapsed>=this.next) {
       if (!this.texture) {
-        const size=this.bay?576:256;
+        const size=this.bay
+          ? bayPixels(this.low.scaleX,this.scene.cameras.main.zoom) : 256;
         const tex=!this.bay && this.scene.game.renderer.type===Phaser.WEBGL
           ? this.scene.textures.addUint8Array(this.key,new Uint8Array(size*size*4),size,size)
           : this.scene.textures.createCanvas(this.key,size,size);
@@ -398,7 +401,11 @@ export class Hunter {
         this.texture=tex; tex.setFilter(Phaser.Textures.FilterMode.LINEAR);
       }
       this.rig.reset(); pose(this.rig); this.rig.compose();
-      if (!model.draw(this.rig.world,this.texture,this.radius,this.visibleTriangles)) return this.keepPose();
+      if (!model.draw(this.rig.world,this.texture,this.radius,this.visibleTriangles,baySlots)) return this.keepPose();
+      if (baySlots && !this.contacts) {
+        this.contacts=this.scene.add.graphics().setDepth(-1.5).setPosition(this.low.x,this.low.y).setScale(this.low.scaleX);
+        drawContacts(this.contacts,this.asset,this.rig.world,model.id);
+      }
       this.failed=0;
       // Respect the stepped rate at rest. A moving scout needs more than
       // 20 draws/s to show the short swing and both contact intervals.
@@ -408,13 +415,23 @@ export class Hunter {
     }
     if (!this.cached || !this.texture) return false;
     this.low.setVisible(false);
-    if (this.high.texture!==this.texture) this.high.setTexture(this.key).setScale(this.low.scaleX*SPR/this.texture.source[0].width);
+    if (this.high.texture!==this.texture) {
+      const bay=this.bay;
+      this.high.setTexture(this.key).setScale(this.low.scaleX*(bay ? bayFrame : SPR)/this.texture.source[0].width);
+      if (bay) this.high.setOrigin(.5,bayAnchor/bayFrame);
+    }
     return true;
+  }
+  weaponAt(x:number,y:number,slots:(string|null)[],reach:number) {
+    if (!this.bay || !this.rig || !this.cached || this.high.texture!==this.texture) return -1;
+    const size=this.high.displayWidth;
+    const u=(x-this.high.x)/size+this.high.originX, v=(y-this.high.y)/size+this.high.originY;
+    return this.rig.model.pickBayWeapon(this.rig.world,slots,u,v,reach/size);
   }
   hangar(dt:number,armor:Armor,slots:(string|null)[]) {
     this.paint(dt,rig=>{
       rig.clip(armor.t<=0?'Collapse':'Hangar',armor.t<=0?84:(this.elapsed*24)%120);
-      rig.yaw(0,PI/2);
+      rig.yaw(0,bayYaw);
       const id=rig.model.id;
       if(armor.la<=0) rig.hide(id.L_Shoulder);
       if(armor.ra<=0) rig.hide(id.R_Shoulder);
@@ -429,9 +446,10 @@ export class Hunter {
         if(!slots[2])rig.hide(id.Missile_Bay);
         return;
       }
+      if(!slots[2])rig.hide(id.Dorsal_Launcher_Tilt);
       if(!slots[0])rig.hide(id.R_Autocannon_Module);
       if(!slots[1])rig.hide(id.L_A2_Laser_Module);
-    });
+    },slots);
   }
   private articulatedPose(rig:Rig,u:Unit,face:number,torso:number,deathAge:number,delta:number,distance:number,flight:number) {
     const id=rig.model.id, now=this.elapsed, parts=u.parts!, age=now-this.change;

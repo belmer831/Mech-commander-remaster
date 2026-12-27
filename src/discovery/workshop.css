@@ -256,7 +256,7 @@ dialog.s3[open] {display:flex;flex-direction:column}
 .s3 header {padding-left:var(--pad);min-height:calc(43px + var(--safe-top,0px))}
 .s3 header b {font:700 21px/1 S3Head,sans-serif}
 .s3 .work-area section .controls {
-  position:sticky;bottom:0;z-index:5;background:#101c21;
+  position:sticky;bottom:var(--control-bottom,0px);z-index:5;background:#101c21;
   box-shadow:0 -5px 9px #101c21aa;align-items:stretch;
 }
 .s3 .controls .inspect-back {flex:0 0 auto;padding:0 12px 0 8px;gap:4px}
@@ -280,3 +280,7 @@ dialog.s3[open] {display:flex;flex-direction:column}
   .s3 .s3-copies div {font-size:13px}
   .s3 .s3-copies small {margin-top:3px;font-size:12px}
 }
+.s3 .controls .return-only {margin-left:auto;flex:0 0 auto;padding-inline:18px}
+.s3[data-origin=debrief] .controls .return-only {flex:1}
+.s3 header b {letter-spacing:.02em}
+.s3 .details .s3-copies small {text-wrap:pretty}

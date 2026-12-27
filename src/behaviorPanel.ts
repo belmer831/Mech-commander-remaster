@@ -99,8 +99,10 @@ export function openBehavior(o: Opts) {
     const kite = [['0', 'Off'], ['1', 'Back off']].map(([v, n]) => `<button class="${+!!b.kite === +v ? 'on' : ''}" data-a="kite" data-v="${v}">${n}</button>`).join('');
     const hold = b.range === 'hold' ? ' off' : '';
     const fb = FALLBACKS.map(f => `<button class="${b.fallback === f.v ? 'on' : ''}" data-a="fb" data-v="${f.v}">${f.name}</button>`).join('');
+    const garage=!!document.querySelector('#hud.s3-garage');
+    const done='<button class="done" data-a="close">Done</button>';
     el.innerHTML = `<div class="scrim" data-a="close"></div><div class="box">
-      <div class="hd"><h2>Behavior</h2><span class="who">${who}</span><button class="done" data-a="close">Done</button></div>
+      <div class="hd"><h2>Behavior</h2><span class="who">${who}</span>${garage?'':done}</div>
       <div class="tabs">${pre}</div><p class="description">${description}</p>
       <div class="pnl ${cus ? 'cus' : ''}">
       <div class="row${fl('range')}"><span class="lab">Engage at</span><div class="seg">${rng}</div>
@@ -112,6 +114,7 @@ export function openBehavior(o: Opts) {
       <div class="row${fl('fallback')}${hold}"><span class="lab">Fall back</span><div class="seg">${fb}</div></div>
       ${b.range === 'hold' ? '<div class="note">Hold never moves on its own, so Stick to cover, Keep distance and Fall back don\'t apply. Your orders still move it.</div>' : ''}
       </div>
+      ${garage?`<div class="return-behavior">${done}</div>`:''}
     </div>`;
   };
   // where the mech stands against its weapons' reach
