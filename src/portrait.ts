@@ -324,7 +324,8 @@ export class Portrait {
       if (ping ? !w.sim.canPing() : !unit?.ability || !ABILITY[unit.ability].target || !w.sim.canUse(unit)) return;
       ui.mode = ping ? 'ping' : 'ability'; ui.abUnit = unit; ui.dragCast = true;
       const offset = p.pointerType === 'touch' && unit?.ability !== 'jump' ? 44 : 0;
-      ui.aim = over === ui.game.canvas ? w.pickWorld(p.clientX * RES, (p.clientY-offset) * RES) : null;
+      ui.aim = over !== ui.game.canvas ? null : unit?.ability === 'jump'
+        ? w.jumpAim(p.clientX * RES,p.clientY * RES) : w.pickWorld(p.clientX * RES,(p.clientY-offset)*RES);
     };
     const cancel = () => {
       clearTimeout(timer);
@@ -656,7 +657,7 @@ export class Portrait {
       if (c.clock !== undefined) setText(coach.querySelector('.clock')!, `${Math.ceil(c.clock)}s`);
     }
     for (const el of this.root.querySelectorAll<HTMLElement>('.coach-tap')) if (el.dataset.cmd !== c?.btn) el.classList.remove('coach-tap');
-    if (c?.btn) this.control(c.btn).classList.add('coach-tap');
+    if (c?.btn) this.control(c.btn)?.classList.add('coach-tap');
     for (const el of this.root.querySelectorAll<HTMLElement>('.coach-point')) if ((el.dataset.cmd ?? el.dataset.point) !== c?.point) el.classList.remove('coach-point');
     if (c?.point) this.root.querySelector(`[data-cmd="${c.point}"],[data-point="${c.point}"]`)?.classList.add('coach-point');
     setText(this.find('.notice'),ui.dragCast || armed || c ? '' : prompt || (ui.toastT>0 ? ui.texts.toast.text : ui.hintT>0 ? ui.texts.hint.text : ''));

@@ -27,7 +27,7 @@ const DRUM_SCALE = 1.18;
 const DRUM_RECOIL_TRAVEL = 4.5; // model units, matches the deepest baked pose
 function drumRecoilPose(ms: number) { return ms < 45 ? 3 : ms < 95 ? 2 : ms < 155 ? 1 : 0; }
 import { MISSIONS, makeDrill, DRILL_TARGETS, type DrillTarget, type MissionId, type Building, type Prop } from './map';
-import { Sim, DT, Unit, ABILITY, SMOKE, REAR_ARC, PING, PING_COL, RISE, coolShare } from './sim';
+import { Sim, DT, Unit, ABILITY, LANDING_RADIUS, SMOKE, REAR_ARC, PING, PING_COL, RISE, coolShare } from './sim';
 import type { UI } from './ui';
 import { recordRun } from './sandboxReport';
 import { announceSentry } from './discovery/field';
@@ -447,16 +447,16 @@ export class World extends Phaser.Scene {
         if (this.time.now < this.tst.lookT) return;
         const p = toScreen(this.tst.look.x, this.tst.look.y), cam = this.cameras.main, top = this.ui?.portrait ? this.ui.portrait.coachBottom() / UIS : 0;
         // Clamp the pan so the tap target clears the HUD. Never rescale the battlefield.
-        const subject = c.frameWith ?? (c.frameTarget ? c.at : undefined);
+        const subject = c.frameWith ?? (c.frameTarget || c.groundMark ? c.at : undefined);
         if (subject && this.ui.portrait) {
           const target = toScreen(subject.x, subject.y), scale = this.zoom*UIS;
-          const inset = c.coverMark ? 32 : this.focusInset(c.pickup ? undefined : subject as Unit, c.pickup);
+          const inset = c.coverMark || c.groundMark ? 32 : this.focusInset(c.pickup ? undefined : subject as Unit, c.pickup);
           const half = Math.max(0,cam.width/RES/2-inset)/scale;
           p.x = Phaser.Math.Clamp(p.x, target.x-half, target.x+half);
           const room = (this.ui.stackTop-top)*UIS;
           // A distant tank has no tap marker during recon. Allow room for
           // its health bar while keeping the scout below it on short screens.
-          const topInset = c.coverMark ? 56 : c.btn?.startsWith('card') ? this.focusHeight(subject as Unit)*scale+76
+          const topInset = c.coverMark || c.groundMark ? 56 : c.btn?.startsWith('card') ? this.focusHeight(subject as Unit)*scale+76
             : c.frameWith?.kind === 'tank' ? 44*scale+5 : this.focusHeight(subject as Unit)*scale+48;
           const margin = Math.min(room-42,c.pickup ? 112 : topInset);
           p.y = Phaser.Math.Clamp(p.y, target.y-(room/2-40)/scale, target.y+(room/2-margin)/scale);
@@ -472,10 +472,10 @@ export class World extends Phaser.Scene {
         const cam = this.cameras.main, q = toScreen(c.at!.x, c.at!.y), o = this.toWorldPx(0, 0);
         const x = (q.x - o.x) * this.zoom * UIS, y = (q.y - o.y) * this.zoom * UIS, W = cam.width / RES;
         const head = this.ui.portrait.coachBottom(), foot = this.ui.stackTop * UIS;
-        const edge = c.coverMark ? 32 : c.frameTarget ? this.focusInset(c.pickup ? undefined : c.at as Unit, c.pickup)-1 : 60;
+        const edge = c.coverMark || c.groundMark ? 32 : c.frameTarget ? this.focusInset(c.pickup ? undefined : c.at as Unit, c.pickup)-1 : 60;
         const unit = c.btn?.startsWith('card') ? c.at as Unit : undefined;
         const height = this.focusHeight(c.at as Unit)*this.zoom*UIS;
-        const margin = Math.min(foot-head-42, c.coverMark ? 56 : c.pickup ? 112 : c.frameTarget ? height+48 : unit ? height+76 : 70);
+        const margin = Math.min(foot-head-42, c.coverMark || c.groundMark ? 56 : c.pickup ? 112 : c.frameTarget ? height+48 : unit ? height+76 : 70);
         const dx = x < edge ? x - edge : x > W - edge ? x - W + edge : 0;
         const dy = y < head + margin ? y - head - margin : y > foot - 40 ? y - foot + 40 : 0;
         if (dx || dy) cam.pan(cam.midPoint.x + dx / this.zoom / UIS, cam.midPoint.y + dy / this.zoom / UIS, 300, 'Sine.easeOut');
@@ -484,6 +484,7 @@ export class World extends Phaser.Scene {
       return;
     }
     this.tst.part = c.part; this.tst.step = c.step ?? ''; this.tst.at = '';
+    if (c.part !== was && was >= 9 && this.ui?.mode === 'ability' && !this.ui.dragCast) this.ui.clearAim();
     if (c.pause) this.setPaused(true); else if (c.run) this.setPaused(false);
     if (c.select?.alive) this.selected = [c.select];
     if (c.pause || c.run || c.select) this.coach = read(c.part);
@@ -711,10 +712,15 @@ export class World extends Phaser.Scene {
     else if (kind === 'move') { this.groupMove(w.x, w.y); this.mark(w.x, w.y, 0x8fe388); }
     else { this.groupMove(w.x, w.y, [], true); this.mark(w.x, w.y, 0xff7a4a); }
   }
+  // A tap inside the tutorial ring gets the same landing as the preview.
+  jumpAim(x: number, y: number) {
+    const p = this.pickWorld(x,y), c = this.coach;
+    return c?.groundMark === 'jump' && c.at && Math.hypot(p.x-c.at.x,p.y-c.at.y)<.8 ? c.at : p;
+  }
   // Jump jets target the ground directly under the tap or release. Smoke and
   // scans keep the raised touch preview and guided marker assistance.
   aimPoint(p: Phaser.Input.Pointer) {
-    if (this.ui.mode === 'ability' && this.ui.abUnit?.ability === 'jump') return this.pickWorld(p.x, p.y);
+    if (this.ui.mode === 'ability' && this.ui.abUnit?.ability === 'jump') return this.jumpAim(p.x,p.y);
     const a = this.pickWorld(p.x, p.y - (p.wasTouch ? 56 * DPR : 0)), at = this.coach?.at;
     if (!at) return a;
     const under = this.coachSnap(this.pickWorld(p.x, p.y)), above = this.coachSnap(a);
@@ -1734,7 +1740,7 @@ export class World extends Phaser.Scene {
     const focus = this.ui?.portrait && (this.coach?.frameTarget || this.coach?.btn?.startsWith('card')) ? this.coach.at : undefined;
     const hint = !focus || this.coach?.coverMark ? this.coach?.at : undefined;
     if (hint && (hint as Unit).team !== 'enemy') {
-      const ring = this.coach?.coverMark ? tg : gg;
+      const ring = this.coach?.coverMark || this.coach?.groundMark ? tg : gg;
       const t = hint as Unit, moving = t.px !== undefined, x = moving ? t.px + (t.x - t.px) * a : t.x, y = moving ? t.py + (t.y - t.py) * a : t.y;
       const q = toScreen(x, y), k = (this.time.now % 1200) / 1200;
       ring.lineStyle(3, 0xffc24a, 0.95); ring.strokeEllipse(q.x, q.y, 52, 26);
@@ -1861,7 +1867,7 @@ export class World extends Phaser.Scene {
         if (au.ability === 'jump') {
           // flight arc in screen space, landing pad, and the impact radius with enemies inside it marked
           this.jumpArc(gg, au, t, col);
-          for (const e of this.sim.enemies) if (e.alive && this.seen(e) && Math.hypot(e.x - t.x, e.y - t.y) < 1.4) { const s2 = toScreen(e.x, e.y); gg.lineStyle(3, 0xff5a36, 1); gg.strokeEllipse(s2.x, s2.y, 60, 30); }
+          for (const e of this.sim.enemies) if (e.alive && this.seen(e) && Math.hypot(e.x - t.x, e.y - t.y) < LANDING_RADIUS) { const s2 = toScreen(e.x, e.y); gg.lineStyle(3, 0xff5a36, 1); gg.strokeEllipse(s2.x, s2.y, 60, 30); }
         } else if (au.ability === 'smoke') {
           this.smokeArea(gg,t,1,t.ok);
           gg.lineStyle(1.5, 0xe9ecef, 0.5); gg.lineBetween(c.x, c.y - 40, q.x, q.y);
