@@ -5,6 +5,7 @@ import { sfx } from './sound';
 import Phaser from 'phaser';
 import { DPR, UIS, World, saveStore, missionStore } from './world';
 import { showMissionReport, showReport, hideReport } from './sandboxReport';
+import { showDebrief } from './debrief';
 import { showTutReport, nextTut, retryFrom } from './tutorials';
 import { showBreakdown, unitIcon } from './damageReport';
 import { REAR, LOCK_S } from './sim';
@@ -726,6 +727,12 @@ export class UI extends Phaser.Scene {
     // (once the world has recorded the run, which can be a frame after the result)
     if (sbEnd && !this.report && w.paid) {
       if (w.tut && w.tres) {
+        if (w.tut.id === 'tut0' && w.tres.win && sim.battle) {
+          const close = showDebrief(sim, w.tres, w.tut.ratio, () => this.toHangar());
+          this.events.once('shutdown', close);
+          this.report = true;
+          return;
+        }
         const nx = nextTut(w.tut.id);
         this.report = showTutReport(w.tres, w.tut, { again: () => this.restart(), leave: () => this.toHangar(), breakdown: w.tut.id === 'tut0' && sim.log.length ? () => showBreakdown(sim, a => unitIcon(this.textures, a)) : undefined, retry: !w.tres.win && w.tst.mark ? () => { retryFrom(w.tut!.id, w.tst); this.restart(); } : null, next: nx ? () => { missionStore.set(nx); this.restart(); } : null });
       } else if (!w.tut) this.report = showReport(() => this.restart(), () => this.toHangar());

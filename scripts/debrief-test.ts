@@ -1,0 +1,65 @@
+import assert from 'node:assert/strict';
+import { Sim } from '../src/sim';
+import { TUTS, tutSquad, setupTut, grade, retryFrom, takeCheckpoint, type TutState } from '../src/tutorials';
+import { battleReport } from '../src/debrief/record';
+import { campaign, research, unlocked } from '../src/campaign';
+import { awardSentry, projectStage, startResearch, advanceResearch, fitOptions } from '../src/discovery/project';
+
+const t = TUTS.tut0;
+function start(state: TutState) {
+  const sim = new Sim(t.map(), tutSquad(t));
+  setupTut(sim, t, state);
+  return sim;
+}
+const state: TutState = {}, s = start(state), scout = s.player[0], gun = s.enemies[0];
+assert.equal(s.battle!.paths.Kestrel.length, 1);
+s.tally(gun, 5, 'player', scout, 'behind');
+s.tally(gun, 7, 'player', scout, 'behind');
+s.tally(scout, 4, 'enemy', gun, 'open');
+// The compact log merges these shots. The map needs every impact.
+assert.equal(s.log.length, 2);
+assert.equal(s.battle!.hits.length, 3);
+scout.x += 1;
+s.step();
+assert.ok(s.battle!.paths.Kestrel.length > 1);
+state.prep = true;
+t.track!(s, state);
+const checkpoint = structuredClone(s.battle);
+s.tally(scout, 10, 'enemy', gun, 'open');
+s.finish('lose');
+retryFrom(t.id, state);
+const nextState: TutState = {}, retry = start(nextState);
+assert.ok(takeCheckpoint(retry, t, nextState));
+assert.deepEqual(JSON.parse(JSON.stringify(retry.battle)), JSON.parse(JSON.stringify(checkpoint)));
+retry.finish('win');
+const report = battleReport(retry, grade(retry, t, nextState), t.ratio);
+assert.equal(report.hits.filter(h => !h[7]).reduce((n, h) => n + h[5], 0), report.grade.dealt);
+assert.equal(report.hits.filter(h => h[7]).reduce((n, h) => n + h[5], 0), report.grade.taken);
+assert.equal(report.hits[2][8], gun.id);
+assert.equal(report.cells.length, t.map().island!.filter(Boolean).length);
+const other = TUTS.tut1, ordinary = new Sim(other.map(), tutSquad(other));
+setupTut(ordinary, other, {});
+assert.equal(ordinary.battle, undefined);
+assert.equal('battle' in JSON.parse(ordinary.save()), false);
+
+const c = campaign();
+assert.equal(projectStage(), 'hidden');
+assert.equal(startResearch(), false);
+assert.equal(awardSentry(), 10);
+assert.equal(awardSentry(), 0);
+assert.equal(c.salvage, 10);
+assert.equal(research('drum'), false);
+assert.equal(projectStage(), 'ready');
+assert.equal(startResearch(), true);
+assert.equal(startResearch(), false);
+assert.equal(c.salvage, 0);
+assert.equal(projectStage(), 'active');
+assert.equal(unlocked('drum'), false);
+advanceResearch();
+advanceResearch();
+assert.equal(projectStage(), 'complete');
+assert.deepEqual(c.researched, ['drum']);
+assert.equal(awardSentry(), 0);
+assert.equal(c.salvage, 0);
+assert.equal(fitOptions('drum').filter(o => !o.blocked && o.mech.chassis === 'Bastion').length, 2);
+console.log('PASS: damage, paths, checkpoint retry, training isolation, S3 recovery, project cost and unlock.');

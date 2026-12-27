@@ -1,0 +1,61 @@
+import type { Sim } from '../sim';
+import type { TutResult } from '../tutorials';
+import { inspect, renderSource } from '../discovery';
+import { projectStage, projectLabels } from '../discovery/project';
+import { battleReport } from './record';
+import { renderReport } from './view.js';
+import report from './report.css?inline';
+import results from './results.css?inline';
+import layout from './layout.html?raw';
+import kestrel from './kestrel.png';
+import bastion from './bastion.png';
+import mark from './icon.svg';
+import recovered from './recovered.svg';
+import landing from '../assets/desert/deployment.webp';
+
+export function showDebrief(sim: Sim, grade: TutResult, target: number, leave: () => void) {
+  const dialog = document.createElement('dialog');
+  dialog.id = 'mission-debrief';
+  dialog.setAttribute('aria-label', 'First Contact mission results');
+  dialog.style.cssText = 'position:fixed;inset:0;margin:0;padding:0;border:0;width:100%;max-width:100%;height:100%;max-height:var(--visible-height,100%);background:#101c21;overflow:hidden';
+  // Keep the report's touch targets, scroll position and styles local to this scene.
+  const container = document.createElement('div');
+  dialog.append(container);
+  const root = container.attachShadow({ mode: 'open' });
+  root.innerHTML = `<style>${report}\n${results}</style><div class="screen">${layout}</div>`;
+  const assets = { kestrel, bastion, mark, recovered, landing };
+  root.querySelectorAll<HTMLImageElement>('img[data-img]').forEach(img => {
+    img.src = assets[img.dataset.img as keyof typeof assets];
+  });
+  const recoveredSentry = grade.banked !== undefined;
+  root.querySelector<HTMLElement>('.finds')!.hidden = !recoveredSentry;
+  const find = root.querySelector<HTMLButtonElement>('#inspect-s3')!;
+  if (recoveredSentry) {
+    if (grade.banked) root.querySelector('#banked')!.textContent = '+' + grade.banked;
+    else {
+      find.querySelector('small')!.textContent = 'Recovered';
+      const stage = projectStage();
+      if (stage !== 'hidden') root.querySelector('#project-status')!.textContent = projectLabels[stage];
+      root.querySelector('#banked')!.textContent = 'Previously';
+    }
+    find.onclick = () => inspect('debrief', find);
+  }
+  const back = renderReport(root, battleReport(sim, grade, target), { kestrel, bastion });
+  dialog.oncancel = e => { e.preventDefault(); back(); };
+  function close() {
+    if (!dialog.isConnected) return;
+    document.querySelector<HTMLDialogElement>('dialog.s3[data-origin="debrief"]')?.close();
+    dialog.close();
+    dialog.remove();
+  }
+  root.querySelector<HTMLButtonElement>('#hangar')!.onclick = () => { close(); leave(); };
+  document.body.appendChild(dialog);
+  container.tabIndex = -1;
+  container.autofocus = true;
+  dialog.showModal();
+  if (recoveredSentry) {
+    const canvas = find.querySelector('canvas')!;
+    renderSource(canvas).catch(() => { canvas.hidden = true; });
+  }
+  return close;
+}

@@ -1,0 +1,106 @@
+<main hidden id="report" aria-labelledby="report-title">
+ <header class="mast">
+  <img data-img="mark" alt="">
+  <h1 id="report-title">Break it down</h1>
+  <div class="mission">First Contact<span><svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="13" r="8"/><path d="M12 8v5l3 2M10 2h4"/></svg><time id="clock"></time></span></div>
+  <button id="exit" aria-label="Close and return to results"><svg class="ico" viewBox="0 0 24 24"><path d="M5 5l14 14M19 5 5 19"/></svg></button>
+ </header>
+ <div class="layout">
+ <div id="stats">
+  <section id="score" aria-label="Mission totals">
+   <div class="score-row">
+    <div class="ratio"><h2>Damage ratio</h2><b id="ratio"></b><div class="goal" id="goal"></div></div>
+    <div class="dealt"><h2><svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 1v6m0 10v6M1 12h6m10 0h6"/><circle cx="12" cy="12" r="1"/></svg>Dealt</h2><b id="dealt"></b></div>
+    <div class="taken"><h2><svg class="ico" viewBox="0 0 24 24"><path d="M12 2C9 4 7 5 4 5v7q0 5 8 10 8-5 8-10V5c-3 0-5-1-8-3Z"/><path d="m9 12 6-6m-6 11 6-6"/></svg>Taken</h2><b id="taken"></b></div>
+   </div>
+   <div class="rear" aria-label="Damage dealt by angle">
+    <div class="split">
+     <h2>Dealt from rear <b id="rear"></b><span id="rear-share"></span></h2>
+     <span>Other <b><span id="other"></span><span id="other-share"></span></b></span>
+    </div>
+    <div class="angle-bar"><i id="rear-fill"></i></div>
+   </div>
+  </section>
+  <section class="table" aria-label="Damage breakdown">
+   <div class="table-head">
+    <div class="switch" role="group" aria-label="Group by">
+     <button data-by="mech">By mech</button><button data-by="weapon">By weapon</button>
+    </div>
+    <span class="col dealt">Dealt</span><span class="col taken">Taken</span>
+   </div>
+   <button id="show-all" aria-controls="battle"></button>
+   <div id="list"></div>
+  </section>
+ </div>
+ <section id="battle" aria-labelledby="battle-title">
+  <div class="map-head">
+   <h2 id="battle-title">Battle map</h2><button id="clear" hidden></button>
+   <div class="switch" role="group" aria-label="Show hit locations for">
+    <button data-side="taken">Taken</button><button data-side="dealt">Dealt</button>
+   </div>
+  </div>
+  <div class="viewer">
+   <div id="plot">
+    <svg id="grid" viewBox="0 0 400 246" aria-hidden="true"></svg>
+    <div id="spots" role="group" aria-label="Select a damage location"></div>
+   </div>
+   <div class="tracks" role="group" aria-label="Show routes">
+     <button class="track" data-route="Kestrel"><i></i>Kestrel</button>
+     <button class="track" data-route="Bastion"><i></i>Bastion</button>
+     <button class="track" data-route="enemies"><i></i>Enemies</button>
+    </div>
+   <div id="opponent" hidden>
+     <select id="select-enemy" aria-label="Enemy route"></select><span id="path-hint"></span>
+    </div>
+  </div>
+  <div class="readout">
+   <nav aria-label="Locations in order of damage">
+    <button id="prev" aria-label="Previous location"><svg viewBox="0 0 24 24" class="ico"><path d="m14 6-6 6 6 6"/></svg></button>
+    <span id="rank"></span>
+    <button id="next" aria-label="Next location"><svg viewBox="0 0 24 24" class="ico"><path d="m10 6 6 6-6 6"/></svg></button>
+   </nav>
+   <div id="detail" aria-live="polite" aria-atomic="true"></div>
+  </div>
+ </section>
+ </div>
+</main>
+<main id="results" aria-labelledby="results-title">
+ <div class="victory">
+  <div class="stage">
+   <header class="hero-head"><span><img data-img="mark" alt="">Training 01</span><time id="duration"></time></header>
+   <div class="celebrate"><p id="outcome">Mission complete</p><h1 id="results-title">First Contact</h1></div>
+   <div class="diorama" aria-label="Kestrel and Bastion on the deployment pad">
+     <img class="landing" data-img="landing" alt="">
+     <span class="hero-unit scout"><img data-img="kestrel" alt="Kestrel"></span>
+     <span class="hero-unit heavy"><img data-img="bastion" alt="Bastion"></span>
+   </div>
+  </div>
+  <div class="outcome-body">
+   <section class="goals" aria-label="Mission goals">
+    <div class="criterion"><span>Secure the scrapyard</span><b>Complete</b></div>
+    <div class="criterion"><span>Final wave armor loss under 35%</span><b id="loss"></b></div>
+    <div class="criterion"><span>Reach a <span id="target"></span> damage ratio</span><b id="grade-ratio"></b></div>
+   </section>
+   <section class="performance" aria-label="Damage summary">
+    <div class="recap"></div>
+    <button id="enter"><svg class="ico" viewBox="0 0 24 24"><path d="M3 20h18M5 16V9h2v7zm6 0V4h2v12zm6 0v-5h2v5z"/></svg>Break it down</button>
+   </section>
+   <section class="loot" aria-label="Mission salvage">
+    <div class="loot-title"><span>Salvage collected</span><b id="found"></b></div>
+    <div class="loot-bar"><i></i></div>
+   </section>
+   <section class="finds" aria-label="Research discoveries">
+    <button id="inspect-s3" aria-haspopup="dialog">
+     <canvas width="224" height="142" aria-hidden="true"></canvas>
+     <span><small>New discovery</small><b>S3 sentry cannon</b></span>
+     <strong>Inspect</strong>
+    </button>
+    <div class="bank">
+     <p><span id="project-status">Research unlocked</span><b>Twin Drum Cannons</b></p>
+     <p>Salvage banked<b><img data-img="recovered" alt=""><span id="banked"></span></b></p>
+    </div>
+   </section>
+   <button id="hangar">Back to hangar</button>
+  </div>
+ </div>
+</main>

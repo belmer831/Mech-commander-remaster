@@ -1,4 +1,5 @@
 // Fixed-tick simulation. No Phaser here, so it stays deterministic and easy to snapshot later.
+import { recordHit, recordPositions, type BattleRecord } from './debrief/record';
 import { angDiff } from './iso';
 import type { GameMap, Building, Site, Spawn } from './map';
 import { findPath, nearestFree, clearLine, isBlocked, isHot, crossesFire, nearestTile, FIRE_COST } from './path';
@@ -172,7 +173,7 @@ export type Ev =
   | { e: 'ability'; u: Unit; a: Ability; x: number; y: number }
   | { e: 'land'; u: Unit }
   | { e: 'obj'; o: Objective }
-  | { e: 'salvage'; u: Unit; v: number; x: number; y: number }
+  | { e: 'salvage'; u: Unit; v: number; x: number; y: number; sourceId?: number }
   | { e: 'reinforce'; x: number; y: number }
   | { e: 'hatch'; u: Unit } // a hatch starts opening with this mech below
   | { e: 'risen'; u: Unit }
@@ -182,7 +183,7 @@ export type Ev =
 export interface Objective extends Site { done: boolean; prog: number; active: boolean }
 // an enemy the squad knows about: in view now, or remembered where it was last seen
 export interface Threat { u: Unit; x: number; y: number; reach: number; now: boolean }
-export interface Crate { id: number; x: number; y: number; v: number }
+export interface Crate { id: number; x: number; y: number; v: number; sourceId?: number }
 
 // Brent (2026-12-23): matching weapons (the Kestrel's two lasers) should go off slightly apart, not as one. Every reload fills
 // up to `vary` faster or slower than the catalog says, rolled again each shot, so the average rate of fire stays the same.
@@ -213,6 +214,7 @@ const N8 = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]
 const COVER_SIDES = [[1,0],[0,1],[-1,0],[0,-1]] as const;
 
 export class Sim {
+  battle?: BattleRecord;
   units: Unit[] = []; projs: Proj[] = []; events: Ev[] = [];
   fires: Fire[] = [];
   // Cosmetic terrain damage only. These never change cover or pathing.
@@ -759,6 +761,7 @@ export class Sim {
       this.updateMission();
       if (!this.player.some(u => u.alive)) this.result = 'lose';
       if (this.result) { this.outro = OUTRO_S; this.endTime = this.time; }
+      if (this.battle) recordPositions(this.battle, this);
     }
   }
 
@@ -1751,6 +1754,7 @@ export class Sim {
   private note(u: Unit, n: number, from: Team, src: Unit | undefined, how: HitHow) {
     const s = Math.floor(this.time), who = (o: Unit): Actor => ({ name: o.name, kind: o.kind, team: o.team, cls: o.cls });
     const by: Actor = src ? who(src) : { name: how === 'fire' ? 'Fuel fire' : how === 'blast' ? 'Fuel blast' : from === 'player' ? 'Your squad' : 'Enemy', kind: 'fuel', team: from, cls: '' };
+    if (this.battle) recordHit(this.battle, this.time, u, n, src, by.name, how);
     for (let i = this.log.length - 1; i >= 0 && this.log[i].s === s; i--) {
       const h = this.log[i];
       if (h.how === how && h.by.name === by.name && h.by.team === by.team && h.to.name === u.name && h.to.team === u.team) { h.n += n; return; }
@@ -1797,7 +1801,7 @@ export class Sim {
     u.hp = 0; u.alive = false; u.path = []; u.moving = false; u.jump = null; this.events.push({ e: 'death', u });
     this.losses.push({ s: this.time, name: u.name, team: u.team });
     // enemy wrecks leave salvage to pick up
-    if (u.team === 'enemy' && !u.noWreck) this.crates.push({ id: this.nid++, x: u.x, y: u.y, v: this.wreckValue(u) });
+    if (u.team === 'enemy' && !u.noWreck) this.crates.push({ id: this.nid++, x: u.x, y: u.y, v: this.wreckValue(u), sourceId: u.id });
   }
 
   // ---- mission: objectives, salvage, extraction ----
@@ -1805,7 +1809,7 @@ export class Sim {
     const live = this.player.filter(u => u.alive && !u.jump);
     for (const c of this.crates) {
       const m = live.find(u => Math.hypot(u.x - c.x, u.y - c.y) < 1.3);
-      if (m) { this.salvage += c.v; this.events.push({ e: 'salvage', u: m, v: c.v, x: c.x, y: c.y }); c.v = 0; }
+      if (m) { this.salvage += c.v; this.events.push({ e: 'salvage', u: m, v: c.v, x: c.x, y: c.y, sourceId: c.sourceId }); c.v = 0; }
     }
     this.crates = this.crates.filter(c => c.v > 0);
     for (const o of this.objectives) {
@@ -1935,7 +1939,7 @@ export class Sim {
   save() {
     const ref = (u: Unit | null) => u ? u.id : null;
     return JSON.stringify({
-      v: 1, heatTuning: 2, time: this.time, nid: this.nid, tick: this.tick, salvage: this.salvage, reinforced: this.reinforced, dealt: this.dealt, rearDealt: this.rearDealt, taken: this.taken, log: this.log, losses: this.losses, shots: this.shots, hits: this.hits,
+      v: 1, heatTuning: 2, battle: this.battle, time: this.time, nid: this.nid, tick: this.tick, salvage: this.salvage, reinforced: this.reinforced, dealt: this.dealt, rearDealt: this.rearDealt, taken: this.taken, log: this.log, losses: this.losses, shots: this.shots, hits: this.hits,
       units: this.units.map(u => ({ ...u, target: ref(u.target), aim: ref(u.aim), queue: (u.queue ?? []).map(s => s.k === 'attack' ? { k: 'attack', t: s.t.id } : s), fire: u.fire ? { x: u.fire.x, y: u.fire.y, b: u.fire.b ? this.map.buildings.indexOf(u.fire.b) : -1 } : null })),
       blds: this.map.buildings.map(b => [b.hp, b.alive ? 1 : 0]),
       explored: Array.from(this.explored.reduce<number[]>((a, v, i) => (v && a.push(i), a), [])),
@@ -1948,6 +1952,7 @@ export class Sim {
     const d = JSON.parse(json);
     if (d.v !== 1 || d.units.length < 3 || d.blds.length !== this.map.buildings.length || d.objectives.length !== this.objectives.length) return false;
     Object.assign(this, { time: d.time, nid: d.nid, tick: d.tick, salvage: d.salvage, reinforced: d.reinforced, smokes: d.smokes, crates: d.crates, dealt: d.dealt ?? 0, rearDealt: d.rearDealt ?? 0, taken: d.taken ?? 0, log: d.log ?? [], losses: d.losses ?? [], shots: d.shots ?? { player: 0, enemy: 0 }, hits: d.hits ?? { player: 0, enemy: 0 } });
+    this.battle = d.battle;
     this.scars = d.scars ?? [];
     this.fires = d.fires ?? []; this.heatMap();
     this.contactHistory = d.contactHistory ?? { seen: [] };

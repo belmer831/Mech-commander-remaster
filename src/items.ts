@@ -9,6 +9,7 @@ export interface Item {
   // narrow for big, long-range or precision guns. Brent (2026-12-22): whole arcs of about 30 to 90 degrees, premium precision ~15
   min: number; // can't hit anything closer than this (0 = no minimum): the Bastion's big missile racks lob their salvo too high to land at its feet
   research: number; // salvage to unlock; 0 = available from the start
+  project?: 's3';
   blurb: string;
 }
 // Heat: reduce energy weapon heat by 20%, other weapons by 15%. Keep catalog values in sync with the simulation and refit UI.
@@ -26,6 +27,10 @@ export const ITEMS: Record<string, Item> = Object.fromEntries([
   it('srm6', 'Missile rack 6', 'SRM6', 'M', 3, 8, 9, 4.5, 6, 6, 16, 25, 0, 'A bigger salvo for heavy hardpoints. Too close and it flies overhead.', 2.5),
   it('lrm', 'Long-range missiles', 'LRM', 'M', 3, 9, 13, 6, 5, 8, 14, 15, 180, 'Shell targets from far beyond their reach. No use against anything close.', 4),
 ].map(i => [i.id, i]));
+
+// Same ballistic profile as an autocannon, with its own research and mount ID.
+ITEMS.drum = { ...ITEMS.ac, id: 'drum', research: 10, name: 'Drum cannon', short: 'DC', project: 's3',
+  blurb: 'Adapted from the S3 sentry cannon recovered in First Contact.' };
 
 // a weapon's reach as shown to the player: "4–13" when it has a minimum
 export const rangeText = (w: { range: number; min?: number }) => w.min ? `${w.min}–${w.range}` : `${w.range}`;
