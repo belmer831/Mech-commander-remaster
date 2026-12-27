@@ -46,6 +46,7 @@ async function play(browser, direct, automatic) {
     if (direct) assert.deepEqual(await page.evaluate(() => [localStorage.getItem('mech-proto-mission-v1'),localStorage.getItem('mech-proto-mission-id')]),['untouched','dustline']);
     await tap('card0');
     await check('Plot a route',true);
+    assert.ok(await page.locator('[data-cmd=card0] .unit-frame').isHidden());
     await marker();
     await check('Route set',true);
     // Speed up simulation ticks only. The normal HUD still handles every tap.
@@ -56,6 +57,8 @@ async function play(browser, direct, automatic) {
       await tap('coachnext');
     }
     await check('Turret Spotted',automatic);
+    assert.ok(await page.locator('.unit-focus .unit-beacon').isVisible());
+    assert.equal(await page.locator('.unit-focus svg:not(.unit-beacon):visible').count(),0);
     await marker();
     if (automatic) {
       await check('Target locked',true);
@@ -115,8 +118,8 @@ async function play(browser, direct, automatic) {
     await tap('card1');
     await check('Indirect fire',false);
     await checkFocus();
-    assert.match(await page.locator('.coach-description').innerText(), /missiles over walls at targets it can see.*Squadmates can also spot/i);
-    assert.equal(await page.locator('.coach-instruction span').innerText(),'Tap the tank to attack.');
+    assert.equal(await page.locator('.coach-description').innerText(), 'Bastion can fire rockets over barriers.');
+    assert.equal(await page.locator('.coach-instruction span').innerText(),'Tap the tank to target it.');
     // Selecting the mech alone should never start the attack.
     await page.waitForFunction(() => {
       const w = window.game.scene.getScene('world');
@@ -133,6 +136,16 @@ async function play(browser, direct, automatic) {
     await page.waitForFunction(() => window.game.scene.getScene('world').tst.salvo !== undefined, null, {timeout:15000});
     const firing = await position();
     assert.ok(firing.fired && firing.targeted && firing.moved > 2.8 && firing.range <= firing.reach + .01);
+    await check('Reloading',false);
+    assert.ok(await page.locator('[data-cmd=gun-1-0].coach-point').isVisible());
+    assert.equal(await page.locator('.coach-instruction, .coach button').count(),0);
+    await check('Salvage',false);
+    assert.ok(await page.locator('[data-cmd=card0].coach-tap').isVisible());
+    await tap('card0');
+    await page.waitForSelector('[data-cmd=pickup]:visible');
+    assert.deepEqual(await page.evaluate(()=>{const w=window.game.scene.getScene('world'); return [w.paused,...w.live().map(u=>u.name)];}),[false,'Kestrel']);
+    await tap('pickup');
+    await page.waitForFunction(()=>{const w=window.game.scene.getScene('world'); return !w.sim.crates.includes(w.tst.prize);});
     assert.deepEqual(errors,[]);
   } catch (e) {
     console.error(await page.evaluate(()=>{const w = window.game.scene.getScene('world'), s = w.sim; return {time:s.time,crates:s.crates,loot:w.tst.loot,k:[s.player[0].x,s.player[0].y],sees:s.teamSees('player',s.enemies[1]),errors:localStorage.getItem('mc_errors')}}));

@@ -90,11 +90,8 @@ function follow(w: World, c: Coach) {
       ui.clearAim();
     } else if ('hp' in c.at) {
       w.targetEnemy(c.at as Unit);
-    } else {
-      if (c.part === 6) w.selected = [s.player[0]];
-      w.groupMove(x, y);
-    }
-  } else if (c.part === 6 && !w.live().length) w.selected = [s.player[0]];
+    } else w.groupMove(x, y);
+  }
 }
 
 // During the unguided defense, focus the squad on a visible attacker.

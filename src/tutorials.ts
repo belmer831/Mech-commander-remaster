@@ -501,24 +501,27 @@ export const TUTS: Record<TutId, TutDef> = {
         const now = { step: 'up', look: midway(tank,H) };
         if (!s.teamSees('player', tank)) return C('Lost sight of the tank', { ...bound(k,W) ? execute() : order(k,W,'Send Kestrel back to the wall.'), ...now });
         if (!attacks(b, tank)) {
-          const target = order(b,tank,'Tap the tank to attack.');
+          const target = order(b,tank,'Tap the tank to target it.');
           if (target.btn === 'card1') return C('Meet the Artillery', { ...target, step: 'introduce', look: H, frameWith: b,
             description: 'We’ve deployed Bastion to your position. This heavily armored artillery mech excels at striking enemies from long range.' });
           return C('Indirect fire', { ...now, ...target, ...(target.at === tank && !target.btn && target.text ?
-            { step: 'aimTank', description: 'Bastion can fire missiles over walls at targets it can see. Squadmates can also spot for it.', frameTarget: true } : {}) });
+            { step: 'aimTank', description: 'Bastion can fire rockets over barriers.', frameTarget: true } : {}) });
         }
         if (v.paused) return C('Indirect fire', { ...execute('Tap Execute to launch missiles.'), ...now });
-        // Let the player see Bastion close the gap before explaining the volley.
-        if (st.salvo === undefined) return C('Indirect fire', { text: '', ...now, frameWith: b });
-        if (s.time > st.salvo + 2.5) return C('Reloading', { ...observe('reload','The pink bar fills as missiles reload.','gun-1-0',8), ...now });
-        return C('Indirect fire', { ...observe('spot','Kestrel spotted this tank for Bastion.'), ...now });
+        // Leave the approach and first volley unobstructed.
+        if (st.salvo === undefined || s.time <= st.salvo + 2.5) return C('Indirect fire', { text: '', ...now, frameWith: b });
+        return C('Reloading', { ...now, combatTip: true,
+          ...observe('reload','Each weapon reloads between shots. When its bar at the bottom of the screen is full, it’s ready to fire again.','gun-1-0',8) });
       }
       if (part === 6) {
         const crate = st.prize;
         if (!crate || !s.crates.includes(crate) || (!v.paused && s.time - st.tankDown < 1.5)) return C('Tank down', { text: '' });
         const now = { step: 'tankLoot', look: crate };
         if (s.player.some(u => u.alive && bound(u, crate))) return C('Salvage', { ...now, ...execute('Tap Execute to recover the crate.') });
-        if (!v.selected.length) return C('Salvage', { ...now, text: 'Select either mech.' });
+        const scout = k.alive ? k : b;
+        if (!only(scout)) return C('Salvage', { step: 'selectCollector', look: scout, frameWith: scout,
+          description: scout === k ? 'Kestrel can reach the salvage faster than Bastion.' : undefined,
+          text: `Tap ${scout.name} to select it.`, at: scout, btn: scout === k ? 'card0' : 'card1' });
         return C('Salvage', { ...now, text: 'Tap the salvage crate.', at: crate, frameTarget: true, pickup: true });
       }
       if (part === 7) {

@@ -42,7 +42,7 @@ const assert = require('node:assert/strict');
       });
       await page.touchscreen.tap(at.x, at.y); await page.waitForTimeout(400);
     };
-    const state = i => page.evaluate(i => { const u = W.sim.player[i], q = u.queue.findIndex(s => s.k === 'attack'); return { order: u.order, target: u.target === E, x: u.x, y: u.y, end: W.attackEnd(u, q) ?? null, path: u.path.length, q, red: window.lines.filter(l => l.col === 0xff5a36), dashes: window.lines.filter(l => [0x7d878f, 0xffc24a].includes(l.col)).length }; }, i);
+    const state = i => page.evaluate(i => { const u = W.sim.player[i], q = u.queue?.findIndex(s => s.k === 'attack') ?? -1; return { order: u.order, target: u.target === E, x: u.x, y: u.y, end: W.attackEnd(u, q) ?? null, path: u.path.length, q, red: window.lines.filter(l => l.col === 0xff5a36), dashes: window.lines.filter(l => [0x7d878f, 0xffc24a].includes(l.col)).length }; }, i);
     // run the battle until the mech has stood still for 3 seconds, and say where that is
     const settle = i => page.evaluate(i => { const s = W.sim, u = s.player[i]; let still = 0; for (let n = 0; n < 1600 && still < 60; n++) { u.heat = 0; s.step(); still = u.moving || u.queue.length ? 0 : still + 1; } return { x: u.x, y: u.y, still }; }, i);
     const near = (a, b, d, msg) => assert(Math.hypot(a.x - b.x, a.y - b.y) <= d, `${msg}: shown ${a.x.toFixed(1)},${a.y.toFixed(1)}, really ${b.x.toFixed(1)},${b.y.toFixed(1)}`);
@@ -52,6 +52,7 @@ const assert = require('node:assert/strict');
       await open(); await page.evaluate(i => W.sim.player.forEach((u, k) => k === i ? place(20, u) : (u.x = u.px = u.y = u.py = 2.5 + k)), i);
       await tapTarget(i);
       const a = await state(i);
+      assert.equal(a.red.length,4,'active attack has one circular reticle');
       assert(a.order === 'attack' && a.target, 'the tap is an attack order'); assert(a.end, 'the walk is shown'); assert.equal(a.path, 0, 'the preview leaves the mech alone');
       if (process.env.SHOT) { await page.evaluate(i => { const v = W.views.find(q => q.u === W.sim.player[i]).low, e = W.views.find(q => q.u === E).low; W.cameras.main.centerOn((v.x + e.x) / 2, (v.y + e.y) / 2); }, i); await page.waitForTimeout(2300); await page.screenshot({ path: `${process.env.SHOT}-walk${i}.png` }); }
       const r = await settle(i); near(a.end, r, 0.8, `mech ${i} walks to its marker`);
@@ -76,6 +77,7 @@ const assert = require('node:assert/strict');
     await open(); await page.evaluate(() => { W.sim.player.forEach((u, k) => { place(20, u); u.x = u.px = u.x + (k === 1 ? 2 : 0); u.y = u.py = u.y + (k === 2 ? 2 : 0); }); });
     await page.tap('[data-cmd=allbtn]'); await page.waitForTimeout(100);
     const g = await page.evaluate(async () => { W.sim.player.forEach(u => { W.sim.orderAttack(u, E); W.planned.add(u); }); const t = performance.now(); W.fcT = 0; await new Promise(r => setTimeout(r, 500)); return W.sim.player.map((u, i) => W.attackEnd(u, -1) ?? { x: u.x, y: u.y }); });
+    assert.equal((await state(0)).red.length,4,'squad shares one reticle');
     for (const [i, p] of g.entries()) for (const o of g.slice(i + 1)) assert(Math.hypot(p.x - o.x, p.y - o.y) > 0.8, 'squadmates get different spots');
     if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}-squad.png` });
     console.log('PASS  Squad attack: a spot each', JSON.stringify(g.map(p => [p.x.toFixed(1), p.y.toFixed(1)])));

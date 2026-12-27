@@ -355,6 +355,7 @@ export class World extends Phaser.Scene {
     const pickup = !!this.coach?.pickup;
     frame.classList.toggle('salvage-focus', pickup);
     const unit = pickup ? undefined : at as Unit;
+    frame.classList.toggle('enemy-focus', unit?.team === 'enemy');
     const pos = unit ? toScreen(unit.px+(unit.x-unit.px)*alpha,unit.py+(unit.y-unit.py)*alpha) : toScreen(at.x,at.y);
     const origin = this.toWorldPx(0,0), scale = this.zoom * UIS;
     const x = Math.round((pos.x-origin.x+(pickup ? 10 : 0))*scale), y = Math.round((pos.y-origin.y+(pickup ? 6 : 0))*scale);
@@ -562,7 +563,6 @@ export class World extends Phaser.Scene {
     }
     this.sim.setPace(sel);
     u.active = true;
-    this.mark(u.x, u.y, 0xff5a36);
   }
   tap(sx: number, sy: number) {
     if (this.patrolSelf(sx, sy)) return;
@@ -1516,7 +1516,7 @@ export class World extends Phaser.Scene {
     this.updateForecast(dt);
     // guided training: a pulsing ring under what to tap (its arrow is drawn on top of everything, below)
     const focus = this.ui?.portrait && (this.coach?.frameTarget || this.coach?.btn?.startsWith('card')) ? this.coach.at : undefined;
-    if (this.coach?.at && !focus) {
+    if (this.coach?.at && !focus && (this.coach.at as Unit).team !== 'enemy') {
       const t = this.coach.at as Unit, moving = t.px !== undefined, x = moving ? t.px + (t.x - t.px) * a : t.x, y = moving ? t.py + (t.y - t.py) * a : t.y;
       const q = toScreen(x, y), k = (this.time.now % 1200) / 1200;
       gg.lineStyle(3, 0xffc24a, 0.95); gg.strokeEllipse(q.x, q.y, 52, 26);
@@ -1542,11 +1542,12 @@ export class World extends Phaser.Scene {
       for (const sd of [-1, 1]) { const q0 = pt(back + sd * half, 0.6), q1 = pt(back + sd * half, R); gg.lineStyle(1.5, 0xffb050, 0.6); gg.lineBetween(q0.x, q0.y, q1.x, q1.y); }
     }
     this.routes.draw(1 / (this.zoom * UIS));
-    // Attack reticles stay on the target. Only draw movement to the firing position.
+    // Only explicit attack orders get a reticle. Auto-aim can change without a player command.
     const reticled = new Set<Unit>();
     for (const u of this.sim.player) if (u.alive && u.jump) this.jumpArc(gg, { x: u.jump.sx, y: u.jump.sy }, { x: u.jump.tx, y: u.jump.ty }, 0x7fdcff, this.paused ? 1 : 0.6);
     for (const u of this.sim.player) {
       if (!u.alive) continue;
+      if (u.order === 'attack' && !u.auto && u.target) reticled.add(u.target);
       const sel = this.live().includes(u);
       if (!u.queue?.length) continue;
       let at: { x: number; y: number } = u.jump ? { x: u.jump.tx, y: u.jump.ty } : u.dest ?? this.attackEnd(u, -1) ?? u;
@@ -1554,13 +1555,7 @@ export class World extends Phaser.Scene {
         const p0 = toScreen(at.x, at.y);
         if (st.k === 'attack') {
           const t = st.t; if (!t.alive) continue;
-          const q1 = toScreen(t.px + (t.x - t.px) * a, t.py + (t.y - t.py) * a);
-          if (!reticled.has(t)) {
-            reticled.add(t); const spin = this.time.now / 900;
-            gg.lineStyle(2.5, 0xff5a36, 0.95); gg.strokeEllipse(q1.x, q1.y, 60, 30);
-            for (let k = 0; k < 4; k++) { const an = spin + k * Math.PI / 2, c = Math.cos(an), sn = Math.sin(an); gg.lineBetween(q1.x + c * 22, q1.y + sn * 11, q1.x + c * 40, q1.y + sn * 20); }
-            gg.fillStyle(0xff5a36, 0.9); gg.fillEllipse(q1.x, q1.y, 6, 3);
-          }
+          reticled.add(t);
           const wk = this.attackWalk(u, i);
           if (wk) at = wk[wk.length - 1];
         } else if (st.k === 'move') {
@@ -1579,6 +1574,13 @@ export class World extends Phaser.Scene {
           }
         }
       }
+    }
+    for (const t of reticled) {
+      if (!t.alive || !this.seen(t)) continue;
+      const q = toScreen(t.px + (t.x - t.px) * a, t.py + (t.y - t.py) * a), spin = this.time.now / 900;
+      gg.lineStyle(2.5, 0xff5a36, 0.95); gg.strokeEllipse(q.x, q.y, 60, 30);
+      for (let k = 0; k < 4; k++) { const an = spin + k * Math.PI / 2, c = Math.cos(an), sn = Math.sin(an); gg.lineBetween(q.x + c * 22, q.y + sn * 11, q.x + c * 40, q.y + sn * 20); }
+      gg.fillStyle(0xff5a36, 0.9); gg.fillEllipse(q.x, q.y, 6, 3);
     }
     for (const m of this.markers) {
       m.t -= dt; const q = toScreen(m.x, m.y), k = 1 - m.t / 0.9;
@@ -1749,14 +1751,6 @@ export class World extends Phaser.Scene {
       if (ff.b) {
         const bl = this.blds.find(q => q.b === ff.b);
         if (bl) { const f = ff.b.hp / ff.b.maxHp, by = bl.top - 8; tg.fillStyle(0x000000, 0.6); tg.fillRect(bl.x - 21, by - 1, 42, 5); tg.fillStyle(0xffc24a); tg.fillRect(bl.x - 20, by, 40 * f, 3); }
-      }
-    }
-    for (const aim of new Set(this.live().map(m => m.target ?? m.aim))) {
-      if (!aim || !aim.alive || !this.seen(aim)) continue;
-      const s = toScreen(aim.x, aim.y), r = 30, yy = s.y - 26, k = 7;
-      tg.lineStyle(2, 0xff5a36, 1);
-      for (const [sx, sy] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
-        tg.beginPath(); tg.moveTo(s.x + sx * r, yy + sy * r - sy * k); tg.lineTo(s.x + sx * r, yy + sy * r); tg.lineTo(s.x + sx * r - sx * k, yy + sy * r); tg.strokePath();
       }
     }
   }

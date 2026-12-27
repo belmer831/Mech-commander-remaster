@@ -248,7 +248,8 @@ body #sbx.arrival .acts .go{flex:2}
 #combat article .unit-frame{display:none;inset:-5px}
 #combat article .unit-frame svg:not(.unit-beacon){width:16px;height:16px}
 #combat article .unit-frame .unit-beacon{bottom:calc(100% + 3px);width:29px;height:17px;left:calc(50% - 14.5px)}
-#combat article:is(.selected,:has(.coach-tap)):not(.dead) .unit-frame{display:block}
+#combat article:not(.dead) .coach-tap .unit-frame{display:block}
+#combat .enemy-focus .unit-frame svg:not(.unit-beacon){display:none}
 #combat.plan article{padding:6px 8px;gap:10px;grid-template-columns:clamp(101px,28vw,146px) 1fr}
 #combat.plan .identity{padding-inline:2px}
 @media(max-height:680px){#combat.plan article{padding-block:5px}}
@@ -264,8 +265,6 @@ body #sbx.arrival .acts .go{flex:2}
  border-radius:3px;background:linear-gradient(100deg,#20513f,#193a33);
  box-shadow:0 0 0 3px #204637,0 0 0 4px #88ecaf
 }
-#combat article.selected button:not(.coach-tap) .unit-frame{color:#86ffbd}
-#combat article.selected button:not(.coach-tap) .unit-beacon{display:none}
 #combat article.selected .identity small:not(.alert){color:#c0e4d4}
 @media(prefers-reduced-motion:no-preference){
  #combat .unit-beacon{animation:focus-cue 1.7s ease-in-out infinite}
