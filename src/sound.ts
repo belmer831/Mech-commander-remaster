@@ -59,6 +59,7 @@ class SoundEffects {
     document.addEventListener('visibilitychange', visibility);
     ctx.addEventListener('statechange', this.online);
     game.events.once('destroy', () => {
+      music.stop();
       this.stop();
       for (const key of gestures) window.removeEventListener(key, unlock, true);
       document.removeEventListener('visibilitychange', visibility);

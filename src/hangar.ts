@@ -42,6 +42,7 @@ export class Hangar extends Phaser.Scene {
     }
     // a mission interrupted mid-fight picks straight back up
     if (saveStore.get()) { this.scene.start('world'); this.scene.launch('ui'); return; }
+    music.start(this.sound, 'hangar');
     const patched = serviceArms();
     makeArt(this);
     this.W = this.scale.width / DPR; this.H = this.scale.height / DPR;
@@ -357,6 +358,7 @@ export class Hangar extends Phaser.Scene {
 
   renderHud() {
     if (!this.hud) return;
+    music.setPanelOpen(this.open !== null);
     const c = campaign(), anyReady = c.roster.some(m => !wrecked(m));
     const broke = !anyReady && c.roster.every(m => repairCost(m) > c.credits);
     const go = broke ? '<button class="go" data-a="patch">Emergency patch-up</button>' : `<button class="go" data-a="deploy" ${anyReady ? '' : 'disabled'}>${this.tall?'Deploy squad':'Deploy'}</button>`;

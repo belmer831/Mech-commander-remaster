@@ -1,5 +1,5 @@
 // Run against the production build on 4173. Observe the actual Web Audio
-// graph and both decoded recordings rather than replacing the score.
+// graph and the decoded recordings rather than replacing the score.
 const { chromium } = require('playwright');
 const assert = require('node:assert/strict');
 const url = process.env.URL || 'http://127.0.0.1:4173/';
@@ -7,9 +7,12 @@ const url = process.env.URL || 'http://127.0.0.1:4173/';
   const browser = await chromium.launch({ executablePath: process.env.CHROME });
   try {
     const p = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
-    const warnings = [], requests = [];
+    const warnings = [], requests = [], hangarRequests = [];
     p.on('pageerror', e => warnings.push(String(e)));
-    p.on('request', r => { if (r.url().includes('/vector-')) requests.push(r.url()); });
+    p.on('request', r => {
+      if (r.url().includes('/vector-')) requests.push(r.url());
+      if (r.url().includes('/in-gear-')) hangarRequests.push(r.url());
+    });
     p.on('console', msg => { if (msg.text().includes('Music unavailable')) warnings.push(msg.text()); });
     await p.route('https://fonts.googleapis.com/**', r => r.fulfill({ contentType:'text/css', body:'' }));
     await p.addInitScript(() => {
@@ -37,10 +40,12 @@ const url = process.env.URL || 'http://127.0.0.1:4173/';
     await p.tap('[data-a=settings]');
     await option('music','off');
     await option('sfx','off');
+    const beforeTraining = hangarRequests.length;
     await p.goto(url + '?training=first-contact');
     await tap('card0');
     await wait(() => game.scene.keys.world.coach?.title === 'Plot a route');
     assert.equal(requests.length,0);
+    assert.equal(hangarRequests.length, beforeTraining);
     await tap('menu');
     await tap('music');
     await wait(() => loops.length === 1 && loops[0].master.value > .25);
@@ -84,7 +89,8 @@ const url = process.env.URL || 'http://127.0.0.1:4173/';
     await tap('menu');
     await tap('retreat');
     await p.waitForSelector('[data-a=settings]');
-    await wait(() => loops.every(l => l.stopped));
+    await wait(() => loops.length === 4 && Math.abs(loops[3].period - 128) < .0001 && loops.slice(0,3).every(l => l.stopped));
+    assert.equal(hangarRequests.length, beforeTraining + 1);
     await p.tap('[data-a=settings]');
     assert.equal(await p.getAttribute('[data-a=music][data-v=on]', 'aria-pressed'),'true');
     // Move to the normal mission with music enabled. It should never
@@ -93,6 +99,7 @@ const url = process.env.URL || 'http://127.0.0.1:4173/';
     await p.tap('button[data-a=close]');
     await p.tap('[data-a=deploy]');
     await p.waitForSelector('[data-cmd=mode]');
+    await wait(() => loops.every(l => l.stopped));
     await tap('menu');
     assert.equal(await p.locator('[data-cmd=music]').count(),0);
     assert.equal(requests.length, count);

@@ -138,6 +138,8 @@ export class World extends Phaser.Scene {
   get ui() { return this.scene.get('ui') as UI; }
 
   preload() {
+    // Leave the bay on every deployment, including unscored missions.
+    music.stop();
     if (missionStore.get()==='tut0') preloadDesertKit(this);
     if (!this.textures.exists(DRUM_TURRET)) {
       this.load.spritesheet(DRUM_TURRET, DRUM_ATLAS_URL, { frameWidth: SPR, frameHeight: SPR });
@@ -169,7 +171,7 @@ export class World extends Phaser.Scene {
       if (this.briefing) showBrief(this.tut, () => {
         this.briefing = false;
         sfx.deploy();
-        if (this.mission === 'tut0') music.start(this.sound);
+        if (this.mission === 'tut0') music.start(this.sound, 'first-contact');
         this.ui?.showHint();
         if (this.mission === 'tut0' && this.ui?.portrait) {
           this.updateCoach();
@@ -189,7 +191,7 @@ export class World extends Phaser.Scene {
     this.audio = new BattleSound(sim, this.cameras.main.worldView);
     if (!frame && !this.briefing && !resumed) sfx.deploy();
     if (this.mission === 'tut0') {
-      if (!this.briefing) music.start(this.sound);
+      if (!this.briefing) music.start(this.sound, 'first-contact');
       this.events.once('shutdown', () => music.stop());
     }
     this.events.once('shutdown', () => sfx.stop());
