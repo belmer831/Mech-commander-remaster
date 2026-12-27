@@ -6,7 +6,7 @@ import { equip, fitOptions } from './project';
 
 // A preview is local to this bay visit. Neither the campaign nor a mission
 // ever sees the candidate loadout before the player confirms it here.
-export type Refit = { i:number; slot:number; choice:string|null; page?:number };
+export type Refit = { i:number; slot:number; choice:string|null; scroll?:number };
 // A mech faces the player. Its right arm is on the left of the screen.
 // Preserve stored slot numbers, including Kestrel's left-first loadout.
 function displaySlots(m:RosterMech) {
@@ -61,22 +61,6 @@ export function loadoutStrip(mech:RosterMech) {
   return `<div class="bay-loadout" role="group" aria-label="Equipped weapons">${cards.join('')}</div>`;
 }
 
-// Page the compatible designs, never the hardpoints. Browsing does not
-// change the current preview. Return to the selected page on a new visit.
-const pageSize=3;
-export function catalogPage(edit:Refit) {
-  const hp=HARDPOINTS[campaign().roster[edit.i].chassis].slots[edit.slot];
-  const all=Object.values(ITEMS).filter(w=>fits(hp,w) && unlocked(w.id));
-  const pages=Math.ceil(all.length/pageSize);
-  const target=Math.floor(all.findIndex(w=>w.id===edit.choice)/pageSize);
-  const page=Math.max(0,Math.min(edit.page??target, pages-1)), start=page*pageSize;
-  return {page, pages, start, count:all.length, weapons:all.slice(start,start+pageSize)};
-}
-export function pageWeapons(edit:Refit,delta:number) {
-  const {page,pages}=catalogPage(edit);
-  edit.page=Math.max(0,Math.min(pages-1,page+delta));
-}
-
 export function refitDock(edit:Refit) {
   const {i,slot,choice}=edit, mech=campaign().roster[i], hp=HARDPOINTS[mech.chassis];
   const item=choice ? ITEMS[choice] : undefined, installed=mech.loadout[slot]===choice;
@@ -87,43 +71,61 @@ export function refitDock(edit:Refit) {
     <button data-a="hardpoint" data-v="${k}" aria-pressed="${slot===k}">
       <b>${LOC_NAME[s.loc]}</b><small class="s3-${s.type}">${typeName[s.type]} · ${sizeName[s.size]}</small>
     </button>`).join('');
-  const {weapons,page,pages,start,count}=catalogPage(edit);
-  const pager=pages>1?`<div class="arsenal-pages">
-    <button data-a="turn-page" data-v="-1" aria-label="Previous weapons" ${page===0?'disabled':''}>${glyph('next')}</button>
-    <span role="status">${start+1}–${start+weapons.length} of ${count} weapons</span>
-    <span class="pips" aria-hidden="true">${Array.from({length:pages},(_,n)=>`<i class="${n===page?'active':''}"></i>`).join('')}</span>
-    <button data-a="turn-page" data-v="1" aria-label="Next weapons" ${page+1===pages?'disabled':''}>${glyph('next')}</button>
-  </div>`:'';
+  const weapons=Object.values(ITEMS).filter(w=>fits(hp.slots[slot],w) && unlocked(w.id));
   const options=weapons.map(w=>{
     const mounted=mech.loadout[slot]===w.id;
-    return `<button data-a="try-on" data-v="${w.id}" data-weapon="${w.id}" aria-pressed="${choice===w.id}" aria-label="${w.name}, ${w.tons} tons${mounted?', equipped':''}">
-      <canvas width="192" height="80" aria-hidden="true"></canvas>
-      ${mounted ? `<i>${glyph('check')}</i>` : ''}
-      <span>${w.name}</span>
+    const stats=`${w.shots>1?w.shots+' × ':''}${w.dmg} dmg · ${w.min}–${w.range} tiles · ${w.cd} s`;
+    return `<button data-a="try-on" data-v="${w.id}" data-weapon="${w.id}" aria-pressed="${choice===w.id}">
+      <canvas width="240" height="100" aria-hidden="true"></canvas>
+      <span><b>${w.name}</b><small>${stats}</small></span>
+      <span class="mass">${w.tons} t${mounted ? `<small>${glyph('check')}Equipped</small>` : ''}</span>
     </button>`;
   }).join('');
-  const info = item ? `${item.shots>1?item.shots+' × ':''}${item.dmg} dmg · ${item.min}–${item.range} tiles · ${item.cd} s` : 'Select a weapon above';
-  const label = !item ? 'Empty' : installed ? 'Equipped' : 'Preview';
-  const hiddenChoice=item && !weapons.includes(item);
   return `<section class="dock s3-refit" aria-label="Refit ${mech.chassis}">
-    <header><b>Refit ${mech.chassis}</b>
-      <span class="${tons>hp.tons?'bad':''}">${tons} / ${hp.tons} tons</span>
+    <header><h2>${glyph('refit')}Refit ${mech.chassis}</h2>
+      <span aria-live="polite" class="${tons>hp.tons?'bad':''}">${glyph('weight')}${tons} / ${hp.tons} tons</span>
     </header>
     <div class="mounts" role="group" aria-label="Hardpoints">${slots}</div>
-    ${pager}
-    <div class="weapons${pages>1?' paged':''}" role="group" aria-label="Compatible weapons">${options}</div>
+    <div class="arsenal">
+      <div class="arsenal-title" aria-live="polite">${item && !installed ? 'Preview · '+item.name : 'Compatible weapons · '+weapons.length}
+        <span class="scroll-cue" aria-hidden="true">Scroll ${glyph('down')}</span>
+      </div>
+      <div class="weapons" role="region" aria-label="Compatible weapons">${options}</div>
+    </div>
     <footer>
-      <button class="weapon-details" data-a="inspect-slot" data-v="${slot}" data-installed="${installed}"
+      <button class="weapon-details" data-a="inspect-slot" data-v="${slot}"
         aria-label="${item?'Inspect '+item.name:'Empty hardpoint'}" ${item?'':'disabled'}>
-        <b>${label}${item?' · '+item.tons+' tons':''}${item?glyph('info'):''}</b>
-        <small>${hiddenChoice?item.name:info}</small>
+        ${glyph('info')}Details
       </button>
       <button class="fit-action" data-a="${installed?'remove':'equip'}" ${reason||!item?'disabled':''}>
         ${reason || (!item?'Equip':installed?'Unequip':'Equip')}
       </button>
-      <button class="garage-back" data-a="back-bay" aria-label="Back to Bay">${glyph('down')}Bay</button>
+      <button class="garage-back" data-a="back-bay">${glyph('down')}Back to Bay</button>
     </footer>
   </section>`;
+}
+
+// Keep the list position through a preview or an equip. A new mount starts
+// with its installed weapon in view, including designs opened from the Lab.
+export function bindArsenal(hud:HTMLElement,edit:Refit) {
+  const list=hud.querySelector<HTMLElement>('.weapons')!;
+  const active=list.querySelector<HTMLElement>('[aria-pressed=true]');
+  const cue=hud.querySelector<HTMLElement>('.scroll-cue')!;
+  const sync=()=>{
+    if (!list.isConnected) return;
+    edit.scroll=list.scrollTop;
+    const bottom=list.scrollHeight-list.clientHeight-list.scrollTop;
+    cue.hidden=bottom<=1 && list.scrollTop<=1;
+    cue.classList.toggle('up',bottom<=1);
+    list.classList.toggle('above',list.scrollTop>1);
+    list.classList.toggle('below',bottom>1);
+  };
+  list.scrollTop=edit.scroll??0;
+  if(active && (active.offsetTop<list.scrollTop || active.offsetTop+active.offsetHeight>list.scrollTop+list.clientHeight)) {
+    list.scrollTop=active.offsetTop-(list.clientHeight-active.offsetHeight)/2;
+  }
+  sync();
+  list.addEventListener('scroll',sync,{passive:true});
 }
 
 export const inspectSlot = async (hud:HTMLElement,i:number,slot:number,edit?:Refit,trigger?:HTMLButtonElement)=>{

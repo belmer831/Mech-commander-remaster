@@ -52,7 +52,8 @@ const { chromium } = require('playwright');
     assert.equal(await page.locator('.s3-lab h2').textContent(),'Lab');
     await tap('settings');
     const back = page.getByRole('button', {name:'Back to Lab',exact:true});
-    assert.equal(await back.textContent(),'Lab');
+    assert.equal(await back.textContent(),'Back to Lab');
+    assert.equal(await page.locator('.garage-tabs').count(),0);
     await back.tap();
     assert.equal(await project.count(),0);
     const badges = await page.locator('.s3-record').evaluateAll(buttons => buttons.map(row => {

@@ -87,7 +87,7 @@ body #hud.s3-garage .sheet.garage-page {
   padding:0 clamp(14px,4vw,24px) 18px;background:#111b20;color:#eaf0ee;
   font:500 14px/1.35 S3Body,system-ui,sans-serif;scrollbar-color:#38525d #111b20;scrollbar-width:thin;
 }
-body #hud.s3-garage .sheet:not(.garage-page) {top:var(--head);bottom:var(--foot);z-index:4}
+body #hud.s3-garage .sheet:not(.garage-page) {top:var(--head);bottom:0;z-index:4}
 body #hud.s3-garage .scrim {z-index:3}
 body #hud.s3-garage .sheet:not(.garage-page) .hd {gap:9px;padding-block:7px;flex-wrap:wrap}
 body #hud.s3-garage .hd .garage-back {
@@ -266,47 +266,6 @@ body #hud.s3-garage .s3-bay .bay-actions small {font:700 13px S3Body,sans-serif;
 body #hud .dock button:enabled:active {filter:brightness(.87)}
 body #hud .dock button:focus-visible {outline:2px solid #fff6df;outline-offset:-4px}
 
-body #hud.s3-garage .s3-refit {
-  gap:7px;padding:7px 12px 10px;max-height:calc(100% - var(--head) - var(--foot));overflow-y:auto;touch-action:pan-y;
-}
-body #hud.s3-garage .s3-refit > * {flex-shrink:0}
-body #hud.s3-garage .s3-refit header,body #hud.s3-garage .s3-refit footer {display:flex;align-items:center;justify-content:space-between;gap:6px}
-body #hud.s3-garage .s3-refit .garage-back {
-  flex:none;
-  display:flex;align-items:center;justify-content:center;gap:5px;min-height:38px;
-  background:#23333a;border:1px solid #586a70;border-radius:5px;color:var(--gold);padding:0 10px 0 7px;
-  text-transform:uppercase;font:700 17px S3Head,sans-serif;
-}
-body #hud.s3-garage .s3-refit header b {font:700 20px/1 S3Head,sans-serif;color:#fff6df;text-transform:uppercase}
-body #hud.s3-garage .s3-refit header span {font-size:13px;font-variant-numeric:tabular-nums;font-weight:700}
-body #hud.s3-garage .s3-refit .mounts,body #hud.s3-garage .s3-refit .weapons {display:flex;gap:6px}
-body #hud.s3-garage .s3-refit :is(.mounts,.weapons) button {
-  position:relative;flex:1;min-width:0;display:flex;align-items:center;justify-content:center;flex-direction:column;
-  border:1px solid #445762;background:#15252d;color:#e3ecef;border-radius:5px;padding:4px;
-}
-body #hud.s3-garage .s3-refit .mounts button {min-height:46px;gap:2px}
-body #hud.s3-garage .s3-refit small {display:block;font-size:12px}
-body #hud.s3-garage .s3-refit .mounts [aria-pressed=true] {border-color:#edb861;box-shadow:inset 0 -2px #edb861;background:#3c342b;color:#fff5d6}
-body #hud.s3-garage .s3-refit .weapons button {background:radial-gradient(ellipse at 50% 25%,#334c57,#17282f 85%);padding:4px 1px 5px;min-height:71px}
-body #hud.s3-garage .s3-refit .weapons canvas {width:100%;height:37px;object-fit:contain;filter:drop-shadow(0 3px 2px #060b10a8)}
-body #hud.s3-garage .s3-refit .weapons i {
-  position:absolute;right:3px;top:3px;width:17px;height:17px;color:#092c23;background:#91eac1;border-radius:50%;
-  display:grid;place-items:center;
-}
-body #hud.s3-garage .s3-refit .weapons i svg {width:13px;height:13px;stroke-width:3}
-body #hud.s3-garage .s3-refit .weapons span {font:700 15px/1.05 S3Head,sans-serif;text-wrap:balance}
-body #hud.s3-garage .s3-refit .weapons [aria-pressed=true] {
-  background:radial-gradient(ellipse at top,#544332,#2d2b24);border-color:#ffbe57;color:#ffdb9d;
-  box-shadow:inset 0 0 0 1px #f3b758;
-}
-body #hud.s3-garage .s3-refit footer b {font-size:14px;color:var(--gold)}
-body #hud.s3-garage .s3-refit footer [data-installed=true] b {color:var(--mint)}
-body #hud.s3-garage .s3-refit footer small {margin-top:3px;color:#c4d6dd}
-body #hud.s3-garage .s3-refit footer button {flex:0 0 auto;min-height:45px;min-width:32%;font-size:19px;padding:0 13px}
-body #hud.s3-garage .s3-refit footer [data-a=remove],body #hud.s3-garage .s3-refit footer button:disabled {
-  background:#293e48;color:#d2e1e6;box-shadow:inset 0 0 0 1px #526874;clip-path:none;border-radius:5px;
-}
-body #hud.s3-garage .s3-refit footer button:disabled {color:#b0c3cb;opacity:1}
 body #hud .cols.service {display:flex;flex-direction:column-reverse;gap:9px}
 body #hud .service .line {min-height:43px}
 body #hud .service button.fix {font-size:14px;border-color:#579486;background:#163737;color:#a0f6df}
@@ -321,15 +280,6 @@ body #hud .service .row>span {min-width:0}
   body #hud.s3-garage .s3-bay .bay-actions {gap:7px}
   body #hud.s3-garage .s3-bay .bay-actions button {font-size:20px;min-height:48px;gap:6px}
   body #hud.s3-garage .s3-bay .bay-actions svg {width:21px;height:21px}
-  body #hud.s3-garage .s3-refit {padding:5px 9px 7px;gap:5px}
-  body #hud.s3-garage .s3-refit header span {font-size:12px}
-  body #hud.s3-garage .s3-refit header b {font-size:18px}
-  body #hud.s3-garage .s3-refit .mounts button {min-height:40px;padding:3px 0}
-  body #hud.s3-garage .s3-refit .mounts small {font-size:11px}
-  body #hud.s3-garage .s3-refit .weapons button {min-height:60px;padding-block:2px 4px}
-  body #hud.s3-garage .s3-refit .weapons canvas {height:30px}
-  body #hud.s3-garage .s3-refit .weapons span {font-size:14px}
-  body #hud.s3-garage .s3-refit footer button {min-height:42px;font-size:17px}
 }
 
 /* Persistent mounted weapons. Keep the location visible on identical pairs. */
@@ -348,33 +298,6 @@ body #hud .bay-loadout .vacant {position:relative}
 body #hud .bay-loadout .vacant:before {content:'';display:block;width:40px;margin:14px auto;border-top:1px dashed #789099}
 body #hud.s3-garage .bay-loadout [data-a=empty-slot] {border-style:dashed;background:#17242c;color:#afc3ce}
 body #hud.s3-garage .bay-loadout button:hover {border-color:var(--gold)}
-body #hud.s3-garage .s3-refit header {min-height:29px}
-body #hud.s3-garage .s3-refit header b {font-size:22px}
-body #hud.s3-garage .s3-refit .weapons.paged {touch-action:pan-y;user-select:none;-webkit-user-select:none}
-body #hud.s3-garage .s3-refit .weapons.paged button {flex:0 0 calc((100% - 12px)/3);touch-action:pan-y}
-body #hud.s3-garage .arsenal-pages {display:flex;align-items:center;gap:12px;justify-content:center;margin-block:-3px}
-body #hud.s3-garage .arsenal-pages span {font-size:13px;color:#d9e6e8;font-variant-numeric:tabular-nums}
-body #hud.s3-garage .arsenal-pages button {
-  display:grid;place-items:center;flex:none;background:#253941;color:var(--gold);width:45px;
-  min-height:36px;border-radius:5px;border:1px solid #4a6169;padding:0;
-}
-body #hud.s3-garage .arsenal-pages button:first-child {margin-right:auto;transform:rotate(180deg)}
-body #hud.s3-garage .arsenal-pages button:last-child {margin-left:auto}
-body #hud .arsenal-pages svg {height:20px;width:20px;stroke-width:2.4}
-body #hud .arsenal-pages .pips {display:flex;gap:4px}
-body #hud .arsenal-pages i {display:block;width:6px;height:6px;border-radius:6px;background:#536c79}
-body #hud .arsenal-pages i.active {background:var(--gold);width:14px}
-body #hud.s3-garage .s3-refit footer {min-height:49px}
-body #hud.s3-garage .s3-refit footer button {min-width:0}
-body #hud.s3-garage .s3-refit footer .fit-action {flex:0 1 27%;padding:0 6px;line-height:1.06}
-body #hud.s3-garage .s3-refit footer button.weapon-details {
-  flex:1 1 auto;padding:2px 0;border:0;text-transform:none;align-items:flex-start;gap:0;
-  font:500 13px/1.2 S3Body,sans-serif;letter-spacing:0;background:none;flex-direction:column;
-  clip-path:none;box-shadow:none;color:var(--gold);text-align:left;
-}
-body #hud.s3-garage .s3-refit footer .weapon-details b {display:flex;align-items:center;gap:7px}
-body #hud .weapon-details svg {height:17px;width:17px}
-body #hud .weapon-details small {font-size:12px;font-variant-numeric:tabular-nums;letter-spacing:-.2px}
 body #hud.s3-garage :is(.s3-refit footer, .sheet-return) button.garage-back {
   display:flex;align-items:center;justify-content:center;gap:4px;flex:none;
   text-transform:uppercase;min-height:45px;font:700 18px/1 S3Head,sans-serif;
@@ -385,7 +308,7 @@ body #hud.s3-garage .sheet:has(.sheet-return) {display:flex;flex-direction:colum
 body #hud.s3-garage .sheet:has(.sheet-return)>* {flex-shrink:0}
 body #hud.s3-garage .sheet-return {
   margin: auto -2px 0;position:sticky;bottom:0;z-index:2;background:#11151a;
-  display:flex;align-items:center;justify-content:space-between;padding:10px 0;gap:10px;
+  display:flex;align-items:center;justify-content:space-between;padding:10px 0 max(10px,var(--control-bottom));gap:10px;
   box-shadow:0 -7px 13px #11151add;border-top:1px solid #394b55;
 }
 body #hud.s3-garage .sheet-return .garage-back {margin-left:auto;min-width:80px}
@@ -404,13 +327,6 @@ body #hud.s3-garage .sheet .service {padding-bottom:16px}
   body #hud.s3-garage .bay-loadout canvas,body #hud.s3-garage .bay-loadout .vacant {height:23px}
   body #hud .bay-loadout small {font-size:11px}
   body #hud .bay-loadout b {font-size:14px}
-  body #hud.s3-garage .s3-refit header {min-height:24px}
-  body #hud.s3-garage .s3-refit header b {font-size:19px}
-  body #hud.s3-garage .s3-refit footer .weapon-details small {font-size:11px}
-  body #hud.s3-garage .s3-refit footer .weapon-details b {font-size:12px;gap:4px}
-  body #hud.s3-garage .s3-refit footer button.garage-back {font-size:16px;padding-inline:6px 8px;gap:1px}
-  body #hud.s3-garage .s3-refit footer .fit-action {font-size:16px;min-height:45px;padding-inline:3px;flex-basis:25%}
-  body #hud.s3-garage .arsenal-pages {gap:6px;margin-block:-2px}
   body #hud.s3-garage .sheet-return .fix.grow {padding-inline:5px;font-size:17px}
   body #hud.s3-garage .sheet .service .line {min-height:39px}
 }
@@ -418,30 +334,6 @@ body #hud.s3-garage .sheet .service {padding-bottom:16px}
 body #hud.s3-garage .sheet-return .fix.grow {white-space:nowrap;padding-inline:4px}
 body #beh .return-behavior {display:flex;justify-content:flex-end;position:sticky;bottom:0;background:#11151a;padding:8px 0 0}
 body #beh .return-behavior button.done {min-height:44px;min-width:92px;font:700 18px/1 S3Head,sans-serif;text-transform:uppercase}
-
-/* Keep every page the same height, including long, two-line titles. */
-body #hud.s3-garage .s3-refit .weapons.paged button {height:76px;padding-block:2px 3px}
-@media(max-width:365px),(max-height:690px){
-  body #hud.s3-garage .s3-refit .weapons.paged button {height:66px}
-}
-@media(max-height:705px) and (orientation:portrait) {
-  body #hud.s3-garage .s3-refit:has(.arsenal-pages) {
-    display:grid;grid-template-columns:1fr auto;align-items:center;
-    grid-template-areas:"ttl pager" "mounts mounts" "list list" "action action";
-  }
-  body #hud.s3-garage .s3-refit:has(.arsenal-pages) header {
-    grid-area:ttl;display:grid;gap:2px;justify-content:start;min-width:0;
-  }
-  body #hud.s3-garage .s3-refit:has(.arsenal-pages) header b {font-size:18px;white-space:nowrap}
-  body #hud.s3-garage .s3-refit:has(.arsenal-pages) header span {font-size:11px}
-  body #hud.s3-garage .arsenal-pages {grid-area:pager;gap:6px;margin:0}
-  body #hud.s3-garage .arsenal-pages button {width:40px;min-height:38px}
-  body #hud.s3-garage .arsenal-pages span {font-size:12px}
-  body #hud.s3-garage .arsenal-pages .pips {display:none}
-  body #hud.s3-garage .s3-refit .mounts {grid-area:mounts}
-  body #hud.s3-garage .s3-refit .weapons {grid-area:list}
-  body #hud.s3-garage .s3-refit footer {grid-area:action}
-}
 
 /* The wide bay shows all three pads. Reserve the lower strip for the
    selected mech's hardpoints without covering the squad's feet. */
@@ -456,18 +348,101 @@ body #hud.s3-wide .s3-bay .bay-actions button {min-height:40px;padding-inline:4p
 body #hud.s3-wide .s3-bay .tabs button {min-width:0;padding-inline:4px}
 body #hud.s3-wide .s3-bay .identity b {font-size:21px}
 body #hud.s3-wide .s3-bay .identity span {display:none}
-body #hud.s3-wide .s3-refit {
-  display:grid;grid-template-columns:1.05fr 1.16fr .82fr;grid-template-areas:"ttl list action" "mounts list action";
-  align-items:center;gap:5px 12px;padding:8px 14px;
-}
-body #hud.s3-wide .s3-refit:has(.arsenal-pages) {grid-template-areas:"ttl list action" "mounts list action" "mounts pager action"}
-body #hud.s3-wide .s3-refit header {grid-area:ttl}
-body #hud.s3-wide .s3-refit .weapons {grid-area:list}
-body #hud.s3-wide .s3-refit .arsenal-pages {grid-area:pager}
-body #hud.s3-wide .s3-refit .mounts {grid-area:mounts}
-body #hud.s3-wide .s3-refit footer {grid-area:action;display:grid;grid-template-columns:1fr auto}
-body #hud.s3-wide .s3-refit footer .weapon-details {grid-column:1/-1;width:100%}
-body #hud.s3-wide .s3-refit header b {font-size:18px}
-body #hud.s3-wide .s3-refit .mounts button {padding-inline:2px}
-body #hud.s3-wide .s3-refit .mounts small {font-size:11px}
 body #hud.s3-wide .garage-page > * {max-width:760px;margin-inline:auto}
+
+/* The hardpoints and actions stay put while the center list scrolls. */
+body #hud.s3-garage .dock.s3-refit {
+  --pad:14px;--row:74px;
+  display:grid;grid-template-rows:auto auto minmax(0,1fr) auto;gap:11px;
+  height:min(64%,clamp(298px,46%,470px) + var(--control-bottom));bottom:0;
+  padding:14px var(--pad) max(12px,var(--control-bottom));overflow:hidden;
+}
+body #hud .s3-refit :is(header,h2,header span,footer,.mounts,.arsenal-title,.scroll-cue,.mass small) {
+  display:flex;align-items:center;gap:7px;
+}
+body #hud .s3-refit header,body #hud .s3-refit .arsenal-title {justify-content:space-between}
+body #hud .s3-refit h2 {
+  font:700 25px/1 S3Head,sans-serif;margin:0;color:#fff6df;text-transform:uppercase;
+}
+body #hud .s3-refit header svg {width:18px;height:18px}
+body #hud .s3-refit h2 svg {width:24px;height:24px;color:var(--gold)}
+body #hud .s3-refit header span {font-weight:700;font-variant-numeric:tabular-nums;gap:5px}
+body #hud .s3-refit header span.bad {color:#ff9275}
+body #hud .s3-refit :is(.mounts,.weapons) button {
+  border:1px solid #425966;background:#13232c;color:#ecf3f4;border-radius:5px;min-width:0;
+}
+body #hud .s3-refit .mounts button {
+  flex:1;min-height:52px;padding:4px 1px;display:grid;align-content:center;gap:3px;
+}
+body #hud .s3-refit .mounts small {font-size:12px}
+body #hud .s3-refit .mounts [aria-pressed=true] {
+  border-color:#edb861;box-shadow:inset 0 -2px #edb861;background:#3c342b;color:#fff5d6;
+}
+body #hud .s3-refit .arsenal {min-height:0;display:grid;grid-template-rows:auto minmax(0,1fr);gap:8px}
+body #hud .s3-refit .arsenal-title {
+  height:18px;color:#b6cbd3;font:700 12px/1 S3Body,sans-serif;text-transform:uppercase;letter-spacing:.07em;
+}
+body #hud .s3-refit .scroll-cue {gap:3px;color:var(--gold);font-size:11px}
+body #hud .s3-refit .scroll-cue[hidden] {display:none}
+body #hud .s3-refit .scroll-cue svg {width:17px;height:17px;stroke-width:2.5}
+body #hud .s3-refit .scroll-cue.up svg {transform:rotate(180deg)}
+body #hud .s3-refit .weapons {
+  position:relative;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#bb9558 #142026;
+  min-height:0;touch-action:pan-y;
+}
+body #hud .s3-refit .weapons button {
+  display:grid;grid-template-columns:25% 1fr auto;text-align:left;align-items:center;
+  gap:9px;min-height:var(--row);width:100%;padding:6px 11px 6px 7px;touch-action:pan-y;
+  background:linear-gradient(105deg,#28414e,#162831 65%);
+}
+body #hud .s3-refit .weapons button:only-child {min-height:clamp(var(--row),80%,106px)}
+body #hud .s3-refit .weapons button+button {margin-top:7px}
+body #hud .s3-refit .weapons canvas {width:100%;height:auto;filter:drop-shadow(0 3px 2px #060b10a8)}
+body #hud .s3-refit .weapons b {font:700 20px/1.08 S3Head,sans-serif}
+body #hud .s3-refit .weapons small {display:block;font-size:12px;color:#c0d2d9;margin-top:4px}
+body #hud .s3-refit .weapons .mass {text-align:right;font-size:15px;font-weight:700}
+body #hud .s3-refit .weapons .mass small {display:flex;gap:3px;color:var(--mint);font-size:11px}
+body #hud .s3-refit .mass svg {width:14px;height:14px;stroke-width:3}
+body #hud .s3-refit .weapons [aria-pressed=true] {
+  border-color:var(--gold);background:linear-gradient(105deg,#513e29,#2a2b26 72%);color:#ffda9a;
+  box-shadow:inset 3px 0 #ffbd56;
+}
+body #hud .s3-refit footer {border-top:1px solid #42545e;padding-top:11px}
+body #hud.s3-garage .s3-refit footer button {
+  min-height:48px;padding:0 8px;gap:5px;font-size:19px;white-space:nowrap;
+}
+body #hud.s3-garage .s3-refit footer .fit-action {flex:1}
+body #hud.s3-garage .s3-refit footer :is(.weapon-details,[data-a=remove],:disabled) {
+  background:#20343e;color:#d6e5e9;clip-path:none;border-radius:5px;box-shadow:none;border:1px solid #49616d;
+}
+body #hud.s3-garage .s3-refit footer .weapon-details svg {width:18px;height:18px}
+body #hud.s3-garage .s3-refit footer .garage-back {font-size:18px;color:#ffce81}
+@media(max-height:705px),(max-width:365px) {
+  body #hud.s3-garage .dock.s3-refit {
+    --pad:10px;--row:60px;gap:7px;padding-block:9px max(8px,var(--control-bottom));
+  }
+  body #hud .s3-refit h2 {font-size:21px}
+  body #hud .s3-refit .mounts button {min-height:44px;gap:2px}
+  body #hud .s3-refit .mounts small {font-size:11px}
+  body #hud .s3-refit .weapons button {gap:6px;padding-inline:5px;grid-template-columns:22% 1fr auto}
+  body #hud .s3-refit .weapons b {font-size:18px}
+  body #hud .s3-refit .weapons small {font-size:11px}
+  body #hud .s3-refit footer {padding-top:7px}
+  body #hud.s3-garage .s3-refit footer button,
+  body #hud.s3-garage .s3-refit footer button.garage-back {font-size:16px;min-height:44px;padding:0 6px;gap:3px}
+  body #hud .s3-refit .arsenal-title {font-size:11px;letter-spacing:.04em}
+}
+body #hud.s3-garage:not(.portrait) .dock.s3-refit {
+  left:auto;top:0;height:auto;width:clamp(346px,49%,560px);
+  padding-top:max(14px,var(--safe-top));padding-right:max(var(--pad),env(safe-area-inset-right));
+  border-left:1px solid #526770;
+}
+@media(prefers-reduced-motion:no-preference) {
+  body #hud .dock.arriving {animation:tray-in .32s ease-out}
+  @keyframes tray-in {from {transform:translateY(28px);opacity:.35} to {transform:none;opacity:1}}
+}
+body #hud .s3-refit .weapons.above {--fade-top:14px}
+body #hud .s3-refit .weapons.below {--fade-bottom:14px}
+body #hud .s3-refit .weapons:is(.above,.below) {
+  mask-image:linear-gradient(transparent,#000 var(--fade-top,0px),#000 calc(100% - var(--fade-bottom,0px)),transparent);
+}
