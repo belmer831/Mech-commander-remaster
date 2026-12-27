@@ -25,10 +25,10 @@ export const PRESETS: { name: string; b: Behavior; desc: string }[] = [
   { name: 'Brawler', b: { range: 'all', cover: false, stick: true, fallback: 0, kite: false }, desc: 'Never backs down, all weapons in reach, takes cover only when ordered to' },
   { name: 'Guard', b: { range: 'hold', cover: false, stick: true, fallback: 0, kite: false }, desc: 'Holds its spot, never moves unless ordered' },
 ];
-// each chassis starts with a profile that suits it
-export const DEFAULT_BEH: Record<string, string> = { Warden: 'Skirmisher', Kestrel: 'Sniper', Bastion: 'Brawler' };
+// Stay on the assigned tile until the player gives an order or chooses another profile.
+export const DEFAULT_BEH: Record<string, string> = { Warden: 'Guard', Kestrel: 'Guard', Bastion: 'Guard' };
 export function defaultBehavior(chassis: string): Behavior {
-  const p = PRESETS.find(q => q.name === (DEFAULT_BEH[chassis] ?? 'Skirmisher'))!;
+  const p = PRESETS.find(q => q.name === (DEFAULT_BEH[chassis] ?? 'Guard'))!;
   return { ...p.b };
 }
 // profiles saved before Keep distance existed: take it from the matching preset (max range always backed off before)
