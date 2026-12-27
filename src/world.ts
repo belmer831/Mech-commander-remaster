@@ -147,6 +147,8 @@ export class World extends Phaser.Scene {
     // Leave the bay on every deployment, including unscored missions.
     music.stop();
     preloadSalvage(this);
+    // Jackals can enter mid-fight through a wave or a dropship.
+    preloadHunter('jackal/g2');
     if (missionStore.get()==='tut0') {
       preloadDesertKit(this);
       preloadHunter('tanks/L1A'); // the light flankers join after the salvage lesson
@@ -589,7 +591,7 @@ export class World extends Phaser.Scene {
     // the normal hit radius. Only accept visible, live silhouettes.
     if(!best) for(const v of this.views) {
       if(!v.u.alive || v.u.rise)continue;
-      if((v.u.name==='Bastion' && v.hunter?.covers(w.x,w.y)) ||
+      if(((v.u.name==='Bastion' || (v.u.name==='Jackal' && this.seen(v.u))) && v.hunter?.covers(w.x,w.y)) ||
          (v.tank && this.seen(v.u) && v.tank.covers(w.x,w.y))) {
         best=v.u; break;
       }
@@ -711,7 +713,8 @@ export class World extends Phaser.Scene {
     // The drum sits directly on its footing. Keep the contact patch close to
     // the casting and match the warm, light shadow of the surrounding cover.
     if (u.kind === 'turret') shadow.setScale(.93 * k, 1.04 * k).setTintFill(0x35251d).setAlpha(.48);
-    const hunter = u.team !== 'player' ? undefined
+    const hunter = u.name === 'Jackal' ? new Hunter(this, low, high, false, 'jackal/g2')
+      : u.team !== 'player' ? undefined
       : u.name === 'Warden' ? new Hunter(this, low, high)
       : u.name === 'Kestrel' ? new Hunter(this, low, high, false, 'kestrel/k02')
       : u.name === 'Bastion' ? new Hunter(this, low, high, false, 'bastion/h1-07a') : undefined;
@@ -999,12 +1002,12 @@ export class World extends Phaser.Scene {
             this.turretShots.set(p.id, tip);
           continue;
         }
-        if (u.team === 'player' && u.name === 'Kestrel' && ev.w.kind === 'energy') {
+        if ((u.name === 'Kestrel' || u.name === 'Jackal') && ev.w.kind === 'energy') {
           // Sim.fire emits the resolved beam immediately after the fire event.
           const target = ev.target;
           const height = !target ? 22 : target.kind === 'mech' ? 46*this.scaleOf(target)
             : target.kind === 'tank' ? 18 : 23;
-          punch = { start: this.fxNow, height, hit: false };
+          punch = { start: this.fxNow, height, hit: false, hostile: u.team === 'enemy' };
           continue;
         }
         if (ev.w.kind === 'missile') {
@@ -1031,7 +1034,8 @@ export class World extends Phaser.Scene {
       } else if (ev.e === 'death') {
         const s = toScreen(ev.u.x, ev.u.y), v = this.views.find(q => q.u === ev.u);
         if (v) v.dieAt = this.fxNow;
-        // Only the three articulated squad rigs have fracture geometry.
+        // Each articulated chassis uses its own fracture ranges.
+        if (v?.hunter && !this.seen(ev.u)) continue; // render a cold wreck when discovered
         if (v?.hunter) {
           const seed=ev.u.id*113+this.sim.tick*79;
           v.reactor ??= new CombatReactor(this,ev.u,v.hunter,s.x,s.y,this.scaleOf(ev.u),seed);
@@ -1051,7 +1055,7 @@ export class World extends Phaser.Scene {
       } else if (ev.e === 'limb') {
         const rig = this.views.find(v => v.u === ev.u)?.hunter;
         // A fatal hit can queue both limb and death in the same tick.
-        if(rig && !ev.u.alive)continue;
+        if(rig && (!ev.u.alive || !this.seen(ev.u)))continue;
         rig?.lose(ev.loc);
         const s = toScreen(ev.u.x, ev.u.y);
         this.limbAt.set(ev.u.id, { ...this.limbAt.get(ev.u.id), [ev.loc]: this.time.now });
@@ -1367,7 +1371,7 @@ export class World extends Phaser.Scene {
       if(!r)continue;
       if(r.advance(step)){
         this.audio.rupture(v.u);
-        lost.push(v.u.name);
+        if (v.u.team==='player') lost.push(v.u.name);
         if(cam.worldView.contains(r.x,r.y-45*r.profile.size))size=Math.max(size,r.profile.size);
       }
       if(r.done){ r.destroy(true); v.reactor=undefined; }
@@ -1486,7 +1490,7 @@ export class World extends Phaser.Scene {
         // live enemies show only while seen; wrecks stay once their tile has been explored
         const show = u.alive ? this.seen(u) : this.tileState(u.x, u.y) > 0;
         v.low.setVisible(show); v.high.setVisible(show); v.shadow.setVisible(show);
-        if (!show) continue;
+        if (!show) { v.hunter?.leaveVision(); continue; }
       }
       const x = u.px + (u.x - u.px) * a, y = u.py + (u.y - u.py) * a;
       const s = toScreen(x, y);
@@ -1643,7 +1647,7 @@ export class World extends Phaser.Scene {
     const gg = this.ground; gg.clear();
     this.drawHatch(gg);
     // Paint contacts under the existing selection ring and path overlays.
-    for (const v of this.views) if (v.hunter && !v.shadow.visible && !v.u.rise)
+    for (const v of this.views) if (v.hunter && v.high.visible && !v.shadow.visible && !v.u.rise)
       v.hunter.groundShadow(gg);
     for (const v of this.views) v.tank?.groundShadow(gg);
     // overcharged mechs: a pulsing ring on the ground under them for as long as it runs
@@ -1808,7 +1812,7 @@ export class World extends Phaser.Scene {
     const fx = this.fx; fx.clear();
     this.punch.begin();
     for (const b of this.beams) {
-      const mount = b.source?.hunter?.muzzle('energy', b.arm);
+      const mount = b.source?.high.visible ? b.source.hunter?.muzzle('energy', b.arm) : undefined;
       const s1 = toScreen(b.x1, b.y1), s2 = toScreen(b.x2, b.y2);
       if (mount && b.source) { s1.x = b.source.high.x + mount.x; s1.y = b.source.high.y + mount.y + 44; }
       if (b.punch) {
