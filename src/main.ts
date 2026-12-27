@@ -23,9 +23,10 @@ function readSafe() {
 
 async function start() {
   const query = new URLSearchParams(location.search);
+  const smokeLab = import.meta.env.MODE === 'smoke';
   const direct = query.get('training') === 'first-contact' && query.get('vfx') !== 'bastion';
   preloadHunter(direct ? 'kestrel/k02' : 'hunter/d1');
-  if (!direct) try { await Promise.race([document.fonts.load('600 16px "Chakra Petch"'), new Promise(r => setTimeout(r, 1500))]); } catch { /* fonts optional */ }
+  if (!direct && !smokeLab) try { await Promise.race([document.fonts.load('600 16px "Chakra Petch"'), new Promise(r => setTimeout(r, 1500))]); } catch { /* fonts optional */ }
   readSafe();
   const host = document.getElementById('game')!;
   const installed = matchMedia('(display-mode: standalone), (display-mode: fullscreen)');
@@ -60,8 +61,8 @@ async function start() {
   if (direct) {
     missionStore.linkedTraining = 'tut0';
   }
-  if (query.get('vfx') !== 'bastion') updates.start();
-  const scenes = query.get('vfx') !== 'bastion' ? [ResearchHangar, World, UI]
+  if (!smokeLab && query.get('vfx') !== 'bastion') updates.start();
+  const scenes = smokeLab ? [(await import('./smokeLab')).SmokeLab] : query.get('vfx') !== 'bastion' ? [ResearchHangar, World, UI]
     : query.get('v') === '7' ? [(await import('./bastionField')).BastionField]
     : query.get('v') === '6' ? [(await import('./bastionV6')).BastionV6]
     : [(await import('./destructionLab')).DestructionLab];

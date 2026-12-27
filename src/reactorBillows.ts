@@ -1,3 +1,4 @@
+import {BillowField,billowNoise} from './billowField';
 import Phaser from 'phaser';
 import {rng} from './map';
 import {RUPTURE} from './reactorChoreography';
@@ -5,7 +6,7 @@ import {RUPTURE} from './reactorChoreography';
 // Orthographic volume splats. Each ellipsoid contributes an integrated optical
 // depth along the camera ray and a smooth front surface for lighting. One live
 // texture per blast, with no stored frames or paths through the animation.
-const W=208, H=248, BASE=228, N=W*H;
+const W=208, H=248, BASE=228;
 const TAU=2*Math.PI;
 const sat=(v:number)=>Math.max(0,Math.min(1,v));
 const rise=(v:number)=>1-Math.exp(-Math.max(0,v));
@@ -13,15 +14,6 @@ const smooth=(v:number)=>{v=sat(v);return v*v*(3-2*v)};
 const lerp=(a:number,b:number,k:number)=>a+(b-a)*k;
 let serial=0;
 
-// Periodic value noise advects with the rising gas. Sample continuously so
-// the rim evolves between frames without a grainy flicker at small scales.
-const noise=Float32Array.from({length:16384},rng(248));
-function sample(a:Float32Array,x:number,y:number) {
-  const i=Math.floor(x),j=Math.floor(y);
-  const x0=i&127,x1=(i+1)&127,y0=(j&127)*128,y1=((j+1)&127)*128;
-  const u=smooth(x-i),v=smooth(y-j);
-  return lerp(lerp(a[y0+x0],a[y0+x1],u),lerp(a[y1+x0],a[y1+x1],u),v)-.5;
-}
 const colors=[
   [34,27,38],[53,40,49],[74,54,59],[98,72,77],[126,97,96],[163,132,119],[208,176,145],
   [90,33,36],[154,43,24],[209,58,21],[249,91,22],[255,143,35],[255,191,63],
@@ -33,21 +25,17 @@ const ramp=Uint8Array.from({length:16*64*3},(_,i)=>{
   return lerp(colors[j][channel],colors[Math.min(15,j+1)][channel],smooth((k-j-.24)/.52));
 });
 
-export class ReactorVolume {
+export class ReactorVolume extends BillowField {
   private tex:Phaser.Textures.CanvasTexture;
   private pixels:ImageData;
   private image:Phaser.GameObjects.Image;
-  private density=new Float32Array(N);
-  private depth=new Float32Array(N);
-  private thermal=new Float32Array(N);
-  private top=0;
-  private bottom=0;
   private last=-1;
   private seed:number;
   private wind:number;
   private phase:number[];
   side=1;
   constructor(scene:Phaser.Scene,x:number,y:number,seed:number,size=1) {
+    super(W,H,BASE);
     this.seed=seed;
     this.wind=seed%2?1:-1;
     this.phase=Array.from({length:48},rng(seed*19));
@@ -56,33 +44,6 @@ export class ReactorVolume {
     this.pixels=this.tex.context.createImageData(W,H);
     this.image=scene.add.image(x,y,this.tex.key).setName('reactor-volume')
       .setOrigin(.5,BASE/H).setScale(size).setDepth(y+125).setVisible(false);
-  }
-
-  // x = crosswind, h = projected elevation, z = horizontal distance toward
-  // the camera. Project the horizontal ring with the game's 2:1 perspective.
-  private puff(x:number,h:number,z:number,rx:number,ry:number,heat:number,opacity=1) {
-    if(rx<.7||ry<.7||opacity<.002)return;
-    const cx=W*.5+x, cy=BASE-h+z*.5, cz=z*.866+h*.577;
-    const x0=Math.max(1,Math.floor(cx-rx*1.3)),x1=Math.min(W-2,Math.ceil(cx+rx*1.3));
-    const y0=Math.max(1,Math.floor(cy-ry*1.3)),y1=Math.min(H-2,Math.ceil(cy+ry*1.3));
-    const {density,depth,thermal}=this;
-    this.top=Math.min(this.top,y0);this.bottom=Math.max(this.bottom,y1);
-    const ix=1/(rx*rx),iy=1/(ry*ry),rz=(rx+ry)*.5;
-    for(let y=y0;y<=y1;y++){
-      const sy=(y-cy)*(y-cy)*iy;
-      for(let i=y*W+x0,j=x0;j<=x1;i++,j++) {
-        const r2=sy+(j-cx)*(j-cx)*ix;
-        if(r2>=1.65)continue;
-        const k=1-r2/1.65, densityHere=opacity*k*k*k;
-        // Continue the rounded surface just beyond the visible edge so two
-        // billows meet in a soft fold, without cutting holes in each other.
-        const front=cz+rz*(1-r2*(.53+r2*(.16+r2*.28)))-12*(1-opacity);
-        const d=depth[i],blend=Math.max(0,1-Math.abs(front-d)/7);
-        depth[i]=Math.max(front,d)+blend*blend*1.75;
-        density[i]+=densityHere;
-        thermal[i]+=densityHere*heat;
-      }
-    }
   }
 
   private column(u:number,h:number,dx:number,scale:number) {
@@ -191,9 +152,9 @@ export class ReactorVolume {
       for(let x=1,i=y*W+1;x<W-1;x++,i++) {
         if(density[i]<.0001)continue;
         const fx=x*.057+seed;
-        const n=sample(noise,fx,fy), fine=sample(noise,fx*2.24,fy*2.36+time*.65);
+        const n=billowNoise(fx,fy), fine=billowNoise(fx*2.24,fy*2.36+time*.65);
         const sx=Math.min(W-2,Math.max(1,x+(n+.32*fine)*turbulence));
-        const sy=Math.min(H-2,Math.max(1,y+(sample(noise,fx+24,fy+8)-.3*fine)*turbulence));
+        const sy=Math.min(H-2,Math.max(1,y+(billowNoise(fx+24,fy+8)-.3*fine)*turbulence));
         const ix=Math.floor(sx),iy=Math.floor(sy),j=iy*W+ix,dx=sx-ix,dy=sy-iy;
         const d=lerp(lerp(density[j],density[j+1],dx),lerp(density[j+W],density[j+W+1],dx),dy);
         if(d<.024)continue;
@@ -236,8 +197,7 @@ export class ReactorVolume {
     const frame=t<3.4?Math.floor(40*t):136+Math.floor((t-3.4)*18);
     if(frame===this.last)return;
     this.last=frame;
-    this.density.fill(0);this.depth.fill(-128);this.thermal.fill(0);
-    this.top=H;this.bottom=0;
+    this.clearField();
     this.shape(t);
     this.shade(t-RUPTURE);
     this.tex.context.putImageData(this.pixels,0,0);
