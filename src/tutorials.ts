@@ -194,7 +194,16 @@ function finale(s: Sim, st: TutState) {
     if (e.approach && e.x >= X0 + 5) e.approach = undefined;
     else if (e.x < X0 && !e.path.length && !s.teamSees('player', e)) e.approach = L(6.5, 11.5);
   }
-  for (const e of up) if (e.kind === 'mech' && e.target && s.lof(e, e.x, e.y, e.target)) standOff(e, e.target);
+  for (const e of up) if (e.kind === 'mech' && e.target) {
+    // A stationary Bastion against the wall can also strand the second
+    // wave outside the gate. Move stalled arrivals into the yard, then
+    // let their usual pursuit take over as soon as they have a route.
+    if (s.time - st.second > 4 && e.x < X0 + 5 && !e.path.length && !s.teamSees('player', e)) {
+      const entry = L(6.5, 11.5);
+      e.path = s.movePath(e, e.x, e.y, entry.x, entry.y);
+    }
+    if (s.lof(e, e.x, e.y, e.target)) standOff(e, e.target);
+  }
   // the objective is kept here and not by the sim, which would call it done when the tanks are dead
   if (!W.done) {
     W.need = 4; W.prog = grp(s, 'wave').length - up.length; if (up[0]) { W.x = up[0].x; W.y = up[0].y; } else { W.x = GATE.x; W.y = GATE.y; }
