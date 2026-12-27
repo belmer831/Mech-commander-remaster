@@ -6,18 +6,23 @@ function musicEnabled() {
   try { return localStorage.getItem(preference) !== 'off'; } catch { return true; }
 }
 
+const hangarURL = new URL('./assets/music/in-gear.mp3', import.meta.url).href;
+const hangarSeconds = 128;
 const patrolURL = new URL('./assets/music/vector-scout.mp3', import.meta.url).href;
 const battleURL = new URL('./assets/music/vector-contact.mp3', import.meta.url).href;
 type Layer = { source: AudioBufferSourceNode; gain: GainNode };
 
-// Vector Lock. Both arrangements have the same one-second pulse at 120 bpm.
-// Use the audio clock for rhythm, simulation time for losing contact.
-class FirstContactScore {
+type Score = 'hangar' | 'first-contact';
+
+class Music {
   enabled = musicEnabled();
   private manager?: Phaser.Sound.WebAudioSoundManager;
   private loading?: AbortController;
   private output?: GainNode;
-  private patrol?: Layer;
+  private score?: Score;
+  private hangarPosition = 0;
+  private panelOpen = false;
+  private base?: Layer;
   private battle?: Layer;
   private battleBuffer?: AudioBuffer;
   private origin = 0;
@@ -25,16 +30,26 @@ class FirstContactScore {
   private engaged = false;
   private planning = true;
 
-  start(manager: Phaser.Sound.BaseSoundManager) {
+  start(manager: Phaser.Sound.BaseSoundManager, score: Score) {
+    // Repairs and orientation changes recreate the hangar scene in place.
+    if (score === 'hangar' && this.score === score && this.manager === manager) return;
     this.stop();
     const audio = manager as Phaser.Sound.WebAudioSoundManager;
     if (!audio.context || !audio.destination) return;
     this.manager = audio;
+    this.score = score;
+    this.panelOpen = false;
     this.planning = true;
     this.engaged = false;
     this.lastSight = -Infinity;
     document.addEventListener('visibilitychange', this.level);
     if (this.enabled) void this.load();
+  }
+
+  setPanelOpen(open: boolean) {
+    if (this.score !== 'hangar' || this.panelOpen === open) return;
+    this.panelOpen = open;
+    this.level();
   }
 
   setEnabled(on: boolean) {
@@ -53,21 +68,25 @@ class FirstContactScore {
     if (!this.manager || this.loading) return;
     const request = this.loading = new AbortController();
     const ctx = this.manager.context;
+    const hangar = this.score === 'hangar';
     const decode = async (url: string) => {
       const r = await fetch(url, { signal: request.signal });
       if (!r.ok) throw new Error('Music HTTP ' + r.status);
       return ctx.decodeAudioData(await r.arrayBuffer());
     };
     try {
-      // The larger combat cue never holds up the opening or the first tap.
-      const patrol = await decode(patrolURL);
+      const base = await decode(hangar ? hangarURL : patrolURL);
       if (request.signal.aborted) return;
       this.output = ctx.createGain();
       this.output.gain.value = 0;
       this.output.connect(this.manager.destination);
       this.origin = ctx.currentTime + .04;
-      this.patrol = this.loop(patrol, 48, this.origin, 1);
+      this.base = hangar
+        ? this.loop(base, hangarSeconds, this.origin, 1, this.hangarPosition)
+        : this.loop(base, 48, this.origin, 1);
       this.level();
+      if (hangar) return;
+      // The larger combat cue never holds up the opening or the first tap.
       const battle = await decode(battleURL);
       if (request.signal.aborted) return;
       this.battleBuffer = battle;
@@ -77,7 +96,7 @@ class FirstContactScore {
     }
   }
 
-  private loop(buffer: AudioBuffer, seconds: number, when: number, volume: number): Layer {
+  private loop(buffer: AudioBuffer, seconds: number, when: number, volume: number, offset = 0): Layer {
     const ctx = this.manager!.context;
     const source = ctx.createBufferSource(), gain = ctx.createGain();
     source.buffer = buffer;
@@ -88,12 +107,14 @@ class FirstContactScore {
     gain.gain.value = volume;
     source.connect(gain).connect(this.output!);
     source.onended = () => { source.disconnect(); gain.disconnect(); };
-    source.start(when, source.loopStart);
+    source.start(when, source.loopStart + offset);
     return { source, gain };
   }
 
+  // Vector Lock shares a one-second pulse at 120 bpm across both layers.
+  // Use the audio clock for rhythm, simulation time for losing contact.
   update(sim: Sim, paused: boolean) {
-    if (!this.manager) return;
+    if (this.score !== 'first-contact') return;
     if (this.planning !== paused) {
       this.planning = paused;
       this.level();
@@ -106,14 +127,14 @@ class FirstContactScore {
   }
 
   private mix() {
-    if (!this.battleBuffer || !this.patrol) return;
+    if (!this.battleBuffer || !this.base) return;
     const now = this.manager!.context.currentTime;
     // Enter on the next pulse. Leave both clocks running so a new sighting
     // or a pause never replays the opening horn phrase.
     const beat = this.origin + Math.ceil(now + .025 - this.origin);
     if (!this.battle) this.battle = this.loop(this.battleBuffer, 88, beat, 0);
     const fade = this.engaged ? .34 : .95;
-    this.patrol.gain.gain.setTargetAtTime(this.engaged ? 0 : 1, beat, fade);
+    this.base.gain.gain.setTargetAtTime(this.engaged ? 0 : 1, beat, fade);
     this.battle.gain.gain.setTargetAtTime(this.engaged ? 1 : 0, beat, fade);
   }
 
@@ -122,6 +143,7 @@ class FirstContactScore {
     const gain = this.output.gain, now = this.output.context.currentTime;
     gain.cancelScheduledValues(now);
     if (document.hidden) gain.setValueAtTime(0, now);
+    else if (this.score === 'hangar') gain.setTargetAtTime(this.panelOpen ? .36 : .44, now, .32);
     else gain.setTargetAtTime(this.planning ? .29 : .49, now, .22);
   };
 
@@ -131,19 +153,24 @@ class FirstContactScore {
     if (this.output) {
       const { gain, context } = this.output;
       const now = context.currentTime;
+      if (this.score === 'hangar' && this.base) {
+        // Keep only the playhead between visits, not the decoded stereo track.
+        this.hangarPosition = (this.hangarPosition + Math.max(0, now - this.origin)) % hangarSeconds;
+      }
       gain.cancelScheduledValues(now);
       gain.setValueAtTime(gain.value, now);
       gain.linearRampToValueAtTime(0, now + fade);
-      this.patrol?.source.stop(now + fade);
+      this.base?.source.stop(now + fade);
       this.battle?.source.stop(now + fade);
     }
-    this.output = this.patrol = this.battle = this.battleBuffer = undefined;
+    this.output = this.base = this.battle = this.battleBuffer = undefined;
   }
 
   stop() {
     document.removeEventListener('visibilitychange', this.level);
     this.release(.45);
     this.manager = undefined;
+    this.score = undefined;
   }
 }
-export const music = new FirstContactScore();
+export const music = new Music();
