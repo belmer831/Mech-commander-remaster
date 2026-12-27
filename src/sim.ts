@@ -1434,6 +1434,11 @@ export class Sim {
     }
     this.visVersion++;
   }
+  private onAdjacentPad(idle: Unit, mover: Unit) {
+    if (idle.team !== 'player' || idle.order !== 'idle' || idle.path.length || !this.routed(mover)) return false;
+    const gap = this.dist(idle, mover.dest!);
+    return gap >= BODY && gap < 1.5;
+  }
   // gently push overlapping walkers apart so a squad doesn't stack on one tile
   separate() {
     const ms = this.units.filter(u => u.alive && u.speed > 0 && !u.jump && !u.rise);
@@ -1442,8 +1447,11 @@ export class Sim {
       if (a.team !== b.team || d >= min) continue;
       const k = (min - d) * 0.25 / d;
       const free = (x: number, y: number) => !this.map.blocked[Math.floor(y) * this.map.w + Math.floor(x)];
-      // a mech holding its spot stays put and the other one gives way by the whole amount
-      const ha = this.anchored(a), hb = this.anchored(b), ka = ha && !hb ? 0 : hb && !ha ? 2 * k : k, kb = hb && !ha ? 0 : ha && !hb ? 2 * k : k;
+      // Keep a settled mech on its pad while a squadmate walks onto an
+      // adjacent pad. Pushing it across that destination triggers a replan.
+      const ha = this.anchored(a) || this.onAdjacentPad(a, b);
+      const hb = this.anchored(b) || this.onAdjacentPad(b, a);
+      const ka = ha && !hb ? 0 : hb && !ha ? 2 * k : k, kb = hb && !ha ? 0 : ha && !hb ? 2 * k : k;
       if (ka && free(a.x - dx * ka, a.y - dy * ka) && this.stepClear(a,a.x-dx*ka,a.y-dy*ka)) { a.x -= dx * ka; a.y -= dy * ka; }
       if (kb && free(b.x + dx * kb, b.y + dy * kb) && this.stepClear(b,b.x+dx*kb,b.y+dy*kb)) { b.x += dx * kb; b.y += dy * kb; }
       // a mech walking into one that holds its spot slides round it, on the side it is already leaning to, rather than jam against it
