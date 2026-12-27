@@ -1,3 +1,4 @@
+import { LiftAudio, type LiftPhase } from './liftAudio';
 import { music } from './music';
 import type Phaser from 'phaser';
 
@@ -7,7 +8,7 @@ export type Cue =
   | 'jump_jets' | 'landing' | 'smoke' | 'overcharge'
   | 'laser' | 'autocannon' | 'sidewinder'
   | 'armor' | 'ricochet' | 'ground' | 'detonation' | 'component' | 'reactor'
-  | 'select' | 'contact' | 'execute' | 'heat';
+  | 'salvage' | 'select' | 'contact' | 'execute' | 'heat';
 
 const pref = 'mech-sound-effects';
 function preference() {
@@ -22,6 +23,7 @@ const gap: Partial<Record<Cue, number>> = {
 // One mixer per game. Phaser owns the audio context, device interruption and
 // focus handling. No sounds are added to the simulation or save files.
 class SoundEffects {
+  private lift = new LiftAudio('machinery');
   enabled = preference();
   private master?: GainNode;
   private context?: AudioContext;
@@ -53,7 +55,7 @@ class SoundEffects {
       if ((this.enabled || music.enabled) && ctx.state !== 'running' && ctx.state !== 'closed')
         void ctx.resume().catch(() => {});
     };
-    const visibility = () => { if (document.hidden) this.stop(); };
+    const visibility = () => { if (document.hidden) this.stop(false); };
     const gestures = ['pointerdown', 'touchend', 'keydown'];
     for (const key of gestures) window.addEventListener(key, unlock, true);
     document.addEventListener('visibilitychange', visibility);
@@ -109,12 +111,17 @@ class SoundEffects {
     if (this.enabled === on) return;
     this.enabled = on;
     try { localStorage.setItem(pref, on ? 'on' : 'off'); } catch { /* session only */ }
-    if (!on) return this.stop();
+    if (!on) return this.stop(false);
     this.load();
     if (this.context?.state === 'suspended') void this.context.resume().catch(() => {});
   }
 
-  stop() {
+  updateLift(phase: LiftPhase | undefined, paused: boolean) {
+    this.lift.sync(phase, paused || !this.enabled, this.clips.get('bastion_lift')?.[0], this.master);
+  }
+
+  stop(resetLift = true) {
+    if (resetLift) this.lift.stop(); else this.lift.pause();
     this.activation = false;
     this.firstTap = undefined;
     for (const { source } of this.voices) source.stop();
@@ -131,7 +138,7 @@ class SoundEffects {
     }
     const now = ctx.currentTime;
     if (now - (this.last.get(cue) ?? -Infinity) < (gap[cue] ?? .035)) return;
-    const priority = cue === 'reactor' || cue === 'contact' || cue === 'heat' || cue === 'shutdown' ? 3
+    const priority = cue === 'salvage' || cue === 'power_on' || cue === 'reactor' || cue === 'contact' || cue === 'heat' || cue === 'shutdown' ? 3
       : cue.endsWith('_step') || cue === 'traverse' ? 0 : gain < .45 ? 1 : 2;
     // Reserve room for alerts, direct fire and a dying reactor in a busy fight.
     if (this.voices.size >= 12) {

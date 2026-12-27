@@ -96,7 +96,8 @@ export class BattleSound {
         if (ev.u.team === 'player') sfx.play('heat');
         break;
       case 'shutdown': this.at('shutdown', ev.u); break;
-      case 'risen':
+      case 'salvage': sfx.play('salvage', .92); break;
+      case 'risen': this.at('power_on', ev.u, 1); break;
       case 'restart': this.at('power_on', ev.u, .74); break;
       case 'blast':
         if (this.visible(ev)) this.at('detonation', ev);

@@ -172,7 +172,7 @@ export type Ev =
   | { e: 'ability'; u: Unit; a: Ability; x: number; y: number }
   | { e: 'land'; u: Unit }
   | { e: 'obj'; o: Objective }
-  | { e: 'salvage'; u: Unit; v: number }
+  | { e: 'salvage'; u: Unit; v: number; x: number; y: number }
   | { e: 'reinforce'; x: number; y: number }
   | { e: 'hatch'; u: Unit } // a hatch starts opening with this mech below
   | { e: 'risen'; u: Unit }
@@ -1805,7 +1805,7 @@ export class Sim {
     const live = this.player.filter(u => u.alive && !u.jump);
     for (const c of this.crates) {
       const m = live.find(u => Math.hypot(u.x - c.x, u.y - c.y) < 1.3);
-      if (m) { this.salvage += c.v; this.events.push({ e: 'salvage', u: m, v: c.v }); c.v = 0; }
+      if (m) { this.salvage += c.v; this.events.push({ e: 'salvage', u: m, v: c.v, x: c.x, y: c.y }); c.v = 0; }
     }
     this.crates = this.crates.filter(c => c.v > 0);
     for (const o of this.objectives) {
