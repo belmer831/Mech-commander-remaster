@@ -270,7 +270,9 @@ export class Portrait {
   private cancel?: () => void;
   private pointer(e: PointerEvent) {
     const el = (e.target as Element).closest<HTMLElement>('[data-cmd],.track');
-    if (!el || this.cancel || !e.isPrimary || e.button !== 0) return;
+    if (!el || !e.isPrimary || e.button !== 0) return;
+    // A system gesture can take the previous touch without sending a release.
+    this.cancel?.();
     const ui = this.ui, w = this.w, id = el.dataset.cmd ?? '';
     const card = id.startsWith('card'), track = el.classList.contains('track');
     const gun = id.startsWith('gun-');
@@ -279,6 +281,9 @@ export class Portrait {
     const touch = e.pointerType === 'touch' && !el.closest('.shade');
     if (!track && !card && !ping && !unit && !gun && !touch) return;
     const rect = el.getBoundingClientRect(), picked = new Set<number>();
+    const active = () => this.root.contains(el) && !el.closest('[hidden]') && !el.matches(':disabled');
+    const gesture = new AbortController();
+    const listen = { capture: true, signal: gesture.signal };
     let moved = false, used = false;
     const pick = (s: string) => {
       const i = +s.slice(4);
@@ -290,13 +295,15 @@ export class Portrait {
     if (card) { ui.clearAim(); pick(id); }
     const holdMs = 380;
     const hold = () => {
-      if (moved) return;
+      if (moved || !active()) return;
       used = true;
       if (gun) { this.inspect = ''; this.show(id); return; }
       ui.toggleCard(+id.slice(4));
     };
     const timer = card || gun ? window.setTimeout(hold, holdMs) : 0;
     const move = (p: PointerEvent) => {
+      if (p.pointerId !== e.pointerId) return;
+      if (!active()) return cancel();
       if (track) {
         if (!w.fcSpan) return;
         w.fcHold = true;
@@ -318,13 +325,16 @@ export class Portrait {
     };
     const cancel = () => {
       clearTimeout(timer);
-      el.removeEventListener('pointermove', move);
-      el.removeEventListener('pointerup', up);
-      el.removeEventListener('lostpointercapture', cancel);
+      gesture.abort();
       if (ui.dragCast) ui.clearAim();
       this.cancel = undefined;
     };
+    const interrupt = (p: PointerEvent) => {
+      if (p.pointerId === e.pointerId) cancel();
+    };
     const up = (p: PointerEvent) => {
+      if (p.pointerId !== e.pointerId) return;
+      if (!active()) return cancel();
       move(p);
       const aim = ui.dragCast ? ui.aim : null;
       // Drawing a full squad can delay the timer past pointerup. A held
@@ -347,10 +357,15 @@ export class Portrait {
     };
     const suppress = (event: Event) => event.stopPropagation();
     this.cancel = cancel;
-    el.setPointerCapture(e.pointerId);
-    el.addEventListener('lostpointercapture', cancel);
-    el.addEventListener('pointermove', move);
-    el.addEventListener('pointerup', up);
+    // VENT and coach buttons can disappear mid-press. Their release then
+    // lands on the canvas or document, so track this pointer above the HUD.
+    window.addEventListener('pointermove', move, listen);
+    window.addEventListener('pointerup', up, listen);
+    window.addEventListener('pointercancel', interrupt, listen);
+    window.addEventListener('lostpointercapture', interrupt, listen);
+    window.addEventListener('blur', cancel, { signal: gesture.signal });
+    document.addEventListener('visibilitychange', cancel, listen);
+    try { el.setPointerCapture(e.pointerId); } catch { /* Window still tracks the pointer. */ }
     if (track) move(e);
   }
 
