@@ -215,13 +215,15 @@ async function play(browser, direct, automatic) {
     console.log('PASS cover contact framing',page.viewportSize().width);
     if (automatic) {
       await check('Behind the Barricade',true);
-      assert.match(await page.locator('.coach-description').innerText(),/new tank.*tactical pause.*green arc/);
+      assert.equal(await page.locator('.coach-description').innerText(),'Kestrel spotted a new tank, triggering a tactical pause.');
       assert.match(await page.locator('.coach-instruction').innerText(),/Execute/);
       await tap('mode');
     }
     await check('Behind the Barricade',false);
     await page.waitForFunction(()=>document.querySelector('.coach-description')?.textContent.includes('which side'));
-    assert.doesNotMatch(await page.locator('.coach-description').innerText(),/tactical pause/i);
+    const coverTip = await page.locator('.coach-description').innerText();
+    assert.match(coverTip,/green arc.*which side.*legs and torso/);
+    assert.doesNotMatch(coverTip,/tactical pause/i);
     await check('Incoming Fire',false);
     assert.ok(await page.locator('.coach-instruction').isHidden());
     // The second tank may arrive during the quiet-period cooldown.
