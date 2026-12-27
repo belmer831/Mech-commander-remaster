@@ -1,3 +1,4 @@
+import { music } from './music';
 import { sfx } from './sound';
 import { BattleSound } from './battleSound';
 import { observeContacts, tacticalPausePref } from './tacticalPause';
@@ -160,6 +161,7 @@ export class World extends Phaser.Scene {
       if (this.briefing) showBrief(this.tut, () => {
         this.briefing = false;
         sfx.deploy();
+        if (this.mission === 'tut0') music.start(this.sound);
         this.ui?.showHint();
         if (this.mission === 'tut0' && this.ui?.portrait) {
           this.updateCoach();
@@ -175,6 +177,10 @@ export class World extends Phaser.Scene {
     if (!sim.map.reveal) observeContacts(sim);
     this.audio = new BattleSound(sim, this.cameras.main.worldView);
     if (!this.briefing && !resumed) sfx.deploy();
+    if (this.mission === 'tut0') {
+      if (!this.briefing) music.start(this.sound);
+      this.events.once('shutdown', () => music.stop());
+    }
     this.events.once('shutdown', () => sfx.stop());
     this.coverOverlay = new CoverOverlay(this);
     this.paused = true; this.planned.clear(); this.speed = 1; this.resumed = resumed;
@@ -842,6 +848,7 @@ export class World extends Phaser.Scene {
       if ((this.saveT -= dt * this.speed * BASE_SPEED) <= 0 || this.sim.result) { this.saveT = 5; this.saveNow(); }
       this.settle();
     }
+    if (this.mission === 'tut0') music.update(this.sim, this.paused);
     this.alpha = this.acc / DT;
     this.updateReactors(dt);
     this.render(dt);
@@ -850,6 +857,7 @@ export class World extends Phaser.Scene {
   // first frame after the mission ends: pay out and carry the squad's damage back to the hangar
   settle(force?: 'retreat') {
     if (this.paid || (!this.sim.result && !force)) return; this.paid = true;
+    if (this.mission === 'tut0') music.stop();
     if (this.mission === 'sandbox') { if (!force) recordRun(this.sim); return; }
     if (this.tut) { if (!force) { this.tres = grade(this.sim, this.tut, this.tst); recordTut(this.tres); } return; }
     const armor: Record<Loc, number>[] = [];

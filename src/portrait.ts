@@ -1,3 +1,4 @@
+import { music } from './music';
 import { sfx } from './sound';
 import { rangeText } from './items';
 import type { UI } from './ui';
@@ -178,6 +179,7 @@ export class Portrait {
       w.updateCoach();
       return;
     }
+    if (id === 'music') { music.setEnabled(!music.enabled); return; }
     if (id === 'mode') { w.togglePause(); ui.hintT = 0; return; }
     if (id === 'play') { w.fcHold = !w.fcHold; return; }
     if (id === 'allbtn') ui.clearAim();
@@ -314,6 +316,7 @@ export class Portrait {
       body = button('move','Move') + button('attackmove','Attack-move')
         + button('hint','Mission hint') + button('fps',ui.fpsOn?'Hide frame rate':'Show frame rate')
         + button('sfx',sfx.enabled ? 'Mute sound effects' : 'Enable sound effects')
+        + (w.mission === 'tut0' ? button('music',music.enabled ? 'Mute music' : 'Enable music') : '')
         + button('err','Last error') + button('restart','Restart mission') + button('retreat','Retreat to hangar');
     } else {
       const u = ui.sysUnit();
