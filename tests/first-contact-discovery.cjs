@@ -30,7 +30,7 @@ async function play(browser, direct, automatic) {
       const w = window.game.scene.getScene('world');
       return [w.zoom,w.paused,document.querySelector('.coach').getBoundingClientRect().bottom <= document.querySelector('#combat footer').getBoundingClientRect().top];
     });
-    assert.deepEqual(result,[.84,paused,true],title+' zoom, pause and HUD clearance');
+    assert.deepEqual(result,[.882,paused,true],title+' zoom, pause and HUD clearance');
     console.log('PASS',direct?'direct':'hangar',automatic?'auto':'manual',title);
   };
   const marker = async () => {
@@ -202,7 +202,7 @@ async function play(browser, direct, automatic) {
       };
       return [w.zoom,w.paused,visible(w.sim.player[0]),visible(w.tst.one)];
     });
-    assert.deepEqual(framing,[.84,automatic,true,true],'Kestrel and the incoming tank fit between the HUD panels at fixed zoom');
+    assert.deepEqual(framing,[.882,automatic,true,true],'Kestrel and the incoming tank fit between the HUD panels at fixed zoom');
     console.log('PASS cover contact framing',page.viewportSize().width);
     assert.deepEqual(errors,[]);
   } catch (e) {
