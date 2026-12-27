@@ -366,6 +366,12 @@ export class Hangar extends Phaser.Scene {
     // Keep gestures on menus from reaching the hangar behind them.
     for (const ev of ['pointerdown', 'touchstart', 'wheel']) this.hud.addEventListener(ev, e => { if ((e.target as HTMLElement).closest('.sheet,.scrim,.bay,.bar,.dock,.garage-tabs,.build-notice')) e.stopPropagation(); }, { passive: true });
     this.renderHud();
+    // On narrow phones the fallback font can wrap the nameplate. Settle the
+    // deck when the fonts load so the first sideways swipe won't shift it.
+    const hud = this.hud;
+    if (document.fonts.status === 'loading') document.fonts.ready.then(() => {
+      if (hud.isConnected) this.alignPad();
+    });
   }
 
   private inspectMount(i:number,slot:number,trigger?:HTMLButtonElement) {
