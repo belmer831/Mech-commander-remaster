@@ -1,3 +1,4 @@
+import { feedback, inPlaytest, milestone } from './playtest';
 import { bayReady } from './launch';
 import { coverGame, frames } from './performance';
 import { warmDesert } from './desertArt';
@@ -446,6 +447,7 @@ export class Hangar extends Phaser.Scene {
   onClick(e: Event) {
     const el = (e.target as HTMLElement).closest('[data-a]') as HTMLElement | null; if (!el || (el as HTMLButtonElement).disabled) return;
     const a = el.dataset.a!, v = el.dataset.v ?? '', c = campaign();
+    if (a === 'feedback') return feedback(this.game);
     if (a === 'update') { updates.activate(); return; }
     if (a === 'later') { updates.later(); return; }
     if (a === 'bay' || a === 'missions' || a === 'research') {
@@ -511,6 +513,7 @@ export class Hangar extends Phaser.Scene {
         sfx.setEnabled(true);
         music.setEnabled(true);
         resetCampaign();
+        milestone('reset');
       } catch {
         delete el.dataset.confirm;
         el.textContent = 'Could not finish reset. Check storage and try again.';
@@ -566,6 +569,7 @@ export class Hangar extends Phaser.Scene {
     const broke = !anyReady && c.roster.every(m => repairCost(m) > c.credits);
     const go = broke ? '<button class="go" data-a="patch">Emergency patch-up</button>' : `<button class="go" data-a="deploy" ${anyReady ? '' : 'disabled'}>${this.tall?'Deploy squad':'Deploy'}</button>`;
     const tab = this.garageTab;
+    if (this.open?.kind!=='settings') milestone(this.open?'repair':this.refit?'refit':tab);
     let content = '';
     if (tab === 'research') content = labSheet();
     else if (tab === 'missions') content = missionSheet(go);
@@ -650,6 +654,7 @@ export class Hangar extends Phaser.Scene {
       const sizes = UI_SIZES.map((v, k) => `<button class="${Math.abs(v - cur) < 0.01 ? 'on' : ''}" data-a="uisize" data-v="${v}">${names[k]}</button>`).join('');
       return `<div class="sheet"><div class="hd"><h2>Settings</h2></div>
         <aside aria-live="polite"></aside>
+        ${inPlaytest()?'<button class="sm" style="width:100%;min-height:46px;color:#ffcf77" data-a="feedback">Submit feedback</button>':''}
         <h3>Sound effects</h3><div class="seg">${['On','Off'].map((label,i) => `<button class="${sfx.enabled === (i === 0) ? 'on' : ''}" aria-pressed="${sfx.enabled === (i === 0)}" data-a="sfx" data-v="${label.toLowerCase()}">${label}</button>`).join('')}</div>
         <h3>Music</h3><div class="seg">${['On','Off'].map((label,i) => `<button class="${music.enabled === (i === 0) ? 'on' : ''}" aria-pressed="${music.enabled === (i === 0)}" data-a="music" data-v="${label.toLowerCase()}">${label}</button>`).join('')}</div>
         <h3>Interface size</h3><div class="dim" style="margin-bottom:8px">Scales buttons, panels and text, and how much of the battlefield fits on screen. It already adapts to your screen; this nudges it.</div><div class="seg">${sizes}</div>

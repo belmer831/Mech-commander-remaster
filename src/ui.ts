@@ -1,3 +1,4 @@
+import { feedback, inPlaytest, milestone } from './playtest';
 import { rangeText } from './items';
 import { Portrait } from './portrait';
 import { guard, lastErrors } from './guard';
@@ -123,6 +124,7 @@ export class UI extends Phaser.Scene {
     // training: the vignette's own hint, shown once its brief is dismissed
     if (this.world.tut) { this.texts.hint.setText(this.world.tut.hint); this.hintT = this.world.briefing ? 0 : 14; }
     if (this.world.resumed) { this.hintT = 0; this.toast('Mission resumed where you left off'); }
+    t('feedback', 12).setOrigin(0.5);
     t('restart', 12).setOrigin(0.5); t('retreat', 12).setOrigin(0.5); t('fpsb', 12).setOrigin(0.5); t('errb', 12).setOrigin(0.5); t('sfx', 12).setOrigin(0.5); t('dbg', 16).setOrigin(0.5);
     for (let i = 0; i < 3; i++) t(`abS${i}`, 10, '#b6bfc8').setOrigin(0.5);
     t('pingS', 10, '#b6bfc8').setOrigin(0.5); this.pingFlash = 0;
@@ -203,6 +205,7 @@ export class UI extends Phaser.Scene {
       { id: 'fps', x: r - 150, y: top + 128, w: 150, h: 36, on: () => { this.fpsOn = !this.fpsOn; }, show: () => !end() && this.dbgOpen },
       // last error the game recovered from (also copied to the clipboard, to paste into a bug report)
       { id: 'sfx', x: r - 150, y: top + 208, w: 150, h: 36, on: () => sfx.setEnabled(!sfx.enabled), show: () => !end() && this.dbgOpen },
+      { id:'feedback', x:r-150, y:top+248, w:150, h:36, on:()=>{this.dbgOpen=false;feedback(this.game)}, show:()=>inPlaytest() && !end() && this.dbgOpen },
       { id: 'err', x: r - 150, y: top + 168, w: 150, h: 36, on: () => this.showLastError(), show: () => !end() && this.dbgOpen },
       // Plan timeline across the top (placed each frame): drag along it to scrub the ghost forecast, tap its left button
       // to let it play on its own again
@@ -413,7 +416,7 @@ export class UI extends Phaser.Scene {
     this.world.scene.stop(); this.scene.stop(); this.scene.start('hangar');
   }
   showHint() { if (this.texts?.hint) this.hintT = 14; }
-  restart() { coverGame(this.game,false); hideReport(); saveStore.clear(); this.world.scene.restart(); this.scene.restart(); }
+  restart() { if(!this.world.tst.reviewed)milestone(this.world.mission+'.retry'); coverGame(this.game,false); hideReport(); saveStore.clear(); this.world.scene.restart(); this.scene.restart(); }
 
   update(t: number, dms: number) { guard('ui', () => this.frame(t, dms), m => this.toast(m)); }
   frame(_t: number, dms: number) {
@@ -483,6 +486,7 @@ export class UI extends Phaser.Scene {
     T.dbg.setVisible(!end).setText('⋯').setPosition(db.x + db.w / 2, db.y + db.h / 2 - 2).setColor(this.dbgOpen ? '#0b0d0f' : '#9ba5af');
     if (!end) { g.fillStyle(this.dbgOpen ? 0xc9cfd4 : 0x0f1215, this.dbgOpen ? 1 : 0.7); g.fillCircle(db.x + db.w / 2, db.y + db.h / 2, 15); g.lineStyle(1, 0x3a424b); g.strokeCircle(db.x + db.w / 2, db.y + db.h / 2, 15); }
     const items: [string, string][] = [['restart', 'Restart mission'], ['retreat', 'Retreat to hangar'], ['fpsb', this.fpsOn ? 'Hide fps counter' : 'Show fps counter'], ['errb', 'Last error'], ['sfx', sfx.enabled ? 'Mute sound effects' : 'Enable sound effects']];
+    items.push(['feedback','Submit feedback']);
     for (const [k, label] of items) {
       const q = this.btn(k === 'fpsb' ? 'fps' : k === 'errb' ? 'err' : k);
       T[k].setVisible(q.show()).setText(label).setPosition(q.x + q.w / 2, q.y + q.h / 2);
@@ -730,6 +734,7 @@ export class UI extends Phaser.Scene {
     if (sbEnd && !this.report && w.paid) {
       if (w.tut && w.tres) {
         if (w.tut.id === 'tut0' && w.tres.win && sim.battle) {
+          if(!w.tst.reviewed)milestone('debrief');
           const close = showDebrief(sim, w.tres, w.tut.ratio, () => this.toHangar());
           this.events.once('shutdown', close);
           coverGame(this.game,true);

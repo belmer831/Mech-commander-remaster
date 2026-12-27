@@ -1,3 +1,4 @@
+import { feedback, inPlaytest } from './playtest';
 import { buildLabel, updates } from './updates';
 import { reviewBuild, nextPrompt, previousPrompt, recordPrompt, leaveReviewStep } from './reviewSteps';
 import { music } from './music';
@@ -185,6 +186,7 @@ export class Portrait {
   private action(id: string) {
     const ui = this.ui, w = this.w;
     if (w.sim.result || w.briefing) return;
+    if (id==='feedback') { this.open(''); feedback(ui.game); return; }
     // Inspecting a unit never advances a held review, changes orders or pauses play.
     if (id.startsWith('card') && ui.sysUnit() === w.sim.player[+id.slice(4)]) {
       if (this.panel === 'damage') this.open('');
@@ -406,7 +408,7 @@ export class Portrait {
       body=this.damageReport(u);
     } else if (this.panel === 'menu') {
       title = 'Mission controls';
-      body = button('move','Move') + button('attackmove','Attack-move')
+      body = (inPlaytest()?button('feedback','Submit feedback'):'') + button('move','Move') + button('attackmove','Attack-move')
         + button('hint','Mission hint') + button('fps',ui.fpsOn?'Hide frame rate':'Show frame rate')
         + button('sfx',sfx.enabled ? 'Mute sound effects' : 'Enable sound effects')
         + (w.mission === 'tut0' ? button('music',music.enabled ? 'Mute music' : 'Enable music') : '')

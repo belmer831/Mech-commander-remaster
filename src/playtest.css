@@ -1,0 +1,23 @@
+.mc-survey{-webkit-tap-highlight-color:transparent;user-select:none;box-sizing:border-box;width:min(94vw,430px);max-height:calc(100dvh - 32px - env(safe-area-inset-top) - env(safe-area-inset-bottom));margin:auto;overflow:auto;overscroll-behavior:contain;touch-action:pan-y;border:1px solid #55727c;background:linear-gradient(160deg,#213640,#0f1d24 65%);color:#edf5f2;box-shadow:0 15px 60px #0009;padding:18px;font:500 16px/1.4 S3Body,system-ui,sans-serif;border-radius:10px}
+.mc-survey::backdrop{background:#040e15d9}
+.mc-survey *{box-sizing:border-box;touch-action:pan-y}
+.mc-survey small{font:600 12px monospace;color:#88d8ce;letter-spacing:.05em}
+.mc-survey h2{font:700 30px/1.1 S3Head,sans-serif;text-transform:uppercase;margin:5px 0 12px}
+.mc-survey button{cursor:pointer;border:1px solid #48616b;min-height:44px;width:100%;background:#20333c;color:#d4e2e6;border-radius:5px;font:700 18px S3Head,sans-serif}
+.mc-survey button:disabled{opacity:.52}
+.mc-survey button:not([disabled]):is([data-join],[type=submit],.mc-status+button){background:#ffc361;color:#19252b}
+.mc-survey [data-skip]{margin-top:8px}
+.mc-survey .mc-close{position:absolute;top:9px;right:9px;border:0;font:26px system-ui;width:44px;background:transparent}
+.mc-survey fieldset{margin:0 0 12px;padding:0;border:none;min-inline-size:0}
+.mc-survey legend{padding:0 0 6px;font-weight:700;font-size:15px}
+.mc-faces{display:grid;grid-template-columns:repeat(4,1fr);gap:5px}
+.mc-faces label{position:relative;cursor:pointer}
+.mc-faces input{position:absolute;inset:0;margin:0;opacity:0;width:100%;height:100%;cursor:pointer}
+.mc-faces span{display:grid;justify-items:center;gap:3px;font-size:12px;padding:6px 0;border-radius:6px;color:#b6cbd2;border:1px solid #39535f;background:#13232c}
+.mc-faces svg{width:30px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.mc-faces input:checked+span{color:#ffcd7d;background:#483728;border-color:#ffc361;box-shadow:inset 0 0 0 1px #ffc361}
+.mc-faces input:focus-visible+span{outline:2px solid white}
+.mc-survey .mc-status{font-size:14px;color:#b9d9da;text-align:center;margin:10px auto}
+.mc-survey footer{font:12px monospace;color:#a2bcc5;display:flex;align-items:center;justify-content:space-between}
+.mc-survey footer button{width:auto;font:inherit;text-decoration:underline;border:none;color:inherit;background:none}
+@media(max-height:720px),(max-width:350px){.mc-survey{padding:12px}.mc-survey fieldset{margin-bottom:7px}.mc-faces svg{width:24px}.mc-survey h2{font-size:24px}.mc-survey legend{font-size:14px}}

@@ -1,3 +1,4 @@
+import { setupPlaytest } from './playtest';
 import { frames } from './performance';
 import { prioritizeBay } from './launch';
 import { updates } from './updates';
@@ -24,6 +25,7 @@ function readSafe() {
 }
 
 async function start() {
+  setupPlaytest(()=>game);
   const query = new URLSearchParams(location.search);
   const smokeLab = import.meta.env.MODE === 'smoke';
   const direct = query.get('training') === 'first-contact' && query.get('vfx') !== 'bastion';
