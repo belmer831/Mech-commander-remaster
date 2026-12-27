@@ -564,9 +564,8 @@ export const TUTS: Record<TutId, TutDef> = {
           ...now, shield: k, coverCue: body ? cue : undefined,
           ...(v.paused ? { description: body, ...execute() } : { combatTip: true, text: body })
         });
-        const arc = observe('covered', discovery
-          ? discovery + ' The green arc shows where the barricade protects Kestrel’s legs and torso.'
-          : 'The green arc shows which side of Kestrel is protected. This barricade shields its legs and torso.',undefined,5);
+        const arc = observe('covered', discovery ||
+          'The green arc shows which side of Kestrel is protected. This barricade shields its legs and torso.',undefined,5);
         if (arc.text) return explain('Behind the Barricade',arc.text,'arc');
         const shot = st.coverShot;
         // Wait for a visible shot aimed at the scout, whether or not it hits.
