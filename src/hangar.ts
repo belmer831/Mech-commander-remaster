@@ -3,7 +3,7 @@ import { music } from './music';
 import { sfx } from './sound';
 import { awardSentry } from './discovery/project';
 import './discovery/garage.css';
-// The hangar: a tall bay you swipe up and down through, with the squad standing huge over a tiny crew.
+// The hangar frames the squad above the deck. In portrait, swipe sideways between bays.
 // Phaser draws the space; the menus (repair, refit, research, deploy) are an HTML layer on top, which suits lists and touch.
 import Phaser from 'phaser';
 import { Hunter } from './hunter';
@@ -32,13 +32,12 @@ export class Hangar extends Phaser.Scene {
   static lastPage = 0;
   garageTab: GarageTab = 'bay';
   refit?:Refit;
-  private lift=0;
-  private bayReturnY?:number;
+  private focusedBay=false;
   W = 0; H = 0; HH = 0; floorY = 0; S = 4; bayX: number[] = []; bayW = 100; tall = false; page = 0;
   get wide() { return !this.tall && this.W >= 790; }
   live!: Phaser.GameObjects.Graphics; crew: Crew[] = []; crane = { x: 100, v: 26, carry: 0 };
   hud!: HTMLDivElement; open: { kind: 'mech'; i: number } | { kind: 'settings' } | null = null;
-  drag: { x: number; y: number; sx: number; sy: number; moved: boolean; axis: '' | 'x' | 'y' } | null = null; sparkT = 0; confirmReset = false; msg = ''; msgT = 0;
+  drag: { x: number; y: number; sx: number; swiping: boolean } | null = null; sparkT = 0; confirmReset = false; msg = ''; msgT = 0;
   constructor() { super('hangar'); }
 
   create() {
@@ -55,9 +54,8 @@ export class Hangar extends Phaser.Scene {
     // One layout change can cause several Phaser restarts in succession.
     // Keep the same preview until the player changes tabs or exits Refit.
     if (this.open || this.garageTab!=='bay') this.refit=undefined;
-    this.bayReturnY=undefined;
+    this.focusedBay=false;
     this.drag=null;
-    this.lift=0;
     music.start(this.sound, 'hangar');
     // Saves from before the S3 discovery carry only their First Contact star.
     if (campaign().s3Banked === undefined && loadStars().tut0) awardSentry();
@@ -70,22 +68,31 @@ export class Hangar extends Phaser.Scene {
     canvas.style.imageRendering='auto';
     this.events.once('shutdown',()=>{ canvas.style.imageRendering=filter; });
     this.build();
-    // drag: vertical scrolls the hangar's height; in portrait a sideways swipe pages between bays
-    this.input.on('pointerdown', (p: Phaser.Input.Pointer) => { if(this.open || this.garageTab!=='bay') return; const c = this.cameras.main; this.drag = { x: p.x, y: p.y, sx: c.scrollX, sy: c.scrollY, moved: false, axis: '' }; });
+    this.input.on('pointerdown', (p: Phaser.Input.Pointer) => {
+      if (this.open || this.garageTab !== 'bay') return;
+      this.drag = { x: p.x, y: p.y, sx: this.cameras.main.scrollX, swiping: false };
+    });
     this.input.on('pointermove', (p: Phaser.Input.Pointer) => {
       const d = this.drag; if (!d || !p.isDown) return;
-      const dx = (p.x - d.x) / DPR, dy = (p.y - d.y) / DPR, c = this.cameras.main;
-      if (!d.axis && Math.hypot(dx, dy) > 8) { d.moved = true; d.axis = this.tall && Math.abs(dx) > Math.abs(dy) ? 'x' : 'y'; }
-      if (this.refit) return;
-      if (d.axis === 'y') c.scrollY = Phaser.Math.Clamp(d.sy - dy, 0, this.HH - this.H + this.lift);
-      if (d.axis === 'x') c.scrollX = Phaser.Math.Clamp(d.sx - dx, -40, this.W * 2 + 40);
+      const dx = (p.x - d.x) / DPR, dy = (p.y - d.y) / DPR;
+      if (!d.swiping) {
+        if (Math.hypot(dx, dy) <= 8) return;
+        // Discard vertical drags entirely so releasing over a mech cannot open it.
+        if (this.refit || !this.tall || Math.abs(dx) <= Math.abs(dy)) { this.drag = null; return; }
+        d.swiping = true;
+      }
+      this.cameras.main.scrollX = Phaser.Math.Clamp(d.sx - dx, -40, this.W * 2 + 40);
     });
     this.input.on('pointerup', (p: Phaser.Input.Pointer) => {
       const d = this.drag; this.drag = null;
       if (!d) return;
-      if(this.refit && d.moved) return;
-      if (d.axis === 'x') { const dx = (p.x - d.x) / DPR; this.goPage(Math.abs(dx) > 50 ? this.page - Math.sign(dx) : this.page); return; }
-      if (d.moved) return;
+      const dx = (p.x - d.x) / DPR, dy = (p.y - d.y) / DPR;
+      if (d.swiping) {
+        const change = !p.wasCanceled && Math.abs(dx) > Math.max(50, Math.abs(dy));
+        this.goPage(change ? this.page - Math.sign(dx) : this.page);
+        return;
+      }
+      if (p.wasCanceled || Math.hypot(dx, dy) > 8) return;
       // tap a mech to open its bay
       const {x,y}=this.cameras.main.getWorldPoint(p.x,p.y);
       const i = this.bayX.findIndex(bx => Math.abs(x - bx) < this.bayW / 2 && y < this.floorY + 20 && y > this.floorY - MH * this.S - 20);
@@ -99,7 +106,6 @@ export class Hangar extends Phaser.Scene {
         this.renderHud();
       }
     });
-    this.input.on('wheel', (_p: unknown, _o: unknown, _dx: number, dy: number) => { if(this.refit) return; const c = this.cameras.main; c.scrollY = Phaser.Math.Clamp(c.scrollY + dy * 0.5, 0, this.HH - this.H + this.lift); });
     this.scale.on('resize', this.onResize, this);
     this.events.once('shutdown', () => { this.scale.off('resize', this.onResize, this); this.hud?.remove(); closeBehavior(); });
     this.makeHud();
@@ -347,9 +353,15 @@ export class Hangar extends Phaser.Scene {
     this.hud.classList.toggle('portrait', this.tall); this.hud.classList.toggle('narrow', this.tall || this.W < 640); this.hud.classList.toggle('short', this.H < 420);
     document.body.appendChild(this.hud);
     this.hud.addEventListener('click', e => this.onClick(e));
-    // keep swipes on menus from scrolling the hangar behind them
+    // Keep gestures on menus from reaching the hangar behind them.
     for (const ev of ['pointerdown', 'touchstart', 'wheel']) this.hud.addEventListener(ev, e => { if ((e.target as HTMLElement).closest('.sheet,.scrim,.bay,.bar,.dock,.garage-tabs,.build-notice')) e.stopPropagation(); }, { passive: true });
     this.renderHud();
+    // On narrow phones the fallback font can wrap the nameplate. Settle the
+    // deck when the fonts load so the first sideways swipe won't shift it.
+    const hud = this.hud;
+    if (document.fonts.status === 'loading') document.fonts.ready.then(() => {
+      if (hud.isConnected) this.alignPad();
+    });
   }
 
   private inspectMount(i:number,slot:number,trigger?:HTMLButtonElement) {
@@ -370,8 +382,8 @@ export class Hangar extends Phaser.Scene {
       else this.tweens.add({targets:c,scrollX,scrollY,zoom,duration:340,ease:'Sine.easeInOut'});
     };
     if(this.refit) {
-      if(this.bayReturnY!==undefined) return; // previews and loadout changes must not restart the shot
-      this.bayReturnY=c.scrollY;
+      if(this.focusedBay) return; // previews and loadout changes must not restart the shot
+      this.focusedBay=true;
       const width=this.tall?this.W:dock.offsetLeft;
       const height=this.tall?dock.offsetTop/scale:this.H;
       const inset=parseFloat(getComputedStyle(this.hud).getPropertyValue('--safe-top'))||0;
@@ -388,13 +400,10 @@ export class Hangar extends Phaser.Scene {
     const clearance=ground(0,3.25,this.S).y + 12/scale;
     const preferred=this.tall ? (this.H*UIS<=675 ? 23 : 34)/UIS : 0;
     const lift=Math.max(preferred,this.floorY-base+clearance-dock.offsetTop/scale);
-    if(this.bayReturnY!==undefined) {
-      const y=Math.abs(this.bayReturnY-base-this.lift)<2 ? base+lift : this.bayReturnY;
-      move(this.tall?this.page*this.W:0,y,DPR);
-      this.bayReturnY=undefined;
-    }
-    else if(Math.abs(c.scrollY-base-this.lift)<2) c.scrollY=base+lift;
-    this.lift=lift;
+    if(this.focusedBay) {
+      move(this.tall?this.page*this.W:0,base+lift,DPR);
+      this.focusedBay=false;
+    } else c.scrollY=base+lift;
   }
 
   onClick(e: Event) {
@@ -496,8 +505,8 @@ export class Hangar extends Phaser.Scene {
     const message = this.msgT>0 ? `<div class="msg" role="status">${this.msg}</div>` : '';
     const overlay = this.open ? `<div class="scrim" data-a="close"></div>${this.sheet()}` : '';
     const notice = !this.open && !this.refit && tab==='bay' ? '<aside aria-live="polite"></aside>' : '';
-    const entering=!!this.refit && this.bayReturnY===undefined;
-    const leaving=!this.refit && this.bayReturnY!==undefined;
+    const entering=!!this.refit && !this.focusedBay;
+    const leaving=!this.refit && this.focusedBay;
     this.hud.innerHTML = (this.refit?'':garageChrome(tab)) + content + message + overlay + notice;
     if(this.open) {
       this.hud.querySelector('.garage-tabs')?.remove();
