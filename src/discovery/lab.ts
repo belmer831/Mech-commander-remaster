@@ -1,8 +1,8 @@
 import { inspect, preloadDrums, renderDesign, renderSource } from './index';
-import { dots, glyph, mountsFor, progressHeading, sizeName, typeName, type LabAction } from './details';
+import { dots, glyph, mountsFor, progressHeading, typeName, type LabAction } from './details';
 import { campaign, unlocked, wrecked } from '../campaign';
 import { ITEMS } from '../items';
-import { activeIds, pendingIds, designName, duration, missionCount, projectStage, twinDrumCannons } from './project';
+import { activeIds, pendingIds, designName, missionCount, projectStage, twinDrumCannons } from './project';
 
 const key = 's3-blueprint-seen';
 const seen = () => { try { return localStorage.getItem(key) === '1'; } catch { return false; } };
@@ -46,35 +46,34 @@ export function missionSheet(go:string) {
 }
 
 function record(id:string) {
-  const item=ITEMS[id], stage=projectStage(id), ready=stage==='ready', complete=stage==='complete';
+  const item=ITEMS[id], stage=projectStage(id), ready=stage==='ready';
   const fresh=pendingIds().includes(id), active=stage==='active', twin = id==='drum';
-  const left=active ? campaign().projects![id] : duration(id);
-  const time = missionCount(left) + (active?' left':'');
   const title=designName(id);
-  const mounted = mountsFor(id).length;
-  const short = ready && item.research > campaign().salvage;
-  if (twin || active || fresh) {
+  // Only an ongoing project or a new unlock needs the larger action card.
+  if (active || fresh) {
     const caption = twin ? 'Bastion' : typeName[item.type];
-    const state = mounted ? mounted+' equipped' : fresh ? 'Research complete' : caption+' · Ready to fit';
+    const state = active ? caption+' · '+missionCount(campaign().projects![id])+' left' : 'Research complete';
     return `<button class="s3-project" data-design="${id}" data-stage="${stage}">
       <span class="s3-plan">
         <span class="s3-description">
           <b>${title}</b>
-          <span class="s3-destination">${complete ? state : ready ? item.research+' salvage · '+time : caption+' · '+time}</span>
-          <strong>${ready ? 'Review project' : active ? 'View progress' : fresh ? 'Reveal weapon' : 'View weapon'}</strong>
+          <span class="s3-destination">${state}</span>
+          <strong>${active ? 'View progress' : 'Reveal weapon'}</strong>
         </span>
         <canvas class="s3-twins" width="420" height="285" aria-hidden="true"></canvas>
       </span>
-      ${twin && !complete ? `<span class="s3-cause"><canvas width="180" height="114" aria-hidden="true"></canvas>
+      ${twin && active ? `<span class="s3-cause"><canvas width="180" height="114" aria-hidden="true"></canvas>
         <span>Unlocked by <b>S3 sentry cannon</b></span></span>` : ''}
     </button>`;
   }
-  return `<button class="s3-record" data-design="${id}" data-short="${short}">
+  const short = ready && item.research > campaign().salvage;
+  const value = ready ? item.research+' salvage' : mountsFor(id).length+' equipped';
+  return `<button class="s3-record" data-design="${id}" data-stage="${stage}" data-short="${short}"
+    aria-label="${title}, ${value}">
     <canvas width="152" height="100" aria-hidden="true"></canvas>
-    <span class="s3-item"><b>${title}</b><span><i class="s3-${item.type}">${typeName[item.type]}</i> · ${sizeName[item.size]} · ${item.tons} tons</span></span>
-    ${ready ? `<span class="s3-price">${item.research} salvage<small>${time}</small></span>` :
-      `<span class="s3-mounted">${mounted} equipped</span>`}
-    ${glyph('next')}
+    <b class="s3-item">${title}</b>
+    ${ready ? `<span class="s3-price">${glyph('salvage')}${item.research}</span>` :
+      `<span class="s3-mounted">${value}</span>`}
   </button>`;
 }
 
