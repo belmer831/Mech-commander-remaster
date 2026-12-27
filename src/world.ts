@@ -11,6 +11,8 @@ import { PunchFX, type Punch } from './punch';
 import { MissileFX } from './missiles';
 import { AutocannonFX } from './autocannon';
 import { Hunter, jumpHeight, jumpPhase } from './hunter';
+import { TankView } from './tank';
+import { preloadHunter } from './hunterRenderer';
 import { CombatReactor, reactorTint } from './combatReactor';
 import { profileFor } from './reactorProfiles';
 import { RUPTURE } from './reactorChoreography';
@@ -96,7 +98,7 @@ const MOVE_PX = 10;
 
 interface Bld { img: Phaser.GameObjects.Image; b: Building; x: number; y: number; top: number; base: number; bx: number; l: number; r: number }
 interface PropV { p: Prop; img: Phaser.GameObjects.Image; down: boolean }
-interface View { reactor?: CombatReactor; wreckMasked?: boolean; hunter?: Hunter; jets?: Phaser.GameObjects.Graphics; u: Unit; shadow: Phaser.GameObjects.Image; low: Phaser.GameObjects.Image; high: Phaser.GameObjects.Image; smokeT: number; recoilAt?: number; dieAt?: number; pit?: Phaser.GameObjects.Graphics }
+interface View { reactor?: CombatReactor; wreckMasked?: boolean; hunter?: Hunter; tank?: TankView; jets?: Phaser.GameObjects.Graphics; u: Unit; shadow: Phaser.GameObjects.Image; low: Phaser.GameObjects.Image; high: Phaser.GameObjects.Image; smokeT: number; recoilAt?: number; dieAt?: number; pit?: Phaser.GameObjects.Graphics }
 type Gesture = 'none' | 'pending' | 'pan' | 'pinch' | 'path' | 'aim';
 
 // seconds a freshly destroyed limb smokes heavily before settling to a thin wisp
@@ -144,7 +146,10 @@ export class World extends Phaser.Scene {
     // Leave the bay on every deployment, including unscored missions.
     music.stop();
     preloadSalvage(this);
-    if (missionStore.get()==='tut0') preloadDesertKit(this);
+    if (missionStore.get()==='tut0') {
+      preloadDesertKit(this);
+      preloadHunter('tanks/L1A'); // the light flankers join after the salvage lesson
+    }
     if (!this.textures.exists(DRUM_TURRET)) {
       this.load.spritesheet(DRUM_TURRET, DRUM_ATLAS_URL, { frameWidth: SPR, frameHeight: SPR });
     }
@@ -566,10 +571,12 @@ export class World extends Phaser.Scene {
       const s = toScreen(u.x, u.y), d = Math.hypot(s.x - w.x, s.y - 26 - w.y);
       if (d < bd) { bd = d; best = u; }
     }
-    // Preserve normal unit targeting first. At close zoom the heavy hull
-    // extends beyond it, so also accept taps on the visible Bastion itself.
+    // At close zoom the Bastion roof and tank tracks can extend outside
+    // the normal hit radius. Only accept visible, live silhouettes.
     if(!best) for(const v of this.views) {
-      if(v.u.name==='Bastion' && v.u.alive && !v.u.rise && v.hunter?.covers(w.x,w.y)) {
+      if(!v.u.alive || v.u.rise)continue;
+      if((v.u.name==='Bastion' && v.hunter?.covers(w.x,w.y)) ||
+         (v.tank && this.seen(v.u) && v.tank.covers(w.x,w.y))) {
         best=v.u; break;
       }
     }
@@ -694,7 +701,8 @@ export class World extends Phaser.Scene {
       : u.name === 'Warden' ? new Hunter(this, low, high)
       : u.name === 'Kestrel' ? new Hunter(this, low, high, false, 'kestrel/k02')
       : u.name === 'Bastion' ? new Hunter(this, low, high, false, 'bastion/h1-07a') : undefined;
-    this.views.push({ u, shadow, low, high, hunter, smokeT: 0 });
+    const tank = u.kind === 'tank' ? new TankView(this,low,high,u.cls==='Heavy') : undefined;
+    this.views.push({ u, shadow, low, high, hunter, tank, smokeT: 0 });
   }
   // ---------- ground hatch ----------
   // how far below the ground a mech on the lift is, as a (negative) lift in px; masks its sprites to the opening on the way
@@ -992,6 +1000,8 @@ export class World extends Phaser.Scene {
         if (punch) punch.hit = ev.hit;
         this.beams.push({ punch, arm, source: firing?.hunter ? firing : undefined, x1: ev.x1, y1: ev.y1, x2: ev.x2, y2: ev.y2, t: 0.14, c: ev.team === 'player' ? 0x7fdcff : 0xff6a50 });
         if (!punch && ev.hit) { const s = toScreen(ev.x2, ev.y2); this.sparks(s.x, s.y - 16, 0x9fe8ff, 4); }
+      } else if (ev.e === 'launch' && ev.projectile.kind === 'ballistic') {
+        this.views.find(v=>v.u.id===ev.projectile.src)?.tank?.fire(ev.projectile,this.sim.time);
       } else if (ev.e === 'impact') {
         const s = toScreen(ev.x, ev.y);
         if (ev.kind === 'missile') { this.missiles.impact(s.x, s.y, ev.hit, this.sim.time); this.knockProps(ev.x, ev.y, 0.8); }
@@ -1288,6 +1298,8 @@ export class World extends Phaser.Scene {
     if(turretTip)return turretTip;
     const src=this.views.find(v=>v.u.id===p.src), pos=toScreen(p.sx,p.sy);
     if(!src)return {x:pos.x,y:pos.y-22};
+    const tip=src.tank?.muzzle();
+    if(tip)return tip;
     const mount=src.hunter?.muzzle('ballistic',p.sourceArm);
     if(mount)return {x:pos.x+mount.x,y:pos.y+mount.y};
     const muzzle=this.muzzle(src.u,src.u.kind==='turret'?DRUM_RECOIL_TRAVEL:0), base=toScreen(src.u.x,src.u.y);
@@ -1458,6 +1470,7 @@ export class World extends Phaser.Scene {
       // Gameplay still treats the mech as destroyed from the lethal hit onwards.
       const pose=v.reactor && reactorAge<RUPTURE ? {...u,alive:true} : u;
       const hunter = v.hunter?.battle(this.sim, pose, this.briefing ? 0 : sec*this.slow, face, torso, collapse, this.zoom*UIS*this.scaleOf(u), a);
+      const tank = v.tank?.battle(x,y,face,torso,this.zoom*UIS,this.sim.time+this.acc,u.alive);
       let bob = 0;
       if (u.kind === 'mech') {
         // lost limbs stay visible: charred stumps on the sprite, and a thin smoke trail from a mech that has lost one
@@ -1479,7 +1492,12 @@ export class World extends Phaser.Scene {
           this.tweens.add({ targets: t, alpha: 0, y: y0 - (fresh ? 34 : 22), x: x0 + 5 + Math.random() * 4, scale: fresh ? 1.1 : 0.7, duration: fresh ? 1300 : 1000, onComplete: () => t.destroy() });
         }
         bob = !hunter && u.moving ? Math.abs(Math.sin(u.stride * 3.2)) * 3 : 0;
-      } else if (u.kind === 'tank') { v.low.setTexture(`hull_${fi}`); v.high.setTexture(`tturret_${ti}`); }
+      } else if (u.kind === 'tank') {
+        if (!tank) {
+          v.low.setVisible(true).setTexture(`hull_${fi}`);
+          v.high.setTexture(`tturret_${ti}`).setScale(v.low.scaleX);
+        }
+      }
       else if (this.textures.exists(DRUM_TURRET)) {
         const direction = dirIndex(u.torso); // match muzzle direction even between simulation ticks
         const pose = u.alive && v.recoilAt !== undefined ? drumRecoilPose(this.fxNow - v.recoilAt) : 0;
@@ -1499,13 +1517,18 @@ export class World extends Phaser.Scene {
       }
       // coming up through the hatch: below ground to start with, and hidden by the ground in front of the opening
       if (u.rise || v.pit) lift = this.riseLift(v, s);
-      v.shadow.setVisible((!u.rise || u.team === 'enemy') && (!hunter || !u.alive || !!u.jump));
+      v.shadow.setVisible(!tank && (!u.rise || u.team === 'enemy') && (!hunter || !u.alive || !!u.jump));
       if (u.kind === 'mech' && v.shadow.visible) {
         v.shadow.setTexture(footShadow(this,fi)).setPosition(s.x,s.y+1).setScale(this.scaleOf(u));
         v.shadow.setAlpha(Math.max(.18,1-Math.max(0,lift)/110));
       } else v.shadow.setPosition(s.x,s.y+2);
       v.low.setPosition(s.x, s.y - lift).setDepth(s.y + (lift > 0 ? 60 : 0));
       v.high.setPosition(s.x, s.y - bob - lift).setDepth(s.y + 0.5 + (lift > 0 ? 60 : 0));
+      const burst=tank && v.tank?.support(this.sim.time+this.acc);
+      if(burst) {
+        const target=this.sim.units.find(t=>t.id===burst.p.tgt);
+        this.autocannon.support(burst.p,burst.origin,this.ballisticPoint(burst.p,target),burst.start);
+      }
       if (u.alive && u.parts) { if (u.over > 0) v.high.setTint(Math.sin(this.time.now / 90) > 0 ? 0xbfefff : 0xffffff); else v.high.clearTint(); }
       if (wreck && hunter) {
         v.shadow.setVisible(false);
@@ -1585,6 +1608,7 @@ export class World extends Phaser.Scene {
     // Paint contacts under the existing selection ring and path overlays.
     for (const v of this.views) if (v.hunter && !v.shadow.visible && !v.u.rise)
       v.hunter.groundShadow(gg);
+    for (const v of this.views) v.tank?.groundShadow(gg);
     // overcharged mechs: a pulsing ring on the ground under them for as long as it runs
     for (const u of this.sim.player) {
       if (!u.alive || u.over <= 0) continue;

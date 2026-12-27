@@ -15,7 +15,7 @@ const pointAt=(f:Flight,k:number):Point=>({x:f.origin.x+(f.end.x-f.origin.x)*k,y
 
 export class AutocannonFX {
   private flights=new Map<number,Flight>();
-  private flashes:Flight[]=[];
+  private flashes:(Flight & {support?:boolean})[]=[];
   private bursts:Burst[]=[];
   private ink:Phaser.GameObjects.Graphics;
   private hot:Phaser.GameObjects.Graphics;
@@ -34,6 +34,11 @@ export class AutocannonFX {
     if(p.t<.17)this.flashes.push({...f,end:{...end}});
   }
   aim(p:Proj,end:Point) { const f=this.flights.get(p.id); if(f)f.end=end; }
+  // The heavy's smaller barrel follows the same resolved shot, including
+  // cover and misses. It cannot add another impact or damage event.
+  support(p:Proj,origin:Point,end:Point,start:number) {
+    this.flashes.push({p,origin,end,start,duration:Math.min(.22,p.dur*.7),power:.42,support:true});
+  }
   impact(p:Proj,point:Point,material:ImpactMaterial,time:number,origin:Point) {
     const f=this.flights.get(p.id);
     const o=f?.origin??origin;
@@ -69,7 +74,14 @@ export class AutocannonFX {
       this.glow(x,y,11*q,9*q,0xffa13b,.70);
     }
     this.flashes=this.flashes.filter(f=>now-f.start<.36);
-    for(const f of this.flashes)this.muzzle(f,Math.max(0,now-f.start));
+    for(const f of this.flashes) {
+      const age=Math.max(0,now-f.start);
+      this.muzzle(f,age);
+      if(f.support && age<f.duration) {
+        const k=age/f.duration, tip=pointAt(f,k), tail=pointAt(f,Math.max(0,k-.07));
+        this.hot.lineStyle(1,0xffde8d,.9).lineBetween(tail.x,tail.y,tip.x,tip.y);
+      }
+    }
     this.bursts=this.bursts.filter(b=>now-b.start<.62);
     for(const b of this.bursts)this.burst(b,Math.max(0,now-b.start));
     this.lights.finish();

@@ -27,7 +27,7 @@ type Debris = {
 
 // Column-major 3x4 affine keys. Composite children after sampling so that
 // aiming and recoil never replace a leg or turn the feet with the turret.
-class Rig {
+export class Rig {
   local = new Float32Array(64*12);
   world = new Float32Array(64*16);
   constructor(readonly model:HunterRenderer) {}
@@ -137,6 +137,15 @@ class Rig {
     const x=at(0),y=at(1),z=at(2);
     return {x:(x+z)*Math.SQRT1_2*12.5,y:-(.8660254*y+.35355339*(x-z))*12.5};
   }
+}
+
+// Test the alpha channel already uploaded by the renderer, with no WebGL readback.
+export function poseCovers(image:Phaser.GameObjects.Image,x:number,y:number) {
+  const src=image.texture.source[0], pixels=src.glTexture?.pixels;
+  if(!(pixels instanceof Uint8Array))return false;
+  const i=Math.floor((x-image.x)/image.scaleX+image.originX*src.width);
+  const j=Math.floor((y-image.y)/image.scaleY+image.originY*src.height);
+  return i>=0 && j>=0 && i<src.width && j<src.height && pixels[(j*src.width+i)*4+3]>127;
 }
 
 type Armor=Record<Loc,number>;
@@ -262,16 +271,9 @@ export class Hunter {
     return true;
   }
   muzzle(kind:WKind,slot?:number) { return this.cached && renderer(this.asset)===this.rig?.model ? this.rig?.muzzle(kind,slot) : undefined; }
-  // The roof can sit well above the original sprite hit radius. Reuse the
-  // alpha channel already uploaded by the renderer, with no WebGL readback.
+  // The roof can sit well above the original sprite hit radius.
   covers(x:number,y:number) {
-    const image=this.high;
-    if(!this.cached || !this.texture || image.texture!==this.texture)return false;
-    const src=this.texture.source[0], pixels=src.glTexture?.pixels;
-    if(!(pixels instanceof Uint8Array))return false;
-    const i=Math.floor((x-image.x)/image.scaleX+image.originX*src.width);
-    const j=Math.floor((y-image.y)/image.scaleY+image.originY*src.height);
-    return i>=0 && j>=0 && i<src.width && j<src.height && pixels[(j*src.width+i)*4+3]>127;
+    return this.cached && this.high.texture===this.texture && poseCovers(this.high,x,y);
   }
   fire(kind:WKind,arm=0) {
     if(kind!=='missile')this.armShot[arm]=this.elapsed;
