@@ -584,7 +584,12 @@ export class Portrait {
       this.control('slow').hidden = w.reviewHeld;
       this.control('step').toggleAttribute('disabled',w.coach?.step === 'mop');
     }
-    setText(this.control('slow'),w.speed===1?'1×':'½×');
+    const speed = this.control('slow');
+    if (speed.dataset.rate !== String(w.speed)) {
+      speed.dataset.rate = String(w.speed);
+      setText(speed, w.speedLabel);
+      speed.setAttribute('aria-label', `Game speed ${w.speed}×. Change to ${w.nextSpeed}×`);
+    }
     const wait = this.control('pause');
     setText(wait, ui.allHeld() ? 'Resume' : 'Wait');
     if (wait.getAttribute('aria-label') !== wait.textContent) wait.setAttribute('aria-label', wait.textContent!);

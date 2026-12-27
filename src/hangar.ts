@@ -20,7 +20,7 @@ import { loadStars, resetTraining, TUT_LIST } from './tutorials';
 import { resetRuns } from './sandboxReport';
 import { inspectSlot, loadoutStrip, bindArsenal, applyRefit, chooseWeapon, drawChoices, previewSlots, refitDock, selectSlot, visitDesign, type Refit } from './discovery/refit';
 import { missionAccess, missionSheet } from './discovery/missions';
-import { drawPad, ground } from './discovery/bay';
+import { bayFrame, drawPad, ground } from './discovery/bay';
 import { garageLabels, glyph } from './discovery/details';
 import { garageChrome, type GarageTab, labCompletionPending, labSheet, renderLab } from './discovery/lab';
 
@@ -225,11 +225,14 @@ export class Hangar extends Phaser.Scene {
     // the squad, huge; wrecked mechs slump dark in their bay
     campaign().roster.forEach(m => {
       const i = BAY_ORDER.indexOf(m.chassis);
-      const d = [3, 2, 1][i], k = this.S, wr = wrecked(m);
+      const d = [3, 2, 1][i], wr = wrecked(m);
+      // Leave headroom for Bastion's launcher on short screens and fit the
+      // full weapon span on narrow ones. Keep the same scale through Refit.
+      const k = m.chassis === 'Bastion' ? Math.min(this.S * 0.95, this.bayW / bayFrame) : this.S;
       // Leave room for guns projecting past the left shoulder.
       const bx = this.bayX[i] + [3, 1, 7][i] * k;
       for (let r=10; r>0; r--) floor.fillStyle(0x080e12,.062).fillEllipse(bx,F,(32+3.4*r)*k,(6+1.2*r)*k);
-      const low = this.add.image(bx, F, `legs_player_${d}`).setOrigin(SPR_CX / SPR, SPR_CY / SPR).setScale(k * (m.chassis === 'Kestrel' ? 0.85 : m.chassis === 'Bastion' ? Math.min(1.1, this.bayW / (119 * k)) : 1)).setDepth(-1);
+      const low = this.add.image(bx, F, `legs_player_${d}`).setOrigin(SPR_CX / SPR, SPR_CY / SPR).setScale(k * (m.chassis === 'Kestrel' ? 0.85 : 1)).setDepth(-1);
       const high = this.add.image(bx, F, `torso_player_${d}`).setOrigin(SPR_CX / SPR, SPR_CY / SPR).setScale(low.scale).setDepth(-0.5);
       if (m.chassis === 'Warden') this.hunter = new Hunter(this, low, high, true);
       if (m.chassis === 'Kestrel') this.kestrel = new Hunter(this, low, high, true, 'kestrel/k02');
@@ -406,10 +409,12 @@ export class Hangar extends Phaser.Scene {
     const clearance=ground(0,3.25,this.S).y + 12/scale;
     const preferred=this.tall ? (this.H*UIS<=675 ? 23 : 34)/UIS : 0;
     const lift=Math.max(preferred,this.floorY-base+clearance-dock.offsetTop/scale);
+    // Match Phaser's pixel rounding on both direct entry and the return from Refit.
+    const scrollY=c.roundPixels ? Math.floor(base+lift) : base+lift;
     if(this.focusedBay) {
-      move(this.tall?this.scrollFor(this.page):0,base+lift,DPR);
+      move(this.tall?this.scrollFor(this.page):0,scrollY,DPR);
       this.focusedBay=false;
-    } else c.scrollY=base+lift;
+    } else c.scrollY=scrollY;
   }
 
   onClick(e: Event) {

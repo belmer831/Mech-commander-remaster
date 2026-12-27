@@ -96,8 +96,9 @@ export let DPR = RES * UIS;
 export function updateScale() { UIS = calcUIS(); DPR = RES * UIS; }
 // zoom is fixed: one tuned distance for every screen (tweak here)
 export const ZOOM = 0.882;
-// Game clock at the 1× setting: 20% slower than the previous 0.75 baseline; ½× remains half of normal.
-export const BASE_SPEED = 0.60;
+// Simulation seconds per real second at 1×. The fixed simulation step stays the same.
+export const BASE_SPEED = 0.66;
+const GAME_SPEEDS = [0.5, 1, 1.5];
 const MOVE_PX = 10;
 
 interface Bld { img: Phaser.GameObjects.Image; b: Building; x: number; y: number; top: number; base: number; bx: number; l: number; r: number }
@@ -482,7 +483,9 @@ export class World extends Phaser.Scene {
   coachSnap(p: { x: number; y: number }) { const a = this.coach?.at; return a && Math.hypot(a.x - p.x, a.y - p.y) < 1.6 ? { x: a.x, y: a.y } : p; }
   // plan mode = paused; mechs given an order since entering it get further taps as waypoints
   planned = new Set<Unit>();
-  toggleSlow() { this.speed = this.speed === 1 ? 0.5 : 1; }
+  get speedLabel() { return this.speed + '×'; }
+  get nextSpeed() { return GAME_SPEEDS[(GAME_SPEEDS.indexOf(this.speed) + 1) % GAME_SPEEDS.length]; }
+  cycleSpeed() { this.speed = this.nextSpeed; }
 
   // ---------- gestures ----------
   activePtrs() { return this.input.manager.pointers.filter(p => p.isDown && !this.uiPointers.has(p.id)); }
