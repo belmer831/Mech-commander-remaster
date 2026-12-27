@@ -1515,13 +1515,16 @@ export class World extends Phaser.Scene {
       gg.fillStyle(0xffc24a, 0.95); gg.fillRect(s.x + 44 * k, s.y - 8, 4, 14); gg.fillRect(s.x + 51 * k, s.y - 8, 4, 14);
     }
     this.updateForecast(dt);
-    // guided training: a pulsing ring under what to tap (its arrow is drawn on top of everything, below)
+    // Cover uses the same movement cue, drawn above the barricade instead of behind it.
+    const tg = this.top; tg.clear();
     const focus = this.ui?.portrait && (this.coach?.frameTarget || this.coach?.btn?.startsWith('card')) ? this.coach.at : undefined;
-    if (this.coach?.at && !focus && (this.coach.at as Unit).team !== 'enemy') {
-      const t = this.coach.at as Unit, moving = t.px !== undefined, x = moving ? t.px + (t.x - t.px) * a : t.x, y = moving ? t.py + (t.y - t.py) * a : t.y;
+    const hint = !focus || this.coach?.coverMark ? this.coach?.at : undefined;
+    if (hint && (hint as Unit).team !== 'enemy') {
+      const ring = this.coach?.coverMark ? tg : gg;
+      const t = hint as Unit, moving = t.px !== undefined, x = moving ? t.px + (t.x - t.px) * a : t.x, y = moving ? t.py + (t.y - t.py) * a : t.y;
       const q = toScreen(x, y), k = (this.time.now % 1200) / 1200;
-      gg.lineStyle(3, 0xffc24a, 0.95); gg.strokeEllipse(q.x, q.y, 52, 26);
-      gg.lineStyle(2, 0xffc24a, 1 - k); gg.strokeEllipse(q.x, q.y, 52 + k * 44, 26 + k * 22);
+      ring.lineStyle(3, 0xffc24a, 0.95); ring.strokeEllipse(q.x, q.y, 52, 26);
+      ring.lineStyle(2, 0xffc24a, 1 - k); ring.strokeEllipse(q.x, q.y, 52 + k * 44, 26 + k * 22);
     }
     // awareness: an enemy that hasn't noticed the squad yet wakes when a player unit comes inside this ring with a clear line of sight
     // (tanks within 11 tiles, sight or not). A faint dashed red ring on each one in view; it goes once the enemy is fighting.
@@ -1676,10 +1679,9 @@ export class World extends Phaser.Scene {
     this.beams = this.beams.filter(b => b.t > 0);
 
     // health bars and target brackets
-    const tg = this.top; tg.clear();
     this.drawFocus(focus,a);
-    if (this.coach?.at && !focus) {
-      const t = this.coach.at, q = toScreen(t.x, t.y), up = ('hp' in t ? 78 : 26) + Math.abs(Math.sin(this.time.now / 260)) * 10;
+    if (hint) {
+      const q = toScreen(hint.x, hint.y), up = ('hp' in hint ? 78 : 26) + Math.abs(Math.sin(this.time.now / 260)) * 10;
       tg.fillStyle(0xffc24a, 1); tg.fillTriangle(q.x - 13, q.y - up - 16, q.x + 13, q.y - up - 16, q.x, q.y - up);
     }
     for (const v of this.views) {

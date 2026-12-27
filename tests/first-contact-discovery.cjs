@@ -139,6 +139,16 @@ async function play(browser, direct, automatic) {
     await check('Reloading',false);
     assert.ok(await page.locator('[data-cmd=gun-1-0].coach-point').isVisible());
     assert.equal(await page.locator('.coach-instruction, .coach button').count(),0);
+    const aligned = await page.locator('#combat article').evaluateAll(rows => rows.map(row => {
+      const card = row.querySelector('[data-cmd^=card]').getBoundingClientRect();
+      const guns = row.querySelectorAll('.guns button');
+      return Math.abs(card.left-guns[0].getBoundingClientRect().left)<1 &&
+        Math.abs(card.right-guns[guns.length-1].getBoundingClientRect().right)<1;
+    }));
+    assert.deepEqual(aligned,[true,true],'both mech cards line up with their weapons');
+    await tap('gun-1-0');
+    await page.locator('[data-cmd=gun-1-0].inspect').waitFor({timeout:2000});
+    assert.equal(await page.evaluate(()=>!!window.game.scene.getScene('world').sim.player[1].weapons[0].rest),false,'inspecting LRM keeps it enabled');
     await page.waitForFunction(() => {
       const w = window.game.scene.getScene('world');
       return w.sim.time - w.tst.observations.reload >= 9;
@@ -162,6 +172,7 @@ async function play(browser, direct, automatic) {
     assert.ok(destination.edge > 0 && destination.edge < 50 && !destination.spotted);
     assert.deepEqual(destination.selected,['Kestrel']);
     assert.equal(await page.locator('.coach-instruction span').innerText(),'Tap the gold ring to move Kestrel into cover.');
+    assert.ok(await page.locator('.cover-focus .unit-frame').isHidden(),'cover uses the standard map cue');
     await tap('takeCover');
     await page.waitForFunction(() => window.game.scene.getScene('world').sim.player[0].path.length > 0);
     const moving = await page.evaluate(() => {
@@ -175,6 +186,24 @@ async function play(browser, direct, automatic) {
       return w.sim.contactHistory.seen.includes(w.tst.one.id) && !w.ui.texts.pin6.visible;
     });
     assert.equal(await page.evaluate(()=>window.game.scene.getScene('world').paused),automatic,'only discovery may pause the encounter');
+    await page.waitForFunction(() => {
+      const w = window.game.scene.getScene('world');
+      return w.tst.step === 'coverContact' && !w.tst.look && !w.cameras.main.panEffect.isRunning;
+    },null,{timeout:5000});
+    const framing = await page.evaluate(() => {
+      const w = window.game.scene.getScene('world'), cam = w.cameras.main, origin = w.toWorldPx(0,0);
+      const box = document.querySelector('canvas').getBoundingClientRect(), scale = cam.zoom*box.width/cam.width;
+      const top = document.querySelector('.coach').getBoundingClientRect().bottom;
+      const bottom = document.querySelector('#combat footer').getBoundingClientRect().top;
+      const visible = u => {
+        const sprite = w.views.find(v=>v.u===u).low;
+        const x = box.left+(sprite.x-origin.x)*scale, y = box.top+(sprite.y-origin.y)*scale;
+        return x-36*scale>box.left && x+36*scale<box.right && y-80*scale>top && y+20*scale<bottom;
+      };
+      return [w.zoom,w.paused,visible(w.sim.player[0]),visible(w.tst.one)];
+    });
+    assert.deepEqual(framing,[.84,automatic,true,true],'Kestrel and the incoming tank fit between the HUD panels at fixed zoom');
+    console.log('PASS cover contact framing',page.viewportSize().width);
     assert.deepEqual(errors,[]);
   } catch (e) {
     console.error(await page.evaluate(()=>{const w = window.game.scene.getScene('world'), s = w.sim; return {time:s.time,crates:s.crates,loot:w.tst.loot,k:[s.player[0].x,s.player[0].y],sees:s.teamSees('player',s.enemies[1]),errors:localStorage.getItem('mc_errors')}}));

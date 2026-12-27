@@ -525,9 +525,12 @@ export const TUTS: Record<TutId, TutDef> = {
         return C('Salvage', { ...now, text: 'Tap the salvage crate.', at: crate, frameTarget: true, pickup: true });
       }
       if (part === 7) {
-        const spot = shelter(s,one!), now = { select: k, look: midway(k,spot) };
-        // Mark the entrance until contact. Never track a hidden tank or move the final wave's objective.
-        const approach = s.contactHistory.seen.includes(one!.id) ? {} : { pin: 'A', pinAt: L(...FIRST.east) };
+        const spot = shelter(s,one!), spotted = s.contactHistory.seen.includes(one!.id);
+        // First sighting triggers one pan, even if the cover prompt hasn't changed or auto-pause is off.
+        const now = spotted
+          ? { step: 'coverContact', look: midway(k,one!), frameWith: one }
+          : { select: k, look: midway(k,spot) };
+        const approach = spotted ? {} : { pin: 'A', pinAt: L(...FIRST.east) };
         const hid = covered(s,k,one!), big = b && dist(b.dest && b.path.length ? b.dest : b, L(14.5,5.5)) < 2.6;
         if (!bound(k,spot) && !hid) {
           if (big && !only(k)) return C('Use Kestrel', { ...order(k,spot,''), text: 'The barricade is too low for Bastion.', ...now });
