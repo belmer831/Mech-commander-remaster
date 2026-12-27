@@ -1,3 +1,4 @@
+import { music } from './music';
 import type Phaser from 'phaser';
 
 export type Cue =
@@ -49,7 +50,7 @@ class SoundEffects {
 
     // Capture before a HUD panel consumes the first touch on mobile.
     const unlock = () => {
-      if (this.enabled && ctx.state !== 'running' && ctx.state !== 'closed')
+      if ((this.enabled || music.enabled) && ctx.state !== 'running' && ctx.state !== 'closed')
         void ctx.resume().catch(() => {});
     };
     const visibility = () => { if (document.hidden) this.stop(); };

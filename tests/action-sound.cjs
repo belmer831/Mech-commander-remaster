@@ -28,7 +28,7 @@ assert.equal(Object.keys(samples).length, files.length);
       AudioContext.prototype.decodeAudioData = function(bytes, ...args) {
         const name = samples[bytes.byteLength + '/' + new Uint8Array(bytes).subarray(512,544).join()];
         const promise = decode.call(this, bytes, ...args);
-        promise.then(buffer => { names.set(buffer, name); decoded.push(name); });
+        if (name) promise.then(buffer => { names.set(buffer, name); decoded.push(name); });
         return promise;
       };
       AudioBufferSourceNode.prototype.start = function(...args) {
