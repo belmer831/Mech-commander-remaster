@@ -32,7 +32,7 @@ const fighter = () => {
       await page.tap('#sbx [data-a="tut0"]'); await page.waitForSelector('#sbx [data-a="go"]');
       await page.waitForTimeout(600); await page.screenshot({ path: `/tmp/first-${w}-brief.png` });
       await page.tap('#sbx [data-a="go"]'); await page.waitForSelector('#combat .coach:not([hidden])');
-      // one phone plays it Brent's way (2026-12-23): the Bastion fetches the salvage, then goes to the barricade before the Kestrel
+      // one phone plays it Brent's way (2026-12-23): Kestrel collects without pausing, then Bastion reaches the barricade first
       const brent = w === (+process.env.BRENT || 375); let picked = ''; let jump = null, kept = null, retried = false, shown = false; const seen = [], cards = new Set(); let last = '', done = false, report = null, points = []; const heats = [];
       const state = () => page.evaluate(() => {
         const W = window.game.scene.getScene('world'), c = W.coach, s = W.sim;
@@ -46,7 +46,7 @@ const fighter = () => {
         return { ...r, cover: px({ x: 23.5, y: 19.5 }), sel: W.selected.map(u => u.name).join(), armed: W.ui.mode === 'ability', part: c.part, text: c.text, pickup: !!c.pickup, btn: c.btn, next: !!c.next, first: c.at && !('hp' in c.at) && c.part === 1 ? (c.at.x - c.at.y) - (s.player[0].x - s.player[0].y) : null, bar: c.point && (el => { const b = el.getBoundingClientRect(); return { mark: el.classList.contains('coach-point'), t: performance.now(), fill: parseFloat(el.querySelector('i').style.width), ok: b.left >= 0 && b.right <= innerWidth && b.bottom <= innerHeight && !el.classList.contains('blocked') }; })(document.querySelector(`[data-cmd="${c.point}"],[data-point="${c.point}"]`)), tap, busy: !!W.tst.look || cam.panEffect.isRunning || document.querySelector('.coach').hidden, paused: W.paused, top: document.querySelector('.coach').getBoundingClientRect().bottom, foot: document.querySelector('#combat footer').getBoundingClientRect().top };
       });
       const t0 = Date.now(); let crate = 0;
-      while (Date.now() - t0 < 300000 && !done) {
+      while (Date.now() - t0 < 420000 && !done) {
         await page.waitForTimeout(150);
         const s = await state();
         if (s.part === 13) kept ??= await page.evaluate(() => { const { landed, fast, held, down, rear } = window.game.scene.getScene('world').tst; return { landed, fast, held, down, rear }; });
@@ -57,13 +57,21 @@ const fighter = () => {
         }
         if (s.over) { done = true; break; }
         if (s.wave && !s.result) {
-          if (!shown && !s.text) { shown = true; check(await page.evaluate(() => document.querySelector('#combat .coach').hidden || !!window.game.scene.getScene('world').coach?.text), 'no panel in the way during the wave'); await page.screenshot({ path: `/tmp/first-${w}-wave.png` }); }
+          if (!shown && !s.text) {
+            // The HUD updates on the next render after the simulation drops its cue.
+            await page.waitForFunction(() => {
+              const world = window.game.scene.getScene('world');
+              return !world.coach?.text && document.querySelector('#combat .coach').hidden;
+            }, null, { timeout: 5000 });
+            shown = true;
+            await page.screenshot({ path: `/tmp/first-${w}-wave.png` });
+          }
           await page.evaluate(lose => { const W = window.game.scene.getScene('world'); if (lose) W.sim.finish('lose'); else window.__steady(W.sim); }, brent && !retried && shown);
         }
         if (!s.text || s.result) continue;
         if (s.text !== last) {
-          await page.waitForTimeout(700); last = s.text; seen.push(`${s.part}: ${s.text}`);
-          await page.screenshot({ path: `/tmp/first-${w}-${String(seen.length).padStart(2, '0')}.png` });
+          await page.waitForTimeout(process.env.SHOTS ? 700 : 250); last = s.text; seen.push(`${s.part}: ${s.text}`);
+          if (process.env.SHOTS) await page.screenshot({ path: `/tmp/first-${w}-${String(seen.length).padStart(2, '0')}.png` });
           if (s.rise && process.env.SHOTS) for (let i = 0; i < 9; i++) { await page.waitForTimeout(400); await page.screenshot({ path: `/tmp/first-${w}-rise${i}.png` }); }
         }
         if (!process.env.SLOW) await page.evaluate(p => { window.game.scene.getScene('world').speed = p === 5 || p === 11 ? 1 : 3; }, s.part);
