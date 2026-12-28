@@ -6,6 +6,8 @@ const assets = {
   'mesa-room': new URL('../assets/hangar/room.webp', import.meta.url).href,
   'mesa-portal': new URL('../assets/hangar/portal.webp', import.meta.url).href,
   'mesa-hoist': new URL('../assets/hangar/hoist.webp', import.meta.url).href,
+  'heavy-room': new URL('../assets/hangar/heavy-room.webp', import.meta.url).href,
+  'heavy-portal': new URL('../assets/hangar/heavy-portal.webp', import.meta.url).href,
 };
 
 export function preloadStation(scene: Phaser.Scene) {
@@ -20,7 +22,7 @@ export function preloadStation(scene: Phaser.Scene) {
 // Local coordinates of every bay are the Blender frame, with (0,0) on the
 // deck. Scale the whole group once, including the chassis and contact shadows.
 export function buildStation(scene: Phaser.Scene, centres: number[], bayWidth: number, floor: number,
-                             portrait: boolean) {
+                             portrait: boolean, heavyBay: number) {
   const motion = matchMedia('(prefers-reduced-motion: reduce)');
   for (const key of Object.keys(assets)) {
     if (scene.textures.exists(key)) scene.textures.get(key).setFilter(Phaser.Textures.FilterMode.LINEAR);
@@ -33,9 +35,10 @@ export function buildStation(scene: Phaser.Scene, centres: number[], bayWidth: n
       pad.add(image);
       return image;
     };
-    const room = layer('mesa-room', -640, -100, -6);
-    const hoist = layer('mesa-hoist', -180, 212, -5);
-    const portal = layer('mesa-portal', -620, -100, 1);
+    const heavy = i === heavyBay;
+    const room = layer(heavy ? 'heavy-room' : 'mesa-room', -640, -100, -6);
+    const hoist = heavy ? undefined : layer('mesa-hoist', -180, 212, -5);
+    const portal = layer(heavy ? 'heavy-portal' : 'mesa-portal', -620, -100, 1);
     pad.add(scene.add.text(0, 43, 'BAY  0' + (i + 1),
       { fontFamily: '"Chakra Petch", sans-serif', fontSize: '20px', color: '#b3b9b9', fontStyle: '700' })
       .setDepth(-3).setOrigin(.5));

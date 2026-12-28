@@ -1,5 +1,6 @@
 import type Phaser from 'phaser';
 import type { ModelKey } from '../hunterRenderer';
+import { chassisScale } from '../iso';
 import lens from './bayCamera.json';
 
 // Off-axis lens shared with Blender. A level camera keeps verticals vertical.
@@ -8,12 +9,20 @@ export const bayLens = new Float32Array([1, 0, inverse, lens.eyeHeight]);
 export const rigScale = lens.pixelsPerUnit / 12.5;
 // Crop transparent margins before choosing the offscreen target. The chassis
 // still occupies exactly the same world coordinates as its contact shadows.
-export const bayFrame=128, bayAnchor=106;
+export const bayFrame=128, bayAnchor=116;
 export function bayPixels(scale:number, cameraZoom:number) {
   const pixels=bayFrame*scale*cameraZoom;
   return Math.min(1664,Math.max(896,64*Math.ceil(pixels*1.1/64)));
 }
-export const bayYaw = Math.PI / 4 + 27 * Math.PI / 180;
+// Park the heavy facing more directly down the lane so its guns clear the
+// doorposts throughout the idle. Only the pose changes between bays.
+export function bayPlacement(cls: string) {
+  const side = cls === 'Heavy' ? .55 : cls === 'Light' ? .08 : .24;
+  const yaw = Math.PI / 4 + (cls === 'Heavy' ? 8 : 27) * Math.PI / 180;
+  return { side, yaw, size: chassisScale(cls) };
+}
+export type BayPlacement = ReturnType<typeof bayPlacement>;
+
 export function ground(side:number, depth:number, scale:number) {
   const k = scale * 12.5 / (1 - depth * inverse);
   return { x: side * k, y: depth * lens.eyeHeight * inverse * k };

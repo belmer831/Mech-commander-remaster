@@ -4,6 +4,11 @@ export const MW = 56, MH = 56;
 export const OX = MH * HW + 64, OY = 160;
 export const MAP_PX_W = (MW + MH) * HW + 128, MAP_PX_H = (MW + MH) * HH + OY + 120;
 
+// Apply class size once, before the camera projects the model in either view.
+export function chassisScale(cls: string) {
+  return cls === 'Light' ? .85 : cls === 'Heavy' ? 1.18 : 1;
+}
+
 export function toScreen(x: number, y: number) {
   return { x: (x - y) * HW + OX, y: (x + y) * HH + OY };
 }
