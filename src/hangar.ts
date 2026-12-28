@@ -26,11 +26,11 @@ import { openRangePanel } from './rangePanel';
 import { resetRuns } from './sandboxReport';
 import { inspectSlot, loadoutStrip, bindArsenal, applyRefit, chooseWeapon, drawChoices, previewSlots, refitDock, selectSlot, visitDesign, type Refit } from './discovery/refit';
 import { missionAccess, missionSheet } from './discovery/missions';
-import { bayFrame, drawPad, ground } from './discovery/bay';
+import { buildStation, preloadStation, stationApron } from './discovery/station';
+import { bayFrame, ground } from './discovery/bay';
 import { garageLabels, glyph } from './discovery/details';
 import { garageChrome, type GarageTab, labCompletionPending, labSheet, renderLab } from './discovery/lab';
 
-interface Crew { x: number; y: number; a: number; b: number; v: number; c: number; weld: number }
 const MH = 105; // Height of the tallest mech at scale 1.
 
 let simulatorLinkConsumed = false;
@@ -45,10 +45,18 @@ export class Hangar extends Phaser.Scene {
   private resizePending=false;
   W = 0; H = 0; HH = 0; floorY = 0; S = 4; bayX: number[] = []; bayW = 100; tall = false; page = 0;
   get wide() { return !this.tall && this.W >= 790; }
-  live!: Phaser.GameObjects.Graphics; crew: Crew[] = []; crane = { x: 100, v: 26, carry: 0 };
+  private updateStation!: (dt: number) => void;
   hud!: HTMLDivElement; open: { kind: 'mech'; i: number } | { kind: 'settings' } | null = null;
-  drag: { x: number; y: number; sx: number; swiping: boolean } | null = null; sparkT = 0; msg = ''; msgT = 0;
+  drag: { x: number; y: number; sx: number; swiping: boolean } | null = null; msg = ''; msgT = 0;
   constructor() { super('hangar'); }
+
+  private resuming() {
+    return !(import.meta.env.MODE === 'review' && this.recoveryReview()) && !!saveStore.get();
+  }
+
+  preload() {
+    if (!missionStore.linkedTraining && !this.resuming()) preloadStation(this);
+  }
 
   create() {
     // A simulator link opens setup once, and never interrupts a mission in progress.
@@ -63,7 +71,7 @@ export class Hangar extends Phaser.Scene {
       return;
     }
     // a mission interrupted mid-fight picks straight back up
-    if (!(import.meta.env.MODE==='review' && this.recoveryReview()) && saveStore.get()) { this.scene.start('world'); this.scene.launch('ui'); return; }
+    if (this.resuming()) { this.scene.start('world'); this.scene.launch('ui'); return; }
     const preset = scenarioIds.find(id => id === entry);
     const setup = entry === 'setup' || entry === 'practice' || !!preset;
     if (setup) this.garageTab = 'missions';
@@ -153,7 +161,7 @@ export class Hangar extends Phaser.Scene {
   }
   onResize() {
     // Phaser also emits RESIZE when polling a shifted canvas after a dialog
-    // closes. Rebuilding at the same size resets the crew, rigs and Refit tween.
+    // closes. Rebuilding at the same size resets the bay, rigs and Refit tween.
     if (this.resizePending || (this.W===this.scale.width/DPR && this.H===this.scale.height/DPR)) return;
     this.resizePending=true;
     coverGame(this.game,false);
@@ -183,7 +191,6 @@ export class Hangar extends Phaser.Scene {
     const barH = tall ? 72 / UIS : 64;
     const dockH = tall ? Math.min(H * .59, (H * UIS <= 675 ? 280 : 345) / UIS) : this.wide ? 218 : 300;
     this.bayW = tall ? W : W / 3;
-    const worldW = this.bayW * 3;
     this.bayX = [0, 1, 2].map(i => this.bayW * (i + 0.5));
     // mechs as big as the space between the bar and the plates allows
     this.S = Phaser.Math.Clamp(Math.min(this.bayW * 0.8 / 75, (H - barH - dockH - 16) / MH), 1.2, tall ? 4.5 : 4);
@@ -195,57 +202,12 @@ export class Hangar extends Phaser.Scene {
       const allowance=(H*UIS<=690 ? 338 : 405)+inset('--safe-top')+inset('--safe-bottom');
       this.S=Math.max(1.2,Math.min(this.S,(H-allowance/UIS)/108));
     }
-    const mechH = MH * this.S;
-    this.HH = Math.max(H * 2.2, 860); this.crew = [];
+    this.HH = Math.max(H * 2.2, 860);
     this.floorY = this.HH - dockH;
-    const F = this.floorY, HH = this.HH;
-    // back wall (parallax), kept low-contrast so it reads as distance, not detail
-    const back = this.add.graphics().setScrollFactor(0.55).setDepth(-10);
-    const bh = HH * 0.55 + H, bw = worldW + W;
-    back.fillStyle(0x13171b); back.fillRect(-40, 0, bw, bh);
-    for (let x = -20; x < bw; x += 72) { back.fillStyle(0x161a1f); back.fillRect(x, 0, 16, bh); }
-    for (const fy of [0.22, 0.5]) {
-      const y = bh * fy; back.fillStyle(0x1a1f24); back.fillRect(-40, y, bw, 8);
-      for (let x = 30; x < bw; x += 110) { back.fillStyle(0xffb050, 0.45); back.fillRect(x, y + 2, 3, 3); }
-    }
-    // ceiling crane rails
-    const top = this.add.graphics().setDepth(-6);
-    for (const y of [36, 70]) { top.fillStyle(0x262c33); top.fillRect(-10, y, worldW + 20, 10); }
-    // per bay: a lamp, a soft cone straight down, a glow behind the mech and a pool of light on the floor
-    const glow = this.add.graphics().setDepth(-7);
-    for (const bx of this.bayX) {
-      const lampY = Math.max(140, F - mechH - 120), cw = 60 * this.S;
-      top.lineStyle(2, 0x262c33); top.lineBetween(bx, 80, bx, lampY - 12);
-      top.fillStyle(0x3a434d); top.fillTriangle(bx - 18, lampY, bx + 18, lampY, bx, lampY - 14);
-      top.fillStyle(0xfff2c0); top.fillRect(bx - 12, lampY - 1, 24, 3);
-      glow.fillStyle(0xfff2c0, 0.035); glow.fillTriangle(bx - 14, lampY, bx + 14, lampY, bx - cw, F); glow.fillTriangle(bx + 14, lampY, bx + cw, F, bx - cw, F);
-      for (let k = 14; k >= 1; k--) { glow.fillStyle(0x5a7890, 0.016); glow.fillEllipse(bx, F - mechH * 0.5, cw * 1.6 * k / 14 + 40, mechH * 1.2 * k / 14 + 40); }
-    }
-    // floor, a lit pad under each mech with hazard stripes and a painted bay number
-    const floor = this.add.graphics().setDepth(-4);
-    const apron = -ground(0,-6,this.S).y;
-    floor.fillStyle(0x1d2126); floor.fillRect(-10, F - apron, worldW + 20, HH - F + apron + 14);
-    floor.lineStyle(1, 0x262b31); for (let y = F + 14; y < HH; y += 22) floor.lineBetween(-10, y, worldW + 10, y);
-    this.bayX.forEach((bx, i) => {
-      drawPad(floor,bx,F,this.S,this.bayW);
-      this.add.text(bx, F + ground(0,3.25,this.S).y + 4, `BAY 0${i + 1}`,
-        { fontFamily: '"Chakra Petch", sans-serif', fontSize:'13px', color:'#889296',fontStyle:'700' })
-        .setDepth(-3.5).setOrigin(.5,0);
-    });
-    // gantry towers between the bays, behind the mechs, with a short catwalk at knee and shoulder height
-    const gan = this.add.graphics().setDepth(-3);
-    for (let k = 0; k <= 3; k++) {
-      const gx = k * this.bayW, topY = F - mechH - 40;
-      if ((k === 0 || k === 3) && !tall) continue; // the foreground pillars frame the outer edges
-      gan.lineStyle(2, 0x2c333b); gan.lineBetween(gx - 5, F, gx - 5, topY); gan.lineBetween(gx + 5, F, gx + 5, topY);
-      gan.lineStyle(1, 0x2c333b); for (let y = F; y > topY; y -= 16) { gan.lineBetween(gx - 5, y, gx + 5, y - 16); gan.lineBetween(gx + 5, y, gx - 5, y - 16); }
-      for (const fy of [0.3, 0.8]) {
-        const y = F - mechH * fy, x0 = gx - 22, x1 = gx + 22;
-        gan.fillStyle(0x323a42); gan.fillRect(x0, y, x1 - x0, 3);
-        gan.lineStyle(1, 0x3a434d); gan.lineBetween(x0, y - 8, x1, y - 8);
-        this.crew.push({ x: gx, y, a: x0 + 3, b: x1 - 3, v: 5 + Math.random() * 6, c: 0xffb050, weld: 0 });
-      }
-    }
+    const F = this.floorY;
+    const occupied = BAY_ORDER.map(name => campaign().roster.some(m => m.chassis === name));
+    this.updateStation = buildStation(this, this.bayX, this.bayW, F, this.S, tall, occupied);
+    const floor = this.add.graphics().setDepth(-2);
     this.hunter = undefined; this.kestrel = undefined; this.bastion = undefined;
     // the squad, huge; wrecked mechs slump dark in their bay
     campaign().roster.forEach(m => {
@@ -265,23 +227,17 @@ export class Hangar extends Phaser.Scene {
       if (wr) { low.setTint(0x4a4644); high.setTint(0x3a3634).setAngle(8); }
       else if (damage(m) > 0) high.setTint(0xd8c8b8);
     });
-    // floor crew, kept to the strip in front of the pads
-    const walkway = ground(0,3.25,this.S).y + 12;
-    for (let k = 0; k < 8; k++) this.crew.push({ x: Math.random() * worldW, y: F + walkway + Math.random() * 14, a: 10, b: worldW - 10, v: (Math.random() < 0.5 ? -1 : 1) * (8 + Math.random() * 10), c: [0xffb050, 0xd0d8e0, 0xff7a4a][k % 3], weld: 0 });
-    // foreground pillars, fixed to the screen's sides and nearer than the scene
-    const fg = this.add.graphics().setScrollFactor(0, 1.2).setDepth(10);
-    for (const x of [-10, W - 18]) { fg.fillStyle(0x090b0d, 0.95); fg.fillRect(x, 0, 28, HH * 1.3); fg.fillStyle(0xc89a3c, 0.45); for (let y = 40; y < HH * 1.3; y += 160) fg.fillRect(x + 4, y, 20, 5); }
-    this.live = this.add.graphics().setDepth(5);
     const c = this.cameras.main;
     c.setScroll(tall ? this.scrollFor(this.page) : 0, this.HH - H);
+    this.updateStation(0);
   }
 
   private warmAt = 0;
   update(_t: number, dms: number) {
     if (this.garageTab !== 'bay') return;
     const start = frames.begin();
-    if (!this.live) return;
-    const dt = dms / 1000, g = this.live; g.clear();
+    const dt = dms / 1000;
+    this.updateStation(dt);
     campaign().roster.forEach((m,i) => {
       const model = this.modelFor(m.chassis);
       if (model && (!this.tall || this.page === i || (this.drag && !model.modelReady))) {
@@ -297,28 +253,7 @@ export class Hangar extends Phaser.Scene {
       if (next) this.modelFor(next.chassis)?.hangar(0,next.armor,previewSlots(next,undefined));
     }
     frames.drawDone(start);
-    // crane trolley runs the rail, carrying a part on a long cable
-    const cr = this.crane; cr.x += cr.v * dt; if (cr.x < 40 || cr.x > this.bayW * 3 - 40) cr.v *= -1;
-    const hookY = this.floorY - MH * this.S - 70;
-    g.fillStyle(0x4a545f); g.fillRect(cr.x - 18, 46, 36, 18); g.fillStyle(0xd0a040); g.fillRect(cr.x - 18, 46, 36, 4);
-    g.lineStyle(1, 0x8a939c); g.lineBetween(cr.x - 3, 64, cr.x - 3, hookY); g.lineBetween(cr.x + 3, 64, cr.x + 3, hookY);
-    g.fillStyle(0x5a646e); g.fillRect(cr.x - 16, hookY, 32, 20); g.fillStyle(0x3a434d); g.fillRect(cr.x - 16, hookY + 16, 32, 4);
-    // tiny crew: walking, and some stopping to weld (sparks)
-    for (const c of this.crew) {
-      if (c.weld > 0) { c.weld -= dt; if (Math.random() < 0.2) this.spark(c.x + 4, c.y - 5); }
-      else { c.x += c.v * dt; if (c.x < c.a || c.x > c.b) { c.v *= -1; c.x = Phaser.Math.Clamp(c.x, c.a, c.b); if (Math.random() < 0.4) c.weld = 1.5 + Math.random() * 3; } }
-      const bob = c.weld > 0 ? 0 : Math.abs(Math.sin(c.x * 0.6)) * 0.8;
-      g.fillStyle(0x1a1d22); g.fillRect(c.x - 1.5, c.y - 3.5, 1.4, 3.5); g.fillRect(c.x + 0.2, c.y - 3.5, 1.4, 3.5);
-      g.fillStyle(c.c); g.fillRect(c.x - 2, c.y - 8 - bob, 4, 4.5);
-      g.fillStyle(0xe8c9a0); g.fillRect(c.x - 1.2, c.y - 10.5 - bob, 2.4, 2.4);
-    }
-    // occasional welding flare on a mech
-    if ((this.sparkT -= dt) <= 0) { this.sparkT = 0.25 + Math.random() * 0.5; const i = Math.floor(Math.random() * 3); this.spark(this.bayX[i] + (Math.random() - 0.5) * 30 * this.S, this.floorY - (0.2 + Math.random() * 0.6) * MH * this.S); }
     if (this.msgT > 0) { this.msgT -= dt; if (this.msgT <= 0) this.hud?.querySelector('.msg')?.remove(); }
-  }
-  spark(x: number, y: number) {
-    const s = this.add.image(x, y, 'spark').setTint(0xffe8a0).setScale(0.35).setDepth(6).setBlendMode(Phaser.BlendModes.ADD);
-    this.tweens.add({ targets: s, x: x + (Math.random() - 0.5) * 14, y: y + 6 + Math.random() * 10, alpha: 0, duration: 300 + Math.random() * 200, onComplete: () => s.destroy() });
   }
   flash(m: string) { this.msg = m; this.msgT = 4; this.renderHud(); }
 
@@ -441,13 +376,13 @@ export class Hangar extends Phaser.Scene {
       // Allow for the shoulder rack, light aerials and the Bastion’s raised launcher.
       const bay=BAY_ORDER.indexOf(campaign().roster[this.refit.i].chassis);
       const head=[91,78,103][bay]*this.S;
-      const deck=ground(0,3.25,this.S).y+17;
+      const deck=Math.max(ground(0,3.25,this.S).y+17, stationApron(this.bayW));
       const zoom=Math.min(this.tall?1.18:2.25,room/(head+deck),width/([78,72,94][bay]*this.S));
       const foot=top+(room+(head-deck)*zoom)/2;
       move(this.bayX[bay]-width/(2*zoom),this.floorY-foot/zoom,DPR*zoom);
       return;
     }
-    const clearance=ground(0,3.25,this.S).y + 12/scale;
+    const clearance=Math.max(ground(0,3.25,this.S).y + 12/scale, stationApron(this.bayW));
     const preferred=this.tall ? (this.H*UIS<=675 ? 23 : 34)/UIS : 0;
     const lift=Math.max(preferred,this.floorY-base+clearance-dock.offsetTop/scale);
     // Match Phaser's pixel rounding on both direct entry and the return from Refit.
