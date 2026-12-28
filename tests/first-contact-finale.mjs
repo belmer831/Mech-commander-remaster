@@ -83,13 +83,12 @@ function guided(variant) {
       } else if (c.btn === 'ab1') {
         assert.ok(s.canUse(b) && s.canShoot(b,st.mech));
         assert.ok(s.useAbility(b)); boosted = true;
+      } else if (c.btn === 'vent-0') {
+        assert.ok(part === 11 && !c.text.includes('Wait') && s.canVent(k));
+        if (variant !== 'early') { assert.ok(s.ventHeat(k)); vented = true; }
       } else if (c.btn === 'pause') {
         const u = v.selected[0];
-        if (variant === 'vent' && k.hot && s.canVent(k)) {
-          assert.ok(s.ventHeat(k)); vented = true;
-        } else if (variant !== 'early' || u.held) {
-          s.setHeld(u,!u.held); waited ||= u.held;
-        }
+        s.setHeld(u,!u.held); waited ||= u.held;
       } else if (c.btn?.startsWith('gun-')) k.weapons.forEach(w => s.setRest(w,false));
       else if (c.groundMark === 'jump') {
         assert.equal(v.armed,k);
@@ -105,7 +104,7 @@ function guided(variant) {
   }
   assert.ok(st.prep,variant+' stalled in part '+part);
   assert.ok(jumped && st.landed && boosted && st.lasers && st.cooled);
-  if (variant === 'guided') assert.ok(waited && st.fast && st.rear && !st.down);
+  if (variant === 'guided') assert.ok(vented && !waited && st.fast && st.rear && !st.down);
   if (variant === 'early') assert.ok(st.down && !waited);
   if (variant === 'vent') assert.ok(vented && disabled && !st.down);
   checkRepairs(s,st);
@@ -126,7 +125,7 @@ function checkRepairs(s,st) {
 }
 
 for (const v of ['guided','early','vent']) guided(v);
-console.log('PASS  Jump, Overcharge, Wait, rear damage, vent, disabled guns and automatic restart');
+console.log('PASS  Jump, Overcharge, Vent, rear damage, disabled guns and automatic restart');
 
 // Stress the repair itself independently of how much damage combat happened to deal.
 const initial = afterCover();

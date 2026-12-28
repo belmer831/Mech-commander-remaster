@@ -37,7 +37,7 @@ export interface TutDef {
 }
 // one instruction on screen: which part of the lesson it belongs to, what to tap (a spot or unit on the map, or a button),
 // and, when a new part (or a new step within it) begins, whether to stop or run time and where to turn the camera.
-// point: a part of the squad bar to look at, not tap; shield: keep this mech's cover visible; powers: show the selected mechs' ability buttons; heat: show the Wait button; rear: show the enemies' rear arcs while time runs too; select: pick this mech when the step begins; free: the player is on their own (no panel unless there is text, and the objective pins show); pin: show the pin of this objective, though it has not started; clock: seconds to show next to the title; next: a button in the panel itself; report: show this mech's damage
+// point: a part of the squad bar to look at, not tap; shield: keep this mech's cover visible; powers: show the selected mechs' ability buttons; heat: enable Vent; rear: show the enemies' rear arcs while time runs too; select: pick this mech when the step begins; free: the player is on their own (no panel unless there is text, and the objective pins show); pin: show the pin of this objective, though it has not started; clock: seconds to show next to the title; next: a button in the panel itself; report: show this mech's damage
 // Keep the actual firing position with the lesson, including when stepping through review snapshots.
 export type CoverCue = 'arc' | { id: number; x: number; y: number; time: number };
 export interface Coach { part: number; parts: number; title: string; text: string; step?: string; at?: { x: number; y: number }; btn?: string; point?: string; shield?: Unit; powers?: boolean; heat?: boolean; rear?: boolean; free?: boolean; pin?: string; clock?: number; select?: Unit; next?: { label: string; plan?: boolean; go: () => void };
@@ -266,7 +266,7 @@ export const TUTS: Record<TutId, TutDef> = {
   // target too big for one mech: the Kestrel spots a tank over a wall and the Bastion comes up through a hatch to shell it.
   // Then cover, on the same map: a light tank from the right, and a second one from behind, with one barricade between them.
   // Then powers: the Kestrel jumps the wall onto a tank that is shelling the Bastion, and the Bastion overcharges to stop a mech.
-  // Last, a Warlord takes on the Bastion: the Kestrel overheats shooting at it, cools down with Wait, and then gets behind it.
+  // Last, a Warlord takes on the Bastion: the Kestrel overheats shooting at it, vents, and then gets behind it.
   tut0: {
     id: 'tut0', n: 1, title: 'First Contact', teaches: 'Command Kestrel on a scouting run through the scrapyard.',
     steps: ['Welcome, Commander. Your first mission is to secure the scrapyard. We’ll guide you along the way.'],
@@ -463,11 +463,9 @@ export const TUTS: Record<TutId, TutDef> = {
       }
       if (st.lasers) st.bout = (st.bout ?? 0) + DT;
       if (k.shutdown > 0 && k.ventFrom === undefined && !st.cooled) st.down = true;
-      if (k.hot && !st.hot) { st.hot = true; st.held = 0; }
-      if (st.hot && k.held) st.held += DT;
-      // Accept Wait, venting, automatic restart or cooling on the move.
-      // Slow fire may never reach the warning threshold.
-      if ((st.hot && !k.hot && k.heat <= 30 && (!k.held || st.held >= 3)) ||
+      if (k.hot) st.hot = true;
+      // Don't trap a player who stops firing or never reaches the warning.
+      if ((st.hot && !k.hot && k.heat <= 30) ||
           (!st.hot && st.bout > 25)) st.cooled = true;
     },
     lessonVal(s, st) { const p = Math.max(0, pct(st.base - squadHp(s), st.base)); return { v: st.base ? `${p}% lost` : 'not reached', ok: !!st.base && p < 35 }; },
@@ -492,11 +490,11 @@ export const TUTS: Record<TutId, TutDef> = {
             description:'Your squad has spotted the enemy at A.',text:'Tap Execute to continue.',btn:'mode' };
         // Vent can disappear between touchstart and touchend as a mech cools.
         // Explain it once, without making that transient button a required tap.
-        const hot = s.player.some(u => u.alive && u.hot && !u.held && s.canVent(u));
+        const hot = s.player.some(u => u.alive && u.hot && s.canVent(u));
         if (!v.paused && hot && s.time - st.t0 >= 4 && (!st.clear || st.second)) st.ventHintAt ??= s.time;
         if (!v.paused && st.ventHintAt !== undefined && s.time - st.ventHintAt < 4 && (!st.clear || st.second))
           return { ...own, step:st.second?'second':'wave', title:'Emergency Cooling', combatTip:true,
-            text:'Vent clears all heat. The mech shuts down briefly while it cools.' };
+            text:'Tap Vent to clear heat with a brief stop. A full bar means shutdown is close.' };
         return { ...own, combatTip:true, step: st.second ? 'second' : st.clear ? 'lull' : 'wave',
           text: st.second ? '' : st.clear ? 'Two mechs inbound through the same gate.' : s.time - st.t0 < 4 ? 'Tanks coming through A.' : '' };
       }
@@ -773,7 +771,7 @@ export const TUTS: Record<TutId, TutDef> = {
           ? { description:'Kestrel will restart once it cools.', ...execute() }
           : { combatTip:true, text:'Kestrel will restart automatically at zero heat.' }) });
       if (!s.teamSees('player',boss)) return proceed('Regroup');
-      const needsCooling = part === 11 && (k.hot || (st.hot && k.held));
+      const needsCooling = part === 11 && s.canVent(k);
       if (!needsCooling && s.silent(k)) {
         if (v.paused) return proceed('Lasers Offline','Tap Execute to access the weapons.');
         const gun=k.weapons.findIndex(w=>!w.off);
@@ -781,14 +779,9 @@ export const TUTS: Record<TutId, TutDef> = {
           text:'Tap a laser to switch it on.',btn:'gun-0-'+gun});
       }
       if (part === 11) {
-        if (needsCooling) {
-          if (k.held) return C('Cooling Down',{ ...heat, step:'cool', look:k, ...(v.paused
-            ? { description:'Kestrel cools faster while it waits.',...execute('Tap Execute to cool down.') }
-            : {combatTip:true,text:'While Kestrel waits, its guns stop firing and heat drops faster.'}) });
-          if (!only(k)) return select(k,'Heat Warning','Kestrel is close to overheating.');
-          return C('Heat Warning',{step:'hot',look:k,description:'At 100% heat, Kestrel shuts down.',
-            text:'Tap Wait to cool Kestrel.',btn:'pause'});
-        }
+        if (needsCooling) return C('Heat Warning',{step:'hot',look:k,
+          description:'A full bar means shutdown is close. Vent briefly stops Kestrel and clears all heat.',
+          text:'Tap Vent on Kestrel’s alert.',btn:'vent-0'});
         if (k.held) return resume(k);
         if (!attacks(k,boss)) return attack(k,boss,'Warlord Spotted','Bring Kestrel’s lasers into the fight.');
         if (v.paused) return proceed('Engage the Warlord','Tap Execute to attack.');

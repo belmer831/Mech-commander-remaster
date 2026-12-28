@@ -1179,7 +1179,7 @@ export class World extends Phaser.Scene {
         const down = ev.e === 'shutdown', mine = ev.u.team === 'player', s = toScreen(ev.u.x, ev.u.y);
         if (down && (mine || this.sim.playerSees.has(ev.u))) { this.floatText(s.x, s.y - 110, 'SHUTDOWN', '#ff6a4a', 20, 1900); this.puffs(s.x, s.y - 40, 6, 0xd8dcdc); this.sparks(s.x, s.y - 36, 0xffb070, 8); }
         else if (mine && !down) this.floatText(s.x, s.y - 110, 'OVERHEATING', '#ffb050', 16, 1400);
-        if (mine && !this.ui.portrait) this.ui.toast(down ? `${ev.u.name} overheated and shut down` : `${ev.u.name} is overheating. Make it wait to cool.`);
+        if (mine && !this.ui.portrait) this.ui.toast(down ? `${ev.u.name} overheated and shut down` : `${ev.u.name} is overheating. Vent before shutdown.`);
       } else if (ev.e === 'hatch') {
         const s = toScreen(ev.u.x, ev.u.y);
         this.floatText(s.x, s.y - 60, 'STAND CLEAR', '#ffc24a', 18, 2000); this.cameras.main.shake(260, 0.004);

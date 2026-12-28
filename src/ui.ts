@@ -10,7 +10,7 @@ import { showMissionReport, showReport, hideReport } from './sandboxReport';
 import { showDebrief } from './debrief';
 import { showTutReport, nextTraining, retryFrom } from './tutorials';
 import { showBreakdown, unitIcon } from './damageReport';
-import { REAR, LOCK_S } from './sim';
+import { OVERHEAT, REAR, LOCK_S } from './sim';
 import { toScreen } from './iso';
 import { ABILITY, OVERCHARGE_SECONDS, PING, PING_COL, type Unit } from './sim';
 import { openBehavior, closeBehavior, behaviorOpen } from './behaviorPanel';
@@ -379,7 +379,7 @@ export class UI extends Phaser.Scene {
     const w = this.world;
     if (c === 'stop') { w.stopSelected(); this.clearAim(); this.mode = 'move'; return; }
     // pause / resume the selected mechs: held ones keep their route and orders and wait where they stand, not shooting
-    if (c === 'pause') { const sel = w.live(); const on = !this.allHeld(); for (const u of sel) w.sim.setHeld(u, on); this.mode = 'move'; if (sel.length) this.toast(on ? `${sel.length > 1 ? 'Squad' : sel[0].name} waiting, guns quiet and cooling. Tap Resume to carry on.` : `${sel.length > 1 ? 'Squad' : sel[0].name} resumed`); return; }
+    if (c === 'pause') { const sel = w.live(); const on = !this.allHeld(); for (const u of sel) w.sim.setHeld(u, on); this.mode = 'move'; if (sel.length) this.toast(on ? `${sel.length > 1 ? 'Squad' : sel[0].name} waiting, guns quiet. Tap Resume to carry on.` : `${sel.length > 1 ? 'Squad' : sel[0].name} resumed`); return; }
     this.mode = this.mode === c ? 'move' : c;
   }
   // behavior sheet for the squad, opened on the selected mech; the game pauses while it is up
@@ -527,7 +527,7 @@ export class UI extends Phaser.Scene {
       T[`cn${i}`].setPosition(tx, cb.y + 3).setText(u.name).setAlpha(u.alive ? 1 : 0.5);
       // a lost weapon replaces the class line: "AC OFF" (what used to sit in the weapon strip)
       const offW = u.weapons.filter(wp => wp.off || wp.rest).map(wp => `${wp.short ?? SH[wp.name] ?? wp.name.slice(0, 3)} OFF`).join(' ');
-      T[`cc${i}`].setPosition(tx, cb.y + 17).setText(!u.alive ? 'Destroyed' : u.shutdown > 0 ? `${u.ventFrom === undefined ? 'Shutdown' : 'Vent'} ${Math.ceil(u.shutdown)}s` : u.hot ? 'Overheating' : u.held ? 'Waiting' : offW || (w.sim.sticking(u) && w.sim.atPost(u) ? 'In cover' : u.cls)).setColor(!u.alive ? '#ff5a36' : u.held ? '#ffc24a' : offW ? '#ff7a5a' : '#9ba5af');
+      T[`cc${i}`].setPosition(tx, cb.y + 17).setText(!u.alive ? 'Destroyed' : u.shutdown > 0 ? `${u.ventFrom === undefined ? 'Shutdown' : 'Vent'} ${Math.ceil(u.shutdown)}s` : u.heat >= OVERHEAT.full ? 'HEAT FULL' : u.hot ? 'Overheating' : u.held ? 'Waiting' : offW || (w.sim.sticking(u) && w.sim.atPost(u) ? 'In cover' : u.cls)).setColor(!u.alive ? '#ff5a36' : u.held ? '#ffc24a' : offW ? '#ff7a5a' : '#9ba5af');
       if (u.parts) {
         const dx = cb.x + 6, dy = cb.y + (cb.h - 35 * k) / 2;
         const box: Record<string, number[]> = { la: [0, 3, 6, 14], t: [7, 0, 10, 18], ra: [18, 3, 6, 14], ll: [6, 19, 5, 16], rl: [13, 19, 5, 16] };
@@ -540,7 +540,7 @@ export class UI extends Phaser.Scene {
       const yb = cb.y + cb.h - 19;
       g.fillStyle(0x000000, 0.6); g.fillRect(tx, yb, bw, 4); g.fillRect(tx, yb + 6, bw, 3);
       const f = u.hp / u.maxHp; g.fillStyle(f > 0.35 ? 0x8fe388 : 0xffc24a); g.fillRect(tx, yb, bw * f, 4);
-      const ht = Math.min(1, u.heat / 100); g.fillStyle(ht > 0.8 ? 0xff5a36 : 0xff9a40); g.fillRect(tx, yb + 6, bw * ht, 3);
+      const ht = Math.min(1, u.heat / OVERHEAT.full); g.fillStyle(ht > 0.8 ? 0xff5a36 : 0xff9a40); g.fillRect(tx, yb + 6, bw * ht, 3);
       const nw = Math.max(1, Math.min(4, u.weapons.length)), ww = (bw - (nw - 1) * 3) / nw;
       u.weapons.slice(0, 4).forEach((wp, j) => {
         const x = tx + j * (ww + 3), y = yb + 12;
@@ -653,7 +653,7 @@ export class UI extends Phaser.Scene {
         T.sysT.setVisible(true).setPosition(px + 10, py + 7).setText(`${u.name.toUpperCase()}  ·  ${u.cls}`);
         T.sysC.setVisible(true).setPosition(px + pw - 16, py + 14).setText('▾');
         // heat bar in the header
-        const hf = Math.min(1, u.heat / 100), hx = px + pw - 116;
+        const hf = Math.min(1, u.heat / OVERHEAT.full), hx = px + pw - 116;
         T.sysH.setVisible(true).setPosition(hx - 6, py + 8).setText(u.shutdown > 0 ? (u.ventFrom === undefined ? 'SHUTDOWN' : 'VENTING') : 'Heat').setColor(u.shutdown > 0 ? '#ff7a5a' : '#b6bfc8');
         g.fillStyle(0x000000, 0.6); g.fillRect(hx, py + 12, 80, 6); g.fillStyle(hf > 0.8 ? 0xff5a36 : 0xff9a40); g.fillRect(hx, py + 12, 80 * hf, 6);
         g.fillStyle(0x2f363d); g.fillRect(px + 8, py + 27, pw - 16, 1);
