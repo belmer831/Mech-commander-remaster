@@ -10,7 +10,8 @@ import { EVADE_HOLD_MS } from './evade';
 import type { UI } from './ui';
 import { ABILITY, PING, OVERHEAT, type Unit, type Weapon, type Objective, type Loc } from './sim';
 import { RES, UIS } from './world';
-import { rangeName, exercise, instructions } from './range';
+import { powered } from './radar';
+import { rangeName, exercise, instructions, missionExercise, selectExercise } from './range';
 import { rangeHeading, rangeReadout, waveNotice } from './rangeScore';
 import { toScreen } from './iso';
 
@@ -76,6 +77,9 @@ export class Portrait {
     root.id = 'combat';
     const practice=this.w.mission==='sandbox';
     root.classList.toggle('sim-hud',practice);
+    const watching=this.w.sim.map.watchRadar;
+    root.classList.toggle('watching',!!watching);
+    const stations=watching ? this.w.sim.enemies.filter(s=>s.kind==='radar').sort((a,b)=>(a.x-a.y)-(b.x-b.y)) : [];
     root.classList.toggle('crossing',this.w.mission==='tut1');
     const review = reviewBuild && ['tut0','tut1'].includes(this.w.mission);
     root.classList.toggle('review', review);
@@ -90,8 +94,9 @@ export class Portrait {
         <div class="alerts" role="status"></div>
         <div class="paused-flag" role="status"><span>Paused</span></div>
       </div>
+      ${watching?`<div class="signals" role="group" aria-label="Toggle signal">${stations.map((s,i)=>button('signal-'+s.id,['Left post','Hub','Right post'][i],['Left post','Hub','Right post'][i]+'<b></b>')).join('')}</div>`:''}
       ${practice?`<div class="drill" role="group" aria-label="Simulator">
-        ${button('sim-set','Simulator setup','Setup')}${button('sim-reset','Reset drill','Reset')}${button('sim-exit','Exit simulator','Exit simulator')}
+        ${watching?button('sim-fight','Fight on this map','Fight'):button('sim-set','Simulator setup','Setup')}${button('sim-reset','Reset drill','Reset')}${button('sim-exit','Exit simulator','Exit simulator')}
       </div>`:''}
       <div class="squadbar"><b>SQUAD</b>
         <div class="preview">${button('play','Play or hold forecast')}<span></span></div>
@@ -234,6 +239,11 @@ export class Portrait {
       return;
     }
     if ((ui.mode === 'fire') !== (id === 'fire')) ui.clearAim();
+    if (id.startsWith('signal-')) {
+      const station=w.sim.enemies.find(u=>u.id===Number(id.slice(7)));
+      if(station) w.toggleSignal(station);
+      return;
+    }
     if (id.startsWith('gun-')) {
       ui.clearAim();
       // tap: switch it off or on, and say so. The guided level has its own order of lessons, so there a tap only
@@ -254,6 +264,7 @@ export class Portrait {
     }
     if(w.mission==='sandbox' && id.startsWith('sim-')) {
       this.open('');
+      if(id==='sim-fight') { selectExercise(missionExercise('radar')); ui.restart(); }
       if(id==='sim-set') ui.configureRange();
       if(id==='sim-reset') ui.restart();
       if(id==='sim-exit') ui.toHangar();
@@ -628,6 +639,15 @@ export class Portrait {
       setText(header.querySelector('b')!,'SIM');
       setText(header.querySelector('strong')!, rangeHeading(c));
       setText(header.querySelector('small')!,rangeReadout(sim,c,clock(sim.time)));
+      if(sim.map.watchRadar) {
+        const hub=sim.enemies.find(s=>s.network);
+        for(const s of sim.enemies) if(s.kind==='radar') {
+          const control=this.control('signal-'+s.id),on=powered(sim.units,s);
+          attribute(control,'aria-pressed',String(on));
+          control.toggleAttribute('disabled',!!(s.satelliteOf && hub?.signalOff));
+          setText(control.querySelector('b')!,on?'On':'Off');
+        }
+      }
     } else if(w.mission==='tut1'){
       const leg=w.tst.secured??0, number=w.coach?.part??1;
       const stage=rescueStage(sim.player.length>=3,leg);

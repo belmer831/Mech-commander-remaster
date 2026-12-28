@@ -33,8 +33,8 @@ const DRUM_ATLAS_URL = new URL('./assets/drum-s3-p2.png', import.meta.url).href;
 const DRUM_SCALE = 1.18;
 const DRUM_RECOIL_TRAVEL = 4.5; // model units, matches the deepest baked pose
 function drumRecoilPose(ms: number) { return ms < 45 ? 3 : ms < 95 ? 2 : ms < 155 ? 1 : 0; }
-import { linked } from './radar';
-import { RadarField, RELAY_BASE, RELAY_TEXTURE, dishFrame, signalBadge } from './radarArt';
+import { linked, powered, supplies } from './radar';
+import { POST_TEXTURE, RadarField, RELAY_BASE, RELAY_TEXTURE, dishFrame, signalBadge } from './radarArt';
 import { exercise, makeRange, practiceSquad } from './range';
 import { installRange, rangeWall } from './rangeArt';
 import { MISSIONS, type MissionId, type Building, type Prop } from './map';
@@ -184,6 +184,7 @@ export class World extends Phaser.Scene {
       preloadHunter('tanks/L1A'); // the light flankers join after the salvage lesson
     }
     if (missionStore.get()==='sandbox' && exercise().targets.includes('radar') && !this.textures.exists(RELAY_TEXTURE)) {
+      this.load.image(POST_TEXTURE,new URL('./assets/relay-post.png',import.meta.url).href);
       this.load.spritesheet(RELAY_TEXTURE, new URL('./assets/relay-r1.png',import.meta.url).href, {frameWidth:SPR,frameHeight:SPR});
     }
     if (!this.textures.exists(DRUM_TURRET)) {
@@ -208,7 +209,7 @@ export class World extends Phaser.Scene {
       const p=map.playerStart,t=map.practiceCamp??map.spawns[0];
       const facing=Math.atan2(t.y-p.y,t.x-p.x);
       for(const u of this.sim.units){
-        const angle=u.team==='player' ? facing : facing+Math.PI;
+        const angle=u.team==='player' ? (map.watchRadar ? 3*Math.PI/4 : facing) : facing+Math.PI;
         u.face=u.pface=u.torso=u.ptorso=angle;
       }
     }
@@ -265,7 +266,7 @@ export class World extends Phaser.Scene {
     }
     this.events.once('shutdown', () => sfx.stop());
     this.coverOverlay = new CoverOverlay(this);
-    this.paused = true; this.planned.clear(); this.speed = 1; this.resumed = resumed;
+    this.paused = !map.watchRadar; this.planned.clear(); this.speed = 1; this.resumed = resumed;
     this.rewardUntil = 0; this.fxNow = 0; this.slow = 1; this.slowT = 0; this.finale = false; this.tweens.timeScale = 1; this.time.timeScale = 1;
     const desert = this.drawTerrain(map);
     for (const u of this.sim.units) this.addView(u);
@@ -299,7 +300,7 @@ export class World extends Phaser.Scene {
       this.smokeViews.clear();
       for (const v of this.views) { v.reactor?.destroy(); v.reactor = undefined; }
     });
-    this.selected = this.tut?.coach ? [] : this.sim.player.slice();
+    this.selected = this.tut?.coach || map.watchRadar ? [] : this.sim.player.slice();
 
     // camera
     const cam = this.cameras.main;
@@ -463,7 +464,7 @@ export class World extends Phaser.Scene {
 
   // Reserve space for the same brackets and arrow that drawFocus renders.
   private focusHeight(unit?: Unit) {
-    return unit?.kind === 'turret' ? 58 : unit?.kind === 'mech' && unit.cls === 'Heavy' ? 121 : unit?.name === 'Warden' || unit?.name === 'Raider' ? 96 : 84;
+    return unit?.satelliteOf || unit?.kind === 'turret' ? 58 : unit?.kind === 'mech' && unit.cls === 'Heavy' ? 121 : unit?.name === 'Warden' || unit?.name === 'Raider' ? 96 : 84;
   }
 
   private drawFocus(at: {x:number; y:number} | undefined, alpha: number) {
@@ -619,6 +620,13 @@ export class World extends Phaser.Scene {
       if (!last || Math.hypot(w.x - last.x, w.y - last.y) > 0.6) this.drawn.push(w);
     }
   }
+  toggleSignal(u: Unit) {
+    if (!this.sim.map.watchRadar || u.kind!=='radar' || !u.alive) return;
+    if(u.satelliteOf && !this.sim.units.some(h=>supplies(h,u) && powered(this.sim.units,h))) {
+      this.ui.toast('Turn on the hub first'); return;
+    }
+    u.signalOff=!u.signalOff;
+  }
   onUp(p: Phaser.Input.Pointer) {
     if (this.uiPointers.has(p.id)) { this.uiPointers.delete(p.id); return; }
     if (this.g === 'pinch') {
@@ -631,6 +639,11 @@ export class World extends Phaser.Scene {
       if (this.g === 'aim') this.ui.clearAim();
       this.g = 'none'; this.drawn = [];
       return;
+    }
+    if (this.sim.map.watchRadar) {
+      const hit=this.g==='pending' && this.unitAt(p.x,p.y);
+      if(hit) this.toggleSignal(hit);
+      this.g='none'; return;
     }
     if (this.g === 'aim') {
       const u = this.ui.abUnit, a = this.aimPoint(p), ping = this.ui.mode === 'ping';
@@ -674,7 +687,7 @@ export class World extends Phaser.Scene {
       if (u.rise || (u.team === 'enemy' && (!u.alive || !this.seen(u)))) continue;
       const s = toScreen(u.x, u.y);
       // Both the dish and its base should accept a tap even at close zoom.
-      const height=u.kind==='radar' ? Math.max(8,Math.min(56,s.y-w.y)) : 26;
+      const height=u.kind==='radar' ? Math.max(8,Math.min(u.satelliteOf?40:56,s.y-w.y)) : 26;
       const d = Math.hypot(s.x - w.x, s.y - height - w.y);
       if (d < bd) { bd = d; best = u; }
     }
@@ -803,9 +816,9 @@ export class World extends Phaser.Scene {
     const shadow = this.add.image(0, 0, 'shadow').setDepth(-50).setScale(u.kind === 'tank' ? 1.5 : 1.3);
     const relay = u.kind === 'radar';
     const drum = u.kind === 'turret' && this.textures.exists(DRUM_TURRET);
-    const lowKey = relay ? RELAY_TEXTURE : u.kind === 'mech' ? `legs_${team}_0` : u.kind === 'tank' ? 'hull_0' : drum ? DRUM_TURRET : 'tbase';
+    const lowKey = u.satelliteOf ? POST_TEXTURE : relay ? RELAY_TEXTURE : u.kind === 'mech' ? `legs_${team}_0` : u.kind === 'tank' ? 'hull_0' : drum ? DRUM_TURRET : 'tbase';
     const highKey = relay ? RELAY_TEXTURE : u.kind === 'mech' ? `torso_${team}_0` : u.kind === 'tank' ? 'tturret_0' : drum ? DRUM_TURRET : 'tgun_0';
-    const low = this.add.image(0, 0, lowKey, relay ? RELAY_BASE : drum ? DIRS : undefined).setOrigin(SPR_CX / SPR, SPR_CY / SPR);
+    const low = this.add.image(0, 0, lowKey, relay && !u.satelliteOf ? RELAY_BASE : drum ? DIRS : undefined).setOrigin(SPR_CX / SPR, SPR_CY / SPR);
     const high = this.add.image(0, 0, highKey, relay || drum ? 0 : undefined).setOrigin(SPR_CX / SPR, SPR_CY / SPR);
     const k = this.scaleOf(u); low.setScale(k); high.setScale(k); shadow.setScale(shadow.scaleX * k);
     // The drum sits directly on its footing. Keep the contact patch close to
@@ -1033,15 +1046,15 @@ export class World extends Phaser.Scene {
     const h=this.scale.height/DPR;
     // Reserve the hint above and paused flag below. Never zoom as waves or orders change.
     const room=available===undefined ? h*.63 : available-(this.scale.height/RES<640?42:80)/UIS;
-    const fit=relay?Math.min(.94,(this.scale.width/DPR-32)/416):.94;
-    this.setZoom(Math.min(fit,Math.max(practiceCamp ? .29 : .37,room/(p.y-t.y+(relay?196:168)))));
+    const fit=relay?Math.min(1.12,(this.scale.width/DPR-12)/636):.94;
+    this.setZoom(Math.min(fit,Math.max(practiceCamp ? .29 : .37,room/(p.y-t.y+(relay?236:168)))));
     const lift=available===undefined?0:this.focusY(0)+(this.scale.height/RES<640?19/UIS/this.zoom:0);
     this.rangeBounds(lift);
-    this.cameras.main.centerOn((p.x+t.x)/2,(p.y+t.y)/2-31+lift);
+    this.cameras.main.centerOn((p.x+t.x)/2,(p.y+t.y)/2-(relay?58:31)+lift);
   }
   frameTray() {
     if(this.mission==='sandbox'){
-      if(!this.rangeFramed && !this.sim.time) {
+      if(!this.rangeFramed && (!this.sim.time || this.sim.map.watchRadar)) {
         this.frameRange(this.ui.stackTop-(this.ui.portrait?.mapTop??0));
         this.rangeFramed=true;
       }
@@ -1233,7 +1246,7 @@ export class World extends Phaser.Scene {
         const s = toScreen(ev.u.x, ev.u.y), v = this.views.find(q => q.u === ev.u);
         if (v) v.dieAt = this.fxNow;
         if (ev.u.kind==='radar' && ev.u.gone) {
-          this.floatText(s.x,s.y-70,'RELAY OFFLINE','#ffda87',16,1600);
+          this.floatText(s.x,s.y-70,ev.u.satelliteOf?'POST OFFLINE':ev.u.network?'NETWORK OFFLINE':'RELAY OFFLINE','#ffda87',16,1600);
         }
         // Each articulated chassis uses its own fracture ranges.
         if (v?.hunter && !this.seen(ev.u)) continue; // render a cold wreck when discovered
@@ -1768,11 +1781,16 @@ export class World extends Phaser.Scene {
         }
       }
       else if (u.kind==='radar') {
-        v.high.setVisible(u.alive);
-        if (u.alive) {
+        const on=powered(this.sim.units,u);
+        v.high.setVisible(!u.satelliteOf && u.alive);
+        if (on) {
           relays.push(u);
-          v.high.setFrame(dishFrame(radarTime));
+          if (!u.satelliteOf) v.high.setFrame(dishFrame(radarTime));
         }
+        const tint=on?0xffffff:0x576576;
+        // Canvas ignores tint. Keep inactive transmitters legible there too.
+        const opacity=on?1:.48;
+        v.low.setTint(tint).setAlpha(opacity); v.high.setTint(tint).setAlpha(opacity);
       }
       else if (this.textures.exists(DRUM_TURRET)) {
         const direction = dirIndex(u.torso); // match muzzle direction even between simulation ticks
@@ -1809,7 +1827,7 @@ export class World extends Phaser.Scene {
       if (wreck && hunter) {
         v.shadow.setVisible(false);
         v.high.setTint(reactorTint(reactorAge));
-      } else if (!u.alive) {
+      } else if (!u.alive && !u.offline) {
         if (u.kind === 'mech' && age < BLAST_MS) {
           // death throes: the mech shudders and flickers hot until the reactor goes
           const j = (Math.random() - 0.5) * 3.5, hot = Math.sin(age / 35) > 0;
@@ -2070,7 +2088,7 @@ export class World extends Phaser.Scene {
     this.punch.finish();
     this.beams = this.beams.filter(b => b.t > 0);
 
-    const cardUnits = this.targetCards.draw(this,a,UIS,RES);
+    const cardUnits = this.sim.map.watchRadar ? new Set<Unit>() : this.targetCards.draw(this,a,UIS,RES);
     // health bars and target brackets
     if(this.mission==='tut1')this.crossingField?.draw(this,gg,tg,1/(this.zoom*UIS));
     this.drawFocus(focus,a);
@@ -2080,7 +2098,7 @@ export class World extends Phaser.Scene {
     }
     for (const v of this.views) {
       const u = v.u; if (!u.alive || u.rise) continue;
-      if (cardUnits.has(u)) continue;
+      if (cardUnits.has(u) || (this.sim.map.watchRadar && u.kind==='radar')) continue;
       if (u.team === 'enemy' && ((!u.active && u.hp === u.maxHp) || !this.seen(u))) continue;
       const s = toScreen(u.px + (u.x - u.px) * a, u.py + (u.y - u.py) * a);
       // Keep the health bar clear of the roof, antenna and launcher at every heading.
@@ -2094,7 +2112,7 @@ export class World extends Phaser.Scene {
       }
       // Sight and target commitment are independent. A lock can persist
       // after breaking sight. Only a visible observer can disclose a lock.
-      if (u.team==='player') {
+      if (u.team==='player' && !this.sim.map.watchRadar) {
         const {seen,locked}=detection(this.sim,u);
         const k=1/(this.zoom*UIS), cy=y+1.5;
         if (seen) drawEye(tg,s.x+w/2+12*k,cy,k);

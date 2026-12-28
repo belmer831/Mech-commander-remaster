@@ -20,6 +20,7 @@ export function resetRuns() {
 
 export function loadRuns(): Run[] { try { const v = JSON.parse(localStorage.getItem(key()) ?? '[]'); return Array.isArray(v) ? v : []; } catch { return []; } }
 export function recordRun(s: Sim) {
+  if(s.map.watchRadar)return;
   const c=exercise();
   series=[c.mission?'mission-v1-'+c.mission:'practice-v3',c.mission?1:c.targets.length,c.waves??1,c.course,c.mission?c.targets[0]:c.targets.join('.'),c.live,c.fog,c.trial,...(s.roster??[]).map(m=>m.chassis+'-'+m.loadout.join('.'))].join('-');
   const runs = loadRuns(), n = (runs[runs.length - 1]?.n ?? 0) + 1;

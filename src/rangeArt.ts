@@ -4,13 +4,12 @@ import type Phaser from 'phaser';
 import type { GameMap } from './map';
 import { signalTiles } from './radar';
 import { toScreen } from './iso';
-import { MIN, MAX, type Exercise } from './range';
+import { MIN, rangeLimit, type Exercise } from './range';
 
 type C = CanvasRenderingContext2D;
 type V = [number,number];
 const hub=toScreen(28.5,28.5);
 const tau=2*Math.PI;
-const corners:V[]=[[22,18],[35,18],[39,22],[39,35],[35,39],[22,39],[18,35],[18,22]];
 function at(x:number,y:number):V {const p=toScreen(x,y);return [p.x-hub.x,p.y-hub.y];}
 function line(c:C,points:V[],stroke:string,width=1,fill?:string|CanvasGradient) {
   c.beginPath();
@@ -36,6 +35,8 @@ function plate(c:C,x:number,y:number,r:number,color:string) {
   c.restore();
 }
 function floor(c:C,map:GameMap,config:Exercise,mini:boolean) {
+  const limit=rangeLimit(config),far=limit-4,near=MIN+4;
+  const corners:V[]=[[near,MIN],[far,MIN],[limit,near],[limit,far],[far,limit],[near,limit],[MIN,far],[MIN,near]];
   const outline=corners.map(([x,y])=>at(x,y));
   c.save();
   for(let i=0;i<8;i++) {
@@ -53,7 +54,7 @@ function floor(c:C,map:GameMap,config:Exercise,mini:boolean) {
   g.addColorStop(0,'#174456');g.addColorStop(.52,'#102f40');g.addColorStop(1,'#071b2c');
   line(c,outline,'#6cd9f8',3,g);
   c.save();c.clip();
-  for(let y=MIN;y<MAX;y++) for(let x=MIN;x<MAX;x++) {
+  for(let y=MIN;y<limit;y++) for(let x=MIN;x<limit;x++) {
     const [a,b]=at(x,y),major=(x+y)%4===0;
     line(c,[[a,b],[a+32,b+16],[a,b+32],[a-32,b+16]],mini?'#2c7488':'#225067',mini?2.6:1,((x*5+y*13)%7<2)?'#6defff07':'#0830450a');
     if(major) {
@@ -61,8 +62,8 @@ function floor(c:C,map:GameMap,config:Exercise,mini:boolean) {
       line(c,[[a,b-2],[a,b+2]],'#408098',1.5);
     }
   }
-  for(let i=20;i<39;i+=4) for(const swap of [false,true]){
-    line(c,swap?[at(i,18),at(i,39)]:[at(18,i),at(39,i)],'#50b8df55',1.4);
+  for(let i=20;i<limit;i+=4) for(const swap of [false,true]){
+    line(c,swap?[at(i,MIN),at(i,limit)]:[at(MIN,i),at(limit,i)],'#50b8df55',1.4);
   }
   const tar=map.practiceCamp??map.spawns[0],start=map.playerStart;
   const [tx,ty]=at(tar.x,tar.y),[sx,sy]=at(start.x,start.y);
@@ -83,6 +84,7 @@ function floor(c:C,map:GameMap,config:Exercise,mini:boolean) {
     line(c,[[x*.95,y*.95],[a*.95,b*.95]],'#1c5b70',3);
     line(c,[[x,y],[(x+a)*.5,(y+b)*.5]],'#a1efff',6);
   }
+  if(config.mission==='radar') { c.restore(); c.restore(); return; }
   plate(c,tx,ty,mini?72:60,'#ff8068');
   plate(c,sx,sy,mini?105:119,'#57d8fc');
   if(!mini) {
@@ -129,8 +131,9 @@ export function installRange(scene:Phaser.Scene,map:GameMap,config:Exercise) {
     const tex=scene.textures.createCanvas(k,w,h)!;
     paint(tex.context);tex.refresh();tex.setFilter(0);
   }
-  texture(key,1184,720,c=>{
-    c.translate(592,318);
+  const half=config.mission==='radar'?656:592;
+  texture(key,half*2,736,c=>{
+    c.translate(half,318);
     for(let i=-27;i<=27;i++) {
       line(c,[[i*64-800,-400],[i*64+800,400]],'#113144',1);
       line(c,[[i*64-800,400],[i*64+800,-400]],'#113144',1);
@@ -138,13 +141,18 @@ export function installRange(scene:Phaser.Scene,map:GameMap,config:Exercise) {
     floor(c,map,config,false);
   });
   for(const h of [1,2] as const)texture(rangeWall(h),128,128,c=>{ c.scale(2,2);barrier(c,h); });
-  scene.add.image(hub.x-592,hub.y-318,key).setOrigin(0).setDepth(-100);
+  scene.add.image(hub.x-half,hub.y-318,key).setOrigin(0).setDepth(-100);
 }
 export function rangePreview(canvas:HTMLCanvasElement,map:GameMap,config:Exercise,count:number) {
-  canvas.width=1100;canvas.height=map.practiceCamp?680:632;
-  const c=canvas.getContext('2d')!;c.translate(550,map.practiceCamp?346:296);
+  const relay=config.mission==='radar';
+  canvas.width=relay?1240:1100;canvas.height=relay?696:map.practiceCamp?680:632;
+  const c=canvas.getContext('2d')!;c.translate(canvas.width/2,map.practiceCamp?346:296);
   floor(c,map,config,true);
   const sources=map.spawns.filter(s=>s.type==='radar');
+  for(const post of sources) if(post.satelliteOf) {
+    const dish=sources.find(s=>s.network===post.satelliteOf);
+    if(dish) line(c,[at(dish.x,dish.y),at(post.x,post.y)],'#ffce6a',5);
+  }
   for(const {x,y,edges} of signalTiles(map,sources)) {
     const pts=[at(x,y),at(x+1,y),at(x+1,y+1),at(x,y+1)];
     line(c,pts,'#ffb33424',1,'#ffb33445');
@@ -153,9 +161,10 @@ export function rangePreview(canvas:HTMLCanvasElement,map:GameMap,config:Exercis
   for(const w of [...map.walls].sort((a,b)=>a.x+a.y-b.x-b.y)) {
     const [x,y]=at(w.x,w.y);c.save();c.translate(x-32,y-(w.h===1?14:29));barrier(c,w.h);c.restore();
   }
-  const token=(p:{x:number;y:number;type?:string},enemy:boolean,dx=0)=>{
+  const token=(p:{x:number;y:number;type?:string;satelliteOf?:string},enemy:boolean,dx=0)=>{
     const [x,y]=at(p.x,p.y),color=p.type==='radar'?'#ffbc47':enemy?'#ff9179':'#7cffdd';
     c.save(); c.translate(x+dx,y);
+    if(p.satelliteOf)c.scale(.72,.65);
     if(map.practiceCamp && enemy)c.scale(.93,.83);
     const g=c.createLinearGradient(0,0,0,-115);g.addColorStop(0,color+'10');g.addColorStop(1,color+'92');
     c.fillStyle=g;c.fillRect(-15,-94,30,94);c.strokeStyle=color;c.lineWidth=5;c.beginPath();c.ellipse(0,0,25,13,0,0,tau);c.stroke();

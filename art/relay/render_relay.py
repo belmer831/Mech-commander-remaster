@@ -1,6 +1,8 @@
 """R1 radar. Use the drum sentry's scale, palette, cel shader and ground anchor.
 blender -b -t 4 --python art/relay/render_relay.py -- /tmp/r1
 magick montage /tmp/r1/part*.png -background none -tile 8x9 -geometry 144x144+0+0 -depth 8 -strip src/assets/relay-r1.png
+blender -b -t 4 --python art/relay/render_relay.py -- /tmp/r1 --satellite
+magick /tmp/r1/satellite.png -resize 144x144 -strip -depth 8 src/assets/relay-post.png
 """
 import bpy, math, os, sys
 from mathutils import Vector
@@ -104,6 +106,23 @@ for i in range(3):
 rod('feed',point(0,0,12.5),point(0,0,15.5),3.55,black)
 rod('amber beacon',point(0,0,15.55),point(0,0,17),2.96,mat('amber','FF9C09'))
 rod('hotspot',point(0,0,17),point(0,0,17.5),1.65,mat('lamp','FFF69B'))
+# A smaller matching pedestal with two fixed aerials and a stacked signal lamp.
+satellite='--satellite' in sys.argv
+if satellite:
+ for o in head:bpy.data.objects.remove(o,do_unlink=True)
+ head.clear()
+ for o in base:
+  o.scale*=.8;o.location*=.8
+ disc('mast socket',[(7,14),(7,19),(5,21)],graphite,head)
+ disc('signal core',[(5,19),(5,36),(4,37)],mat('amber lens','FFA211'),head)
+ disc('cap',[(6,36),(6,38),(4,39)],cap,head)
+ for h in (23,28.5,34):
+  disc('lamp band',[(5.6,h),(5.6,h+1.5)],joint,head)
+ for sign in (-1,1):
+  q=sign*6.7
+  block('aerial yoke',(q,q,18),(6,6,12),red,b=1)
+  rod('aerial',(q,q,23),(q,q,41),1.85,joint)
+  rod('insulator',(q,q,39),(q,q,43),2,cap)
 # Set a pivot at the bearing center; render the exact game projection.
 root=bpy.data.objects.new('R1 gimbal',None);bpy.context.collection.objects.link(root)
 for o in head:o.parent=root
@@ -119,6 +138,11 @@ ls=bpy.context.view_layer.freestyle_settings.linesets[0];ls.select_silhouette=Tr
 ls.linestyle.color=(.012,.009,.008);ls.linestyle.thickness=2.7
 bpy.ops.object.camera_add();cam=bpy.context.object;scene.camera=cam;cam.data.type='ORTHO';scale=12.1;cam.data.ortho_scale=144/scale
 eye=Vector((math.sqrt(3/8),-math.sqrt(3/8),.5));rot=(-eye).to_track_quat('-Z','Y');up=rot@Vector((0,1,0));cam.rotation_euler=rot.to_euler();cam.location=up*(32/scale)+eye*20
+if satellite:
+ bpy.ops.wm.save_as_mainfile(filepath=os.path.join(out,'Relay-Post.blend'))
+ scene.render.filepath=os.path.join(out,'satellite.png')
+ bpy.ops.render.render(write_still=True)
+ sys.exit(0)
 bpy.ops.wm.save_as_mainfile(filepath=os.path.join(out,'Relay-R1.blend'))
 for o in base:o.hide_render=True
 for i in range(65):

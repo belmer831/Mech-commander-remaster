@@ -1,6 +1,6 @@
 // Fixed-tick simulation. No Phaser here, so it stays deterministic and easy to snapshot later.
 import { recordHit, recordPositions, type BattleRecord } from './debrief/record';
-import { RELAY, leadOffset, linked } from './radar';
+import { RELAY, leadOffset, linked, station, supplies } from './radar';
 import { angDiff } from './iso';
 import { avoided, evade, slide, type Slip } from './evade';
 import type { GameMap, Building, Site, Spawn } from './map';
@@ -78,6 +78,7 @@ export interface Actor { name: string; kind: Kind | 'fuel'; team: Team; cls: str
 export interface HitLog { s: number; by: Actor; to: Actor; how: HitHow; n: number }
 export interface LossLog { s: number; name: string; team: Team }
 export interface Unit {
+  network?:string; satelliteOf?:string; signalOff?:boolean; offline?:boolean;
   vx?: number; vy?: number; // tiles/s on the last successful stride, used only while walking
   evadeArmed?: boolean; slip?: Slip;
   id: number; kind: Kind; team: Team; name: string;
@@ -281,6 +282,13 @@ export class Sim {
       u.roster = i; this.equip(u, r);
     });
     for (const sp of map.spawns) this.spawn(sp);
+    if (map.watchRadar) {
+      // A repeatable moving target. Projectiles still use normal flight and collision.
+      const w=this.player[0];
+      w.guard=1; w.weapons=[]; w.maxRange=w.engage=0;
+      this.orderMove(w,p.x+3,p.y-3,[{x:p.x-3,y:p.y+3}]);
+      this.loopFrom(w,0);
+    }
     this.objectives = map.sites.map(o => ({ ...o, done: false, prog: 0, active: o.kind !== 'extract' }));
     for (const c of map.crates ?? []) this.crates.push({ id: this.nid++, x: c.x, y: c.y, v: c.v });
   }
@@ -313,8 +321,9 @@ export class Sim {
   }
   spawn(sp: Spawn) {
     let u: Unit;
-    if (sp.type === 'radar') u = this.add('radar', 'enemy', RELAY.name, sp.x, sp.y, {
-      hp: RELAY.hp, active: true, weapons: [],
+    if (sp.type === 'radar') u = this.add('radar', 'enemy', station(sp).name, sp.x, sp.y, {
+      network:sp.network, satelliteOf:sp.satelliteOf,
+      hp: station(sp).hp, active: true, weapons: [],
     });
     else if (sp.type === 'turret') u = this.add('turret', 'enemy', 'Turret', sp.x, sp.y, {
       hp: 160, speed: 0, turn: 0, torsoTurn: 1.6, arc: 9, radius: 0.45, weapons: [W('Cannon', 'ballistic', 7.5, 1.5, 7)],
@@ -1881,6 +1890,10 @@ export class Sim {
     u.gone = this.teamSees(u.team === 'player' ? 'enemy' : 'player', u);
     u.hp = 0; u.alive = false; u.slip = undefined; u.path = []; u.moving = false; u.jump = null; this.events.push({ e: 'death', u });
     this.losses.push({ s: this.time, name: u.name, team: u.team });
+    // An unpowered post is no longer a combat target. No kill, wreck or salvage.
+    if (u.network) for(const post of this.enemies) if(post.alive && supplies(u,post)) {
+      post.offline=true; post.active=false; post.alive=false;
+    }
     // enemy wrecks leave salvage to pick up
     if (u.team === 'enemy' && !u.noWreck) this.crates.push({ id: this.nid++, x: u.x, y: u.y, v: this.wreckValue(u), sourceId: u.id });
   }
@@ -2084,6 +2097,14 @@ export class Sim {
     // Existing saves have the old per-shot catalog heat values. Refresh them once on load.
     if (d.heatTuning !== 2) for (const u of this.units) for (const w of u.weapons) {
       const item = Object.values(ITEMS).find(i => i.short === w.short); if (item) w.heat = item.heat;
+    }
+    // In-progress missions serialize weapon stats and the chassis reach derived from them.
+    for (const u of this.units) {
+      const old=u.weapons.filter(w=>w.short===ITEMS.lrm.short && w.range===13);
+      if (!old.length) continue;
+      for (const w of old) w.range=ITEMS.lrm.range;
+      u.maxRange=Math.max(...u.weapons.map(w=>w.range));
+      u.engage=Math.min(...u.weapons.map(w=>w.range))*.9;
     }
     // missions saved before minimum ranges existed: take them from the catalog
     for (const u of this.units) for (const w of u.weapons) w.min ??= Object.values(ITEMS).find(i => i.short === w.short)?.min ?? 0;

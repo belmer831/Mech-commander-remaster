@@ -23,6 +23,7 @@ export interface GameMap {
   playerStart: { x: number; y: number };
   spawns: Spawn[];
   practiceCamp?: {x:number;y:number}; // Free practice defenders wait here for first contact.
+  watchRadar?: boolean;
   rangeWaves?: Spawn[][]; // simulator only, including the opening group
   sites: Site[];
   reveal?: boolean;
@@ -52,7 +53,7 @@ export interface GameMap {
   lockOn?: boolean;
 }
 // enemy placements: type, position, group (a group wakes together), optional patrol route
-export interface Spawn { tankClass?: 'Light'|'Heavy'; type: 'radar' | 'turret' | 'tank' | 'Raider' | 'Warlord' | 'Jackal'; x: number; y: number; group: string; patrol?: { x: number; y: number }[]; tough?: number }
+export interface Spawn { network?: string; satelliteOf?: string; tankClass?: 'Light'|'Heavy'; type: 'radar' | 'turret' | 'tank' | 'Raider' | 'Warlord' | 'Jackal'; x: number; y: number; group: string; patrol?: { x: number; y: number }[]; tough?: number }
 // mission sites: destroy buildings, hold a spot, or extract
 // kill: take down every enemy of one group (the site follows them around)
 export interface Site { id: string; name: string; kind: 'destroy' | 'hold' | 'extract' | 'kill'; x: number; y: number; r: number; optional: boolean; blds: number[]; need: number; grp?: string }

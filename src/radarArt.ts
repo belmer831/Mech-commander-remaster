@@ -2,8 +2,9 @@ import type Phaser from 'phaser';
 import { toScreen } from './iso';
 import type { GameMap } from './map';
 import type { Unit } from './sim';
-import { RELAY, signalTiles } from './radar';
+import { RELAY, signalTiles, supplies } from './radar';
 
+export const POST_TEXTURE='relay-post';
 export const RELAY_TEXTURE='relay-r1';
 export const RELAY_BASE=64;
 const amber=0xffb334, shine=0xffdc79, tau=Math.PI*2;
@@ -36,6 +37,22 @@ export class RadarField {
     // The sweep indicates direction only. Every lit tile is active throughout.
     for(const s of sources) {
       const c=toScreen(s.x,s.y), angle=sweep(time);
+      if(s.satelliteOf) {
+        // Only draw a link when both endpoints are visible.
+        const h=sources.find(src=>supplies(src,s));
+        if(h) {
+          const start=toScreen(h.x,h.y);
+          const dx=c.x-start.x,dy=c.y-start.y;
+          const n=Math.ceil(Math.hypot(dx,dy)/14);
+          g.lineStyle(2.4,shine,.78);
+          for(let i=1;i<n-1;i++) {
+            g.lineBetween(start.x+dx*i/n,start.y+dy*i/n,start.x+dx*(i+.55)/n,start.y+dy*(i+.55)/n);
+          }
+          const t=(time/2)%1;
+          g.fillStyle(shine,.95).fillCircle(start.x+dx*t,start.y+dy*t,4);
+        }
+        continue;
+      }
       const radius=RELAY.radius-.55;
       const end=(a:number)=>toScreen(s.x+Math.cos(a)*radius,s.y+Math.sin(a)*radius);
       let p=end(angle);
@@ -46,7 +63,7 @@ export class RadarField {
         p=q;
       }
       g.lineStyle(1.35,amber,.44);
-      for(const r of [1.75,3.25])g.strokeEllipse(c.x,c.y,r*90.51,r*45.25);
+      for(const r of [2,4])g.strokeEllipse(c.x,c.y,r*90.51,r*45.25);
     }
   }
 }

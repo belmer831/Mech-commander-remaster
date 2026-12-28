@@ -561,3 +561,15 @@ body #sbx.crossing-brief .go {background:#ffcc70;border-color:#ffcc70;color:#141
 @keyframes jet-orbit { to { stroke-dashoffset:-50 } }
 @keyframes jet-arm { from { stroke-dashoffset:100 } to { stroke-dashoffset:0 } }
 @media(prefers-reduced-motion:reduce){#combat .evading .jet-loop rect{animation:none}}
+
+/* Observation uses the same time controls and frees the command tray for the network. */
+#combat.watching .squadbar,#combat.watching .squad,#combat.watching .skills,
+#combat.watching .cmds button:not([data-cmd=mode]) {display:none}
+#combat.watching .cmds {grid-template-columns:1fr}
+#combat.watching .signals {display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin:8px 0}
+#combat.watching .signals button {height:52px;color:#b0c4ce;font-size:14px}
+#combat.watching .signals b {display:block;font:13px S3Label,monospace;text-transform:uppercase}
+#combat.watching .signals [aria-pressed=true] {background:#36281e;border-color:#f1ad4d;color:#ffd87b}
+#combat.watching [data-cmd=sim-fight] {color:var(--mint)}
+#combat.watching header b {display:none}
+#combat.watching header small {font:13px S3Label,monospace}

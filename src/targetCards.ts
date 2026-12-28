@@ -1,6 +1,6 @@
 import type { World } from './world';
 import type { Unit } from './sim';
-import { linked, RELAY } from './radar';
+import { linked, station } from './radar';
 import { toScreen } from './iso';
 import './targetCards.css';
 
@@ -48,7 +48,7 @@ function paint(el:HTMLElement, w: World, u: Unit) {
   el.querySelector('b')!.textContent=armor;
   el.querySelector('i')!.style.width=armor;
   if (u.kind==='radar') {
-    el.querySelector('footer')!.textContent='Aim boost · '+RELAY.radius+' tiles';
+    el.querySelector('footer')!.textContent='Aim boost · '+station(u).radius+' tiles';
     el.classList.add('relay');
     return;
   }
@@ -78,7 +78,7 @@ export class TargetCards {
       if(!u.alive || u.rise || !w.seen(u)) continue;
       const q=toScreen(u.px+(u.x-u.px)*alpha,u.py+(u.y-u.py)*alpha);
       const x=(q.x-cam.worldView.x)*scale, y=(q.y-cam.worldView.y)*scale;
-      const roof=y-scale*(u.kind==='radar'?84:u.kind!=='mech'?58:u.cls==='Heavy'?121:90);
+      const roof=y-scale*(u.kind==='radar'&&!u.satelliteOf?84:u.kind!=='mech'?58:u.cls==='Heavy'?121:90);
       units.push({x:x-24,y:roof,w:48,h:y-roof+10});
       if(targets.has(u) && x>=0 && x<=right && y>=top && roof<bottom) points.set(u,{x,y,roof});
     }

@@ -20,8 +20,8 @@ type Scenario = { name:string; course:Course; tip:string; waves:Target[][] };
 export const scenarios = {
   sentry: {name:'Sentry Line', course:'range', tip:'Cut down the light tank, then close on the two turrets from one side.',
     waves:[['tank','turret','turret']]},
-  radar: {name:'Cut the Signal', course:'range', tip:'Hit the dish first. Enemies in amber lead moving targets and shoot more accurately.',
-    waves:[['radar','turret','turret','Raider','heavy']]},
+  radar: {name:'Cut the Signal', course:'range', tip:'Turrets in amber aim ahead. Hit one post to cut its link, or the dish to cut both.',
+    waves:[['radar','turret','turret']]},
   column: {name:'Armor Column', course:'cover', tip:'Break the first pair behind cover. Save a flanking route for the heavy tanks.',
     waves:[['tank','tank'],['tank','heavy','heavy']]},
   last: {name:'Last Stand', course:'flank', tip:'Protect your flank against the Jackals. Keep enough armor to face the Warlord.',
@@ -29,7 +29,7 @@ export const scenarios = {
 } satisfies Record<string,Scenario>;
 export type ScenarioId = keyof typeof scenarios;
 export const scenarioIds=Object.keys(scenarios) as ScenarioId[];
-export type Exercise = { course:Course; targets:Target[]; live:boolean; trial:boolean; fog:boolean; waves?:number; mission?:ScenarioId };
+export type Exercise = { course:Course; targets:Target[]; live:boolean; trial:boolean; fog:boolean; waves?:number; mission?:ScenarioId; watch?:boolean };
 export function missionExercise(mission:ScenarioId):Exercise {
   const {course,waves}=scenarios[mission];
   return {mission, course, targets:[...waves[0]], live:true, trial:true, fog:false};
@@ -71,15 +71,16 @@ export function selectExercise(config?: Exercise) {
 }
 
 export function practiceSquad(config=exercise()):RosterMech[] {
-  if (config.trial) return (['Warden','Kestrel','Bastion'] as const).map(chassis=>({
+  if (config.trial) return (config.mission==='radar' ? ['Warden'] as const : ['Warden','Kestrel','Bastion'] as const).map(chassis=>({
     chassis, loadout:[...HARDPOINTS[chassis].stock], armor:{...CHASSIS[chassis].parts},
   }));
   return campaign().roster.map(m=>({...m, loadout:[...m.loadout], beh:m.beh && {...m.beh}, armor:{...maxArmor(m)}}));
 }
 
 export function instructions(c:Exercise) {
+  if(c.watch) return 'Tap the dish or a post to switch its signal on or off.';
   if(c.mission) return scenarios[c.mission].tip;
-  if(c.live && c.targets.includes('radar')) return scenarios.radar.tip;
+  if(c.live && c.targets.includes('radar')) return 'Enemies in amber lead moving targets and shoot more accurately.';
   if(c.fog) return 'Scout ahead or ping the far camp to locate the enemy.';
   if(!c.live) return 'Targets hold fire. Tap one to plan your approach, then Execute.';
   if(c.course==='cover') return 'Use the barriers to approach. The enemy holds until contact.';
@@ -88,13 +89,15 @@ export function instructions(c:Exercise) {
 }
 
 export const MIN = 18, MAX = 39;
+export const rangeLimit=(c:Exercise)=>c.mission==='radar'?41:MAX;
 export function makeRange(c:Exercise):GameMap {
   const w=MW, h=MH, n=w*h;
   const ground = new Uint8Array(n), blocked=new Uint8Array(n).fill(1), height=new Uint8Array(n), island=new Uint8Array(n);
   const walls:GameMap['walls']=[];
   // A cut-corner platform. The edges in the hologram are the actual movement limits.
-  for(let y=MIN;y<MAX;y++) for(let x=MIN;x<MAX;x++) {
-    if (Math.abs(x-28)+Math.abs(y-28)>16) continue;
+  const limit=rangeLimit(c), center=(MIN+limit-1)/2;
+  for(let y=MIN;y<limit;y++) for(let x=MIN;x<limit;x++) {
+    if (Math.abs(x-center)+Math.abs(y-center)>limit-MIN-5) continue;
     blocked[y*w+x]=0;
     island[y*w+x]=1;
   }
@@ -108,10 +111,7 @@ export function makeRange(c:Exercise):GameMap {
   }
   const flank=c.course==='flank', cover=c.course==='cover', custom=!c.mission;
   const relay=c.mission==='radar';
-  if(relay) {
-    // Keep both crossing lanes open, with low cover on the outer approaches.
-    pair(32,27,1); pair(33,27,1);
-  } else if(flank) {
+  if(flank) {
     for(let i=custom?26:24;i<=29;i++) pair(i,22,2);
     for(let i=28;i<=32;i++) pair(i,26,2);
     pair(29,28,1); pair(30,28,1); if(custom)pair(25,24,1);else pair(24,23,1);
@@ -119,7 +119,7 @@ export function makeRange(c:Exercise):GameMap {
     pair(29,28,1); pair(30,28,1); pair(30,27,1);
     pair(28,25,2); pair(29,25,2); pair(30,25,2);
     pair(26,23,1); pair(27,23,1); pair(33,29,2);
-  } else {
+  } else if(!relay) {
     pair(29,24,1); pair(30,24,1); pair(31,24,2);
     pair(32,26,1); pair(33,26,1);
   }
@@ -127,23 +127,30 @@ export function makeRange(c:Exercise):GameMap {
   // over 15 tiles apart, beyond every gun, missile and automatic attack radius.
   const offset=(flank||cover)?0:1;
   const a=flank?32.5:31.5, b=flank||cover?25.5:26.5;
-  const playerStart=relay?{x:30.5,y:30.5}:custom?{x:34.5,y:34.5}:{x:a-offset,y:a+offset};
+  const playerStart=relay?{x:37.5,y:37.5}:custom?{x:34.5,y:34.5}:{x:a-offset,y:a+offset};
   const practiceCamp=custom?{x:23.5,y:23.5}:undefined;
-  const {x,y}=practiceCamp??(relay?{x:26.5,y:26.5}:{x:b+offset,y:b-offset});
+  const {x,y}=practiceCamp??(relay?{x:24.5,y:24.5}:{x:b+offset,y:b-offset});
   const rangeWaves=opposition(c).map(wave=>wave.map((target,i):Spawn=>{
     // Five front positions and three more in a second rank. Keep clear of
     // the side barriers on all three terrains, even for a full formation.
     const lane=custom ? (wave.length===2 ? (i===0?-.9:.9) : [0,-1.5,1.5,-3,3,0,-2,2][i]) : [0,-1,1][i];
     const back=custom&&i>=5?2:0;
     const tankClass=target==='tank'?'Light':target==='heavy'?'Heavy':undefined;
-    // The dish stands between two sentries. Mobile guards approach from behind it.
-    const [dx,dy]=relay ? [[0,0],[-3,2],[2,-3],[-3,-1],[-1,-3]][i] : [lane-back,-lane-back];
+    // Each sentry only receives its own post’s signal.
+    const [dx,dy]=relay ? [[0,0],[8,10],[10,8]][i] : [lane-back,-lane-back];
     const at={x:x+dx,y:y+dy};
     return {type:target==='heavy'?'tank':target,tankClass,...at,group:'target'};
   }));
-  const spawns=rangeWaves[0], need=rangeWaves.flat().length;
-  const name=need===1?'Destroy the '+targetNames[c.targets[0]]:'Destroy all enemies';
+  const spawns=[...rangeWaves[0]], need=rangeWaves.flat().length;
+  if(relay) {
+    const network='r1';
+    spawns[0].network=network;
+    for(const [dx,dy] of [[5,10],[10,5]]) {
+      spawns.push({type:'radar',satelliteOf:network,group:'support',x:x+dx,y:y+dy});
+    }
+  }
+  const name=relay?'Destroy the dish and both turrets':need===1?'Destroy the '+targetNames[c.targets[0]]:'Destroy all enemies';
   const sites:GameMap['sites']=[{id:'T',name,kind:'kill',x,y,r:1,optional:false,blds:[],need,grp:'target'}];
   return { w,h,ground,blocked,height,island,walls,playerStart,spawns,sites,buildings:[],rocks:[],props:[],
-    theme:'range', rangeWaves, practiceCamp, reveal:!c.fog, lockOn:true, passive:!c.live };
+    theme:'range', watchRadar:relay && !!c.watch, rangeWaves, practiceCamp, reveal:!c.fog, lockOn:true, passive:!c.live };
 }

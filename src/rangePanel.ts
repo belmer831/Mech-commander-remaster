@@ -1,5 +1,5 @@
 import './range.css';
-import { RELAY } from './radar';
+import { RELAY, SATELLITE } from './radar';
 import { glyph } from './discovery/details';
 import bastion from './debrief/bastion.png';
 import { ITEMS } from './items';
@@ -45,7 +45,7 @@ function missionRow(id:ScenarioId){
   const {name,waves}=scenarios[id],best=bestScore(id);
   return `<button data-mission="${id}">
     <i aria-hidden="true">${'<i></i>'.repeat(waves.length)}</i>
-    <span><b>${name}</b><small>${waves.length} wave${waves.length>1?'s':''} · ${waves.flat().length} enemies</small></span>
+    <span><b>${name}</b><small>${waves.length} wave${waves.length>1?'s':''} · ${id==='radar'?'3 targets + 2 posts':waves.flat().length+' enemies'}</small></span>
     <span class="sim-record"><small>Best</small><b>${best?points(best):'—'}</b></span>
   </button>`;
 }
@@ -108,13 +108,13 @@ export function openRangePanel(start:()=>void, cancel:()=>void=()=>{}, running=f
         </div>
         <div class="sim-manifest"></div>
         <details class="sim-rules"><summary>How scoring works</summary>
-          <p>Each enemy is worth 1,000 points. Clear every wave for up to 1,000 more for squad armor and 1,500 for speed. Each second of combat costs 10 speed points. Planning is free.</p>
+          <p>Each required target is worth 1,000 points. Clear every wave for up to 1,000 more for squad armor and 1,500 for speed. Each second of combat costs 10 speed points. Planning is free.</p>
           <p>Each mission keeps its own best score on this device.</p>
         </details>
       </div>
     </div>
     <footer><p role="status"></p>
-      <div><button class="sim-cta" data-run></button>
+      <div><button class="sim-cta" data-watch hidden>Watch</button><button data-run></button>
       <button data-back>${glyph('down')} Back</button></div>
     </footer></div>`;
   const el=(s:string)=>dialog.querySelector<HTMLElement>(s)!;
@@ -134,7 +134,7 @@ export function openRangePanel(start:()=>void, cancel:()=>void=()=>{}, running=f
       btn.setAttribute('aria-checked',String(c[btn.dataset.toggle as 'live'|'fog']));
     const squad=practiceSquad(c),map=makeRange(c),waves=opposition(c);
     const preview=dialog.querySelector('canvas')!;
-    preview.setAttribute('aria-label',courses[c.course].title+' with '+(waveNames(waves[0])||'no enemies')+' and '+squad.length+(squad.length===1?' friendly mech':' friendly mechs'));
+    preview.setAttribute('aria-label',courses[c.course].title+' with '+(waveNames(waves[0])||'no enemies')+(c.mission==='radar'?', 2 signal posts':'')+' and '+squad.length+(squad.length===1?' friendly mech':' friendly mechs'));
     rangePreview(preview,map,c,squad.length);
     const count=c.targets.length, full=count>=MAX_ENEMIES;
     el('.sim-wave-label').textContent=scored?(waves.length>1?'Wave 1':'Enemy'):(count?'Enemy ×'+count:'Enemy camp');
@@ -155,7 +155,7 @@ export function openRangePanel(start:()=>void, cancel:()=>void=()=>{}, running=f
     el('.sim-brief').innerHTML=`<h3>Opposition<small>${courses[c.course].title}</small></h3>
       ${waves.map((wave,i)=>`<div><span>Wave ${i+1}</span>${waveNames(wave)}</div>`).join('')}
       <p>${instructions(c)}</p>
-      ${c.mission==='radar'?`<p class="relay-stats">R1 Relay · ${RELAY.hp} HP · ${RELAY.radius}-tile radius<br>${Math.round(RELAY.shellLead*100)}% shell lead · ${Math.round(RELAY.missileLead*100)}% missile lead<br>${Math.round(100*(1-RELAY.spread))}% less spread · ${RELAY.beamHit*100}% laser accuracy</p>`:''}`;
+      ${c.mission==='radar'?`<p class="relay-stats">Hub · ${RELAY.hp} HP · ${RELAY.radius}-tile radius<br>2 posts · ${SATELLITE.hp} HP each · ${SATELLITE.radius}-tile radius<br>${Math.round(RELAY.shellLead*100)}% shell lead · ${Math.round(RELAY.missileLead*100)}% missile lead<br>${Math.round(100*(1-RELAY.spread))}% less spread · ${RELAY.beamHit*100}% laser accuracy</p>`:''}`;
     el('.sim-tip').textContent=c.targets.includes('radar') ? 'R1 Relay boosts enemy aim within '+RELAY.radius+' tiles. Overlapping fields do not stack.' : full?'Wave full. Tap − to make room.':'Tap a unit to add it. Tap again for another.';
     el('.sim-manifest').innerHTML=(scored?'<h3>Training squad <small>Full armor</small></h3>':'')+
       `<p>${scored?(waves.length>1?'Fixed loadouts. Damage carries between waves.':'Same loadouts for every attempt.'):!canFieldSquad()?'Equip a weapon in the Bay to use your garage.':c.trial?'Temporary mechs with stock weapons.':'Copies of your mechs and equipped weapons.'}</p>
@@ -164,10 +164,13 @@ export function openRangePanel(start:()=>void, cancel:()=>void=()=>{}, running=f
     const empty=!scored&&count===0;
     const description=waves.length===1?`${count} ${count===1?'enemy':'enemies'} · 1 wave`:
       `${count} × ${waves.length} waves · ${n} enemies`;
-    el('footer p').textContent=scored?'Bests saved on this device. Garage unchanged.':
+    const radar=c.mission==='radar';
+    el('[data-watch]').hidden=!radar;
+    el('[data-run]').classList.toggle('sim-cta',!radar);
+    el('footer p').textContent=radar?'Watch to toggle the signals and compare turret hits. Fight to take out the dish and both turrets.':scored?'Bests saved on this device. Garage unchanged.':
       empty?'Choose your enemies. Your garage stays unchanged.':description+' · Garage unchanged';
     el('[data-run]').toggleAttribute('disabled',empty);
-    el('[data-run]').textContent=empty?'Add an enemy':(running?'Restart':'Start')+(scored?' '+scenarios[mission].name:' practice');
+    el('[data-run]').textContent=radar?'Fight':empty?'Add an enemy':(running?'Restart':'Start')+(scored?' '+scenarios[mission].name:' practice');
   };
   const goBack=()=>{ dialog.close();dialog.remove();cancel(); };
   dialog.addEventListener('cancel',e=>{ e.preventDefault();goBack(); });
@@ -175,8 +178,10 @@ export function openRangePanel(start:()=>void, cancel:()=>void=()=>{}, running=f
     const b=(e.target as Element).closest('button');
     if(!b||b.disabled)return;
     if(b.hasAttribute('data-back'))return goBack();
-    if(b.hasAttribute('data-run')) {
-      selectExercise(config());dialog.close();dialog.remove();start();return;
+    if(b.hasAttribute('data-run') || b.hasAttribute('data-watch')) {
+      const next=config();
+      if(next.mission==='radar' && b.hasAttribute('data-watch')) next.watch=true;
+      selectExercise(next);dialog.close();dialog.remove();start();return;
     }
     const {option,value,toggle,add,remove}=b.dataset;
     if(b.dataset.mode){

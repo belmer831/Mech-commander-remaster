@@ -87,7 +87,7 @@ try {
       assert.equal(s.objectives[0].need,total);
       assert.equal(s.result,null);
       assert.equal(s.player[0].hp,hp);
-      const targets=liveEnemies(s);
+      const targets=liveEnemies(s).filter(t=>!t.satelliteOf);
       assert.deepEqual(targets.map(t=>t.name),group.map(t=>targetNames[t]));
       for(const t of targets){
         assert.equal(s.map.blocked[Math.floor(t.y)*s.map.w+Math.floor(t.x)],0);
@@ -152,7 +152,7 @@ try {
     assert.ok(c.live&&c.trial&&!c.fog);
     const s=checkWaves(c);
     const total=opposition(c).flat().length;
-    assert.equal(s.player.length,3);
+    assert.equal(s.player.length,id==='radar'?1:3);
     selectExercise(c);
     assert.equal(bestScore(id),0);
     assert.equal(finishScore(create(c),c),undefined);
@@ -194,7 +194,7 @@ try {
       if(battle.result==='win'){
         cleared++;
         assert.equal(battle.rangeWave,scenarios[id].waves.length);
-        assert.equal(battle.enemies.length,total);
+        assert.equal(battle.enemies.length,total+(id==='radar'?2:0));
       }
       console.log(id,run+1,battle.result,'wave',battle.rangeWave,Math.round(battle.endTime)+'s',scoreParts(battle));
     }

@@ -15,19 +15,82 @@ try {
   const load=name=>import(pathToFileURL(join(dir,name+'.mjs')));
   const {Sim,DT}=await load('sim');
   const {missionExercise,makeRange,practiceSquad}=await load('range');
-  const {linked,RELAY,signalTiles,inSignal}=await load('radar');
+  const {linked,RELAY,signalTiles,inSignal,powered}=await load('radar');
   const config=missionExercise('radar');
   const battle=new Sim(makeRange(config),practiceSquad(config));
-  const [source,...guards]=battle.enemies;
+  const [source,left,right,postA,postB]=battle.enemies;
+  const guards=[left,right];
+  assert.equal(battle.player.length,1);
+  assert.equal(battle.map.walls.length,0);
+  assert.equal(RELAY.radius,6);
+  assert.ok(!guards.some(g=>inSignal(source,g)));
+  assert.equal(signalTiles(battle.map,[postA]).length,29);
+  assert.ok(inSignal(postA,{x:postA.x+3,y:postA.y}));
+  assert.ok(!inSignal(postA,{x:postA.x+3,y:postA.y+1}));
+  assert.ok([postA,postB].every(p=>p.weapons.length===0 && p.speed===0 && p.hp===18));
+  postA.signalOff=true;
+  const states=()=>guards.map(g=>linked(battle.units,g));
+  assert.deepEqual(states(),[false,true]);
+  source.signalOff=true;
+  assert.deepEqual(states(),[false,false]);
+  source.signalOff=false;
+  assert.deepEqual(states(),[false,true]);
+  postA.signalOff=false;
   assert.equal(source.kind,'radar');
   assert.deepEqual([source.speed,source.maxRange,source.engage,source.weapons.length],[0,0,0,0]);
   assert.equal(battle.enemyCanSee(source,source),false);
   assert.ok(guards.every(e=>linked(battle.units,e)));
   assert.ok(!linked(battle.units,source) && !linked(battle.units,battle.player[0]));
   const tiles=signalTiles(battle.map,[source,source]);
-  assert.equal(tiles.length,49);
-  assert.equal(tiles.flatMap(t=>t.edges).filter(Boolean).length,36);
+  assert.equal(tiles.length,113);
+  assert.equal(tiles.flatMap(t=>t.edges).filter(Boolean).length,52);
   assert.ok(tiles.every(t=>inSignal(source,t)));
+  for(const hubFirst of [true,false]) {
+    const s=new Sim(makeRange(config),practiceSquad(config));
+    const [hub,a,b,pa,pb]=s.enemies;
+    s.spawn({type:'radar',x:18.5,y:30.5,group:'extra',network:'other'});
+    const other=s.spawn({type:'radar',x:19.5,y:30.5,group:'support',satelliteOf:'other'});
+    if(!hubFirst){
+      s.damage(pa,pa.hp);
+      assert.equal(linked(s.units,a),false);
+      assert.equal(linked(s.units,b),true);
+      assert.ok(powered(s.units,hub));
+      s.updateMission();
+      assert.equal(s.objectives[0].prog,0);
+    }
+    s.damage(hub,hub.hp);
+    assert.equal(linked(s.units,a)||linked(s.units,b),false);
+    assert.ok(powered(s.units,other));
+    assert.equal(pb.offline,true);
+    assert.equal(s.losses.length,hubFirst?1:2);
+    assert.equal(s.crates.length,0);
+    s.updateMission();
+    assert.equal(s.objectives[0].prog,1);
+  }
+  // Run the exact observation drill with identical seeds and different signal states.
+  function watch(off) {
+    let seed=7;
+    Math.random=()=>((seed=(Math.imul(1664525,seed)+1013904223)>>>0)/4294967296);
+    const c={...config,watch:true},s=new Sim(makeRange(c),practiceSquad(c));
+    const [w]=s.player;
+    w.face=w.pface=w.torso=w.ptorso=3*Math.PI/4;
+    for(const u of s.enemies)u.face=u.pface=u.torso=u.ptorso=Math.PI/4;
+    s.enemies[0].signalOff=off;
+    let min=w.x,max=w.x;
+    for(let t=0;t<180/DT;t++) {
+      s.step();s.events=[];
+      min=Math.min(min,w.x);max=Math.max(max,w.x);
+    }
+    assert.ok(max-min>5 && w.loop && w.hp===w.maxHp && !s.result);
+    assert.equal(s.shots.player,0);
+    assert.ok(s.shots.enemy>100);
+    assert.equal(s.radarFire.shots,off?0:s.shots.enemy);
+    console.log(off?'Unlinked':'Linked',s.hits.enemy,'/',s.shots.enemy);
+    return s.hits.enemy/s.shots.enemy;
+  }
+  assert.ok(watch(false)>watch(true));
+  console.log('PASS linked posts, hub shutdown, independent networks and observation drill');
+
   const edge=Math.floor(source.x)+RELAY.radius+1;
   const gun=guards[0];
   Object.assign(gun,{x:edge-.001,y:source.y});
@@ -37,6 +100,19 @@ try {
 
   // Use an open cross-range lane, with only a single oncoming target.
   const test={course:'range',targets:['radar','turret','Raider','Jackal'],trial:true,fog:false,live:true};
+  const roster=practiceSquad(test);
+  roster[2].loadout=[null,null,'lrm'];
+  const range=new Sim(makeRange(test),roster);
+  const heavy=range.player[2],lrm=heavy.weapons[0];
+  assert.deepEqual([lrm.min,lrm.range,heavy.maxRange],[4,15,15]);
+  const reach=d=>range.weaponStatus(heavy,lrm,{x:heavy.x-d,y:heavy.y,b:null});
+  assert.deepEqual([3.99,4,14,15,15.01].map(reach),['near','ok','ok','ok','far']);
+  heavy.maxRange=lrm.range=13;heavy.engage=11.7;
+  assert.ok(range.load(range.save()));
+  const saved=range.player[2];
+  assert.deepEqual([saved.weapons[0].range,saved.maxRange,saved.engage],[15,15,13.5]);
+  console.log('PASS LRM limits, weapon status and saved reach');
+
   const sim=new Sim(makeRange(test),practiceSquad(test));
   const [relay,turret,raider,jackal]=sim.enemies;
   const [warden,kestrel,bastion]=sim.player;
