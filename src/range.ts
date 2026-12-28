@@ -20,7 +20,7 @@ type Scenario = { name:string; course:Course; tip:string; waves:Target[][] };
 export const scenarios = {
   sentry: {name:'Sentry Line', course:'range', tip:'Cut down the light tank, then close on the two turrets from one side.',
     waves:[['tank','turret','turret']]},
-  radar: {name:'Cut the Signal', course:'range', tip:'Turrets in amber aim ahead. Hit one post to cut its link, or the dish to cut both.',
+  radar: {name:'Cut the Signal', course:'range', tip:'Turrets on striped tiles aim better. Destroy a post to cut one link or the dish to cut both.',
     waves:[['radar','turret','turret']]},
   column: {name:'Armor Column', course:'cover', tip:'Break the first pair behind cover. Save a flanking route for the heavy tanks.',
     waves:[['tank','tank'],['tank','heavy','heavy']]},
@@ -78,9 +78,9 @@ export function practiceSquad(config=exercise()):RosterMech[] {
 }
 
 export function instructions(c:Exercise) {
-  if(c.watch) return 'Tap the dish or a post to switch its signal on or off.';
+  if(c.watch) return 'Stripes boost enemy aim. Tap a station to toggle it.';
   if(c.mission) return scenarios[c.mission].tip;
-  if(c.live && c.targets.includes('radar')) return 'Enemies in amber lead moving targets and shoot more accurately.';
+  if(c.live && c.targets.includes('radar')) return 'Enemies on striped tiles lead moving targets and shoot more accurately.';
   if(c.fog) return 'Scout ahead or ping the far camp to locate the enemy.';
   if(!c.live) return 'Targets hold fire. Tap one to plan your approach, then Execute.';
   if(c.course==='cover') return 'Use the barriers to approach. The enemy holds until contact.';

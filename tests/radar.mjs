@@ -9,13 +9,16 @@ import { join } from 'node:path';
 const dir=await mkdtemp(join(tmpdir(),'radar-'));
 const random=Math.random;
 try {
-  const bundle=await rolldown({input:{range:'src/range.ts',sim:'src/sim.ts',radar:'src/radar.ts'},preserveEntrySignatures:'strict'});
+  const bundle=await rolldown({input:{range:'src/range.ts',sim:'src/sim.ts',radar:'src/radar.ts',
+    art:'src/radarArt.ts',iso:'src/iso.ts'},preserveEntrySignatures:'strict'});
   await bundle.write({dir,format:'es',entryFileNames:'[name].mjs',chunkFileNames:'[name].mjs'});
   await bundle.close();
   const load=name=>import(pathToFileURL(join(dir,name+'.mjs')));
   const {Sim,DT}=await load('sim');
   const {missionExercise,makeRange,practiceSquad}=await load('range');
   const {linked,RELAY,signalTiles,inSignal,powered}=await load('radar');
+  const {fieldGeometry,servingStation}=await load('art');
+  const {toWorld}=await load('iso');
   const config=missionExercise('radar');
   const battle=new Sim(makeRange(config),practiceSquad(config));
   const [source,left,right,postA,postB]=battle.enemies;
@@ -50,6 +53,32 @@ try {
   assert.ok(lit.length<197+2*81);
   const unique=new Set(lit.map(t=>t.x+t.y*battle.map.w));
   assert.equal(unique.size,lit.length);
+  assert.equal(servingStation(network,left),postA);
+  assert.equal(servingStation(network,right),postB);
+  assert.equal(servingStation([source,postB],left),undefined);
+  assert.equal(servingStation(network,{...left,team:'player'}),undefined);
+  // Project each stripe back onto the grid. Every powered tile must be
+  // marked, without bridging gaps between fields or crossing missing ground.
+  function checkHatch(map,stations) {
+    const tiles=signalTiles(map,stations);
+    const expected=new Set(tiles.map(t=>t.x+t.y*map.w)),marked=new Set();
+    for(const [a,b] of fieldGeometry(tiles).hatch) {
+      assert.ok(a.x<b.x && Math.abs(a.x+a.y-b.x-b.y)<1e-6);
+      for(let x=a.x+.5;x<b.x;x++) {
+        const p=toWorld(x,a.y+a.x-x);
+        marked.add(Math.floor(p.x)+map.w*Math.floor(p.y));
+      }
+    }
+    assert.deepEqual(marked,expected);
+  }
+  checkHatch(battle.map,network);
+  checkHatch(battle.map,[source,postB]);
+  checkHatch(battle.map,[]);
+  const island=new Uint8Array(56*56).fill(1);
+  island[10+10*56]=0;
+  checkHatch({w:56,h:56,island},[{x:10,y:10},{x:24,y:52}]);
+  assert.deepEqual(fieldGeometry(signalTiles(battle.map,[...network,postA])),fieldGeometry(lit));
+  console.log('PASS hatch coverage, overlaps, gaps and signal recipients');
   for(let y=0;y<battle.map.h;y++)for(let x=0;x<battle.map.w;x++){
     assert.equal(linked(battle.units,{...left,x:x+.5,y:y+.5}),unique.has(x+y*battle.map.w));
   }

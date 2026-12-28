@@ -3,6 +3,7 @@
 import type Phaser from 'phaser';
 import type { GameMap } from './map';
 import { signalTiles } from './radar';
+import { fieldGeometry } from './radarArt';
 import { toScreen } from './iso';
 import { rangeBounds, type Exercise } from './range';
 
@@ -154,10 +155,18 @@ export function rangePreview(canvas:HTMLCanvasElement,map:GameMap,config:Exercis
     const dish=sources.find(s=>s.network===post.satelliteOf);
     if(dish) line(c,[at(dish.x,dish.y),at(post.x,post.y)],'#ffce6a',5);
   }
-  for(const {x,y,edges} of signalTiles(map,sources)) {
-    const pts=[at(x,y),at(x+1,y),at(x+1,y+1),at(x,y+1)];
-    line(c,pts,'#ffb33424',1,'#ffb33445');
-    edges.forEach((edge,i)=>{ if(edge)line(c,[pts[i],pts[(i+1)%4]],'#ffbc47',4); });
+  if(sources.length) {
+    const {faces,hatch,border}=fieldGeometry(signalTiles(map,sources));
+    c.save();c.translate(-hub.x,-hub.y);
+    c.fillStyle='#ffb33430';
+    for(const face of faces) {
+      c.beginPath();
+      for(const p of face)c.lineTo(p.x,p.y);
+      c.fill();
+    }
+    for(const [a,b] of hatch)line(c,[[a.x,a.y],[b.x,b.y]],'#ffdc795e',3);
+    for(const [a,b] of border)line(c,[[a.x,a.y],[b.x,b.y]],'#ffbc47',4);
+    c.restore();
   }
   for(const w of [...map.walls].sort((a,b)=>a.x+a.y-b.x-b.y)) {
     const [x,y]=at(w.x,w.y);c.save();c.translate(x-32,y-(w.h===1?14:29));barrier(c,w.h);c.restore();
