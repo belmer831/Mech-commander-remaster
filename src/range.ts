@@ -89,15 +89,17 @@ export function instructions(c:Exercise) {
 }
 
 export const MIN = 18, MAX = 39;
-export const rangeLimit=(c:Exercise)=>c.mission==='radar'?41:MAX;
+// Two extra rows on each side keep the entire hub footprint on the platform.
+export const rangeBounds=(c:Exercise)=>c.mission==='radar'
+  ? {min:MIN-2, limit:MAX+2} : {min:MIN, limit:MAX};
 export function makeRange(c:Exercise):GameMap {
   const w=MW, h=MH, n=w*h;
   const ground = new Uint8Array(n), blocked=new Uint8Array(n).fill(1), height=new Uint8Array(n), island=new Uint8Array(n);
   const walls:GameMap['walls']=[];
   // A cut-corner platform. The edges in the hologram are the actual movement limits.
-  const limit=rangeLimit(c), center=(MIN+limit-1)/2;
-  for(let y=MIN;y<limit;y++) for(let x=MIN;x<limit;x++) {
-    if (Math.abs(x-center)+Math.abs(y-center)>limit-MIN-5) continue;
+  const {min,limit}=rangeBounds(c), center=(min+limit-1)/2;
+  for(let y=min;y<limit;y++) for(let x=min;x<limit;x++) {
+    if (Math.abs(x-center)+Math.abs(y-center)>limit-min-5) continue;
     blocked[y*w+x]=0;
     island[y*w+x]=1;
   }

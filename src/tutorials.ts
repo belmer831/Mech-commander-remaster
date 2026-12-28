@@ -436,7 +436,9 @@ export const TUTS: Record<TutId, TutDef> = {
       if (!st.boss) {
         o[5].active = true;
         const from = ['south-boss','south-raider','east-raid','west-light'].map(id=>L(...entry(id)));
-        const w: Unit = st.boss = s.spawn({ type: 'Warlord', ...(from.find(p => s.player.every(u => dist(u, p) > s.sight(u) + 0.5)) ?? from[0]), group: 'boss', tough: 1 });
+        // A little more armor keeps the heat lesson in play when Bastion's
+        // longer-range missiles start landing earlier in this encounter.
+        const w: Unit = st.boss = s.spawn({ type: 'Warlord', ...(from.find(p => s.player.every(u => dist(u, p) > s.sight(u) + 0.5)) ?? from[0]), group: 'boss', tough: 1.05 });
         Object.assign(w, { speed: 0, active: true }); for (const g of w.weapons) g.dmg = Math.ceil(g.dmg * 0.2);
         w.torso = w.ptorso = w.face = w.pface = Math.atan2(b.y - w.y, b.x - w.x);
         k.sink = CHASSIS.Kestrel.sink; // heat counts from here on

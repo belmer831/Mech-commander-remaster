@@ -1,12 +1,12 @@
 import type { Unit } from './sim';
 
 export const RELAY = {
-  name: 'R1 Relay', hp: 30, radius: 6,
+  name: 'R1 Relay', hp: 30, radius: 8,
   shellLead: .45, missileLead: .75, maxLead: 2.5,
   spread: .70, beamHit: .97,
 } as const;
 
-export const SATELLITE = {name:'Signal post', hp:18, radius:3} as const;
+export const SATELLITE = {name:'Signal post', hp:18, radius:5} as const;
 type Point = {x:number; y:number; satelliteOf?:string};
 export const station=(s:Point)=>s.satelliteOf ? SATELLITE : RELAY;
 export function supplies(hub:Unit, post:Unit) {

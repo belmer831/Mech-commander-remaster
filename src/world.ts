@@ -33,7 +33,7 @@ const DRUM_ATLAS_URL = new URL('./assets/drum-s3-p2.png', import.meta.url).href;
 const DRUM_SCALE = 1.18;
 const DRUM_RECOIL_TRAVEL = 4.5; // model units, matches the deepest baked pose
 function drumRecoilPose(ms: number) { return ms < 45 ? 3 : ms < 95 ? 2 : ms < 155 ? 1 : 0; }
-import { linked, powered, supplies } from './radar';
+import { linked, powered, signalTiles, supplies } from './radar';
 import { POST_TEXTURE, RadarField, RELAY_BASE, RELAY_TEXTURE, dishFrame, signalBadge } from './radarArt';
 import { exercise, makeRange, practiceSquad } from './range';
 import { installRange, rangeWall } from './rangeArt';
@@ -1046,11 +1046,23 @@ export class World extends Phaser.Scene {
     const h=this.scale.height/DPR;
     // Reserve the hint above and paused flag below. Never zoom as waves or orders change.
     const room=available===undefined ? h*.63 : available-(this.scale.height/RES<640?42:80)/UIS;
-    const fit=relay?Math.min(1.12,(this.scale.width/DPR-12)/636):.94;
-    this.setZoom(Math.min(fit,Math.max(practiceCamp ? .29 : .37,room/(p.y-t.y+(relay?236:168)))));
+    let fit=.94,top=31;
+    if(relay) {
+      // Frame all powered tiles on entry. Switching off a post must not move the camera.
+      const tiles=signalTiles(this.sim.map,spawns.filter(s=>s.type==='radar'));
+      let halfWidth=0;
+      for(const tile of tiles) {
+        const at=toScreen(tile.x,tile.y);
+        halfWidth=Math.max(halfWidth,Math.abs(at.x-t.x)+TW/2);
+        top=Math.max(top,t.y-at.y);
+      }
+      fit=Math.min(1.12,(this.scale.width/DPR-12)/(2*halfWidth));
+      top/=2;
+    }
+    this.setZoom(Math.min(fit,Math.max(practiceCamp ? .29 : .37,room/(p.y-t.y+(relay?2*top+90:168)))));
     const lift=available===undefined?0:this.focusY(0)+(this.scale.height/RES<640?19/UIS/this.zoom:0);
     this.rangeBounds(lift);
-    this.cameras.main.centerOn((p.x+t.x)/2,(p.y+t.y)/2-(relay?58:31)+lift);
+    this.cameras.main.centerOn((p.x+t.x)/2,(p.y+t.y)/2-top+lift);
   }
   frameTray() {
     if(this.mission==='sandbox'){

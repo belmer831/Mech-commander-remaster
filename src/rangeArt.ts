@@ -4,7 +4,7 @@ import type Phaser from 'phaser';
 import type { GameMap } from './map';
 import { signalTiles } from './radar';
 import { toScreen } from './iso';
-import { MIN, rangeLimit, type Exercise } from './range';
+import { rangeBounds, type Exercise } from './range';
 
 type C = CanvasRenderingContext2D;
 type V = [number,number];
@@ -35,8 +35,8 @@ function plate(c:C,x:number,y:number,r:number,color:string) {
   c.restore();
 }
 function floor(c:C,map:GameMap,config:Exercise,mini:boolean) {
-  const limit=rangeLimit(config),far=limit-4,near=MIN+4;
-  const corners:V[]=[[near,MIN],[far,MIN],[limit,near],[limit,far],[far,limit],[near,limit],[MIN,far],[MIN,near]];
+  const {min,limit}=rangeBounds(config),far=limit-4,near=min+4;
+  const corners:V[]=[[near,min],[far,min],[limit,near],[limit,far],[far,limit],[near,limit],[min,far],[min,near]];
   const outline=corners.map(([x,y])=>at(x,y));
   c.save();
   for(let i=0;i<8;i++) {
@@ -54,7 +54,7 @@ function floor(c:C,map:GameMap,config:Exercise,mini:boolean) {
   g.addColorStop(0,'#174456');g.addColorStop(.52,'#102f40');g.addColorStop(1,'#071b2c');
   line(c,outline,'#6cd9f8',3,g);
   c.save();c.clip();
-  for(let y=MIN;y<limit;y++) for(let x=MIN;x<limit;x++) {
+  for(let y=min;y<limit;y++) for(let x=min;x<limit;x++) {
     const [a,b]=at(x,y),major=(x+y)%4===0;
     line(c,[[a,b],[a+32,b+16],[a,b+32],[a-32,b+16]],mini?'#2c7488':'#225067',mini?2.6:1,((x*5+y*13)%7<2)?'#6defff07':'#0830450a');
     if(major) {
@@ -63,7 +63,7 @@ function floor(c:C,map:GameMap,config:Exercise,mini:boolean) {
     }
   }
   for(let i=20;i<limit;i+=4) for(const swap of [false,true]){
-    line(c,swap?[at(i,MIN),at(i,limit)]:[at(MIN,i),at(limit,i)],'#50b8df55',1.4);
+    line(c,swap?[at(i,min),at(i,limit)]:[at(min,i),at(limit,i)],'#50b8df55',1.4);
   }
   const tar=map.practiceCamp??map.spawns[0],start=map.playerStart;
   const [tx,ty]=at(tar.x,tar.y),[sx,sy]=at(start.x,start.y);
@@ -131,9 +131,10 @@ export function installRange(scene:Phaser.Scene,map:GameMap,config:Exercise) {
     const tex=scene.textures.createCanvas(k,w,h)!;
     paint(tex.context);tex.refresh();tex.setFilter(0);
   }
-  const half=config.mission==='radar'?656:592;
-  texture(key,half*2,736,c=>{
-    c.translate(half,318);
+  const relay=config.mission==='radar';
+  const half=relay?720:592,top=relay?382:318;
+  texture(key,half*2,top+418,c=>{
+    c.translate(half,top);
     for(let i=-27;i<=27;i++) {
       line(c,[[i*64-800,-400],[i*64+800,400]],'#113144',1);
       line(c,[[i*64-800,400],[i*64+800,-400]],'#113144',1);
@@ -141,12 +142,12 @@ export function installRange(scene:Phaser.Scene,map:GameMap,config:Exercise) {
     floor(c,map,config,false);
   });
   for(const h of [1,2] as const)texture(rangeWall(h),128,128,c=>{ c.scale(2,2);barrier(c,h); });
-  scene.add.image(hub.x-half,hub.y-318,key).setOrigin(0).setDepth(-100);
+  scene.add.image(hub.x-half,hub.y-top,key).setOrigin(0).setDepth(-100);
 }
 export function rangePreview(canvas:HTMLCanvasElement,map:GameMap,config:Exercise,count:number) {
   const relay=config.mission==='radar';
-  canvas.width=relay?1240:1100;canvas.height=relay?696:map.practiceCamp?680:632;
-  const c=canvas.getContext('2d')!;c.translate(canvas.width/2,map.practiceCamp?346:296);
+  canvas.width=relay?1370:1100;canvas.height=relay?760:map.practiceCamp?680:632;
+  const c=canvas.getContext('2d')!;c.translate(canvas.width/2,relay?360:map.practiceCamp?346:296);
   floor(c,map,config,true);
   const sources=map.spawns.filter(s=>s.type==='radar');
   for(const post of sources) if(post.satelliteOf) {

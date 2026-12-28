@@ -22,11 +22,11 @@ try {
   const guards=[left,right];
   assert.equal(battle.player.length,1);
   assert.equal(battle.map.walls.length,0);
-  assert.equal(RELAY.radius,6);
+  assert.equal(RELAY.radius,8);
   assert.ok(!guards.some(g=>inSignal(source,g)));
-  assert.equal(signalTiles(battle.map,[postA]).length,29);
-  assert.ok(inSignal(postA,{x:postA.x+3,y:postA.y}));
-  assert.ok(!inSignal(postA,{x:postA.x+3,y:postA.y+1}));
+  for(const post of [postA,postB])assert.equal(signalTiles(battle.map,[post]).length,81);
+  assert.ok(inSignal(postA,{x:postA.x+5,y:postA.y}));
+  assert.ok(!inSignal(postA,{x:postA.x+5,y:postA.y+1}));
   assert.ok([postA,postB].every(p=>p.weapons.length===0 && p.speed===0 && p.hp===18));
   postA.signalOff=true;
   const states=()=>guards.map(g=>linked(battle.units,g));
@@ -42,9 +42,17 @@ try {
   assert.ok(guards.every(e=>linked(battle.units,e)));
   assert.ok(!linked(battle.units,source) && !linked(battle.units,battle.player[0]));
   const tiles=signalTiles(battle.map,[source,source]);
-  assert.equal(tiles.length,113);
-  assert.equal(tiles.flatMap(t=>t.edges).filter(Boolean).length,52);
+  assert.equal(tiles.length,197);
+  assert.equal(tiles.flatMap(t=>t.edges).filter(Boolean).length,68);
   assert.ok(tiles.every(t=>inSignal(source,t)));
+  // The larger footprints overlap. Every lit tile receives exactly one bonus.
+  const network=[source,postA,postB], lit=signalTiles(battle.map,network);
+  assert.ok(lit.length<197+2*81);
+  const unique=new Set(lit.map(t=>t.x+t.y*battle.map.w));
+  assert.equal(unique.size,lit.length);
+  for(let y=0;y<battle.map.h;y++)for(let x=0;x<battle.map.w;x++){
+    assert.equal(linked(battle.units,{...left,x:x+.5,y:y+.5}),unique.has(x+y*battle.map.w));
+  }
   for(const hubFirst of [true,false]) {
     const s=new Sim(makeRange(config),practiceSquad(config));
     const [hub,a,b,pa,pb]=s.enemies;
