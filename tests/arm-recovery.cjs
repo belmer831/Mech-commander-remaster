@@ -46,7 +46,7 @@ const { chromium } = require('playwright');
     await page.tap('[data-cmd=retreat]');
     await page.waitForSelector('[data-a=missions]');
     const returned = await page.evaluate(() => window.__camp());
-    assert.equal(returned.credits, bay.credits);
+    assert.equal(returned.salvage, bay.salvage);
     assert.deepEqual(returned.roster, bay.roster);
     await page.tap('[data-a=missions]'); await deploy.tap();
     await page.waitForFunction(() => window.game.scene.isActive('world') && !window.game.scene.keys.world.resumed);

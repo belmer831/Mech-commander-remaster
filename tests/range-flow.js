@@ -25,7 +25,7 @@ export async function checkSimulator(log) {
   await until(()=>el('#hud .garage-tabs'),'garage');
   const initial=__camp();
   initial.roster[0].armor.t-=13;
-  initial.salvage=35;initial.credits=710;initial.projects={drum:1};
+  initial.salvage=35;initial.projects={drum:1};
   __saveCamp();
   const saveKey='mech-proto-mission-v1',idKey='mech-proto-mission-id';
   const snapshot=()=>JSON.stringify([__camp(),localStorage.getItem('mech-proto-campaign-v1'),localStorage.getItem('mech-tutorial-stars')]);
@@ -71,7 +71,7 @@ export async function checkSimulator(log) {
   }
   const result=()=>until(()=>el('#sbx.sim-results [data-a=again]'),'results');
   fight();await result();
-  check(w.sim.result==='win'&&w.sim.dealt>0&&!w.sim.taken&&snapshot()===garage,'gunnery win, no pay or research progress');
+  check(w.sim.result==='win'&&w.sim.dealt>0&&!w.sim.taken&&snapshot()===garage,'gunnery win, no salvage or research progress');
   const won=w.sim;act('again');w=await awaitRange(won);fight();await result();
   check(el('#sbx .ch').querySelectorAll('.col').length===2,'two runs in the matching setup');
   const replay=w.sim;

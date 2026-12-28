@@ -26,7 +26,7 @@ const assert=require('node:assert/strict');
       localStorage.setItem('mech-tutorial-stars',JSON.stringify(Object.fromEntries(
         Array.from({length:10},(_,i)=>['tut'+i,3]))));
       const c=__camp();
-      Object.assign(c,{missions:8,wins:6,credits:3456,salvage:91,researched:['drum'],s3Banked:true,
+      Object.assign(c,{missions:8,wins:6,salvage:91,researched:['drum'],s3Banked:true,
         projects:{hac:1},reveals:['drum']});
       c.roster[0].armor.ll=5;
       __saveCamp();

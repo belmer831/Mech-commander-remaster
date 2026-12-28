@@ -45,7 +45,7 @@ const assert = require('node:assert/strict');
     assert.deepEqual(after.roster.map(m=>m.armor),armor);
     assert.deepEqual(after.roster[1].loadout,[null,null,'lrm']);
     assert.equal(after.missions,0);
-    assert.equal(after.credits,600);
+    assert.ok(!('credits' in after));
 
     // Exercise the live transition before a reload can mask a scene restart.
     const tray=()=>page.evaluate(()=>['.s3-bay','.bay-loadout','.bay-actions'].map(sel=>{
@@ -58,7 +58,7 @@ const assert = require('node:assert/strict');
     });
     await page.evaluate(()=>document.fonts.ready.then(()=>true));
     const kestrel=await tray();
-    assert.equal(await page.locator('.bay-actions small').textContent(),'29 cr');
+    assert.equal(await page.locator('.bay-actions small').textContent(),'4');
     const stableView=async()=>page.evaluate(async()=>{
       const h=game.scene.keys.hangar, cam=h.cameras.main, start=[cam.scrollX,cam.scrollY,cam.zoom];
       // Phaser polls shifted canvas bounds after a dialog closes, emitting
@@ -74,13 +74,13 @@ const assert = require('node:assert/strict');
     assert.ok(await stableView(),'return to Bay keeps its original camera');
     await page.tap('[data-a=page][data-v="1"]'); await steady();
     assert.deepEqual(await tray(),kestrel,'empty mounts and a long weapon name must not shift the Bay');
-    assert.equal(await page.locator('.bay-actions small').textContent(),'69 cr');
+    assert.equal(await page.locator('.bay-actions small').textContent(),'10');
     await tap('refit'); await steady();
     assert.ok(await stableView(),'Refit zoom stays put through repeated scale refreshes');
     await tap('back-bay'); await steady();
     assert.deepEqual(await tray(),kestrel);
     await tap('open');
-    assert.equal(await page.locator('[data-a=repair][data-v="1:t"]').getAttribute('aria-label'),'Repair Torso for 47 credits');
+    assert.equal(await page.locator('[data-a=repair][data-v="1:t"]').getAttribute('aria-label'),'Repair Torso for 7 salvage');
     await tap('close');
     await page.reload(); await bay();
     assert.deepEqual(await camp(),after);
@@ -94,11 +94,10 @@ const assert = require('node:assert/strict');
     await page.tap('[data-a=try-on][data-v=lrm]'); await tap('equip');
     await tap('back-bay');
     assert.deepEqual(await camp(),after);
-    await tap('open'); await page.locator('button[aria-label^="Repair all"]').tap();
+    await tap('open'); await page.getByRole('button',{name:'Repair all · 10 salvage'}).tap();
     await page.getByText('Fully repaired',{exact:true}).waitFor(); await tap('close'); await bay();
     const repaired = await camp();
-    assert.equal(repaired.credits,600-69,'round the whole 46-point repair once');
-    assert.equal(repaired.salvage,370,'repairs do not consume research salvage');
+    assert.equal(repaired.salvage,360,'charge 7 for the torso and 3 for the leg');
     await page.goto(url+'?training=first-contact');
     assert.equal((await play(250)).banked,'Previously');
     assert.deepEqual(await camp(),repaired);

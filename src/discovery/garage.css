@@ -56,7 +56,7 @@ body #hud.s3-garage .garage-bar,body #hud.s3-garage .garage-tabs {
   font:700 14px/1.2 S3Body,system-ui,sans-serif;
 }
 body #hud.s3-garage .garage-bar {
-  top:0;display:grid;height:var(--head);grid-template-columns:1.1fr .9fr 1fr auto;align-items:center;gap:0;
+  top:0;display:grid;height:var(--head);grid-template-columns:1fr 1fr auto;align-items:center;gap:0;
   padding:var(--safe-top,0px) 12px 0 16px;border-bottom:1px solid var(--line);
 }
 body #hud .garage-bar div+div {border-left:1px solid var(--line);padding-left:clamp(10px,3.7vw,23px)}
@@ -262,7 +262,8 @@ body #hud.s3-garage .s3-bay .bay-actions button,body #hud.s3-garage .s3-refit fo
 }
 body #hud.s3-garage .s3-bay .bay-actions [data-a=open] {background:linear-gradient(#92e6db,#57c4bf);color:#082929}
 body #hud.s3-garage .s3-bay .bay-actions svg {width:25px;height:25px;stroke-width:2}
-body #hud.s3-garage .s3-bay .bay-actions small {font:700 13px S3Body,sans-serif;text-transform:none;letter-spacing:0}
+body #hud.s3-garage .s3-bay .bay-actions small {display:inline-flex;align-items:center;gap:3px;font:700 13px S3Body,sans-serif;text-transform:none;letter-spacing:0}
+body #hud.s3-garage .s3-bay .bay-actions small svg {width:16px;height:16px}
 body #hud .dock button:enabled:active {filter:brightness(.87)}
 body #hud .dock button:focus-visible {outline:2px solid #fff6df;outline-offset:-4px}
 

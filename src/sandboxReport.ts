@@ -1,4 +1,4 @@
-import { campaign, WIN_PAY, LOSS_PAY } from './campaign';
+import { campaign } from './campaign';
 import { rangeName, exercise, targetNames } from './range';
 import { finishScore, points } from './rangeScore';
 import type { Sim } from './sim';
@@ -136,7 +136,7 @@ export function showMissionReport(sim: Sim, leave: () => void) {
     <h2>${win?'Mission complete':'Squad destroyed'}</h2></div>
     <div class="hero">
       <div class="big"><span>Damage ratio</span><b>${ratio}</b><span>${Math.round(sim.dealt)} dealt / ${Math.round(sim.taken)} taken</span></div>
-      <div class="sal"><span>Salvage recovered</span><b>+${sim.salvage}</b><span>+${win?WIN_PAY:LOSS_PAY} credits</span></div>
+      <div class="sal"><span>Salvage recovered</span><b>+${sim.salvage}</b><span>${campaign().salvage} in garage</span></div>
     </div>
     <div class="sub">OBJECTIVES · ${done} / ${sim.objectives.length}</div>
     <div class="rows">${sim.objectives.map(o=>`<div class="row"><span class="${o.done?'ok':'no'}">${o.done?'✓':'–'}</span><span class="nm">${o.name}${o.optional?' · Optional':''}</span></div>`).join('')}</div>

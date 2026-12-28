@@ -49,7 +49,7 @@ export function missionSheet(go:string) {
     !c.roster.some(m => m.chassis === 'Warden');
   const campaignCard = `<section class="s3-deploy">
     <h3>${glyph('campaign')}Campaign · Mission ${c.missions+1}</h3>
-    <b>Dustline</b><p>Lead your squad into town. Bring home salvage and credits for the garage.</p>
+    <b>Dustline</b><p>Recover salvage in town to repair your squad and research weapons.</p>
     ${go}
   </section>`;
   const training = next ? trainingCard(next) : `<div class="training-replay">
