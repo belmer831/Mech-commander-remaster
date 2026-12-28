@@ -21,6 +21,8 @@ import {
 import { defaultBehavior, presetName, profileLabel, PRESETS } from './behavior';
 import { openBehavior, closeBehavior } from './behaviorPanel';
 import { loadStars, resetTraining, TUT_LIST } from './tutorials';
+import { scenarioIds, selectExercise } from './range';
+import { openRangePanel } from './rangePanel';
 import { resetRuns } from './sandboxReport';
 import { inspectSlot, loadoutStrip, bindArsenal, applyRefit, chooseWeapon, drawChoices, previewSlots, refitDock, selectSlot, visitDesign, type Refit } from './discovery/refit';
 import { missionAccess, missionSheet } from './discovery/missions';
@@ -31,6 +33,7 @@ import { garageChrome, type GarageTab, labCompletionPending, labSheet, renderLab
 interface Crew { x: number; y: number; a: number; b: number; v: number; c: number; weld: number }
 const MH = 105; // Height of the tallest mech at scale 1.
 
+let simulatorLinkConsumed = false;
 export class Hangar extends Phaser.Scene {
   private hunter?: Hunter;
   private kestrel?: Hunter;
@@ -48,6 +51,9 @@ export class Hangar extends Phaser.Scene {
   constructor() { super('hangar'); }
 
   create() {
+    // A simulator link opens setup once, and never interrupts a mission in progress.
+    const entry = simulatorLinkConsumed ? null : new URLSearchParams(location.search).get('sim');
+    simulatorLinkConsumed = true;
     // Let the desert assets and tutorial load before the HUD reads the
     // opening hint. A direct visit can start with an empty texture cache.
     if (missionStore.linkedTraining) {
@@ -58,6 +64,9 @@ export class Hangar extends Phaser.Scene {
     }
     // a mission interrupted mid-fight picks straight back up
     if (!(import.meta.env.MODE==='review' && this.recoveryReview()) && saveStore.get()) { this.scene.start('world'); this.scene.launch('ui'); return; }
+    const preset = scenarioIds.find(id => id === entry);
+    const setup = entry === 'setup' || entry === 'practice' || !!preset;
+    if (setup) this.garageTab = 'missions';
     this.resizePending=false;
     // Preserve the selected hardpoint across real layout changes.
     if (this.open || this.garageTab!=='bay') this.refit=undefined;
@@ -121,6 +130,8 @@ export class Hangar extends Phaser.Scene {
     window.addEventListener('bay-inspector', inspector);
     this.events.once('shutdown', () => window.removeEventListener('bay-inspector', inspector));
     this.makeHud();
+    if (setup) openRangePanel(() => this.launchSimulator(), undefined, false,
+      preset ?? (entry === 'practice' ? 'practice' : 'missions'));
     const showUpdate = () => this.renderUpdate();
     updates.addEventListener('change', showUpdate);
     this.events.once('shutdown', () => updates.removeEventListener('change', showUpdate));
@@ -447,6 +458,17 @@ export class Hangar extends Phaser.Scene {
     } else c.scrollY=scrollY;
   }
 
+  private launchSimulator() {
+    this.open=null;
+    this.refit=undefined;
+    this.garageTab='bay';
+    coverGame(this.game,false);
+    missionStore.set('sandbox');
+    // Wait for the range to exist before constructing the combat HUD, including on cold launches.
+    const world=this.scene.get('world');
+    world.events.once(Phaser.Scenes.Events.CREATE,()=>world.scene.launch('ui'));
+    this.scene.start('world');
+  }
   onClick(e: Event) {
     const el = (e.target as HTMLElement).closest('[data-a]') as HTMLElement | null; if (!el || (el as HTMLButtonElement).disabled) return;
     const a = el.dataset.a!, v = el.dataset.v ?? '', c = campaign();
@@ -527,6 +549,7 @@ export class Hangar extends Phaser.Scene {
       try {
         resetTraining();
         resetRuns();
+        selectExercise();
         // The audio setters also persist their values. Restore the live defaults
         // before removing the preference records along with the campaign.
         sfx.setEnabled(true);
@@ -563,11 +586,13 @@ export class Hangar extends Phaser.Scene {
       this.scene.start('world');
       return;
     }
-    else if (a === 'deploy' || a === 'sandbox') {
+    else if (a === 'sim-setup') { openRangePanel(()=>this.launchSimulator()); return; }
+    else if (a === 'sandbox') { selectExercise(); this.launchSimulator(); return; }
+    else if (a === 'deploy') {
       if (missionAccess().locked) { this.renderHud(); return; }
       this.garageTab='bay';
       coverGame(this.game,false);
-      missionStore.set(a === 'sandbox' ? 'sandbox' : 'dustline');
+      missionStore.set('dustline');
       this.scene.start('world'); this.scene.launch('ui'); return;
     }
     if (a === 'repair') this.scene.restart(); // re-tint repaired mechs
@@ -690,6 +715,7 @@ export class Hangar extends Phaser.Scene {
         <h3>Sound effects</h3><div class="seg">${['On','Off'].map((label,i) => `<button class="${sfx.enabled === (i === 0) ? 'on' : ''}" aria-pressed="${sfx.enabled === (i === 0)}" data-a="sfx" data-v="${label.toLowerCase()}">${label}</button>`).join('')}</div>
         <h3>Music</h3><div class="seg">${['On','Off'].map((label,i) => `<button class="${music.enabled === (i === 0) ? 'on' : ''}" aria-pressed="${music.enabled === (i === 0)}" data-a="music" data-v="${label.toLowerCase()}">${label}</button>`).join('')}</div>
         <h3>Interface size</h3><div class="dim" style="margin-bottom:8px">Scales buttons, panels and text, and how much of the battlefield fits on screen. It already adapts to your screen; this nudges it.</div><div class="seg">${sizes}</div>
+        <h3>Practice</h3><button class="sm" style="min-height:44px;color:#8defff;width:100%" data-a="sim-setup">Combat simulator</button>
         <h3>Debug</h3><button class="sm" data-a="performance" aria-pressed="${frames.enabled}">${frames.enabled?'Hide':'Show'} performance</button>
         <button class="sm" data-a="unlock-mechs" ${allOwned ? 'disabled' : ''}>${allOwned ? 'All mechs unlocked' : 'Unlock all mechs'}</button>
         <h3>Campaign</h3><button class="sm" data-a="reset">Start a new campaign</button>${returnBar()}</div>`;

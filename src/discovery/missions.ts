@@ -1,3 +1,4 @@
+import { simulatorCard } from '../rangePanel';
 import { campaign } from '../campaign';
 import { loadStars, nextTraining, TUT_LIST, type TutDef, type TutId } from '../tutorials';
 import { garageLabels, glyph, progressHeading } from './details';
@@ -34,12 +35,6 @@ function trainingCard(t: TutDef) {
   </section>`;
 }
 
-function mode(id:'deploy'|'sandbox', name:string, description:string, locked:boolean) {
-  return `<button class="s3-mode" data-a="${id}" ${locked ? 'disabled aria-describedby="training-lock"' : ''}>
-    ${glyph(id==='deploy'?'campaign':'sandbox')}<span><b>${name}</b><span class="mode-description">${description}</span></span>
-    ${glyph(locked?'lock':'next')}</button>`;
-}
-
 export function missionSheet(go:string) {
   const c = campaign(), active = activeIds();
   const project = active.length ? `<button data-a="research" class="s3-job">
@@ -66,9 +61,11 @@ export function missionSheet(go:string) {
     <div class="hd"><h2>${garageLabels.missions}</h2></div>
     ${locked ? training : campaignCard + training}
     ${missingRescue ? `<button class="s3-mode" data-a="replay-crossing">${glyph('training')}<span><b>Rescue Warden</b><span class="mode-description">Play the new second training mission to bring Warden home.</span></span>${glyph('next')}</button>` : ''}
-    ${locked ? `<p id="training-lock">Finish training to unlock both modes.</p>
-      ${mode('deploy','Campaign','Deploy your squad and earn salvage.',true)}` : ''}
-    ${mode('sandbox','Sandbox','Practice without risking damage.',locked)}
+    ${simulatorCard()}
+    ${locked ? `<p id="training-lock">Finish training to unlock the campaign.</p>
+      <button class="s3-mode" data-a="deploy" disabled aria-describedby="training-lock">
+        ${glyph('campaign')}<span><b>Campaign</b><span class="mode-description">Deploy your squad and earn salvage.</span></span>
+        ${glyph('lock')}</button>` : ''}
     ${project}
   </div>`;
 }

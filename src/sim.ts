@@ -231,6 +231,9 @@ export class Sim {
   scars: { x: number; y: number; hits: number }[] = [];
   time = 0; nid = 1; objectives: Objective[] = []; salvage = 0; crates: Crate[] = []; reinforced = false; smokes: { x: number; y: number; r: number; t: number }[] = []; result: null | 'win' | 'lose' = null; outro = 0; endTime = 0;
   // the end screen shows once the outro has played out
+  rangeWave = 1;
+  private rangeEngaged=false;
+  rangeCountdown = 0; // simulation ticks, so pause, planning and speed all stay consistent
   get over() { return !!this.result && this.outro <= 0; }
   // fog of war for the player's side, and which player units the enemy can currently see
   vis!: Uint8Array; explored!: Uint8Array; visVersion = 0; enemySees = new Set<Unit>(); playerSees = new Set<Unit>(); tick = 0;
@@ -303,6 +306,17 @@ export class Sim {
       hp: 240, speed: 1.5, turn: 1.6, arc: 9, radius: 0.5, weapons: [W('Tank gun', 'ballistic', 6.5, 2, 15)],
     }); u.face = u.pface = u.torso = u.ptorso = Math.PI; }
     else u = this.mech(sp.type, 'enemy', sp.x, sp.y);
+    if (sp.tankClass && u.kind==='tank') {
+      u.cls=sp.tankClass;
+      u.name=sp.tankClass+' tank';
+      if(sp.tankClass==='Light') {
+        u.speed=2; u.hp=u.maxHp=150; u.weapons[0].dmg=7;
+      }
+    }
+    if (this.map.rangeWaves) {
+      u.active = !this.map.passive;
+      u.noWreck = true;
+    }
     u.group = sp.group;
     if (sp.patrol) { u.patrol = sp.patrol; u.patrolI = 0; }
     if (sp.tough && !u.parts) u.hp = u.maxHp = u.maxHp * sp.tough;
@@ -777,7 +791,16 @@ export class Sim {
 
   think(u: Unit) {
     const foes = this.units.filter(o => o.alive && !o.rise && o.team !== u.team);
-    if (u.team === 'enemy') this.enemyAI(u, foes);
+    if (u.team === 'enemy') {
+      if (this.map.passive) return;
+      // The opening practice force defends its camp. Later waves advance on arrival.
+      // No wall-clock grace period or dependency on a scripted player action.
+      if (this.map.practiceCamp && !this.rangeEngaged) {
+        if (this.rangeWave===1 && this.enemySees.size===0) return;
+        this.rangeEngaged=true;
+      }
+      this.enemyAI(u, foes);
+    }
     if (!u.active) return;
     if (u.abT > 0) u.abT -= DT;
     if ((u.ventCD ?? 0) > 0) u.ventCD = Math.max(0, u.ventCD! - DT);
@@ -1562,6 +1585,13 @@ export class Sim {
 
   // enemy mechs: patrol until contact, then focus the weakest player mech in reach, pull back once when badly hurt
   lanceAI(u: Unit, foes: Unit[], near: Unit, d: number) {
+    // A disarmed training target must not chase a missile-only squad forever
+    // inside its minimum range. It still has to be destroyed to clear the wave.
+    if (this.map.rangeWaves && u.weapons.every(w => w.off)) {
+      if (u.order !== 'idle' || u.path.length) this.orderStop(u);
+      u.lock = undefined;
+      return;
+    }
     if (!u.active) {
       if (u.patrol.length && !u.path.length) {
         const wp = u.patrol[u.patrolI % u.patrol.length]; u.patrolI++;
@@ -1766,6 +1796,7 @@ export class Sim {
   }
   damage(u: Unit, n: number, at?: Loc) {
     if (!u.alive || this.result) return;
+    if (this.map.practiceCamp && u.team==='enemy' && n>0) this.rangeEngaged=true;
     if (!u.active) { u.active = true; this.events.push({ e: 'wake', u }); if (u.team === 'enemy') this.alertLance(u.group); }
     if (u.parts) {
       // hits land on a random location (torso 25%, each arm 20%, each leg 17.5%, so arms and their weapons can go before the mech dies);
@@ -1798,6 +1829,26 @@ export class Sim {
     if (u.team === 'enemy' && !u.noWreck) this.crates.push({ id: this.nid++, x: u.x, y: u.y, v: this.wreckValue(u), sourceId: u.id });
   }
 
+  // A later wave can arrive after the squad has occupied its original pad.
+  // Use the nearest clear tile, keeping a buffer around the squad and other arrivals.
+  private rangeArrival(sp:Spawn) {
+    const m=this.map;
+    const clear=(p:{x:number;y:number})=>this.units.every(u=>!u.alive || this.dist(p,u)>=(u.team==='player'?4:1.3));
+    let point={x:sp.x,y:sp.y};
+    if(!clear(sp)){
+      let best=Infinity;
+      for(let y=0;y<m.h;y++)for(let x=0;x<m.w;x++){
+        if(m.blocked[y*m.w+x])continue;
+        const p={x:x+.5,y:y+.5},d=this.dist(p,sp);
+        if(d<best && clear(p)){point=p;best=d;}
+      }
+    }
+    const enemy=this.spawn({...sp,...point});
+    const near=this.player.filter(p=>p.alive).sort((a,b)=>this.dist(enemy,a)-this.dist(enemy,b))[0];
+    enemy.face=enemy.pface=enemy.torso=enemy.ptorso=Math.atan2(near.y-enemy.y,near.x-enemy.x);
+    return enemy;
+  }
+
   // ---- mission: objectives, salvage, extraction ----
   updateMission() {
     const live = this.player.filter(u => u.alive && !u.jump);
@@ -1812,7 +1863,18 @@ export class Sim {
       if (o.kind === 'destroy') o.prog = o.blds.filter(i => !this.map.buildings[i].alive).length;
       else if (o.kind === 'kill') {
         const grp = this.units.filter(e => e.team === 'enemy' && e.group === o.grp), up = grp.filter(e => e.alive);
-        o.need = grp.length; o.prog = grp.length - up.length;
+        const waves=this.map.rangeWaves;
+        if(!waves) o.need=grp.length;
+        o.prog = grp.length - up.length;
+        // The range objective spans all waves. An empty arena between groups isn't a win.
+        if(waves && !up.length && this.rangeWave<waves.length && this.player.some(u=>u.alive)) {
+          if(!this.rangeCountdown) this.rangeCountdown=4*TICK;
+          else if(--this.rangeCountdown===0){
+            for(const sp of waves[this.rangeWave])up.push(this.rangeArrival(sp));
+            this.rangeWave++;
+            this.updateVision();
+          }
+        }
         if (up.length) { o.x = up[0].x; o.y = up[0].y; }
       }
       else if (o.kind === 'hold') { if (inside.length) o.prog += DT; }

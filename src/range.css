@@ -1,0 +1,208 @@
+/* An emitter under a scan of the actual heavy chassis. */
+body #hud .s3-deploy.sim-card {
+  isolation:isolate;position:relative;overflow:hidden;
+  background:radial-gradient(ellipse at 80% 52%,#135a74 0%,#102f44 42%,#0f232e 79%);
+  border-color:#367689;padding:clamp(14px,4vw,22px);
+}
+body #hud .sim-card::before,.sim-monitor::before {
+  content:"";position:absolute;inset:0;pointer-events:none;
+  background:linear-gradient(#87eaff19 1px,transparent 1px) center/21px 21px,linear-gradient(90deg,#87eaff19 1px,transparent 1px) center/21px 21px;
+  mask-image:linear-gradient(105deg,transparent 8%,#000 78%);
+}
+body #hud .s3-deploy.sim-card h3 {color:#88e6ff;margin:0;letter-spacing:.07em}
+body #hud .sim-copy {width:54%;margin-block:15px 18px}
+body #hud .sim-copy b {font:700 clamp(32px,9.5vw,46px)/1 S3Head,sans-serif;letter-spacing:.01em;color:#eeffff}
+body #hud .sim-copy p {margin:9px 0 0;color:#d2e9f1;font:500 15px/1.35 S3Body,sans-serif;max-width:25ch}
+body #hud .sim-projection {position:absolute;pointer-events:none;z-index:-1;top:7%;bottom:32%;right:3%;width:41%;max-width:255px}
+.sim-holo {height:100%;width:100%;position:absolute;inset:0;filter:drop-shadow(0 0 8px #45dfff70);transform:scaleX(-1)}
+.sim-holo img {width:100%;height:100%;object-fit:contain;object-position:center bottom;filter:grayscale(1) brightness(1.32) contrast(1.16)}
+.sim-holo::before,.sim-holo::after {content:"";position:absolute;inset:0;mask:var(--model) center bottom/contain no-repeat;z-index:1}
+.sim-holo::before {background:#4dd9ff;mix-blend-mode:multiply}
+.sim-holo::after {background:linear-gradient(transparent 41%,#d9fffeaa 48%,#89faff35 50%,transparent 60%) 0 0/100% 255%,repeating-linear-gradient(#0b354260 0 1px,#82faff18 1px 3px);animation:sim-scan 4.2s linear infinite}
+@keyframes sim-scan {0%,10% {background-position:0 100%,0 0}75%,100% {background-position:0 0,0 0}}
+@media(prefers-reduced-motion:reduce) {.sim-holo::after {animation:none}}
+.sim-emitter {background:radial-gradient(ellipse,#4cd7fc91 2%,#52ddff24 60%,#67d6e1b0 66%,transparent 68%);width:91%;height:25%;border:1px solid #62ecff;border-radius:50%;box-shadow:0 0 12px #5adfff88;position:absolute;left:4%;bottom:-6%}
+.sim-emitter::before,.sim-emitter::after {content:"";position:absolute;inset:-17% -7%;border:1px dashed #78edffad;border-radius:50%}
+.sim-emitter::after{inset:20% 14%;border:1px solid #4acbfe}
+body #hud .sim-actions {display:flex;gap:8px}
+body #hud.s3-garage .sim-card button {min-height:45px;display:flex;gap:7px;align-items:center;justify-content:center;font:700 15px S3Body,sans-serif;background:#153440;color:#bdeff9;border-color:#42869a;min-width:32%;padding:0 10px}
+body #hud.s3-garage .s3-deploy.sim-card button.go {flex:1;background:#82e4f5;color:#092531;border-color:#a6edfc}
+body #hud .sim-actions svg {width:17px;height:17px}
+dialog.sim-config, #sbx.sim-results {
+  color-scheme:dark;color:#e9f7f6;font:500 15px/1.34 S3Body,system-ui,sans-serif;
+  -webkit-tap-highlight-color:transparent;box-sizing:border-box;overscroll-behavior:contain;
+}
+dialog.sim-config {padding:0;border:none;width:min(100%,510px);height:min(100%,884px);max-width:100%;max-height:100%;margin:auto;background:#101c23;overflow:hidden;border-radius:8px}
+dialog.sim-config::backdrop {background:#061119e8;backdrop-filter:blur(5px)}
+.sim-config * {box-sizing:border-box}
+.sim-config .sim-wrap {height:100%;display:grid;grid-template-rows:auto minmax(0,1fr) auto;padding-top:var(--safe-top,0px);--pad:clamp(14px,4vw,22px)}
+.sim-config header,.sim-config h3 {display:flex;align-items:center;justify-content:space-between;gap:8px}
+.sim-config header {padding:13px var(--pad);border-bottom:1px solid #284652}
+.sim-config h2,.sim-results h2 {margin:0;text-transform:uppercase;font:700 32px/1 S3Head,sans-serif;letter-spacing:.015em}
+.sim-config header span,.sim-results .sim-label {font:400 13px S3Label,monospace;text-transform:uppercase;letter-spacing:.08em;color:#87eaff}
+.sim-scroll {overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#3e5c64 #111c22;touch-action:pan-y}
+.sim-monitor {position:relative;isolation:isolate;background:radial-gradient(ellipse,#15465b,#071722 80%);border-bottom:1px solid #275061}
+.sim-monitor canvas {display:block;position:relative;margin:auto;width:100%;max-height:clamp(148px,26dvh,246px);object-fit:contain;filter:drop-shadow(0 7px 12px #19c4ff2b)}
+.sim-monitor::before {mask-image:linear-gradient(90deg,transparent,#000 20%,#000 80%,transparent)}
+.sim-legend {position:absolute;bottom:10px;left:14px;right:14px;display:flex;justify-content:space-between;font:12px S3Label,monospace;letter-spacing:.05em;text-transform:uppercase;color:#8effdf}
+.sim-legend span::before {content:"";display:inline-block;width:10px;height:11px;background:currentColor;clip-path:polygon(50% 0,100% 100%,50% 80%,0 100%);margin-right:6px}
+.sim-legend span+span {color:#ffac99}
+.sim-legend span+span::before {clip-path:polygon(50% 0,100% 50%,50% 100%,0 50%)}
+.sim-form {padding:15px var(--pad) 18px}
+.sim-config [role=group],.sim-checks,.sim-config footer>div {display:flex;gap:8px}
+.sim-config button,#sbx.sim-results button {
+  flex:1;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:7px;min-height:45px;
+  border:1px solid #365361;background:#192b34;color:#d4e6eb;border-radius:5px;touch-action:manipulation;
+  font:700 15px S3Body,system-ui,sans-serif;padding:6px 7px
+}
+.sim-config button:active,#sbx.sim-results button:active {filter:brightness(1.25)}
+.sim-config button:disabled {opacity:.45}
+.sim-config button[aria-pressed=true] {color:#a6f4ff;background:#153e4a;border-color:#75e7f8;box-shadow:inset 0 -2px #61d0e9}
+.sim-config button:focus-visible {outline:2px solid #fff;outline-offset:2px}
+.sim-config h3 {font:700 14px/1.25 S3Body,system-ui,sans-serif;letter-spacing:.06em;text-transform:uppercase;color:#d7e8ef;margin:17px 0 9px}
+.sim-config h3 small {font:500 13px/1.3 S3Body,system-ui,sans-serif;color:#92e3be;letter-spacing:0;text-transform:none}
+.sim-config p {margin:9px 0 0;font-size:14px;color:#b9d0d9;text-wrap:pretty}
+.sim-config .sim-tip {margin:0 0 10px;min-height:1.4em;font-size:13px}
+.sim-config .sim-enemies button {flex-direction:column;gap:1px;padding-inline:2px}
+.sim-enemies svg {width:44px;height:33px;stroke:currentColor;stroke-width:2;fill:none;stroke-linejoin:round;stroke-linecap:round}
+.sim-checks {margin-top:9px}
+.sim-config button[role=switch]{font-size:14px;background:#12232b;justify-content:space-between;padding:8px 10px;border-color:#2b454e}
+.sim-checks i {background:#435962;position:relative;width:35px;height:21px;flex:none;border-radius:15px}
+.sim-checks i::after {content:"";position:absolute;border-radius:50%;width:15px;height:15px;background:#c8d2d4;left:3px;top:3px}
+.sim-checks [aria-checked=true] i{background:#70ddeb}
+.sim-checks [aria-checked=true] i::after {left:auto;right:3px;background:#0a2a35}
+.sim-config footer {background:#111e26;border-top:1px solid #324852;padding:12px var(--pad) calc(12px + var(--control-bottom,0px))}
+.sim-config footer p {margin:0 0 10px;color:#b6d1da;font-size:13px;text-wrap:balance}
+.sim-config footer svg {width:18px;height:18px;fill:none;stroke:currentColor}
+.sim-config footer button {min-height:49px}
+.sim-config button.sim-cta,#sbx.sim-results .sim-cta {background:#7ee5f5;color:#0a232d;flex:2;border-color:#b5f4fc;font-weight:700}
+@media(max-width:370px){.sim-config button,.sim-config button[role=switch]{font-size:13px;padding-inline:6px}.sim-checks i{width:32px}.sim-config footer p{font-size:12px}.sim-config [role=group]{gap:5px}}
+@media(max-height:740px){.sim-config header{padding-block:9px}.sim-form{padding-block:10px}.sim-config h3{margin:12px 0 7px}.sim-config footer{padding-block:9px calc(8px + var(--control-bottom,0px))}.sim-monitor canvas{height:22vh}}
+@media(orientation:landscape) and (min-width:680px) {
+  dialog.sim-config {width:min(100%,860px);height:min(100%,616px)}
+  .sim-scroll {display:grid;grid-template-columns:43% 1fr;align-items:start}
+  .sim-monitor {position:sticky;top:0;height:100%;display:flex}
+  .sim-monitor canvas{max-height:100%;height:auto}
+  .sim-config footer {display:flex;gap:12px;align-items:center}
+  .sim-config footer>div {flex:1}.sim-config footer p {width:41%;margin:0}
+}
+#sbx.sim-results {background:#04121ace;backdrop-filter:blur(5px);padding-inline:12px}
+#sbx.sim-results .card {background:linear-gradient(140deg,#163846,#0f1e28 45%);border:1px solid #3a6d80;gap:11px;padding:clamp(14px,4vw,24px);width:min(100%,490px);overscroll-behavior:contain}
+#sbx.sim-results .card>* {flex-shrink:0}
+#sbx.sim-results h2 {display:flex;align-items:center;justify-content:space-between;gap:5px;font:700 clamp(26px,8vw,36px)/1.05 S3Head,sans-serif;color:#ecfbff}
+#sbx.sim-results h2 em {color:#88eafb;font-style:normal}
+#sbx.sim-results .sub {font:500 14px/1.35 S3Body,system-ui,sans-serif;color:#bacfda}
+#sbx.sim-results .tot {grid-template-columns:1fr 1fr;margin:6px 0;gap:7px}
+#sbx.sim-results .tile {background:#081a23b5;border:1px solid #254756;padding:10px 12px}
+#sbx.sim-results .tile b {font:700 28px S3Head,sans-serif;color:#e9fff9}
+#sbx.sim-results .tile span,#sbx.sim-results .ch .h {font:500 13px S3Body,sans-serif;color:#b4cfdb}
+#sbx.sim-results p {margin:3px 0;color:#a0e4ca;font-size:14px}
+#sbx.sim-results summary {padding:10px 0;color:#94e4ff;cursor:pointer;font-weight:700}
+#sbx.sim-results .sim-repeat {display:grid;grid-template-columns:1fr 1fr;gap:8px}
+#sbx.sim-results .charts {grid-template-columns:1fr;gap:12px}
+#sbx.sim-results .ch {background:#132730}
+#sbx.sim-results .ch .t {font-size:14px}
+#sbx.sim-results button {min-height:48px;font-size:15px;flex:none}
+
+/* Mission selection and free practice share the same holographic table. */
+.sim-config [hidden]{display:none!important}
+.sim-config header {display:block;padding-bottom:0;background:#0e1a22}
+.sim-config header>div {display:flex;align-items:center;justify-content:space-between}
+.sim-config header .sim-mode {font-size:12px;letter-spacing:.065em}
+.sim-config nav[role=group]{gap:0;margin:6px calc(-1 * var(--pad)) 0}
+.sim-config nav button, .sim-config nav button[aria-pressed=true] {border:none;border-radius:0;box-shadow:none;color:#aec5d1;background:transparent}
+.sim-config nav button[aria-pressed=true] {color:#a2f5ff;box-shadow:inset 0 -3px #79e9f8;background:linear-gradient(transparent,#1c4355a3)}
+.sim-config .sim-monitor canvas {max-height:clamp(135px,21dvh,200px)}
+.sim-config .sim-list {flex-direction:column}
+.sim-config .sim-list button {justify-content:flex-start;text-align:left;gap:11px;padding:9px 13px;min-height:61px;background:linear-gradient(115deg,#1a303d 0%,#152631)}
+.sim-config .sim-list button[aria-pressed=true] {box-shadow:inset 3px 0 #88eeff;background:linear-gradient(110deg,#1c4f60,#112e39);color:#ecfdff}
+.sim-list button i {width:27px;display:flex;align-items:center;gap:2px;flex-direction:column;color:#7498ae}
+.sim-list button i i {height:10px;background:currentColor;clip-path:polygon(0 63%,50% 0,100% 63%,100% 100%,50% 48%,0 100%)}
+.sim-list button[aria-pressed=true] i {color:#87eaff;filter:drop-shadow(0 0 5px #6ad9e955)}
+.sim-list button span {display:grid;gap:3px}
+.sim-list b {font:700 18px/1.1 S3Body,system-ui,sans-serif}
+.sim-list small {font:500 13px/1.2 S3Body,system-ui,sans-serif;color:#bad0d8}
+.sim-list .sim-record {text-align:right;margin-left:auto;color:#ffdb92}
+.sim-record b {font:700 21px/1 S3Head,sans-serif;letter-spacing:.025em}
+.sim-record small {text-transform:uppercase;letter-spacing:.075em;font:11px S3Label,monospace;color:#efce8a}
+.sim-config .sim-brief div,.sim-config .sim-manifest div {display:grid;grid-template-columns:75px 1fr;align-items:baseline;font-size:14px;padding:7px 0;border-bottom:1px solid #29404a;line-height:1.33}
+.sim-config .sim-brief div span {color:#f6ad95;font-weight:700}
+.sim-config .sim-brief h3 small {color:#94e6ff}
+.sim-config .sim-manifest p {margin:0 0 5px}
+.sim-config .sim-practice:not([hidden])+.sim-manifest p {margin-top:10px}
+.sim-manifest b {color:#aceddc}
+.sim-config .sim-rules {margin:15px 0 0;border:1px solid #354854;border-radius:5px;padding:0 12px;background:#11232e}
+.sim-config summary {padding:13px 0;color:#90eafa;font-weight:700;cursor:pointer}
+.sim-config .sim-rules p {margin:0 0 12px}
+.sim-config .sim-enemies {display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
+.sim-config .sim-force {display:flex;align-items:center;justify-content:space-between;margin-top:7px}
+.sim-config .sim-force h3 {margin:0}
+.sim-config .sim-force button {min-height:40px;min-width:57px;padding:0;flex:none;color:#91ebff;background:none;border:none;font-size:14px}
+.sim-force .sim-limit {color:#8cecf9;border:1px solid #3e737f;background:#132f3a;border-radius:5px;letter-spacing:.03em;font:600 13px/1.1 S3Body,sans-serif;padding:4px 8px}
+.sim-force .sim-limit.full {color:#ffda88;border-color:#89683b;background:#352a1c}
+.sim-config .sim-unit {position:relative;border-radius:6px}
+.sim-config .sim-unit [data-add] {width:100%;min-height:96px;display:flex;flex-direction:column;padding:2px 0 0;gap:0;font-size:14px;justify-content:flex-end;overflow:hidden;user-select:none}
+.sim-unit .sim-step {height:39px;width:100%;display:flex;align-items:center;justify-content:center;margin-top:4px;color:#9be8fb;position:relative;background:#10222e99;border-top:1px solid #365361}
+.sim-unit .sim-step b {font:700 18px S3Body,sans-serif;font-variant-numeric:tabular-nums}
+.sim-unit .sim-step i {font:500 24px/1 S3Body,sans-serif}
+.sim-config .sim-unit.chosen [data-add] {background:linear-gradient(#194959,#123644);border-color:#77e5f8;color:#d5faff}
+.sim-unit.chosen .sim-step {color:#d7f9ff;background:#0d2834;border-color:#376b79}
+.sim-unit.chosen i {position:absolute;right:0;width:35%;height:100%;display:grid;place-items:center;color:#94edff}
+.sim-config .sim-unit [data-remove] {position:absolute;bottom:1px;left:1px;width:40%;min-width:38px;min-height:41px;display:grid;place-items:center;border:0;background:transparent;color:#9cedff;padding:0;font:500 24px/1 S3Body,sans-serif;user-select:none}
+.sim-unit:has([data-remove]:active) [data-remove] {background:#4e9fba44}
+.sim-config .sim-unit.chosen button:disabled {opacity:1}
+.sim-unit.chosen button:disabled i {opacity:.26}
+.sim-config .sim-quantity {display:grid;align-items:center;grid-template-columns:1fr 2fr;gap:10px;margin-top:14px}
+.sim-config .sim-quantity h3 {margin:0}
+.sim-config .sim-quantity [role=group] {gap:6px}
+.sim-config footer button:disabled {opacity:1;color:#90aab4;background:#263942;border-color:#324e59;cursor:default}
+@media(max-width:370px){
+  .sim-config .sim-unit [data-add]{font-size:13px}
+  .sim-config .sim-unit [data-remove]{min-width:35px}
+  .sim-config .sim-tip {font-size:12px}
+}
+@media(max-height:730px) {
+  .sim-config .sim-unit [data-add] {min-height:91px}
+  .sim-config .sim-unit svg {height:29px}
+}
+.sim-config .sim-checks {margin-top:15px}
+.sim-config footer p {font-size:13px}
+.sim-config footer button {white-space:nowrap}
+@media(max-height:680px) {
+  #sbx.sim-results .card {gap:7px;padding:11px 13px}
+  #sbx.sim-results .tot {margin-block:1px;gap:5px}
+  #sbx.sim-results .tile {padding:6px 9px}
+  #sbx.sim-results .tile b {font-size:23px}
+  #sbx.sim-results .tile span {font-size:12px}
+  #sbx.sim-results button {min-height:43px}
+  #sbx.sim-results .sub,#sbx.sim-results p {font-size:13px}
+  #sbx.sim-results .sim-label {font-size:12px}
+}
+@media(max-height:639px) {
+  #combat.sim-hud .drill button {min-height:35px}
+  #combat.sim-hud .notice {top:calc(var(--header) + 45px)}
+}
+#sbx.sim-results .sim-score {padding:11px 13px;border:1px solid #387a8b;border-radius:7px;background:linear-gradient(110deg,#133b4a,#132831)}
+.sim-score>div {display:flex;align-items:center;justify-content:space-between;gap:6px}
+.sim-score strong {font:700 39px/1 S3Head,sans-serif;color:#ecffff}
+.sim-score strong small {font-size:20px}
+.sim-score>div:first-child span {font-size:13px;color:#ffda8e;text-align:right}
+.sim-score svg {width:17px;height:17px;fill:none;stroke:currentColor;stroke-linecap:round;stroke-linejoin:round;stroke-width:1.8;margin-right:5px;vertical-align:-4px}
+.sim-score>div:first-child b {display:block;font:700 21px/1 S3Head,sans-serif;letter-spacing:.02em}
+.sim-score .sim-split {margin-top:10px;padding-top:8px;border-top:1px solid #38616c;font-size:12px;color:#bad4dd}
+.sim-split b {display:block;color:#f4fdff;font-size:16px}
+.sim-score>small {display:block;margin-top:8px;font-size:12px;color:#d0e4ec}
+@media(max-width:370px) {
+  .sim-config .sim-list button {padding-inline:10px;gap:9px}
+  .sim-list b {font-size:16px}
+  .sim-config .sim-enemies button {font-size:13px;padding-inline:2px}
+  .sim-config footer button {font-size:13px;padding-inline:5px}
+  .sim-config footer p {font-size:12px}
+  .sim-config .sim-brief div,.sim-config .sim-manifest div {font-size:13px;grid-template-columns:66px 1fr}
+}
+@media(orientation:landscape) and (min-width:680px) {
+  .sim-config .sim-monitor canvas{max-height:100%;height:auto}
+  .sim-config header {display:flex;gap:15px;padding-block:3px}
+  .sim-config header>div {flex:1;gap:10px}
+  .sim-config nav[role=group]{width:48%;margin:0}
+}

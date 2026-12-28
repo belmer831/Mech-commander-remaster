@@ -22,11 +22,14 @@ export interface GameMap {
   buildings: Building[]; props: Prop[]; rocks: { x: number; y: number }[];
   playerStart: { x: number; y: number };
   spawns: Spawn[];
+  practiceCamp?: {x:number;y:number}; // Free practice defenders wait here for first contact.
+  rangeWaves?: Spawn[][]; // simulator only, including the opening group
   sites: Site[];
   reveal?: boolean;
   // An optional shaped terrain silhouette separate from collision and cover.
   island?: Uint8Array;
-  theme?: 'desert';
+  theme?: 'desert' | 'range';
+  passive?: boolean; // practice targets stay put and never return fire
   approaches?: ApproachInlet[];
   desert?: {
     key: string; lanes: [number, number, number, number][]; aprons: { x: number; y: number; radius: number }[];
@@ -49,7 +52,7 @@ export interface GameMap {
   lockOn?: boolean;
 }
 // enemy placements: type, position, group (a group wakes together), optional patrol route
-export interface Spawn { type: 'turret' | 'tank' | 'Raider' | 'Warlord' | 'Jackal'; x: number; y: number; group: string; patrol?: { x: number; y: number }[]; tough?: number }
+export interface Spawn { tankClass?: 'Light'|'Heavy'; type: 'turret' | 'tank' | 'Raider' | 'Warlord' | 'Jackal'; x: number; y: number; group: string; patrol?: { x: number; y: number }[]; tough?: number }
 // mission sites: destroy buildings, hold a spot, or extract
 // kill: take down every enemy of one group (the site follows them around)
 export interface Site { id: string; name: string; kind: 'destroy' | 'hold' | 'extract' | 'kill'; x: number; y: number; r: number; optional: boolean; blds: number[]; need: number; grp?: string }
@@ -226,5 +229,3 @@ export function makeDrill(target: DrillTarget): GameMap {
 }
 export const MISSIONS = { dustline: () => makeMap(), sandbox: makeSandbox } as const;
 export type MissionId = keyof typeof MISSIONS;
-
-

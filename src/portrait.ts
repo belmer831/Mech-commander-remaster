@@ -8,8 +8,9 @@ import { sfx } from './sound';
 import { rangeText } from './items';
 import type { UI } from './ui';
 import { ABILITY, PING, OVERHEAT, type Unit, type Weapon, type Objective, type Loc } from './sim';
-import { RES, UIS, drillStore } from './world';
-import { DRILL_TARGETS, type DrillTarget } from './map';
+import { RES, UIS } from './world';
+import { rangeName, exercise, instructions } from './range';
+import { rangeHeading, rangeReadout, waveNotice } from './rangeScore';
 import { toScreen } from './iso';
 
 const wave=radioWave();
@@ -72,6 +73,8 @@ export class Portrait {
     this.ui = ui;
     const root = this.root;
     root.id = 'combat';
+    const practice=this.w.mission==='sandbox';
+    root.classList.toggle('sim-hud',practice);
     root.classList.toggle('crossing',this.w.mission==='tut1');
     const review = reviewBuild && ['tut0','tut1'].includes(this.w.mission);
     root.classList.toggle('review', review);
@@ -86,7 +89,9 @@ export class Portrait {
         <div class="alerts" role="status"></div>
         <div class="paused-flag" role="status"><span>Paused</span></div>
       </div>
-      <div class="drill" role="group" aria-label="Drill target" hidden><b>TARGET</b>${DRILL_TARGETS.map(d => button('drill-' + d.id, d.name, d.name)).join('')}</div>
+      ${practice?`<div class="drill" role="group" aria-label="Simulator">
+        ${button('sim-set','Simulator setup','Setup')}${button('sim-reset','Reset drill','Reset')}${button('sim-exit','Exit simulator','Exit simulator')}
+      </div>`:''}
       <div class="squadbar"><b>SQUAD</b>
         <div class="preview">${button('play','Play or hold forecast')}<span></span></div>
         ${button('sys','Systems')}${button('allbtn','Select all')}</div>
@@ -243,9 +248,11 @@ export class Portrait {
       if (wp && !wp.off && !this.locked()) w.sim.setRest(wp, !wp.rest);
       return;
     }
-    if (id.startsWith('drill-')) {
-      const t = id.slice(6) as DrillTarget;
-      if (t !== drillStore.get()) { drillStore.set(t); ui.restart(); }
+    if(w.mission==='sandbox' && id.startsWith('sim-')) {
+      this.open('');
+      if(id==='sim-set') ui.configureRange();
+      if(id==='sim-reset') ui.restart();
+      if(id==='sim-exit') ui.toHangar();
       return;
     }
     const btn = ui.btns.find(b => b.id === id && b.show());
@@ -412,7 +419,7 @@ export class Portrait {
     const ui = this.ui, w = this.w, sim = w.sim, goals = sim.objectives;
     let title = '', body = '';
     if (this.panel === 'goals') {
-      title = `Objectives · ${goals.filter(o=>o.done).length} of ${goals.length} complete`;
+      title = w.mission==='sandbox' ? rangeName(exercise()) : `Objectives · ${goals.filter(o=>o.done).length} of ${goals.length} complete`;
       body = goals.map((o,i) => button('goal-'+i,o.name,
         `<b>${o.done?'✓':o.id}</b><span>${o.name}${o.optional?' · Optional':''}</span><small>${progress(o)}</small>`)).join('');
       if(w.mission==='tut1'){
@@ -423,18 +430,19 @@ export class Portrait {
           '<p>Cover zones</p>'+zones.map(({name},i)=>button('zone-'+i,name,'<b>'+(w.tst.secured>i?'✓':i+1)+'</b><span>'+name+'</span>')).join('')+
           (reviewBuild?'<a class="crossing-notes" href="https://chatgpt.com/space/page_909d1d14dfa8819185a1e9d8a494c7e9" target="_blank" rel="noopener">Edit tutorial and leave notes</a>':'');
       }
+      if(w.mission==='sandbox')body+='<p>'+instructions(exercise())+'</p>';
     } else if (this.panel === 'damage') {
       const u=ui.sysUnit();
       if (!u) return this.open('');
       title=u.name;
       body=this.damageReport(u);
     } else if (this.panel === 'menu') {
-      title = 'Mission controls';
+      title = w.mission==='sandbox' ? 'Simulator controls' : 'Mission controls';
       body = button('feedback','Submit feedback') + button('move','Move') + button('attackmove','Attack-move')
         + button('hint','Mission hint') + button('fps',ui.fpsOn?'Hide frame rate':'Show frame rate')
         + button('sfx',sfx.enabled ? 'Mute sound effects' : 'Enable sound effects')
         + (['tut0','tut1'].includes(w.mission) ? button('music',music.enabled ? 'Mute music' : 'Enable music') : '')
-        + button('err','Last error') + button('restart','Restart mission') + button('retreat','Retreat to hangar')
+        + button('err','Last error') + (w.mission==='sandbox' ? button('sim-set','Simulator setup')+button('sim-reset','Restart simulation')+button('sim-exit','Exit simulator') : button('restart','Restart mission') + button('retreat','Retreat to hangar'))
         + `<p>${buildLabel}${updates.available ? ' · Update available in the hangar' : ''}</p>`;
     } else {
       const u = ui.sysUnit();
@@ -601,21 +609,23 @@ export class Portrait {
     const goals = sim.objectives;
     const current = goals.find(o=>o.active&&!o.done&&!o.optional) ?? goals.find(o=>o.active&&!o.done) ?? goals.filter(o=>o.done).pop() ?? goals[0];
     const header = this.control('goals');
-    setText(header.querySelector('b')!, current ? `${goals.indexOf(current)+1} of ${goals.length}` : '–');
-    setText(header.querySelector('strong')!, current?.name ?? 'Mission');
-    const metrics = w.mission==='sandbox' ? `Dmg ${Math.round(sim.dealt)} · Rear ${pct(sim.rearDealt/(sim.dealt||1))} · ${clock(sim.time)}`
-      : `Salvage ${sim.salvage}` + (w.tut ? `/${w.tst.salvageMax??0} · Ratio ${sim.taken?(sim.dealt/sim.taken).toFixed(1)+'×':sim.dealt?'Clean':'–'}` : '');
-    setText(header.querySelector('small')!, [current && progress(current),metrics].filter(Boolean).join(' · '));
-    if(w.mission==='tut1'){
+    if(w.mission==='sandbox') {
+      const c=exercise();
+      setText(header.querySelector('b')!,'SIM');
+      setText(header.querySelector('strong')!, rangeHeading(c));
+      setText(header.querySelector('small')!,rangeReadout(sim,c,clock(sim.time)));
+    } else if(w.mission==='tut1'){
       const leg=w.tst.secured??0, number=w.coach?.part??1;
       const stage=rescueStage(sim.player.length>=3,leg);
       setText(header.querySelector('b')!,stage===3?'✓':(stage+1)+' / 3');
       setText(header.querySelector('strong')!,['Reach Warden','Escort Warden','Extract Warden','Warden safe'][stage]);
       setText(header.querySelector('small')!, (reviewBuild?'Beat '+number+' · ':'')+(w.sim.player.length<3?'Canal':[ 'Bridge','Depot','Extraction','Safe' ][leg]));
+    } else {
+      setText(header.querySelector('b')!, current ? `${goals.indexOf(current)+1} of ${goals.length}` : '–');
+      setText(header.querySelector('strong')!, current?.name ?? 'Mission');
+      const metrics = `Salvage ${sim.salvage}` + (w.tut ? `/${w.tst.salvageMax??0} · Ratio ${sim.taken?(sim.dealt/sim.taken).toFixed(1)+'×':sim.dealt?'Clean':'–'}` : '');
+      setText(header.querySelector('small')!, [current && progress(current),metrics].filter(Boolean).join(' · '));
     }
-    // the drill's target can be changed until the clock starts
-    this.find('.drill').toggleAttribute('hidden', w.mission !== 'sandbox' || sim.time > 0);
-    for (const d of DRILL_TARGETS) attribute(this.control('drill-' + d.id), 'aria-pressed', String(sim.map.spawns[0]?.type === d.id));
     if (reviewBuild && ['tut0','tut1'].includes(w.mission)) {
       this.control('previous').toggleAttribute('disabled', !recordPrompt(w));
       this.control('resumeReview').toggleAttribute('hidden', !w.reviewHeld);
@@ -698,7 +708,7 @@ export class Portrait {
     if (c?.btn) this.control(c.btn)?.classList.add('coach-tap');
     for (const el of this.root.querySelectorAll<HTMLElement>('.coach-point')) if ((el.dataset.cmd ?? el.dataset.point) !== c?.point) el.classList.remove('coach-point');
     if (c?.point) this.root.querySelector(`[data-cmd="${c.point}"],[data-point="${c.point}"]`)?.classList.add('coach-point');
-    setText(this.find('.notice'),ui.dragCast || armed || c ? '' : prompt || (ui.toastT>0 ? ui.texts.toast.text : ui.hintT>0 ? ui.texts.hint.text : ''));
+    setText(this.find('.notice'),ui.dragCast || armed || c ? '' : (sim.rangeCountdown ? waveNotice(sim,exercise()) : '') || prompt || (ui.toastT>0 ? ui.texts.toast.text : ui.hintT>0 ? ui.texts.hint.text : ''));
     if (this.panel && !this.pressing) this.sheet();
   }
 }

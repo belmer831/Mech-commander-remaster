@@ -17,7 +17,7 @@ const assert=require('node:assert/strict');
     await p.goto(url); await bay();
     const starter=await state();
     const records=['mech-proto-mission-id','mech-drill-target','mech-sandbox-runs',
-      'mech-sandbox-runs-tank','mech-sandbox-runs-turret','s3-blueprint-seen',
+      'mech-sandbox-runs-best-v1-last','mech-sandbox-runs-tank','mech-sandbox-runs-turret','s3-blueprint-seen',
       'mech-music','mech-sound-effects','mech-pause-on-discovery','mech-ui-size'];
     await p.evaluate(keys=>{
       localStorage.setItem('unrelated-game','keep');
@@ -43,7 +43,8 @@ const assert=require('node:assert/strict');
     assert.equal(await p.evaluate(()=>localStorage.getItem('unrelated-game')),'keep');
     await tap('missions');
     assert.equal(await p.getAttribute('[data-a=training]','data-v'),'tut0');
-    for(const mode of ['deploy','sandbox'])assert.ok(await p.isDisabled('[data-a='+mode+']'));
+    assert.ok(await p.isDisabled('[data-a=deploy]'));
+    assert.ok(await p.isEnabled('[data-a=sandbox]'));
     await tap('training');await p.tap('#sbx [data-a=go]');
     await p.waitForSelector('#combat .coach:not([hidden])');
     await p.evaluate(()=>{
