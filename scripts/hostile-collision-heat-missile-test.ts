@@ -1,5 +1,6 @@
 const assert = (ok: unknown, message = 'gameplay assertion failed') => { if (!ok) throw new Error(message); };
-import { Sim, DT, OVERHEAT, CHASSIS } from '../src/sim';
+import { Sim, DT, OVERHEAT, CHASSIS, ABILITY } from '../src/sim';
+import { forecast } from '../src/forecast';
 import type { GameMap } from '../src/map';
 const point=(x:number,y:number)=>({x,y});
 function fresh(kind:'tank'|'Raider'='tank') {
@@ -140,7 +141,9 @@ for (const torso of [1, .5]) {
 }
 console.log('PASS: direct orders, detours, patrol laps, corridor, wrecks, vent, restart, shutdown, missile hits.');
 
-// Direct, clamped and queued jump targets use the same seven-tile disk.
+// Direct, clamped and queued jumps use the same radius as the Plan ring.
+const reach = ABILITY.jump.range;
+assert(reach === 8 && ABILITY.jump.desc.includes('8 tiles'), 'Kestrel jump range and tooltip');
 function jumpTest() {
   const {sim, enemy, map} = fresh();
   const u = sim.player[1];
@@ -152,20 +155,21 @@ function jumpTest() {
   return {sim, u, map, enemy};
 }
 {
-  const {sim, u, map} = jumpTest();
+  const {sim, u, map, enemy} = jumpTest();
+  enemy.alive = false; // keep the full circle clear for the bearing sweep
   map.h = map.w;
   map.blocked = new Uint8Array(map.w * map.h);
   u.x = 8.37; u.y = 8.64;
   for (let degree = 0; degree < 360; degree++) {
     const a = degree * Math.PI / 180;
-    const edge = point(u.x + 7 * Math.cos(a), u.y + 7 * Math.sin(a));
+    const edge = point(u.x + reach * Math.cos(a), u.y + reach * Math.sin(a));
     const pad = sim.abilityTarget(u, u.x + 10 * Math.cos(a), u.y + 10 * Math.sin(a));
     assert(pad.ok && sim.dist(pad, edge) < 1e-6, 'ring drift at ' + degree);
   }
 }
-for (const [dx, dy] of [[7, 0], [Math.sqrt(24.5), Math.sqrt(24.5)], [2.35, -1.1], [9, -3]]) {
+for (const [dx, dy] of [[reach, 0], [reach * Math.SQRT1_2, reach * Math.SQRT1_2], [7.5, 0], [2.35, -1.1], [9, -3]]) {
   const {sim, u} = jumpTest();
-  const scale = Math.min(1, 7 / Math.hypot(dx, dy));
+  const scale = Math.min(1, reach / Math.hypot(dx, dy));
   const want = point(u.x + dx * scale, u.y + dy * scale);
   const target = sim.abilityTarget(u, u.x + dx, u.y + dy);
   assert(target.ok && sim.dist(target, want) < 1e-6, 'jump preview drift');
@@ -176,18 +180,19 @@ for (const [dx, dy] of [[7, 0], [Math.sqrt(24.5), Math.sqrt(24.5)], [2.35, -1.1]
 for (const obstacle of ['wall', 'enemy', 'ally', 'midair']) {
   const {sim, u, enemy, map} = jumpTest();
   const start = point(u.x, u.y);
-  if (obstacle === 'wall') map.blocked[5 * map.w + 10] = 1;
-  if (obstacle === 'enemy') { enemy.x = 10.5; enemy.y = 5.5; }
+  const edge = point(u.x + reach, u.y);
+  if (obstacle === 'wall') map.blocked[Math.floor(edge.y) * map.w + Math.floor(edge.x)] = 1;
+  if (obstacle === 'enemy') Object.assign(enemy, edge);
   if (obstacle === 'ally') {
     const ally = sim.player[0]; ally.alive = true;
-    sim.orderMove(ally, 10.5, 5.5);
+    sim.orderMove(ally, edge.x, edge.y);
   }
-  const pad = sim.abilityTarget(u, 10.5, 5.5);
-  assert(pad.ok && sim.useAbility(u, 10.5, 5.5));
-  if (obstacle === 'midair') { enemy.x = 10.5; enemy.y = 5.5; }
+  const pad = sim.abilityTarget(u, edge.x, edge.y);
+  assert(pad.ok && sim.useAbility(u, edge.x, edge.y));
+  if (obstacle === 'midair') Object.assign(enemy, edge);
   for (let i = 0; i < 30 && u.jump; i++) sim.step();
-  assert(!u.jump && sim.dist(u, start) <= 7 + 1e-6, 'fallback exceeds jump ring');
-  assert(sim.dist(u, point(10.5, 5.5)) >= .9, 'occupied pad');
+  assert(!u.jump && sim.dist(u, start) <= reach + 1e-6, 'fallback exceeds jump ring');
+  assert(sim.dist(u, edge) >= .9, 'occupied pad');
   if (obstacle !== 'midair') assert(sim.dist(u, pad) < 1e-6, 'fallback drift');
 }
 {
@@ -199,9 +204,11 @@ for (const obstacle of ['wall', 'enemy', 'ally', 'midair']) {
 {
   const {sim, u} = jumpTest();
   sim.orderMove(u, 6.5, 5.5);
-  sim.plan(u, {k:'ability', x:13.5, y:5.5});
+  sim.plan(u, {k:'ability', x:14.5, y:5.5});
+  const arc = forecast(sim, u).segs.find(seg => seg.arc);
+  assert(arc && Math.abs(arc.bx - 14.5) < .08, 'Plan forecast missed the eighth tile');
   for (let i = 0; i < 100 && !u.jump; i++) sim.step();
-  assert(u.jump && Math.abs(u.jump.tx - 13.5) < .08, 'queued jump used wrong takeoff point');
+  assert(u.jump && Math.abs(u.jump.tx - 14.5) < .08, 'queued jump used wrong takeoff point');
 }
 {
   const {sim, enemy} = fresh();
