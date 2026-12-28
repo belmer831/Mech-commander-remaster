@@ -33,6 +33,8 @@ const DRUM_ATLAS_URL = new URL('./assets/drum-s3-p2.png', import.meta.url).href;
 const DRUM_SCALE = 1.18;
 const DRUM_RECOIL_TRAVEL = 4.5; // model units, matches the deepest baked pose
 function drumRecoilPose(ms: number) { return ms < 45 ? 3 : ms < 95 ? 2 : ms < 155 ? 1 : 0; }
+import { linked } from './radar';
+import { RadarField, RELAY_BASE, RELAY_TEXTURE, dishFrame, signalBadge } from './radarArt';
 import { exercise, makeRange, practiceSquad } from './range';
 import { installRange, rangeWall } from './rangeArt';
 import { MISSIONS, type MissionId, type Building, type Prop } from './map';
@@ -180,6 +182,9 @@ export class World extends Phaser.Scene {
       preloadHunter(RAIDER); // scripted ambush and gate reinforcements
       preloadHunter('warlord/w1'); // scripted reinforcement
       preloadHunter('tanks/L1A'); // the light flankers join after the salvage lesson
+    }
+    if (missionStore.get()==='sandbox' && exercise().targets.includes('radar') && !this.textures.exists(RELAY_TEXTURE)) {
+      this.load.spritesheet(RELAY_TEXTURE, new URL('./assets/relay-r1.png',import.meta.url).href, {frameWidth:SPR,frameHeight:SPR});
     }
     if (!this.textures.exists(DRUM_TURRET)) {
       this.load.spritesheet(DRUM_TURRET, DRUM_ATLAS_URL, { frameWidth: SPR, frameHeight: SPR });
@@ -667,7 +672,10 @@ export class World extends Phaser.Scene {
     let best: Unit | null = null, bd = r;
     for (const u of this.sim.units) {
       if (u.rise || (u.team === 'enemy' && (!u.alive || !this.seen(u)))) continue;
-      const s = toScreen(u.x, u.y), d = Math.hypot(s.x - w.x, s.y - 26 - w.y);
+      const s = toScreen(u.x, u.y);
+      // Both the dish and its base should accept a tap even at close zoom.
+      const height=u.kind==='radar' ? Math.max(8,Math.min(56,s.y-w.y)) : 26;
+      const d = Math.hypot(s.x - w.x, s.y - height - w.y);
       if (d < bd) { bd = d; best = u; }
     }
     // At close zoom the Bastion roof and tank tracks can extend outside
@@ -793,15 +801,16 @@ export class World extends Phaser.Scene {
   addView(u: Unit) {
     const team = u.team;
     const shadow = this.add.image(0, 0, 'shadow').setDepth(-50).setScale(u.kind === 'tank' ? 1.5 : 1.3);
+    const relay = u.kind === 'radar';
     const drum = u.kind === 'turret' && this.textures.exists(DRUM_TURRET);
-    const lowKey = u.kind === 'mech' ? `legs_${team}_0` : u.kind === 'tank' ? 'hull_0' : drum ? DRUM_TURRET : 'tbase';
-    const highKey = u.kind === 'mech' ? `torso_${team}_0` : u.kind === 'tank' ? 'tturret_0' : drum ? DRUM_TURRET : 'tgun_0';
-    const low = this.add.image(0, 0, lowKey, drum ? DIRS : undefined).setOrigin(SPR_CX / SPR, SPR_CY / SPR);
-    const high = this.add.image(0, 0, highKey, drum ? 0 : undefined).setOrigin(SPR_CX / SPR, SPR_CY / SPR);
+    const lowKey = relay ? RELAY_TEXTURE : u.kind === 'mech' ? `legs_${team}_0` : u.kind === 'tank' ? 'hull_0' : drum ? DRUM_TURRET : 'tbase';
+    const highKey = relay ? RELAY_TEXTURE : u.kind === 'mech' ? `torso_${team}_0` : u.kind === 'tank' ? 'tturret_0' : drum ? DRUM_TURRET : 'tgun_0';
+    const low = this.add.image(0, 0, lowKey, relay ? RELAY_BASE : drum ? DIRS : undefined).setOrigin(SPR_CX / SPR, SPR_CY / SPR);
+    const high = this.add.image(0, 0, highKey, relay || drum ? 0 : undefined).setOrigin(SPR_CX / SPR, SPR_CY / SPR);
     const k = this.scaleOf(u); low.setScale(k); high.setScale(k); shadow.setScale(shadow.scaleX * k);
     // The drum sits directly on its footing. Keep the contact patch close to
     // the casting and match the warm, light shadow of the surrounding cover.
-    if (u.kind === 'turret') shadow.setScale(.93 * k, 1.04 * k).setTintFill(0x35251d).setAlpha(.48);
+    if (relay || u.kind === 'turret') shadow.setScale(.93 * k, 1.04 * k).setTintFill(0x35251d).setAlpha(.48);
     const hunter = u.name === 'Raider' ? new Hunter(this, low, high, false, RAIDER)
       : u.name === 'Jackal' ? new Hunter(this, low, high, false, 'jackal/g2')
       : u.name === 'Warlord' ? new Hunter(this, low, high, false, 'warlord/w1')
@@ -1004,6 +1013,7 @@ export class World extends Phaser.Scene {
     return { x: at.x, y: at.y };
   }
   private trayOffset = 0;
+  private radarField = new RadarField();
   private rangeFramed=false;
   private rangeBounds(lift:number) {
     // Phaser clamps the whole canvas, including the part behind the opaque order tray.
@@ -1018,11 +1028,13 @@ export class World extends Phaser.Scene {
     const center=practiceCamp??spawns[0];
     const p=toScreen(playerStart.x,playerStart.y), t=toScreen(center.x,center.y);
     // Include the rear rank without letting a later wave change the camera.
-    if(practiceCamp)t.y=Math.min(...spawns.map(u=>toScreen(u.x,u.y).y));
+    const relay=spawns[0].type==='radar' && !practiceCamp;
+    if(practiceCamp || relay)t.y=Math.min(...spawns.map(u=>toScreen(u.x,u.y).y));
     const h=this.scale.height/DPR;
     // Reserve the hint above and paused flag below. Never zoom as waves or orders change.
     const room=available===undefined ? h*.63 : available-(this.scale.height/RES<640?42:80)/UIS;
-    this.setZoom(Math.min(.94,Math.max(practiceCamp ? .29 : .37,room/(p.y-t.y+168))));
+    const fit=relay?Math.min(.94,(this.scale.width/DPR-32)/416):.94;
+    this.setZoom(Math.min(fit,Math.max(practiceCamp ? .29 : .37,room/(p.y-t.y+(relay?196:168)))));
     const lift=available===undefined?0:this.focusY(0)+(this.scale.height/RES<640?19/UIS/this.zoom:0);
     this.rangeBounds(lift);
     this.cameras.main.centerOn((p.x+t.x)/2,(p.y+t.y)/2-31+lift);
@@ -1220,6 +1232,9 @@ export class World extends Phaser.Scene {
       } else if (ev.e === 'death') {
         const s = toScreen(ev.u.x, ev.u.y), v = this.views.find(q => q.u === ev.u);
         if (v) v.dieAt = this.fxNow;
+        if (ev.u.kind==='radar' && ev.u.gone) {
+          this.floatText(s.x,s.y-70,'RELAY OFFLINE','#ffda87',16,1600);
+        }
         // Each articulated chassis uses its own fracture ranges.
         if (v?.hunter && !this.seen(ev.u)) continue; // render a cold wreck when discovered
         if (v?.hunter) {
@@ -1689,6 +1704,8 @@ export class World extends Phaser.Scene {
       this.fogV = this.sim.visVersion;
       if (changed) this.drawFog();
     }
+    const radarTime=this.sim.time+this.acc;
+    const relays:Unit[]=[];
     for (const v of this.views) {
       const u = v.u;
       if (u.team === 'enemy') {
@@ -1748,6 +1765,13 @@ export class World extends Phaser.Scene {
         if (!tank) {
           v.low.setVisible(true).setTexture(`hull_${fi}`);
           v.high.setTexture(`tturret_${ti}`).setScale(v.low.scaleX);
+        }
+      }
+      else if (u.kind==='radar') {
+        v.high.setVisible(u.alive);
+        if (u.alive) {
+          relays.push(u);
+          v.high.setFrame(dishFrame(radarTime));
         }
       }
       else if (this.textures.exists(DRUM_TURRET)) {
@@ -1858,6 +1882,7 @@ export class World extends Phaser.Scene {
     // ground overlays: selection, path, markers
     const gg = this.ground; gg.clear();
     this.drawHatch(gg);
+    this.radarField.draw(gg,this.sim.map,relays,radarTime);
     // Paint contacts under the existing selection ring and path overlays.
     for (const v of this.views) if (v.hunter && v.high.visible && !v.shadow.visible && !v.u.rise)
       v.hunter.groundShadow(gg);
@@ -1891,7 +1916,7 @@ export class World extends Phaser.Scene {
     // awareness: an enemy that hasn't noticed the squad yet wakes when a player unit comes inside this ring with a clear line of sight
     // (tanks within 11 tiles, sight or not). A faint dashed red ring on each one in view; it goes once the enemy is fighting.
     for (const e of this.sim.enemies) {
-      if (!e.alive || e.active || !this.seen(e)) continue;
+      if (!e.alive || e.active || e.kind==='radar' || !this.seen(e)) continue;
       const R = e.kind === 'tank' ? 11 : 9, ex = e.px + (e.x - e.px) * a, ey = e.py + (e.y - e.py) * a, c = toScreen(ex, ey);
       gg.lineStyle(2, 0xff5a36, 0.75);
       for (let k = 0; k < 64; k += 2) { const a0 = k / 64 * Math.PI * 2, a1 = (k + 1) / 64 * Math.PI * 2; gg.lineBetween(c.x + Math.cos(a0) * R * 45.25, c.y + Math.sin(a0) * R * 22.63, c.x + Math.cos(a1) * R * 45.25, c.y + Math.sin(a1) * R * 22.63); }
@@ -2059,10 +2084,14 @@ export class World extends Phaser.Scene {
       if (u.team === 'enemy' && ((!u.active && u.hp === u.maxHp) || !this.seen(u))) continue;
       const s = toScreen(u.px + (u.x - u.px) * a, u.py + (u.y - u.py) * a);
       // Keep the health bar clear of the roof, antenna and launcher at every heading.
-      const w = 40, y = s.y - (u.kind === 'mech' ? this.focusHeight(u) : 58);
+      const w = 40, y = s.y - (u.kind === 'mech' || u.kind==='radar' ? this.focusHeight(u) : 58);
       tg.fillStyle(0x000000, 0.6); tg.fillRect(s.x - w / 2 - 1, y - 1, w + 2, 5);
       const f = u.hp / u.maxHp;
       tg.fillStyle(u.team === 'player' ? (f > 0.35 ? 0x8fe388 : 0xffc24a) : 0xff5a36); tg.fillRect(s.x - w / 2, y, w * f, 3);
+      if (linked(this.sim.units,u)) {
+        const k=1/(this.zoom*UIS);
+        signalBadge(tg,s.x-w/2-10*k,y+1.5,k);
+      }
       // Sight and target commitment are independent. A lock can persist
       // after breaking sight. Only a visible observer can disclose a lock.
       if (u.team==='player') {

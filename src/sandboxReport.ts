@@ -3,7 +3,7 @@ import { rangeName, exercise, targetNames } from './range';
 import { finishScore, points } from './rangeScore';
 import type { Sim } from './sim';
 
-export interface Run { score?:ReturnType<typeof finishScore>; n: number; win: boolean; time: number; dealt: number; rear: number; taken: number; ps: number; ph: number; es: number; eh: number }
+export interface Run { radar?:{shots:number;hits:number}; score?:ReturnType<typeof finishScore>; n: number; win: boolean; time: number; dealt: number; rear: number; taken: number; ps: number; ph: number; es: number; eh: number }
 let latest: Run | undefined;
 const KEEP = 12;
 // Compare runs only with the same terrain, target, conditions and weapons.
@@ -23,7 +23,8 @@ export function recordRun(s: Sim) {
   const c=exercise();
   series=[c.mission?'mission-v1-'+c.mission:'practice-v3',c.mission?1:c.targets.length,c.waves??1,c.course,c.mission?c.targets[0]:c.targets.join('.'),c.live,c.fog,c.trial,...(s.roster??[]).map(m=>m.chassis+'-'+m.loadout.join('.'))].join('-');
   const runs = loadRuns(), n = (runs[runs.length - 1]?.n ?? 0) + 1;
-  runs.push({ n, score:finishScore(s,c), win: s.result === 'win', time: s.endTime || s.time, dealt: s.dealt, rear: s.rearDealt, taken: s.taken, ps: s.shots.player, ph: s.hits.player, es: s.shots.enemy, eh: s.hits.enemy });
+  const radar=c.live && c.targets.includes('radar') ? {...s.radarFire} : undefined;
+  runs.push({ n, radar, score:finishScore(s,c), win: s.result === 'win', time: s.endTime || s.time, dealt: s.dealt, rear: s.rearDealt, taken: s.taken, ps: s.shots.player, ph: s.hits.player, es: s.shots.enemy, eh: s.hits.enemy });
   latest = runs[runs.length-1];
   try { localStorage.setItem(key(), JSON.stringify(runs.slice(-KEEP))); } catch { /* storage blocked: this run only */ }
 }
@@ -81,7 +82,8 @@ export function showReport(onAgain: () => void, onLeave: () => void, onSetup:()=
   };
   const el = document.createElement('div'); el.id = 'sbx';el.className='sim-results';
   const prev=runs[runs.length-2], c=exercise(),name=targetNames[c.targets[0]];
-  const hasRear=!!c.mission||c.targets.some(t=>t!=='turret');
+  const hasRear=!!c.mission||c.targets.some(t=>t!=='turret'&&t!=='radar');
+  const rate=(hits:number,shots:number)=>shots?hits+'/'+shots:'—';
   const difference = (n:number) => (n>0?'+':'')+n;
   const comparison = !prev ? 'Run again to compare the same setup.' :
     prev.win && r.win ? `${difference(+(r.time-prev.time).toFixed(1))}s · ${difference(Math.round(r.taken-prev.taken))} damage taken vs. last run` :
@@ -103,7 +105,8 @@ export function showReport(onAgain: () => void, onLeave: () => void, onSetup:()=
     <div class="sub">${comparison}</div>
     <div class="tot">${tile(String(Math.round(r.dealt)), 'Damage dealt')}${tile(String(Math.round(r.taken)), 'Damage taken')}
       ${tile(r.ps?Math.round(pct(r.ph,r.ps))+'%':'–','Hit rate · '+r.ph+'/'+r.ps)}
-      ${hasRear?tile(Math.round(pct(r.rear,r.dealt))+'%','Rear damage'):tile(r.es?Math.round(pct(r.eh,r.es))+'%':c.live?'–':'Off','Enemy hit rate')}</div>
+      ${hasRear&&!r.radar?tile(Math.round(pct(r.rear,r.dealt))+'%','Rear damage'):tile(r.es?Math.round(pct(r.eh,r.es))+'%':c.live?'–':'Off','Enemy hit rate')}</div>
+    ${r.radar?`<div class="sub">Enemy hits · Linked ${rate(r.radar.hits,r.radar.shots)} · Unlinked ${rate(r.eh-r.radar.hits,r.es-r.radar.shots)}</div>`:''}
     <details><summary>Run history · ${runs.length}</summary>
       <div class="charts">${s?chart({name:'Mission score',hint:'higher is better',v:x=>x.score?.total??0,f:points}):''}${MEASURES.filter((m,i)=>i===0 ? runs.every(v=>v.taken>0) : i===1?hasRear:i!==3||c.live).map(chart).join('')}</div>
     </details>

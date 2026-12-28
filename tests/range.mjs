@@ -50,7 +50,8 @@ try {
         assert.equal(sim.taken,0);assert.equal(sim.shots.enemy,0);
         assert.equal(t.x,sim.map.spawns[0].x);assert.equal(t.y,sim.map.spawns[0].y);
       }
-      if(live)assert.ok(sim.shots.enemy>0,JSON.stringify(c));
+      if(target==='radar')assert.equal(sim.shots.enemy,0);
+      else if(live)assert.ok(sim.shots.enemy>0,JSON.stringify(c));
       assert.ok(sim.result,JSON.stringify(c));
       if(!live)assert.equal(sim.result,'win',JSON.stringify(c));
       assert.equal(JSON.stringify(garage),saved);
@@ -145,7 +146,7 @@ try {
   }
   assert.equal(loadRuns().length,2,'only identical compositions compare');
   console.log('PASS mixed 24-enemy battles, approach, contact, retaliation and run history.');
-  assert.equal(new Set(Object.values(scenarios).flatMap(s=>s.waves.flat())).size,6);
+  assert.equal(new Set(Object.values(scenarios).flatMap(s=>s.waves.flat())).size,Object.keys(targetNames).length);
   for(const id of scenarioIds){
     const c=missionExercise(id);
     assert.ok(c.live&&c.trial&&!c.fog);
@@ -176,6 +177,8 @@ try {
     // Real combat with a simple player policy. No forced deaths or scripted mission ends.
     let cleared=0;
     for(let run=0;run<6;run++){
+      // Keep combat trials reproducible independently of the earlier exercise matrix.
+      seed=7+run;
       const battle=create(c);
       let last;
       for(let k=0;k<20*360&&!battle.result;k++){

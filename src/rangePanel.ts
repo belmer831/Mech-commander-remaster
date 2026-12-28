@@ -1,4 +1,5 @@
 import './range.css';
+import { RELAY } from './radar';
 import { glyph } from './discovery/details';
 import bastion from './debrief/bastion.png';
 import { ITEMS } from './items';
@@ -21,6 +22,7 @@ export function simulatorCard(){
   </section>`;
 }
 const icons = {
+ radar:'M11 31h26l-3-6H14ZM21 25v-6m6 6v-6M9 6l26 13Q12 30 9 6Zm11 8 9-9m-3 0a3 3 0 1 0 6 0 3 3 0 1 0-6 0m11-1q5 4 4 10',
  turret:'M5 27h38l-4-5H9Zm5-5v-9l4-4h17l4 4v9m-5-8h14v4H30ZM15 14h6v4h-6zM14 27v3m20-3v3',
  tank:'M5 20h32l4 4-5 5H9l-6-5Zm5 0 3-8h15l6 8m-4-5 15-4M16 12V8h6v4M8 24h27m-22 1v2m7-2v2m7-2v2',
   heavy:'M4 20h36l5 5-5 6H7l-5-6Zm3 0 2-6h26l6 6M10 14l4-8h14l5 8M28 8h17v4H31M8 25h31m-28 0v3m7-3v3m7-3v3m7-3v3M16 9h6',
@@ -152,8 +154,9 @@ export function openRangePanel(start:()=>void, cancel:()=>void=()=>{}, running=f
     }
     el('.sim-brief').innerHTML=`<h3>Opposition<small>${courses[c.course].title}</small></h3>
       ${waves.map((wave,i)=>`<div><span>Wave ${i+1}</span>${waveNames(wave)}</div>`).join('')}
-      <p>${instructions(c)}</p>`;
-    el('.sim-tip').textContent=full?'Wave full. Tap − to make room.':'Tap a unit to add it. Tap again for another.';
+      <p>${instructions(c)}</p>
+      ${c.mission==='radar'?`<p class="relay-stats">R1 Relay · ${RELAY.hp} HP · ${RELAY.radius}-tile radius<br>${Math.round(RELAY.shellLead*100)}% shell lead · ${Math.round(RELAY.missileLead*100)}% missile lead<br>${Math.round(100*(1-RELAY.spread))}% less spread · ${RELAY.beamHit*100}% laser accuracy</p>`:''}`;
+    el('.sim-tip').textContent=c.targets.includes('radar') ? 'R1 Relay boosts enemy aim within '+RELAY.radius+' tiles. Overlapping fields do not stack.' : full?'Wave full. Tap − to make room.':'Tap a unit to add it. Tap again for another.';
     el('.sim-manifest').innerHTML=(scored?'<h3>Training squad <small>Full armor</small></h3>':'')+
       `<p>${scored?(waves.length>1?'Fixed loadouts. Damage carries between waves.':'Same loadouts for every attempt.'):!canFieldSquad()?'Equip a weapon in the Bay to use your garage.':c.trial?'Temporary mechs with stock weapons.':'Copies of your mechs and equipped weapons.'}</p>
       ${squadManifest(c)}`;

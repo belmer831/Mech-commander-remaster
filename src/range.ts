@@ -3,6 +3,7 @@ import { campaign, maxArmor, type RosterMech } from './campaign';
 import { HARDPOINTS } from './items';
 import { MW, MH } from './iso';
 import type { GameMap, Spawn } from './map';
+import { RELAY } from './radar';
 import { CHASSIS, REAR } from './sim';
 
 export const courses = {
@@ -10,7 +11,7 @@ export const courses = {
   cover: { name: 'Cover', title:'Cover drill', target:'tank', live:true },
   flank: { name: 'Flank', title:'Flank drill', target:'Warlord', live:true },
 } as const;
-export const targetNames = { turret:'Turret', tank:'Light tank', heavy:'Heavy tank', Jackal:'Jackal', Raider:'Raider', Warlord:'Warlord' } as const;
+export const targetNames = { turret:'Turret', tank:'Light tank', heavy:'Heavy tank', Jackal:'Jackal', Raider:'Raider', Warlord:'Warlord', radar:RELAY.name } as const;
 export type Target = keyof typeof targetNames;
 export const targetIds=Object.keys(targetNames) as Target[];
 export const MAX_ENEMIES=8;
@@ -19,6 +20,8 @@ type Scenario = { name:string; course:Course; tip:string; waves:Target[][] };
 export const scenarios = {
   sentry: {name:'Sentry Line', course:'range', tip:'Cut down the light tank, then close on the two turrets from one side.',
     waves:[['tank','turret','turret']]},
+  radar: {name:'Cut the Signal', course:'range', tip:'Hit the dish first. Enemies in amber lead moving targets and shoot more accurately.',
+    waves:[['radar','turret','turret','Raider','heavy']]},
   column: {name:'Armor Column', course:'cover', tip:'Break the first pair behind cover. Save a flanking route for the heavy tanks.',
     waves:[['tank','tank'],['tank','heavy','heavy']]},
   last: {name:'Last Stand', course:'flank', tip:'Protect your flank against the Jackals. Keep enough armor to face the Warlord.',
@@ -76,6 +79,7 @@ export function practiceSquad(config=exercise()):RosterMech[] {
 
 export function instructions(c:Exercise) {
   if(c.mission) return scenarios[c.mission].tip;
+  if(c.live && c.targets.includes('radar')) return scenarios.radar.tip;
   if(c.fog) return 'Scout ahead or ping the far camp to locate the enemy.';
   if(!c.live) return 'Targets hold fire. Tap one to plan your approach, then Execute.';
   if(c.course==='cover') return 'Use the barriers to approach. The enemy holds until contact.';
@@ -103,7 +107,11 @@ export function makeRange(c:Exercise):GameMap {
     wall(x,y,h); wall(y,x,h);
   }
   const flank=c.course==='flank', cover=c.course==='cover', custom=!c.mission;
-  if(flank) {
+  const relay=c.mission==='radar';
+  if(relay) {
+    // Keep both crossing lanes open, with low cover on the outer approaches.
+    pair(32,27,1); pair(33,27,1);
+  } else if(flank) {
     for(let i=custom?26:24;i<=29;i++) pair(i,22,2);
     for(let i=28;i<=32;i++) pair(i,26,2);
     pair(29,28,1); pair(30,28,1); if(custom)pair(25,24,1);else pair(24,23,1);
@@ -119,16 +127,19 @@ export function makeRange(c:Exercise):GameMap {
   // over 15 tiles apart, beyond every gun, missile and automatic attack radius.
   const offset=(flank||cover)?0:1;
   const a=flank?32.5:31.5, b=flank||cover?25.5:26.5;
-  const playerStart=custom?{x:34.5,y:34.5}:{x:a-offset,y:a+offset};
+  const playerStart=relay?{x:30.5,y:30.5}:custom?{x:34.5,y:34.5}:{x:a-offset,y:a+offset};
   const practiceCamp=custom?{x:23.5,y:23.5}:undefined;
-  const {x,y}=practiceCamp??{x:b+offset,y:b-offset};
+  const {x,y}=practiceCamp??(relay?{x:26.5,y:26.5}:{x:b+offset,y:b-offset});
   const rangeWaves=opposition(c).map(wave=>wave.map((target,i):Spawn=>{
     // Five front positions and three more in a second rank. Keep clear of
     // the side barriers on all three terrains, even for a full formation.
     const lane=custom ? (wave.length===2 ? (i===0?-.9:.9) : [0,-1.5,1.5,-3,3,0,-2,2][i]) : [0,-1,1][i];
     const back=custom&&i>=5?2:0;
     const tankClass=target==='tank'?'Light':target==='heavy'?'Heavy':undefined;
-    return {type:target==='heavy'?'tank':target,tankClass,x:x+lane-back,y:y-lane-back,group:'target'};
+    // The dish stands between two sentries. Mobile guards approach from behind it.
+    const [dx,dy]=relay ? [[0,0],[-3,2],[2,-3],[-3,-1],[-1,-3]][i] : [lane-back,-lane-back];
+    const at={x:x+dx,y:y+dy};
+    return {type:target==='heavy'?'tank':target,tankClass,...at,group:'target'};
   }));
   const spawns=rangeWaves[0], need=rangeWaves.flat().length;
   const name=need===1?'Destroy the '+targetNames[c.targets[0]]:'Destroy all enemies';

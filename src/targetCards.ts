@@ -1,5 +1,6 @@
 import type { World } from './world';
 import type { Unit } from './sim';
+import { linked, RELAY } from './radar';
 import { toScreen } from './iso';
 import './targetCards.css';
 
@@ -37,12 +38,20 @@ function paint(el:HTMLElement, w: World, u: Unit) {
     const state=gun.off?'off':gun.rest?'rest':blocked?'blocked':'';
     return {label:gun.short || gun.name, kind:gun.kind, state, fill:state?'0%':pct(1-gun.t/gun.cd)};
   });
-  const key=JSON.stringify([u.name,armor,states]);
+  const assisted=linked(w.sim.units,u);
+  const key=JSON.stringify([u.name,armor,states,assisted]);
   if (el.dataset.paint===key) return;
   el.dataset.paint=key;
+  el.classList.toggle('assisted',assisted);
+  el.setAttribute('aria-label',u.name+' '+armor+(assisted?' · Radar linked':''));
   el.querySelector('strong')!.textContent=u.name;
   el.querySelector('b')!.textContent=armor;
   el.querySelector('i')!.style.width=armor;
+  if (u.kind==='radar') {
+    el.querySelector('footer')!.textContent='Aim boost · '+RELAY.radius+' tiles';
+    el.classList.add('relay');
+    return;
+  }
   el.querySelector('footer')!.replaceChildren(...states.map(gun=>{
     const slot=document.createElement('span');
     slot.className=gun.kind+' '+gun.state;
@@ -69,7 +78,7 @@ export class TargetCards {
       if(!u.alive || u.rise || !w.seen(u)) continue;
       const q=toScreen(u.px+(u.x-u.px)*alpha,u.py+(u.y-u.py)*alpha);
       const x=(q.x-cam.worldView.x)*scale, y=(q.y-cam.worldView.y)*scale;
-      const roof=y-scale*(u.kind!=='mech'?58:u.cls==='Heavy'?121:90);
+      const roof=y-scale*(u.kind==='radar'?84:u.kind!=='mech'?58:u.cls==='Heavy'?121:90);
       units.push({x:x-24,y:roof,w:48,h:y-roof+10});
       if(targets.has(u) && x>=0 && x<=right && y>=top && roof<bottom) points.set(u,{x,y,roof});
     }

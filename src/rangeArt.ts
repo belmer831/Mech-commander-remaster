@@ -2,6 +2,7 @@
 // Bake the floor once per layout. Obstacles stay separate for unit occlusion.
 import type Phaser from 'phaser';
 import type { GameMap } from './map';
+import { signalTiles } from './radar';
 import { toScreen } from './iso';
 import { MIN, MAX, type Exercise } from './range';
 
@@ -66,7 +67,7 @@ function floor(c:C,map:GameMap,config:Exercise,mini:boolean) {
   const tar=map.practiceCamp??map.spawns[0],start=map.playerStart;
   const [tx,ty]=at(tar.x,tar.y),[sx,sy]=at(start.x,start.y);
   // Physical distance rings, measured in simulation tiles.
-  if(!mini) for(const d of [3,6,9,12]) {
+  if(!mini && config.mission!=='radar') for(const d of [3,6,9,12]) {
     const r=d*Math.SQRT2*32;
     c.beginPath();c.ellipse(tx,ty,r,r*.5,0,0,tau);c.setLineDash([8,7]);
     c.strokeStyle='#67c3d783';c.lineWidth=1.5;c.stroke();c.setLineDash([]);
@@ -122,7 +123,7 @@ function barrier(c:C,h:1|2) {
 }
 export const rangeWall=(h:number)=>'sim-barrier-'+h;
 export function installRange(scene:Phaser.Scene,map:GameMap,config:Exercise) {
-  const key='sim-surface-'+(map.practiceCamp?'camp-':'')+config.course;
+  const key='sim-surface-'+(map.practiceCamp?'camp-':config.mission==='radar'?'relay-':'')+config.course;
   function texture(k:string,w:number,h:number,paint:(c:C)=>void){
     if(scene.textures.exists(k))return;
     const tex=scene.textures.createCanvas(k,w,h)!;
@@ -143,17 +144,28 @@ export function rangePreview(canvas:HTMLCanvasElement,map:GameMap,config:Exercis
   canvas.width=1100;canvas.height=map.practiceCamp?680:632;
   const c=canvas.getContext('2d')!;c.translate(550,map.practiceCamp?346:296);
   floor(c,map,config,true);
+  const sources=map.spawns.filter(s=>s.type==='radar');
+  for(const {x,y,edges} of signalTiles(map,sources)) {
+    const pts=[at(x,y),at(x+1,y),at(x+1,y+1),at(x,y+1)];
+    line(c,pts,'#ffb33424',1,'#ffb33445');
+    edges.forEach((edge,i)=>{ if(edge)line(c,[pts[i],pts[(i+1)%4]],'#ffbc47',4); });
+  }
   for(const w of [...map.walls].sort((a,b)=>a.x+a.y-b.x-b.y)) {
     const [x,y]=at(w.x,w.y);c.save();c.translate(x-32,y-(w.h===1?14:29));barrier(c,w.h);c.restore();
   }
-  const token=(p:{x:number;y:number},enemy:boolean,dx=0)=>{
-    const [x,y]=at(p.x,p.y),color=enemy?'#ff9179':'#7cffdd';
+  const token=(p:{x:number;y:number;type?:string},enemy:boolean,dx=0)=>{
+    const [x,y]=at(p.x,p.y),color=p.type==='radar'?'#ffbc47':enemy?'#ff9179':'#7cffdd';
     c.save(); c.translate(x+dx,y);
     if(map.practiceCamp && enemy)c.scale(.93,.83);
     const g=c.createLinearGradient(0,0,0,-115);g.addColorStop(0,color+'10');g.addColorStop(1,color+'92');
     c.fillStyle=g;c.fillRect(-15,-94,30,94);c.strokeStyle=color;c.lineWidth=5;c.beginPath();c.ellipse(0,0,25,13,0,0,tau);c.stroke();
     c.shadowColor=color;c.shadowBlur=20;c.fillStyle=color;c.translate(0,-89);
-    if(enemy)line(c,[[0,-25],[25,0],[0,25],[-25,0]],'#ffeede',4,color);
+    if(p.type==='radar') {
+      c.fillStyle=color;c.beginPath();c.arc(0,0,8,0,tau);c.fill();
+      for(const r of [18,31]) {
+        c.strokeStyle=color;c.lineWidth=6;c.beginPath();c.arc(0,0,r,Math.PI,tau);c.stroke();
+      }
+    } else if(enemy)line(c,[[0,-25],[25,0],[0,25],[-25,0]],'#ffeede',4,color);
     else line(c,[[0,-23],[-19,16],[0,8],[19,16]],'#d8fffa',3,color);
     c.restore();
   };
