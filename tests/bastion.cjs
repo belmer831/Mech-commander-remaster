@@ -15,6 +15,8 @@ const assert=require('node:assert/strict');
     await page.waitForFunction(()=>game.scene.keys.hangar.bastion?.cached);
     const refit=await page.evaluate(()=>{
       const bay=game.scene.keys.hangar.bastion, m=window.__camp().roster[2];
+      // Exercise both cannon mounts and SRM6. The campaign starts with only an LRM.
+      m.loadout=['ac','ac','srm6'];
       const slots=m.loadout.slice();
       const check=()=>{
         bay.hangar(.1,m.armor,slots);
@@ -29,7 +31,7 @@ const assert=require('node:assert/strict');
     });
     assert.deepEqual(refit,[[true,true,true],[false,true,true],[true,false,true],[true,true,false]]);
     await page.tap('[data-a=missions]'); await page.tap('[data-a=deploy]');
-    await page.waitForFunction(()=>game.scene.keys.world?.views?.filter(v=>v.hunter?.cached).length===3);
+    await page.waitForFunction(()=>game.scene.keys.world?.views?.filter(v=>v.u.team==='player'&&v.hunter?.cached).length===3);
     const result=await page.evaluate(()=>{
       game.loop.sleep();
       const w=game.scene.keys.world, sim=w.sim;
