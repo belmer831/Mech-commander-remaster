@@ -89,6 +89,8 @@ export class BattleSound {
       case 'limb':
         if (ev.u.alive) this.at('component', ev.u);
         break;
+      case 'thrust': this.at('jump_jets',ev.u,.98,0,.45); break;
+      case 'avoided': if(ev.boosted) this.at('ricochet',ev.u,.55,0,.27); break;
       case 'ability': this.at(ev.a === 'jump' ? 'jump_jets' : ev.a, ev.u); break;
       case 'land': this.at('landing', ev.u); break;
       case 'vent': this.at('vent', ev.u); break;

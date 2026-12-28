@@ -1,3 +1,4 @@
+import { SLIDE_TIME } from './evade';
 import { posePixels } from './poseUpload';
 import { bayYaw, drawContacts, bayFrame, bayAnchor, bayPixels } from './discovery/bay';
 import Phaser from 'phaser';
@@ -512,6 +513,11 @@ export class Hunter {
     }
     if(u.alive && !this.cold && now-this.hitAt<.52)
       rig.clip(this.hitClip,(now-this.hitAt)*36,1,id.Torso_Yaw);
+    // Brace with the existing landing compression without leaving the ground.
+    if(u.slip && u.alive) {
+      const phase=u.slip.elapsed/SLIDE_TIME;
+      clip('Land',.12+phase*.48,.82*Math.sin(phase*PI));
+    }
     rig.yaw(0,face);
     // The wreck spreads in chassis space. Release aim before the arms break free.
     rig.yaw(id.Torso_Yaw,angDiff(face,torso)*(u.alive?1:clamp(1-deathAge/.2)));

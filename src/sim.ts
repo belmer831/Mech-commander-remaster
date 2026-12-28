@@ -1,6 +1,7 @@
 // Fixed-tick simulation. No Phaser here, so it stays deterministic and easy to snapshot later.
 import { recordHit, recordPositions, type BattleRecord } from './debrief/record';
 import { angDiff } from './iso';
+import { avoided, evade, slide, type Slip } from './evade';
 import type { GameMap, Building, Site, Spawn } from './map';
 import { findPath, nearestFree, clearLine, isBlocked, isHot, crossesFire, nearestTile, FIRE_COST } from './path';
 import { ITEMS, HARDPOINTS } from './items';
@@ -20,10 +21,11 @@ export type Step = { k: 'move'; x: number; y: number; atk?: boolean; ask?: { x: 
 // one signature ability per chassis, on its own cooldown
 export type Ability = 'jump' | 'smoke' | 'overcharge';
 const JUMP_RANGE = 8;
+const JET_HEAT = 20;
 export const OVERCHARGE_SECONDS = 8;
 export const SMOKE = { radius: 2.3, duration: 12 } as const;
 export const ABILITY = {
-  jump: { name: 'Jump jets', cd: 14, range: JUMP_RANGE, target: true, desc: `Leap up to ${JUMP_RANGE} tiles over obstacles to reach cover. Landing damages nearby enemies.` },
+  jump: { name: 'Jump jets', cd: 14, range: JUMP_RANGE, target: true, desc: `Leap up to ${JUMP_RANGE} tiles over obstacles to reach cover. Landing damages nearby enemies. Hold Jump Jets to toggle auto-evade. Both uses share a cooldown.` },
   smoke: { name: 'Smoke', cd: 24, range: 8, target: true, desc: `A smoke cloud for ${SMOKE.duration}s. Nothing can see or shoot into or through it.` },
   overcharge: { name: 'Overcharge', cd: 26, range: 0, target: false, desc: `Weapons cycle twice as fast at half heat for ${OVERCHARGE_SECONDS}s.` },
 } as const;
@@ -75,6 +77,7 @@ export interface Actor { name: string; kind: Kind | 'fuel'; team: Team; cls: str
 export interface HitLog { s: number; by: Actor; to: Actor; how: HitHow; n: number }
 export interface LossLog { s: number; name: string; team: Team }
 export interface Unit {
+  evadeArmed?: boolean; slip?: Slip;
   id: number; kind: Kind; team: Team; name: string;
   x: number; y: number; px: number; py: number;
   face: number; pface: number; torso: number; ptorso: number;
@@ -150,6 +153,7 @@ export const LOCK_S = 3;
 export const LANDING_RADIUS = 1.4;
 export const REAR = 1.75, REAR_ARC = Math.PI * 2 / 3;
 export interface Proj {
+  threat?: {id:number;x:number;y:number}; dodged?:boolean;
   id: number; kind: WKind; team: Team;
   x: number; y: number; px: number; py: number; z: number; pz: number;
   sx: number; sy: number; tx: number; ty: number; t: number; dur: number; delay: number;
@@ -164,6 +168,8 @@ export interface Proj {
   aimX?: number; aimY?: number;
 }
 export type Ev =
+  | { e: 'thrust'; u: Unit; slide: Slip }
+  | { e: 'avoided'; u: Unit; projectile: Proj; boosted: boolean }
   | { e: 'fire'; u: Unit; w: Weapon; target: Unit | null }
   | { e: 'launch'; projectile: Proj }
   | { e: 'beam'; armor: boolean; x1: number; y1: number; x2: number; y2: number; hit: boolean; team: Team }
@@ -646,7 +652,7 @@ export class Sim {
   cooling(u: Unit) { return u.sink * (u.parts ? coolShare(u.parts.t.hp / u.parts.t.max) : 1); }
   // how long a shutdown lasts it: longer with a damaged torso
   downTime(u: Unit) { return OVERHEAT.secs * u.sink / this.cooling(u); }
-  canVent(u: Unit) { return u.team === 'player' && u.alive && u.active && !!u.parts && !u.rise && !u.jump && u.shutdown <= 0 && (u.ventCD ?? 0) <= 0 && u.heat >= OVERHEAT.warn && u.heat < OVERHEAT.shutdown; }
+  canVent(u: Unit) { return u.team === 'player' && u.alive && u.active && !!u.parts && !u.rise && !u.jump && !u.slip && u.shutdown <= 0 && (u.ventCD ?? 0) <= 0 && u.heat >= OVERHEAT.warn && u.heat < OVERHEAT.shutdown; }
   ventHeat(u: Unit) {
     if (!this.canVent(u)) return false;
     u.ventFrom = u.heat; u.ventCD = OVERHEAT.ventCD;
@@ -655,6 +661,10 @@ export class Sim {
     this.events.push({ e: 'vent', u }); return true;
   }
   canUse(u: Unit) { return !!u.ability && u.alive && u.abT <= 0 && !u.jump && u.shutdown <= 0; }
+  canEvade(u: Unit) {
+    return !!u.evadeArmed && u.ability === 'jump' && this.canUse(u) && u.active && !u.rise && !u.held &&
+      u.heat + JET_HEAT < OVERHEAT.shutdown && !u.queue?.some(q => q.k === 'ability') && !this.result;
+  }
   // Keep the exact point on open ground. Only search nearby tiles when the pad
   // is obstructed. A jump can cross walls, so check the footprint at touchdown only.
   private jumpPad(u: Unit, from: { x: number; y: number }, x: number, y: number, landing = false) {
@@ -705,7 +715,7 @@ export class Sim {
       // leap over anything to a free tile; the landing jars nearby enemies
       const tx = x, ty = y;
       u.jump = { sx: u.x, sy: u.y, tx, ty, t: 0, dur: 0.6 + Math.hypot(tx - u.x, ty - u.y) * 0.08 };
-      u.path = []; u.loop = null; u.post = null; u.order = u.target || u.fire ? u.order : 'idle'; u.dest = null; u.heat += 20;
+      u.path = []; u.loop = null; u.post = null; u.order = u.target || u.fire ? u.order : 'idle'; u.dest = null; u.heat += JET_HEAT;
       u.face = Math.atan2(ty - u.y, tx - u.x);
     } else if (a === 'smoke') {
       this.smokes.push({ x, y, r: SMOKE.radius, t: SMOKE.duration }); this.updateVision();
@@ -764,6 +774,7 @@ export class Sim {
       if (u.active && u.over > 0) u.over = Math.max(0, Math.round(u.over * TICK) - 1) / TICK;
     }
     this.separate();
+    for (const p of this.projs) evade(this, p, DT, JET_HEAT, ABILITY.jump.cd);
     for (const p of this.projs) this.moveProj(p);
     this.projs = this.projs.filter(p => !p.done);
     this.burnFires();
@@ -781,6 +792,7 @@ export class Sim {
     if (!u.active) return;
     if (u.abT > 0) u.abT -= DT;
     if ((u.ventCD ?? 0) > 0) u.ventCD = Math.max(0, u.ventCD! - DT);
+    if (u.slip) { slide(this,u,DT); return; }
     if (u.jump) {
       const j = u.jump; j.t += DT; const k = Math.min(1, j.t / j.dur);
       u.x = j.sx + (j.tx - j.sx) * k; u.y = j.sy + (j.ty - j.sy) * k; u.moving = false;
@@ -1666,6 +1678,8 @@ export class Sim {
         sx: u.x, sy: u.y, tx, ty, t: 0, dur: Math.hypot(tx - u.x, ty - u.y) / speed * (sidewinder ? 1.16 : 1), delay: i * 0.12,
         dmg: w.dmg, splash: w.kind === 'missile' ? 0.7 : 0.5, arc: w.kind === 'missile' ? 1.4 + Math.random() * 0.6 : 0, done: false, src: u.id,
         tgt: loc ? unit!.id : undefined, loc,
+        threat: unit?.team==='player' && u.team==='enemy' && (loc || w.kind==='missile')
+          ? {id:unit.id,x:unit.x,y:unit.y} : undefined,
         sidewinder,
         ...(sidewinder ? { aimX: t.x, aimY: t.y } : {}),
         sourceArm: w.kind === 'ballistic' ? (w.loc === 'ra' ? 1 : 0) : undefined,
@@ -1695,6 +1709,7 @@ export class Sim {
     if (this.hitBuilding(p.x, p.y, p.dmg, p.team)) hit = true;
     if (p.kind === 'missile') this.markBlast(p.x, p.y);
     this.events.push({ e: 'impact', x: p.x, y: p.y, hit, kind: p.kind, projectile: p, target, obstacleHeight });
+    avoided(this,p,hit,obstacleHeight);
   }
 
   // A tight salvo digs into a shared crater. Keep the most recent sites
@@ -1792,7 +1807,7 @@ export class Sim {
   }
   kill(u: Unit) {
     u.gone = this.teamSees(u.team === 'player' ? 'enemy' : 'player', u);
-    u.hp = 0; u.alive = false; u.path = []; u.moving = false; u.jump = null; this.events.push({ e: 'death', u });
+    u.hp = 0; u.alive = false; u.slip = undefined; u.path = []; u.moving = false; u.jump = null; this.events.push({ e: 'death', u });
     this.losses.push({ s: this.time, name: u.name, team: u.team });
     // enemy wrecks leave salvage to pick up
     if (u.team === 'enemy' && !u.noWreck) this.crates.push({ id: this.nid++, x: u.x, y: u.y, v: this.wreckValue(u), sourceId: u.id });
