@@ -94,6 +94,7 @@ export interface Unit {
   loop?: { x: number; y: number }[] | null; rs?: { x: number; y: number };
   // plan mode: orders that run one after another once the current one is done
   queue?: Step[];
+  independentContact?: boolean; // A separate front even during an active engagement.
   roster: number; group: string; ability: Ability | null; abT: number; over: number; jump: { sx: number; sy: number; tx: number; ty: number; t: number; dur: number } | null;
   // player mechs: their behavior profile and what it has them doing (auto = the current attack was picked by the mech itself)
   beh: Behavior | null; auto: boolean; holdT: number; fellBack: boolean; mv: '' | 'close' | 'spot'; kt?: number; watch?: number | null;
@@ -258,7 +259,7 @@ export class Sim {
     if (!squad) { this.mech('Warden', 'player', p.x, p.y); this.mech('Kestrel', 'player', p.x + 1.4, p.y - 1.3); this.mech('Bastion', 'player', p.x - 0.6, p.y + 1.5); }
     // the hangar's squad: their own loadouts and whatever damage they carried home (wrecks stay behind)
     else squad.forEach((r, i) => {
-      if (r.armor.t <= 0) return;
+      if (r.armor.t <= 0 || r.rescued) return;
       const [dx, dy] = spots[this.player.length], u = this.mech(r.chassis, 'player', p.x + dx, p.y + dy);
       u.roster = i; this.equip(u, r);
     });

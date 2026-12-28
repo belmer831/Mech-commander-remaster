@@ -1,3 +1,5 @@
+import { zones } from './crossing';
+import { radioWave, rescueObjectives } from './crossingCopy';
 import { feedback } from './playtest';
 import { buildLabel, updates } from './updates';
 import { reviewBuild, nextPrompt, previousPrompt, recordPrompt, leaveReviewStep } from './reviewSteps';
@@ -10,6 +12,8 @@ import { RES, UIS, drillStore } from './world';
 import { DRILL_TARGETS, type DrillTarget } from './map';
 import { toScreen } from './iso';
 
+const wave=radioWave();
+const rescueStage=(reached:boolean,secured=0)=>!reached?0:secured<2?1:secured===2?2:3;
 const colors = ['#75878d', '#ff8372', '#ffca70', '#a5dca3'];
 const health = (f: number) => colors[f <= 0 ? 0 : f > .66 ? 3 : f > .33 ? 2 : 1];
 function unitFrame(){
@@ -68,7 +72,8 @@ export class Portrait {
     this.ui = ui;
     const root = this.root;
     root.id = 'combat';
-    const review = reviewBuild && this.w.mission === 'tut0';
+    root.classList.toggle('crossing',this.w.mission==='tut1');
+    const review = reviewBuild && ['tut0','tut1'].includes(this.w.mission);
     root.classList.toggle('review', review);
     root.innerHTML = `<header>
       ${button('goals','Objectives','<b></b><span><strong></strong><small></small></span><i></i>')}
@@ -201,7 +206,7 @@ export class Portrait {
       this.open('');
       if (id === 'close') return;
     }
-    if (reviewBuild && w.mission === 'tut0') {
+    if (reviewBuild && ['tut0','tut1'].includes(w.mission)) {
       if (id === 'previous') return previousPrompt(w);
       if (id === 'step') return nextPrompt(w);
       leaveReviewStep();
@@ -258,6 +263,10 @@ export class Portrait {
     if (id === 'play') { w.fcHold = !w.fcHold; return; }
     if (id === 'allbtn') ui.clearAim();
     if (id === 'hint') { ui.showHint(); return; }
+    if(id.startsWith('zone-')){
+      const z=zones[Number(id.slice(5))].center,p=toScreen(z.x,z.y);
+      w.cameras.main.pan(p.x,w.focusY(p.y),350,'Sine.easeOut');return;
+    }
     if (id.startsWith('goal-')) {
       const o = w.sim.objectives[+id.slice(5)], p = toScreen(o.x, o.y);
       w.cameras.main.pan(p.x, w.focusY(p.y), 350, 'Sine.easeOut');
@@ -406,6 +415,14 @@ export class Portrait {
       title = `Objectives · ${goals.filter(o=>o.done).length} of ${goals.length} complete`;
       body = goals.map((o,i) => button('goal-'+i,o.name,
         `<b>${o.done?'✓':o.id}</b><span>${o.name}${o.optional?' · Optional':''}</span><small>${progress(o)}</small>`)).join('');
+      if(w.mission==='tut1'){
+        title='Pinned at the Crossing';
+        const stage=rescueStage(sim.player.length>=3,w.tst.secured);
+        body='<ol class="rescue-goals">'+rescueObjectives.map((name,i)=>
+          `<li ${stage===i?'aria-current="step"':''}><b>${i<stage?'✓':'0'+(i+1)}</b>${name}</li>`).join('')+'</ol>'+
+          '<p>Cover zones</p>'+zones.map(({name},i)=>button('zone-'+i,name,'<b>'+(w.tst.secured>i?'✓':i+1)+'</b><span>'+name+'</span>')).join('')+
+          (reviewBuild?'<a class="crossing-notes" href="https://chatgpt.com/space/page_909d1d14dfa8819185a1e9d8a494c7e9" target="_blank" rel="noopener">Edit tutorial and leave notes</a>':'');
+      }
     } else if (this.panel === 'damage') {
       const u=ui.sysUnit();
       if (!u) return this.open('');
@@ -416,7 +433,7 @@ export class Portrait {
       body = button('feedback','Submit feedback') + button('move','Move') + button('attackmove','Attack-move')
         + button('hint','Mission hint') + button('fps',ui.fpsOn?'Hide frame rate':'Show frame rate')
         + button('sfx',sfx.enabled ? 'Mute sound effects' : 'Enable sound effects')
-        + (w.mission === 'tut0' ? button('music',music.enabled ? 'Mute music' : 'Enable music') : '')
+        + (['tut0','tut1'].includes(w.mission) ? button('music',music.enabled ? 'Mute music' : 'Enable music') : '')
         + button('err','Last error') + button('restart','Restart mission') + button('retreat','Retreat to hangar')
         + `<p>${buildLabel}${updates.available ? ' · Update available in the hangar' : ''}</p>`;
     } else {
@@ -522,7 +539,10 @@ export class Portrait {
     row.classList.toggle('dead',!u.alive);
     const frac = u.alive ? u.hp / u.maxHp : 0;
     const off = u.weapons.some(wp=>wp.off);
-    const warning = !u.alive ? 'Destroyed' : u.shutdown>0 ? `${u.ventFrom === undefined ? 'Down' : 'Vent'} ${Math.ceil(u.shutdown)}s` : u.heat >= OVERHEAT.full ? 'Heat full' : u.hot ? 'Overheat' : u.held ? 'Waiting' : off && w.paused ? 'Wpn down' : '';
+    const unarmed = w.mission === 'tut1' && !u.weapons.length;
+    const warning = !u.alive ? 'Destroyed' : u.shutdown>0 ? `${u.ventFrom === undefined ? 'Down' : 'Vent'} ${Math.ceil(u.shutdown)}s` :
+      u.heat >= OVERHEAT.full ? 'Heat full' : u.hot ? 'Overheat' : u.held ? 'Waiting' :
+      unarmed ? 'Unarmed' : off && w.paused ? 'Wpn down' : '';
     const rested = w.paused ? u.weapons.filter(wp=>wp.rest && !wp.off) : [];
     const sub = card.querySelector('small')!;
     setText(sub, warning || (rested.length===1 ? `${rested[0].short} off` : rested.length ? `${rested.length} guns off` : '') || (w.sim.sticking(u) && w.sim.atPost(u) ? 'In cover' : u.cls));
@@ -586,10 +606,17 @@ export class Portrait {
     const metrics = w.mission==='sandbox' ? `Dmg ${Math.round(sim.dealt)} · Rear ${pct(sim.rearDealt/(sim.dealt||1))} · ${clock(sim.time)}`
       : `Salvage ${sim.salvage}` + (w.tut ? `/${w.tst.salvageMax??0} · Ratio ${sim.taken?(sim.dealt/sim.taken).toFixed(1)+'×':sim.dealt?'Clean':'–'}` : '');
     setText(header.querySelector('small')!, [current && progress(current),metrics].filter(Boolean).join(' · '));
+    if(w.mission==='tut1'){
+      const leg=w.tst.secured??0, number=w.coach?.part??1;
+      const stage=rescueStage(sim.player.length>=3,leg);
+      setText(header.querySelector('b')!,stage===3?'✓':(stage+1)+' / 3');
+      setText(header.querySelector('strong')!,['Reach Warden','Escort Warden','Extract Warden','Warden safe'][stage]);
+      setText(header.querySelector('small')!, (reviewBuild?'Beat '+number+' · ':'')+(w.sim.player.length<3?'Canal':[ 'Bridge','Depot','Extraction','Safe' ][leg]));
+    }
     // the drill's target can be changed until the clock starts
     this.find('.drill').toggleAttribute('hidden', w.mission !== 'sandbox' || sim.time > 0);
     for (const d of DRILL_TARGETS) attribute(this.control('drill-' + d.id), 'aria-pressed', String(sim.map.spawns[0]?.type === d.id));
-    if (reviewBuild && w.mission === 'tut0') {
+    if (reviewBuild && ['tut0','tut1'].includes(w.mission)) {
       this.control('previous').toggleAttribute('disabled', !recordPrompt(w));
       this.control('resumeReview').toggleAttribute('hidden', !w.reviewHeld);
       this.control('slow').toggleAttribute('hidden', w.reviewHeld);
@@ -649,11 +676,13 @@ export class Portrait {
     const c = w.coach, coach = this.find('.coach');
     this.root.classList.toggle('pause-lesson',!!c?.pauseLesson);
     this.find('footer').inert = !!c?.pauseLesson;
+    coach.classList.toggle('alert', !!c?.alert);
     coach.classList.toggle('recon', c?.frameWith?.kind === 'tank');
     // Let the first pickup read before the damage report covers the yard.
     coach.toggleAttribute('hidden', !c?.text || (!!c.report && w.fxNow < w.rewardUntil));
     this.root.classList.toggle('basics',!!w.tut?.coach);
-    this.root.classList.toggle('powers',!!c?.powers);
+    this.root.classList.toggle('powers',!!c?.powers ||
+      (['tut0','tut1'].includes(w.mission) && !c?.pauseLesson && w.live().some(u=>u.ability)));
     if (c?.text) {
       const text = c.text.replace(/\b(Execute|Pause|Wait|Vent|Jump Jets|Overcharge)\b/g, cmd => {
         const style = cmd === 'Execute' ? 'execute' : cmd === 'Jump Jets' || cmd === 'Overcharge' ? 'power' : 'command';
@@ -662,7 +691,7 @@ export class Portrait {
       const body = c.pauseLesson || c.combatTip || c.report || c.systems ? `<p class="coach-description">${c.text}</p>`
         : c.description ? `<p class="coach-description">${c.description}</p><p class="coach-instruction">${tapIcon}<span>${text}</span></p>`
         : `<p>${text}</p>`;
-      setHTML(coach, `<small>${c.title}</small>${c.clock !== undefined ? '<em class="clock"></em>' : ''}${body}${c.report ? this.report(c.report) : c.systems ? this.systemEffects() : ''}${c.next ? button('coachnext',c.next.label) : ''}`);
+      setHTML(coach, `<small>${c.step==='radio'?wave:''}${c.title}</small>${c.clock !== undefined ? '<em class="clock"></em>' : ''}${body}${c.report ? this.report(c.report) : c.systems ? this.systemEffects() : ''}${c.next ? button('coachnext',c.next.label) : ''}`);
       if (c.clock !== undefined) setText(coach.querySelector('.clock')!, `${Math.ceil(c.clock)}s`);
     }
     for (const el of this.root.querySelectorAll<HTMLElement>('.coach-tap')) if (el.dataset.cmd !== c?.btn) el.classList.remove('coach-tap');

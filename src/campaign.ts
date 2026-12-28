@@ -3,11 +3,12 @@ import { CHASSIS, LOCS, type Loc, type Unit } from './sim';
 import { BASTION_START, ITEMS, HARDPOINTS } from './items';
 import type { Behavior } from './behavior';
 
-export interface RosterMech { chassis: 'Warden' | 'Kestrel' | 'Bastion'; loadout: (string | null)[]; armor: Record<Loc, number>; beh?: Behavior }
+export interface RosterMech { rescued?:boolean; rescueDue?:number; chassis: 'Warden' | 'Kestrel' | 'Bastion'; loadout: (string | null)[]; armor: Record<Loc, number>; beh?: Behavior }
 export interface Campaign {
   v: 1; credits: number; salvage: number; missions: number; wins: number;
   roster: RosterMech[]; researched: string[];
   s3Banked?: boolean;
+  crossingBanked?:boolean;
   projects?: Record<string, number>;
   reveals?: string[];
   last: null | { result: 'win' | 'lose' | 'retreat'; credits: number; salvage: number };
@@ -38,12 +39,24 @@ function addMechs({ roster }: Campaign, names: RosterMech['chassis'][]) {
   return true;
 }
 let cur: Campaign | null = null;
+let reviewingRepairs=false;
+// A direct review of the two garage prompts never overwrites a saved roster.
+export function previewRecovery(armor:RosterMech['armor'],ready:boolean){
+  if(import.meta.env.MODE!=='review')return;
+  reviewingRepairs=true;
+  cur=fresh();
+  addMechs(cur,['Warden','Bastion']);
+  cur.crossingBanked=true;
+  const w=cur.roster[0];
+  w.armor={...armor};w.rescued=true;
+  if(ready)repair(w);
+}
 export function campaign(): Campaign {
   if (cur) return cur;
   try { const s = localStorage.getItem(KEY); if (s) { const c = JSON.parse(s); if (c.v === 1) cur = c; } } catch { /* storage blocked */ }
   return cur ??= fresh();
 }
-export function saveCampaign() { try { localStorage.setItem(KEY, JSON.stringify(campaign())); } catch { /* storage blocked */ } }
+export function saveCampaign() { if(reviewingRepairs)return; try { localStorage.setItem(KEY, JSON.stringify(campaign())); } catch { /* storage blocked */ } }
 // Remove only this game's records. Other games can share the same storage origin.
 export function resetCampaign() {
   for (const key of [KEY, 'mech-proto-mission-v1', 'mech-proto-mission-id', 'mech-drill-target',
@@ -68,7 +81,7 @@ export const wrecked = (m: RosterMech) => m.armor.t <= 0;
 export function serviceArms() {
   let changed = false;
   for (const m of campaign().roster) {
-    if (wrecked(m)) continue;
+    if (wrecked(m) || m.rescued) continue;
     for (const loc of ['la', 'ra'] as const) {
       const floor = Math.round(maxArmor(m)[loc] * PATCH_FRACTION);
       if (m.armor[loc] < floor) {
@@ -81,11 +94,27 @@ export function serviceArms() {
   return changed;
 }
 
+// Depot stock pays at least three quarters of Warden's first rebuild. Lock
+// the quote at extraction so earning more credits can't raise the bill.
+export function repairCharge(m: RosterMech, loc?: Loc) {
+  if (!m.rescued) return repairCost(m, loc);
+  const due = Math.min(campaign().credits, m.rescueDue ?? Math.floor(repairCost(m) / 4));
+  if (!loc || !damage(m)) return due;
+  // Allocate the remaining share across damaged parts. Rounding carries to
+  // the last part, so repairing individually costs the same as Repair all.
+  return Math.floor(due * (maxArmor(m)[loc] - m.armor[loc]) / damage(m));
+}
+
 export function repair(m: RosterMech, loc?: Loc) {
-  const c = campaign(), cost = repairCost(m, loc);
-  if (cost <= 0 || cost > c.credits) return false;
+  const c = campaign(), cost = repairCharge(m, loc);
+  if (repairCost(m, loc) <= 0 || cost > c.credits) return false;
+  if (m.rescued) m.rescueDue = repairCharge(m) - cost;
   c.credits -= cost;
   for (const l of loc ? [loc] : LOCS) m.armor[l] = maxArmor(m)[l];
+  if (m.rescued && !damage(m)) {
+    delete m.rescued;
+    delete m.rescueDue;
+  }
   saveCampaign(); return true;
 }
 export function loadoutTons(m: RosterMech) { return m.loadout.reduce((a, id) => a + (id ? ITEMS[id].tons : 0), 0); }
@@ -137,4 +166,23 @@ export function finishMission(result: 'win' | 'lose' | 'retreat', salvage: numbe
   c.roster.forEach((m, i) => { if (armor[i]) m.armor = { ...armor[i] }; });
   c.last = { result, credits: pay, salvage };
   saveCampaign();
+}
+
+// Roster ownership and field readiness are separate. A rescued Warden
+// retains the exact surviving armor until the player authorizes repairs.
+export function finishCrossing(run:{result:string|null;player:Unit[];salvage:number}){
+  const c=campaign(), w=run.player.find(u=>u.name==='Warden');
+  if(c.crossingBanked || run.result!=='win' || !w?.alive || !w.parts)return false;
+  c.crossingBanked=true;
+  c.salvage+=run.salvage;
+  // Existing owners (including debug unlocks) keep their loadout and armor.
+  if(c.roster.some(m=>m.chassis==='Warden')){saveCampaign();return false;}
+  addMechs(c,['Warden']);
+  const mech=c.roster.find(m=>m.chassis==='Warden')!;
+  mech.armor=remainingArmor(w);
+  if (!damage(mech)) { saveCampaign(); return false; }
+  mech.rescued = true;
+  const due = mech.rescueDue = repairCharge(mech);
+  saveCampaign();
+  return { covered: repairCost(mech) - due, due };
 }

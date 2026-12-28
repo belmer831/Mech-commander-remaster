@@ -1,0 +1,29 @@
+#crossing-tour {
+  position:fixed; inset:0; z-index:60; touch-action:none; overflow:hidden;
+  color:#f6f7ef; font:600 14px/1.2 system-ui,sans-serif;
+  background:linear-gradient(#07131afc,#07131acf 12%,transparent 31%,transparent 72%,#09151ce8);
+}
+#crossing-tour .tour-heading {
+  position:absolute; top:calc(var(--safe-top,0px) + clamp(14px,5vh,50px));
+  left:10px; right:10px; text-align:center; text-shadow:0 2px 8px #051017;
+}
+#crossing-tour small,#crossing-tour span {
+  color:#ffcf76; font:400 12px/1.3 S3Label,monospace;
+  text-transform:uppercase; letter-spacing:2px;
+}
+#crossing-tour small {display:flex; justify-content:center; align-items:center; gap:12px}
+#crossing-tour small:before,#crossing-tour small:after {content:''; width:36px; height:1px; background:#ffcf7699}
+#crossing-tour strong {
+  display:block; font:700 clamp(24px,7.9vw,42px)/1.05 S3Head,system-ui,sans-serif;
+  margin-top:6px; text-wrap:balance;
+}
+#crossing-tour .tour-footer {
+  position:absolute; bottom:calc(16px + var(--safe-bottom,0px)); left:5%; right:5%;
+  display:flex; justify-content:space-between; align-items:center;
+}
+#crossing-tour button {
+  padding:0 15px; min-height:44px; font:inherit; color:inherit; cursor:pointer;
+  background:#111e25; border:1px solid #60747c; border-radius:5px; touch-action:manipulation;
+}
+#crossing-tour b {color:#ffcf76; padding-left:5px; font-size:18px}
+#crossing-tour i {position:absolute; left:0; bottom:0; height:3px; width:100%; background:#ffcf76; transform-origin:left}

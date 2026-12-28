@@ -1,3 +1,4 @@
+import { line } from './crossingCopy';
 import { feedback, milestone } from './playtest';
 import { bayReady } from './launch';
 import { coverGame, frames } from './performance';
@@ -15,7 +16,7 @@ import { DPR, UIS, UI_SIZES, uiSizePref, saveStore, missionStore } from './world
 import { CHASSIS, LOCS, coolShare, OVERHEAT, type Loc } from './sim';
 import { ITEMS, HARDPOINTS, LOC_NAME, type Item } from './items';
 import {
-  BAY_ORDER, campaign, restoreFirstContact, saveCampaign, resetCampaign, unlockMechs, serviceArms, PATCH_FRACTION, repair, REPAIR_PER_POINT, repairCost, wrecked, maxArmor, loadoutTons, damage, type RosterMech,
+  BAY_ORDER, campaign, restoreFirstContact, saveCampaign, resetCampaign, unlockMechs, serviceArms, PATCH_FRACTION, repair, REPAIR_PER_POINT, repairCost, repairCharge, wrecked, maxArmor, loadoutTons, damage, type RosterMech,
 } from './campaign';
 import { defaultBehavior, presetName, profileLabel, PRESETS } from './behavior';
 import { openBehavior, closeBehavior } from './behaviorPanel';
@@ -56,7 +57,7 @@ export class Hangar extends Phaser.Scene {
       return;
     }
     // a mission interrupted mid-fight picks straight back up
-    if (saveStore.get()) { this.scene.start('world'); this.scene.launch('ui'); return; }
+    if (!(import.meta.env.MODE==='review' && this.recoveryReview()) && saveStore.get()) { this.scene.start('world'); this.scene.launch('ui'); return; }
     this.resizePending=false;
     // Preserve the selected hardpoint across real layout changes.
     if (this.open || this.garageTab!=='bay') this.refit=undefined;
@@ -65,6 +66,8 @@ export class Hangar extends Phaser.Scene {
     this.drag=null;
     music.start(this.sound, 'hangar');
     if (loadStars().tut0) restoreFirstContact();
+    const recovered=campaign().roster.findIndex(m=>m.rescued);
+    if(recovered>=0 && !this.open && !this.refit && this.garageTab==='bay')Hangar.lastPage=recovered;
     const patched = serviceArms();
     makeArt(this);
     this.W = this.scale.width / DPR; this.H = this.scale.height / DPR;
@@ -450,7 +453,11 @@ export class Hangar extends Phaser.Scene {
     if (a === 'feedback') return feedback(this.game);
     if (a === 'update') { updates.activate(); return; }
     if (a === 'later') { updates.later(); return; }
+    if(import.meta.env.MODE==='review' && this.recoveryReview() && a==='replay-crossing'){
+      location.assign('?training=crossing');return;
+    }
     if (a === 'bay' || a === 'missions' || a === 'research') {
+      this.showReady=false;
       this.refit=undefined;
       this.garageTab = a;
       this.open = null;
@@ -489,7 +496,19 @@ export class Hangar extends Phaser.Scene {
       });
       return;
     }
-    else if (a === 'repair') { const [i, l] = v.split(':'); repair(c.roster[+i], (l || undefined) as Loc | undefined); }
+    else if (a === 'repair') {
+      const [i,l]=v.split(':'),m=c.roster[+i],rescued=m.rescued;
+      if(repair(m,(l||undefined) as Loc|undefined) && rescued && !m.rescued){
+        this.open=null;Hangar.lastPage=+i;this.showReady=true;
+      }
+    }
+    else if(a==='replay-crossing'){
+      this.showReady=false;this.garageTab='bay';coverGame(this.game,false);
+      missionStore.set('tut1');
+      const world=this.scene.get('world');
+      world.events.once(Phaser.Scenes.Events.CREATE,()=>world.scene.launch('ui'));
+      this.scene.start('world');return;
+    }
     else if (a === 'patch') { for (const m of c.roster) if (wrecked(m)) for (const l of LOCS) m.armor[l] = Math.max(m.armor[l], Math.round(maxArmor(m)[l] * PATCH_FRACTION)); saveCampaign(); this.scene.restart(); return; }
     else if (a === 'unlock-mechs') {
       const selected = c.roster[this.page];
@@ -522,6 +541,7 @@ export class Hangar extends Phaser.Scene {
       missionStore.linkedTraining = null;
       this.garageTab = 'bay';
       Hangar.lastPage = 0;
+      this.showReady=false;
       this.open = null;
       this.refit = undefined;
       this.msgT = 0;
@@ -555,6 +575,18 @@ export class Hangar extends Phaser.Scene {
   }
 
   // armor state of a roster mech, for the plates, tabs and sheet header
+  private showReady=import.meta.env.MODE==='review' && new URLSearchParams(location.search).get('training')==='crossing' &&
+    new URLSearchParams(location.search).get('beat')==='48';
+  private recoveryReview(){
+    const q=new URLSearchParams(location.search);
+    return q.get('training')==='crossing' && ['47','48'].includes(q.get('beat')??'');
+  }
+  private rescueNotice(m:RosterMech){
+    const {title,body,action}=line(m.rescued?47:48),charge=repairCharge(m);
+    return `<div class="rescue-note"><b>${title}${import.meta.env.MODE==='review' && this.recoveryReview()?' · Preview':''}</b><p>${body}</p>
+      ${m.rescued?'<p>Depot supplies cover '+(repairCost(m)-charge)+' cr.</p>':''}
+      <button class="go" data-a="${m.rescued?'repair':'replay-crossing'}" data-v="${this.page}">${action}${m.rescued?' · '+charge+' cr':''}</button></div>`;
+  }
   state(m: RosterMech) {
     const mx = maxArmor(m), tot = LOCS.reduce((a, l) => a + mx[l], 0), cur = LOCS.reduce((a, l) => a + m.armor[l], 0), f = cur / tot;
     const cls = wrecked(m) ? 'bad' : repairCost(m) ? 'warn' : '';
@@ -565,8 +597,8 @@ export class Hangar extends Phaser.Scene {
   renderHud(initial=false) {
     if (!this.hud) return;
     music.setPanelOpen(this.open !== null || !!this.refit || this.garageTab !== 'bay');
-    const c = campaign(), anyReady = c.roster.some(m => !wrecked(m));
-    const broke = !anyReady && c.roster.every(m => repairCost(m) > c.credits);
+    const c = campaign(), anyReady = c.roster.some(m => !wrecked(m) && !m.rescued);
+    const broke = !anyReady && c.roster.every(m => repairCharge(m) > c.credits);
     const go = broke ? '<button class="go" data-a="patch">Emergency patch-up</button>' : `<button class="go" data-a="deploy" ${anyReady ? '' : 'disabled'}>${this.tall?'Deploy squad':'Deploy'}</button>`;
     const tab = this.garageTab;
     if (this.open?.kind!=='settings') milestone(this.open?'repair':this.refit?'refit':tab);
@@ -575,11 +607,11 @@ export class Hangar extends Phaser.Scene {
     else if (tab === 'missions') content = missionSheet(go);
     else if (this.refit) content=refitDock(this.refit);
     else if (!this.open) {
-      const m=c.roster[this.page], st=this.state(m), cost=repairCost(m);
+      const m=c.roster[this.page], st=this.state(m), cost=repairCharge(m);
       const tabs = BAY_ORDER.map(name => {
         const i = c.roster.findIndex(m => m.chassis === name);
         if (i < 0) {
-          const hint = name === 'Bastion' ? 'Complete First Contact to unlock Bastion' : 'Warden locked';
+          const hint = name === 'Bastion' ? 'Complete First Contact to unlock Bastion' : 'Complete Pinned at the Crossing to unlock Warden';
           return `<button disabled aria-label="${hint}" title="${hint}">${glyph('lock')}${name}</button>`;
         }
         return `<button class="${i===this.page?'on':''}" aria-pressed="${i===this.page}" data-a="page" data-v="${i}"><span class="dot ${this.state(c.roster[i]).cls}"></span>${name}</button>`;
@@ -589,7 +621,7 @@ export class Hangar extends Phaser.Scene {
         <div class="identity"><b>${m.chassis}</b><span>${CHASSIS[m.chassis].cls}${m.chassis==='Warden'?' · P1 Ranger':''}</span>
           <strong class="${st.cls}">${Math.round(100*st.f)}% armor</strong></div>
         <div class="meter"><i style="width:${100*st.f}%;background:${st.bar}"></i></div>
-        ${loadoutStrip(m)}
+        ${m.rescued || (m.chassis==='Warden' && this.showReady) ? this.rescueNotice(m) : loadoutStrip(m)}
         <div class="bay-actions">
           <button data-a="refit">${glyph('refit')}Refit</button>
           <button data-a="open" data-v="${this.page}">${glyph('repair')}Repair${cost?`<small>${cost} cr</small>`:''}</button>
@@ -614,7 +646,7 @@ export class Hangar extends Phaser.Scene {
     }
     this.renderUpdate();
     coverGame(this.game,(tab!=='bay' && !this.open) || !!document.querySelector('dialog.s3[open]'));
-    if (tab === 'missions' && missionAccess().next?.id === 'tut0') warmDesert();
+    if (tab === 'missions' && ['tut0','tut1'].includes(missionAccess().next?.id??'')) warmDesert();
     if (tab==='bay') {
       drawChoices(this.hud);
       this.alignPad(initial);
@@ -663,11 +695,11 @@ export class Hangar extends Phaser.Scene {
         <h3>Campaign</h3><button class="sm" data-a="reset">Start a new campaign</button>${returnBar()}</div>`;
     }
     const m = c.roster[o.i], ch = CHASSIS[m.chassis], hp = HARDPOINTS[m.chassis], mx = maxArmor(m), tons = loadoutTons(m), st = this.state(m), all = repairCost(m);
-    const allAction=all ? `<button class="fix grow" data-a="repair" data-v="${o.i}" ${all > c.credits ? 'disabled' : ''} aria-label="Repair all · ${all} credits">Repair all · ${all} cr</button>` : '<span class="ok">Fully repaired</span>';
+    const allAction=m.rescued ? `<button class="fix grow" data-a="repair" data-v="${o.i}">Repair Warden · ${repairCharge(m)} cr</button>` : all ? `<button class="fix grow" data-a="repair" data-v="${o.i}" ${all > c.credits ? 'disabled' : ''} aria-label="Repair all · ${all} credits">Repair all · ${all} cr</button>` : '<span class="ok">Fully repaired</span>';
     const armor = LOCS.map(l => {
-      const f = m.armor[l] / mx[l], cost = repairCost(m, l);
+      const f = m.armor[l] / mx[l], cost = repairCharge(m, l);
       return `<div class="line"><span style="width:84px">${LOC_NAME[l]}</span><div class="meter"><i style="width:${f * 100}%;background:${f <= 0 ? '#ff5a36' : f > 0.6 ? '#8fe388' : '#ffc24a'}"></i></div><span class="dim" style="width:56px;text-align:right">${m.armor[l]}/${mx[l]}</span>
-        ${cost ? `<button class="sm fix" style="width:64px" data-a="repair" data-v="${o.i}:${l}" aria-label="Repair ${LOC_NAME[l]} for ${cost} credits" ${cost > c.credits ? 'disabled' : ''}>${glyph('repair')}${cost}</button>` : '<span class="ok" style="width:64px;text-align:center">OK</span>'}</div>`;
+        ${f < 1 ? `<button class="sm fix" style="width:64px" data-a="repair" data-v="${o.i}:${l}" aria-label="Repair ${LOC_NAME[l]} for ${cost} credits" ${cost > c.credits ? 'disabled' : ''}>${glyph('repair')}${cost}</button>` : '<span class="ok" style="width:64px;text-align:center">OK</span>'}</div>`;
     }).join('');
     // live stats for the current fit
     const ws = m.loadout.map(id => id ? ITEMS[id] : null).filter(Boolean) as Item[];
@@ -681,7 +713,7 @@ export class Hangar extends Phaser.Scene {
         <div class="line"><span>Tonnage</span><div class="meter"><i style="width:${Math.min(100, tons / hp.tons * 100)}%;background:${tons > hp.tons ? '#ff5a36' : '#7fdcff'}"></i></div><span class="dim">${tons} / ${hp.tons} tons</span></div>
       </div><div>
         <h3>Armor</h3>${armor}
-        <div class="dim" style="margin-top:6px">${c.credits} credits available · ${REPAIR_PER_POINT} per armor point</div>
+        <div class="dim" style="margin-top:6px">${c.credits} credits available · ${m.rescued ? `Depot supplies cover ${all-repairCharge(m)} cr` : `${REPAIR_PER_POINT} per armor point`}</div>
         <h3>Behavior</h3>
         <div class="row"><span><b>${profileLabel(m.beh ?? defaultBehavior(m.chassis))}</b><br><span class="dim">${PRESETS.find(p => p.name === presetName(m.beh ?? defaultBehavior(m.chassis)))?.desc ?? 'Your own mix of settings'}</span></span><button class="sm" style="margin-left:auto" data-a="beh" data-v="${o.i}">Change</button></div>
       </div></div>

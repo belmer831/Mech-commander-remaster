@@ -10,7 +10,7 @@ export const labCompletionPending = () => pendingIds().length > 0;
 export type GarageTab = keyof typeof garageLabels;
 
 export function garageChrome(tab:GarageTab) {
-  const c = campaign(), n = c.roster.filter(m=>!wrecked(m)).length;
+  const c = campaign(), n = c.roster.filter(m=>!wrecked(m) && !m.rescued).length;
   const active = activeIds(), fresh = labCompletionPending() || (projectStage() === 'ready' && !seen());
   const status = fresh ? '<i class="s3-pip" aria-hidden="true"></i>' : active.length ? dots : '';
   const tabs = (['bay','research','missions'] as const).map(t => `

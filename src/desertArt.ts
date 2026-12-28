@@ -536,7 +536,21 @@ export function desertRockKey(scene:Phaser.Scene,seed:number,style?:number){
     line(ctx,q(.965,.09,25),q(.965,.91,21),'#cc9766',1);
   });
 }
-export function desertBuildingKey(scene:Phaser.Scene,b:Building,seed:number){
+export function desertBuildingKey(scene:Phaser.Scene,b:Building,seed:number,crossing=false){
+  // Reinforced canal shelters use the existing detailed scrap bulkheads.
+  // Leave the wall collision and the building's depth anchor intact.
+  if(crossing && (b.w===1 || b.d===1) && scene.textures.exists('desert-mesh-wall-0')){
+    const width=(b.w+b.d)*TW/2,height=(b.w+b.d)*TH/2+82;
+    return sprite(scene,'canal-bulkhead-'+b.w+'-'+b.d,width,height,ctx=>{
+      for(let i=0;i<Math.max(b.w,b.d);i++){
+        const x=(b.w===1?b.d-1-i:i)*TW/2,y=i*TH/2;
+        for(let j=0;j<2;j++){
+          const img=scene.textures.get('desert-mesh-wall-'+((i+j)%3)).getSourceImage() as CanvasImageSource;
+          ctx.drawImage(img,x,y+(j?0:28),64,86);
+        }
+      }
+    });
+  }
   if(b.w===2&&b.d===2&&scene.textures.exists('desert-mesh-workshop'))return 'desert-mesh-workshop';
   const body=DESERT_COVER_PX[3],key=`desert-workshop-v2-${b.w}-${b.d}-${seed}`,w=(b.w+b.d)*TW/2+8,ht=(b.w+b.d)*TH/2+body+12;
   return sprite(scene,key,w,ht,ctx=>{

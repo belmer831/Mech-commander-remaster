@@ -428,6 +428,20 @@ export class Hunter {
     const u=(x-this.high.x)/size+this.high.originX, v=(y-this.high.y)/size+this.high.originY;
     return this.rig.model.pickBayWeapon(this.rig.world,slots,u,v,reach/size);
   }
+  // A stranded ally has a pose but cannot be targeted, spot enemies or
+  // receive orders until contact. Match the disarmed rescue pose exactly.
+  stranded(screenScale:number) {
+    const radius=1/(SPR*screenScale);
+    if(radius!==this.radius){this.radius=radius;this.next=-1;}
+    this.paint(0,rig=>{
+      rig.clip('Ready',0);
+      rig.yaw(0,PI/2);
+      const id=rig.model.id;
+      rig.hide(id.L_Shoulder);
+      rig.hide(id.R_Shoulder);
+      rig.hide(id.Dorsal_Launcher_Tilt);
+    });
+  }
   hangar(dt:number,armor:Armor,slots:(string|null)[]) {
     if (!this.requested) { this.requested=true; preloadHunter(this.asset); }
     this.paint(dt,rig=>{

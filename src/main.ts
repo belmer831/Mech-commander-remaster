@@ -5,7 +5,8 @@ import { updates } from './updates';
 import { sfx } from './sound';
 import Phaser from 'phaser';
 import { preloadHunter } from './hunterRenderer';
-import { campaign, saveCampaign } from './campaign';
+import { rescueArmor } from './crossing';
+import { campaign, saveCampaign, previewRecovery } from './campaign';
 import { World, saveStore, RES, UIS, updateScale, uiSizePref, missionStore } from './world';
 import { UI, SAFE } from './ui';
 import { Hangar } from './hangar';
@@ -28,7 +29,10 @@ async function start() {
   setupPlaytest(()=>game);
   const query = new URLSearchParams(location.search);
   const smokeLab = import.meta.env.MODE === 'smoke';
-  const direct = query.get('training') === 'first-contact' && query.get('vfx') !== 'bastion';
+  const crossing = query.get('training')==='crossing' && (import.meta.env.MODE==='review' || !!tut.loadStars().tut0);
+  const recovery=import.meta.env.MODE==='review' && crossing && ['47','48'].includes(query.get('beat')??'');
+  if(recovery)previewRecovery(rescueArmor,query.get('beat')==='48');
+  const direct = !recovery && (crossing || query.get('training') === 'first-contact') && query.get('vfx') !== 'bastion';
   const bay = !direct && !smokeLab && query.get('vfx') !== 'bastion' && !saveStore.get();
   if (bay) prioritizeBay();
   const first = direct ? 'Kestrel' : campaign().roster[0]?.chassis;
@@ -67,7 +71,7 @@ async function start() {
   const s = size();
   // Resolve the link once per page load, before the hangar checks for a save.
   if (direct) {
-    missionStore.linkedTraining = 'tut0';
+    missionStore.linkedTraining = crossing ? 'tut1' : 'tut0';
   }
   if (!smokeLab && query.get('vfx') !== 'bastion') updates.start();
   const scenes = smokeLab ? [(await import('./smokeLab')).SmokeLab] : query.get('vfx') !== 'bastion' ? [Hangar, World, UI]

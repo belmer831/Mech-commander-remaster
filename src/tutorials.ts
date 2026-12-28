@@ -1,3 +1,5 @@
+import { crossing } from './crossing';
+import { line, opening, radioWave } from './crossingCopy';
 // Training: ten short staged fights, each teaching one system the game runs on. Every vignette is graded the way a
 // mission is: damage ratio (damage dealt to enemy forces per damage the squad sustained) first, then salvage recovered,
 // then the vignette's own lesson metric. Three stars: complete it, hit the lesson metric, beat the ratio target.
@@ -40,7 +42,8 @@ export interface TutDef {
 // point: a part of the squad bar to look at, not tap; shield: keep this mech's cover visible; powers: show the selected mechs' ability buttons; heat: enable Vent; rear: show the enemies' rear arcs while time runs too; select: pick this mech when the step begins; free: the player is on their own (no panel unless there is text, and the objective pins show); pin: show the pin of this objective, though it has not started; clock: seconds to show next to the title; next: a button in the panel itself; report: show this mech's damage
 // Keep the actual firing position with the lesson, including when stepping through review snapshots.
 export type CoverCue = 'arc' | { id: number; x: number; y: number; time: number };
-export interface Coach { part: number; parts: number; title: string; text: string; step?: string; at?: { x: number; y: number }; btn?: string; point?: string; shield?: Unit; powers?: boolean; heat?: boolean; rear?: boolean; free?: boolean; pin?: string; clock?: number; select?: Unit; next?: { label: string; plan?: boolean; go: () => void };
+export interface Coach { label?:string; part: number; parts: number; title: string; text: string; step?: string; at?: { x: number; y: number }; btn?: string; point?: string; shield?: Unit; powers?: boolean; heat?: boolean; rear?: boolean; free?: boolean; pin?: string; clock?: number; select?: Unit; next?: { label: string; plan?: boolean; go: () => void };
+  alert?: boolean;
   pinAt?: { x: number; y: number }; // temporary approach marker, independent of the objective's position
   description?: string; report?: Record<Loc, number>; systems?: boolean;
   coverCue?: CoverCue; pauseLesson?: boolean; combatTip?: boolean; frameWith?: Unit; frameTarget?: boolean; pickup?: boolean; coverMark?: boolean; groundMark?: 'move' | 'jump';
@@ -806,43 +809,7 @@ export const TUTS: Record<TutId, TutDef> = {
     },
   },
 
-  // 1. Move and command: two mechs take different lanes round a building and arrive together to free a pinned Kestrel.
-  tut1: {
-    id: 'tut1', n: 2, title: 'Pinned at the crossing', teaches: 'Selecting, Plan mode routes, and Wait so mechs arrive together',
-    steps: [
-      'Tap a card to select a mech, slide across cards to pick both, tap ground to move.',
-      'Start in Plan. Tap several points to chain a route. Tap EXECUTE to start time. The same button becomes PAUSE. Send the Warden by the north lane and the Bastion by the south.',
-      'The Warden is faster. When it reaches the corner of the building, select it and tap Wait until the Bastion is in place.',
-      'Resume both together and destroy the two turrets pinning the Kestrel.',
-    ],
-    hint: 'The Kestrel is pinned in the east. Send the Warden north and the Bastion south of the building.\nUse Wait on the first one to arrive, then resume both so they open fire together.',
-    squad: [{ c: 'Warden', at: [3, 7] }, { c: 'Bastion', at: [3, 11] }, { c: 'Kestrel', at: [23, 10], hold: true, armor: { la: 0.6, ra: 0.6 } }],
-    map: () => {
-      const B = arena(30, 18, 21);
-      B.pad(3, 9, 2.5); B.road(0, 9, 29, 9);
-      B.bld(11, 6, 4, 6, 40);
-      B.line(24, 9, 24, 11, 1);
-      return B.done({
-        start: [3, 9],
-        spawns: [{ type: 'turret', x: 27.5, y: 5.5, group: 'tur' }, { type: 'turret', x: 27.5, y: 14.5, group: 'tur' }],
-        sites: [{ id: 'T', name: 'Destroy the turrets pinning the Kestrel', kind: 'kill', x: 27, y: 10, grp: 'tur' }],
-        crates: [[25.5, 13.5, 25]], extra: { noDrop: true },
-      });
-    },
-    ratio: 1.5,
-    lesson: { name: 'Arrive together', target: 'Warden and Bastion open fire within 3 s of each other', tip: 'Use Wait on the mech that arrives first and resume both at once, so the turrets have to split their fire.' },
-    track(s, st) {
-      st.first ??= {};
-      for (const ev of s.events) if (ev.e === 'fire' && ev.u.team === 'player' && ev.u.name !== 'Kestrel' && st.first[ev.u.name] == null) st.first[ev.u.name] = s.time;
-      const k = s.player.find(u => u.name === 'Kestrel');
-      if (k && !k.alive) s.finish('lose');
-    },
-    lessonVal(_s, st) {
-      const a = st.first?.Warden, b = st.first?.Bastion;
-      if (a == null || b == null) return { v: 'one mech never fired', ok: false };
-      const d = Math.abs(a - b); return { v: `${d.toFixed(1)} s apart`, ok: d <= 3 };
-    },
-  },
+  tut1: crossing,
 
   // 2. Firing arcs: a Bastion refitted with a narrow-arc LRM has to swing to bring it to bear on turrets all around it.
   tut2: {
@@ -1172,7 +1139,7 @@ export function setupTut(s: Sim, t: TutDef, st: TutState) {
 }
 
 // ---- grading ----
-export interface TutResult { banked?: number | null; id: TutId; win: boolean; ratio: number; perfect: boolean; dealt: number; taken: number; salvage: number; salvageMax: number; lesson: { v: string; ok: boolean }; stars: boolean[]; time: number }
+export interface TutResult { recovery?: { covered: number; due: number }; lossTitle?:string; lossHint?:string; retryLabel?:string; review?:boolean; replay?:boolean; banked?: number | null; id: TutId; win: boolean; ratio: number; perfect: boolean; dealt: number; taken: number; salvage: number; salvageMax: number; lesson: { v: string; ok: boolean }; stars: boolean[]; time: number }
 const STARS_KEY = 'mech-tutorial-stars';
 export function loadStars(): Partial<Record<TutId, number>> { try { const v = JSON.parse(localStorage.getItem(STARS_KEY) ?? '{}'); return v && typeof v === 'object' ? v : {}; } catch { return {}; } }
 export function grade(s: Sim, t: TutDef, st: TutState): TutResult {
@@ -1194,7 +1161,9 @@ export function retryFrom(id: TutId, st: TutState) { pending = { id, mark: st.ma
 export function takeCheckpoint(s: Sim, t: TutDef, st: TutState) {
   const p = pending; pending = null;
   if (!p || p.id !== t.id || !t.resume || !s.load(p.mark.sim)) return false;
-  t.resume(st, p.mark); return true;
+  t.resume(st, p.mark);
+  if(t.id==='tut1' && s.player[2])s.player[2].beh=null;
+  return true;
 }
 export function recordTut(r: TutResult) {
   const all = loadStars(), n = r.stars.filter(Boolean).length;
@@ -1233,6 +1202,23 @@ const on = (el: HTMLElement, acts: Record<string, () => void>) => el.addEventLis
 // before the fight: what it teaches, the steps, and what earns each star
 export function showBrief(t: TutDef, onGo: () => void, onLeave: () => void) {
   const el = host();
+  if (t.id === 'tut1') {
+    el.className = 'arrival crossing-brief';
+    el.innerHTML = `<div class="card">
+      <div class="canal-art">
+        <div class="sector">Training 02 &nbsp; / &nbsp; Canal</div>
+        <h2>${esc(t.title)}</h2>
+      </div>
+      <div class="canal-copy">
+        <blockquote class="canal-call"><small>${radioWave()}${esc(opening.source)}</small>${esc(opening.message)}</blockquote>
+        <p>${esc(t.steps[0])}</p>
+        <p class="canal-objective">${esc(opening.objective)}</p>
+        <div class="acts"><button data-a="leave">Back</button><button class="go" data-a="go">${esc(line(1).action!)}</button></div>
+      </div>
+    </div>`;
+    on(el, { go: onGo, leave: onLeave });
+    return;
+  }
   if (t.id === 'tut0') {
     el.className = 'arrival';
     el.innerHTML = `<div class="card">
@@ -1261,6 +1247,23 @@ export function hideBrief() { document.getElementById('sbx')?.remove(); }
 // after the fight: damage ratio first, salvage second, then the lesson and the rest
 export function showTutReport(r: TutResult, t: TutDef, acts: { again: () => void; retry?: (() => void) | null; next: (() => void) | null; leave: () => void; breakdown?: () => void }) {
   const el = host(), n = r.stars.filter(Boolean).length;
+  if(t.id==='tut1'){
+    const {title,body,action}=line(46);
+    const retry=acts.retry??acts.again;
+    const aid = r.win && r.recovery;
+    const repairs = aid ? `<p>The crew at the depot you secured sent spare armor for Warden’s repairs.</p>
+      <div class="depot-aid"><span>Depot supplies <b>${aid.covered} cr</b></span>
+      <span>Your share <b>${aid.due} cr</b></span></div>` : '';
+    el.className='arrival';
+    el.innerHTML=`<div class="card"><div><div class="sector">Training 02 &nbsp; / &nbsp; ${r.stars.map(star).join('')}</div>
+      <h2>${esc(r.win?title:r.lossTitle??'Squad Lost')}</h2></div>
+      <p>${esc(r.win?(r.review?body+' (Review only)':r.replay?'Warden made it home. Your hangar has kept its existing loadout and repairs.':body):r.lossHint??'Keep the squad together and try again.')}</p>
+      ${repairs}
+      <div class="acts"><button data-a="${r.win?'again':'leave'}">${r.win?'Replay mission':'Back to hangar'}</button>
+      <button class="go" data-a="${r.win?'leave':'retry'}">${esc(r.win?action!:r.retryLabel??'Retry')}</button></div></div>`;
+    on(el,{again:acts.again,leave:acts.leave,retry});
+    return true;
+  }
   const tips: string[] = [];
   if (!r.win) tips.push('Finish the objective to earn any stars.');
   else {

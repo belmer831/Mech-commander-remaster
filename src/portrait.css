@@ -168,6 +168,9 @@ body #sbx.arrival{padding-bottom:max(20px,var(--control-bottom));background:line
 body #sbx.arrival .card{background:#101a20fa;border-top:3px solid #f6c471;gap:12px;max-width:430px;padding:18px}
 body #sbx.arrival h2{margin:4px 0 0;font-size:28px;line-height:1.1}
 body #sbx.arrival p{color:#dbe5ea;text-wrap:pretty;margin:0;font-size:16px;font-weight:500;line-height:1.4}
+body #sbx.arrival .depot-aid{display:flex;gap:10px;justify-content:space-between;flex-wrap:wrap;padding:12px;background:#1b2a32;border-radius:6px;color:#cddce3}
+body #sbx.arrival .depot-aid b{display:block;color:#91edc5;font-size:20px}
+body #sbx.arrival .depot-aid span:last-child b{color:#ffd25d}
 body #sbx.arrival .acts{margin-top:5px}
 body #sbx.arrival .acts .go{flex:2}
 #combat .coach:has(.clock)>small{padding-right:55px}
@@ -247,6 +250,13 @@ body #sbx.arrival .acts .go{flex:2}
 #combat .coach .coach-instruction{display:flex;align-items:center;gap:10px;margin:0;padding:9px 15px;
  background:#ffd25d;color:#121c21;font-weight:800;font-size:17px;line-height:1.25;letter-spacing:-.015em}
 #combat .coach-instruction svg{flex:none}
+@media (prefers-reduced-motion:no-preference){
+ #combat .coach.alert .coach-instruction{animation:order-alert .85s steps(1,end) 2}
+}
+@keyframes order-alert{
+ 0%,100%{background:#ffd25d;color:#121c21}
+ 50%{background:#24343c;color:#ffd25d}
+}
 @media(max-height:700px){
  #combat .coach:has(.coach-description)>small{margin:8px 12px 0}
  #combat .coach .coach-description{margin:4px 12px 8px;line-height:1.25}
@@ -457,3 +467,80 @@ body #sbx.arrival .acts .go{flex:2}
   position:absolute; right:45px; top:calc(50% - 2px); width:39px; height:5px; border-radius:1px;
   background:linear-gradient(to right,var(--part) var(--left),#394a51 var(--left));
 }
+#combat .crossing-notes{display:block;color:#89e6db;padding:16px 4px;font-weight:bold}
+#combat.crossing .coach .coach-instruction b.execute,
+#combat.crossing .coach .coach-instruction b.command{color:inherit}
+
+/* Training 02 transmission and title card */
+body #sbx.crossing-brief {
+  align-items:center; background:rgba(5,12,17,.78); backdrop-filter:blur(5px);
+  padding:max(12px,var(--safe-top)) max(12px,env(safe-area-inset-right)) max(12px,var(--safe-bottom)) max(12px,env(safe-area-inset-left));
+}
+body #sbx.crossing-brief .card {
+  --gutter:clamp(18px,5.5vw,32px); padding:0; max-width:500px; gap:0;
+  min-height:min(80%,760px); background:#101c23; border:1px solid #41525a;
+  border-top:3px solid #f7c36e; box-shadow:0 24px 70px #0009; font-family:S3Body,system-ui,sans-serif;
+}
+body #sbx.crossing-brief .canal-art {
+  position:relative; isolation:isolate; overflow:hidden; display:flex; flex-direction:column;
+  justify-content:space-between; padding:var(--gutter); padding-bottom:0;
+  flex:1 0 clamp(200px,34vh,345px);
+  background:
+    linear-gradient(to top,#101c23,transparent 23%),
+    radial-gradient(ellipse 65% 47% at 12% 96%,#09141be6,transparent),
+    linear-gradient(154deg,#07141fd9,transparent 38%),
+    #18242c url('./assets/warden-crossing.webp') 65% 26% / cover no-repeat;
+}
+body #sbx.crossing-brief .sector {
+  font:400 12px/1.4 S3Label,monospace; color:#ffcf7d; letter-spacing:.12em; text-shadow:0 1px 5px #000;
+}
+body #sbx.crossing-brief h2 {
+  font:700 clamp(36px,11.6vw,56px)/.96 S3Head,Impact,sans-serif; color:#fff7e7;
+  text-transform:uppercase; text-wrap:balance; max-width:8em; text-shadow:0 2px 14px #051119a8;
+}
+body #sbx.crossing-brief .canal-copy {
+  display:flex; flex-direction:column; gap:clamp(16px,2.8vh,27px); padding:var(--gutter);
+}
+body #sbx.crossing-brief .canal-call {
+  margin:0; padding:14px 0 16px; border-block:1px solid #344b57;
+  font-size:clamp(18px,5vw,23px); color:#f0faff; line-height:1.3;
+}
+body #sbx.crossing-brief .canal-call small,#combat.crossing.pause-lesson .coach>small {
+  display:flex; align-items:center; gap:10px; color:#9cdcf3; text-transform:uppercase; letter-spacing:.07em;
+  font:400 clamp(10px,2.8vw,12px)/1.2 S3Label,monospace;
+}
+body #sbx.crossing-brief .canal-call small {margin-bottom:10px}
+#combat.crossing.pause-lesson .coach>small:before {display:none}
+.radio-wave {display:inline-flex; align-items:center; height:26px; gap:2px; color:#81dcf6; flex:none}
+.radio-wave i {display:block; width:2px; min-height:2px; border-radius:1px; background:currentColor}
+@media(prefers-reduced-motion:no-preference){
+  .radio-wave i {animation:canal-signal ease-in-out infinite}
+  @keyframes canal-signal {
+    0%,100%{transform:scaleY(.25)} 23%{transform:scaleY(.92)}
+    41%{transform:scaleY(.38)} 58%{transform:scaleY(1)} 82%{transform:scaleY(.18)}
+  }
+}
+body #sbx.crossing-brief p {font-size:clamp(16px,4.3vw,19px);line-height:1.45;font-weight:400}
+body #sbx.crossing-brief .canal-objective {font-weight:700;color:#ffd27e}
+body #sbx.crossing-brief .acts {margin-top:0;gap:12px}
+body #sbx.crossing-brief button {font-size:16px;min-height:50px;cursor:pointer}
+body #sbx.crossing-brief .go {background:#ffcc70;border-color:#ffcc70;color:#141915}
+@media(max-height:720px),(max-width:355px) {
+  body #sbx.crossing-brief .card {--gutter:16px}
+  body #sbx.crossing-brief .canal-art {flex-basis:clamp(134px,29vh,200px)}
+  body #sbx.crossing-brief h2 {font-size:clamp(34px,11vw,44px)}
+  body #sbx.crossing-brief .canal-copy {gap:12px}
+  body #sbx.crossing-brief .canal-call {padding:9px 0;font-size:17px}
+  body #sbx.crossing-brief p {font-size:15px}
+  body #sbx.crossing-brief .radio-wave {height:20px;gap:1px}
+  body #sbx.crossing-brief button {min-height:44px}
+}
+@media(orientation:landscape) and (max-height:620px) and (min-width:620px){
+  body #sbx.crossing-brief .card {max-width:850px;display:grid;grid-template-columns:40% 60%}
+  body #sbx.crossing-brief .canal-art {padding-bottom:16px}
+}
+
+#combat .rescue-goals {padding:0;margin:4px 0 12px;list-style:none;color:#bcced5}
+#combat .rescue-goals li {display:flex;align-items:center;gap:12px;padding:6px 0;font-size:15px}
+#combat .rescue-goals b {font:400 13px S3Label,monospace;width:20px}
+#combat .rescue-goals [aria-current] {font-weight:700;color:#ffcf76}
