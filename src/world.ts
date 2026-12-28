@@ -1340,17 +1340,21 @@ export class World extends Phaser.Scene {
   rewardUntil = 0;
   private salvageReward(x: number, y: number, value: number) {
     this.rewardUntil = this.fxNow + 1200;
-    const label = this.add.text(x, y, `+${value}`, {
-      fontFamily: 'system-ui, sans-serif', fontStyle: 'bold', fontSize: '23px',
-      stroke: '#102023', strokeThickness: 5, color: '#9bffce',
+    const label = this.add.text(x, y, `+${value} scrap`, {
+      fontFamily: 'system-ui, sans-serif', fontStyle: 'bold', fontSize: '18px',
+      stroke: '#102023', strokeThickness: 4, color: '#9bffce',
     }).setOrigin(.5).setDepth(250001).setResolution(RES);
+    // Reserve the full pop width so the label stays still at the screen edges.
+    const pop = .1, inset = label.width * (1 + pop) / 2 + 6;
     const place = (t: number) => {
       const scale = this.zoom * UIS, origin = this.toWorldPx(0, 0);
       const top = this.ui.portrait?.coachBottom() ?? 0;
       const lift = Math.min(1, t / .73);
       const room = (y - origin.y) * scale - top - 17;
       const dy = Math.min(35, room * .55) + (1 - (1-lift)**2) * 30;
-      label.setScale((1 + .15 * Math.sin(Math.PI * Math.min(1, t * 5))) / scale);
+      label.setScale((1 + pop * Math.sin(Math.PI * Math.min(1, t * 5))) / scale);
+      const px = (x - origin.x) * scale, width = this.cameras.main.width / RES;
+      label.x = px >= 0 && px <= width ? origin.x + Phaser.Math.Clamp(px, inset, width - inset) / scale : x;
       label.y = y - Math.max(12, Math.min(room, dy)) / scale;
       label.setAlpha(Math.min(1, (1 - t) * 3.5));
     };
