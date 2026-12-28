@@ -1,5 +1,6 @@
 // The workshop uses +X forward and +Z up. The chassis rig expects +Z forward
 // and +Y up. Convert once per design and chassis, then reuse the live arm pose.
+import { PC14 } from '../items';
 import { pool } from './forge.js';
 import { buildWeapon } from './weapons.js';
 
@@ -64,7 +65,8 @@ export function bayMounts(gl:WebGL2RenderingContext, joints:JointIds, slots:(str
   const pod=slots[2];
   if (heavy && pod && pod!=='srm6') {
     const joint=joints.Missile_Bay;
-    const mesh=geometry(gl,joints,pod,.50,.43,.39);
+    const mesh=pod===PC14.id ? geometry(gl,joints,pod,1,PC14.forward,PC14.lift)
+      : geometry(gl,joints,pod,.50,.43,.39);
     if (mesh) {
       if(body===pose)body=pose.slice();
       for(const j of [joint, ...Array.from({length:6},(_,k)=>joints['Cell'+k])]) {

@@ -1,3 +1,4 @@
+import { PC14 } from './items';
 import type { Ev, Sim, Unit } from './sim';
 import { angDiff, toScreen } from './iso';
 import { sfx, type Cue } from './sound';
@@ -60,7 +61,8 @@ export class BattleSound {
     if ('u' in ev && ev.u.team === 'enemy' && !this.sim.teamSees('player', ev.u)) return;
     switch (ev.e) {
       case 'fire':
-        if (ev.w.kind === 'energy') this.at('laser', ev.u, .88);
+        if (ev.w.itemId===PC14.id) this.at('pc_blast',ev.u,1.12);
+        else if (ev.w.kind === 'energy') this.at('laser', ev.u, .88);
         break;
       case 'launch': {
         const p = ev.projectile, muzzle = { x: p.sx, y: p.sy };

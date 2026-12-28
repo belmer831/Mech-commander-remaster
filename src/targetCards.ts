@@ -3,6 +3,7 @@ import type { Unit } from './sim';
 import { linked, station } from './radar';
 import { toScreen } from './iso';
 import './targetCards.css';
+import { DT } from './sim';
 
 const width = 116, height = 54;
 type Box = { x: number; y: number; w: number; h: number };
@@ -39,14 +40,20 @@ function paint(el:HTMLElement, w: World, u: Unit) {
     return {label:gun.short || gun.name, kind:gun.kind, state, fill:state?'0%':pct(1-gun.t/gun.cd)};
   });
   const assisted=linked(w.sim.units,u);
-  const key=JSON.stringify([u.name,armor,states,assisted]);
+  const overload=u.overloadUntil ? ((u.overloadUntil-w.sim.tick)*DT).toFixed(1) : '';
+  const key=JSON.stringify([u.name,armor,states,assisted,overload]);
   if (el.dataset.paint===key) return;
   el.dataset.paint=key;
   el.classList.toggle('assisted',assisted);
-  el.setAttribute('aria-label',u.name+' '+armor+(assisted?' · Radar linked':''));
+  el.classList.toggle('overload',!!overload);
+  el.setAttribute('aria-label',u.name+' '+armor+(overload?' · System overload '+overload+'s':'')+(assisted?' · Radar linked':''));
   el.querySelector('strong')!.textContent=u.name;
   el.querySelector('b')!.textContent=armor;
   el.querySelector('i')!.style.width=armor;
+  if (overload) {
+    el.querySelector('footer')!.textContent='⚡ Overload '+overload+'s';
+    return;
+  }
   if (u.kind==='radar') {
     el.querySelector('footer')!.textContent='Aim boost · '+station(u).radius+' tiles';
     el.classList.add('relay');

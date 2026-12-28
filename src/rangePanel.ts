@@ -4,7 +4,7 @@ import { glyph } from './discovery/details';
 import bastion from './debrief/bastion.png';
 import { ITEMS } from './items';
 import { bestScore, points } from './rangeScore';
-import { scenarioIds, scenarios, missionExercise, practiceDraft, MAX_ENEMIES, targetIds, type Target, opposition, waveNames, type ScenarioId, canFieldSquad, courses, exercise, instructions, makeRange, practiceSquad, selectExercise, targetNames, type Exercise } from './range';
+import { fieldTest, scenarioIds, scenarios, missionExercise, practiceDraft, MAX_ENEMIES, targetIds, type Target, opposition, waveNames, type ScenarioId, canFieldSquad, courses, exercise, instructions, makeRange, practiceSquad, selectExercise, targetNames, type Exercise } from './range';
 import { rangePreview } from './rangeArt';
 
 export function simulatorCard(){
@@ -17,7 +17,7 @@ export function simulatorCard(){
     <div class="sim-copy"><b>Simulator</b><p>Try a custom fight or chase a high score. Damage stays here.</p></div>
     <div class="sim-actions">
       <button data-a="sim-setup" class="go">Open simulator</button>
-      <button data-a="sandbox">Quick drill</button>
+      <button data-a="sandbox">${fieldTest()?'Test PC-14':'Quick drill'}</button>
     </div>
   </section>`;
 }

@@ -17,7 +17,9 @@ export const bayLens = new Float32Array([1, 0, inverse, lens.eyeHeight]);
 export const rigScale = lens.pixelsPerUnit / 12.5;
 // Crop transparent margins before choosing the offscreen target. The chassis
 // still occupies exactly the same world coordinates as its contact shadows.
-export const bayFrame=128, bayAnchor=116;
+// Add headroom for the elevated PC-14 without moving the deck or changing
+// the shared garage lens. Non-experimental refits keep their framing.
+export const bayFrame=144, bayAnchor=132, standardHeadroom=116;
 export function bayPixels(scale:number, cameraZoom:number) {
   const pixels=bayFrame*scale*cameraZoom;
   return Math.min(1664,Math.max(896,64*Math.ceil(pixels*1.1/64)));

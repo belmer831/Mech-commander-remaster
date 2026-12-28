@@ -14,6 +14,7 @@ export const projectLabels = {
 export function projectStage(id = 'drum'): ProjectStage {
   if (!ITEMS[id]) return 'hidden';
   if (unlocked(id)) return 'complete';
+  if (ITEMS[id].experimental) return 'hidden';
   const c = campaign();
   if (c.projects?.[id]) return 'active';
   return id === 'drum' && !c.s3Banked ? 'hidden' : 'ready';

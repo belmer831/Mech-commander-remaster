@@ -314,12 +314,13 @@ export class HunterRenderer {
     out.bindTexture(out.TEXTURE_2D,previous);
     return true;
   }
-  draw(m:Float32Array, texture:Phaser.Textures.Texture | CanvasRenderingContext2D, radius:number, ranges?:readonly TriangleRange[], bay?:BayDraw) {
+  draw(m:Float32Array, texture:Phaser.Textures.Texture | CanvasRenderingContext2D, radius:number, ranges?:readonly TriangleRange[], bay?:BayDraw, fieldSlots?:(string|null)[]) {
     const gl=this.gl;
     if (gl.isContextLost()) return false;
     const size=texture instanceof CanvasRenderingContext2D ? texture.canvas.width : texture.source[0].width;
     if (this.canvas.width!==size) this.canvas.width=this.canvas.height=size;
-    const fitted=bay ? bayMounts(gl,this.id,bay.slots,m) : undefined;
+    const slots=bay?.slots??fieldSlots;
+    const fitted=slots ? bayMounts(gl,this.id,slots,m) : undefined;
     gl.useProgram(this.mesh);
     if (bay) {
       gl.uniform4fv(this.lens,bayLens);

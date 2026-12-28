@@ -1,6 +1,7 @@
 // Low-poly workshop props in the same axis convention and face format as the S3.
 // Cross-sections run along the bore. Hard edges retain the garage lighting.
 import { pool } from './forge.js';
+import { particleCannon } from './pc14Model.js';
 
 const steel=0x606f76, graphite=0x313940, dark=0x171e24, alloy=0x9ba6a3, cream=0xe2d1a9;
 export function buildWeapon(id) {
@@ -33,6 +34,15 @@ export function buildWeapon(id) {
   }
   function tube(x,y,z,l,r,col,s=1) {
     shell(x,y,z,l,Array.from({length:16},(_,n)=>[Math.cos(n*Math.PI/8)*r,Math.sin(n*Math.PI/8)*r]),col,s);
+  }
+  function finish() {
+    const attr=Int8Array.from(attributes);
+    pool[id]={points:Float32Array.from(points), faces:Uint16Array.from(faces), n:points.length/3, f:faces.length/3,
+      attr,rgb:new Uint8Array(attr.buffer),work:new Float32Array(points.length)};
+  }
+  if(id==='pc14') {
+    particleCannon({points,tri,box});
+    return finish();
   }
   const laser=['las','plas','llas'].includes(id), missile=['srm4','srm6','lrm'].includes(id);
   const large=['llas','hac','lrm'].includes(id), light=['plas','lac'].includes(id);
@@ -96,7 +106,5 @@ export function buildWeapon(id) {
     tube(2.44,0,.04,.12,1.25*r,accent);
     tube(2.52,0,.04,.09,1.08*r,steel);tube(2.572,0,.04,.024,.81*r,dark);
   }
-  const attr=Int8Array.from(attributes);
-  pool[id]={points:Float32Array.from(points), faces:Uint16Array.from(faces), n:points.length/3, f:faces.length/3,
-    attr,rgb:new Uint8Array(attr.buffer),work:new Float32Array(points.length)};
+  finish();
 }

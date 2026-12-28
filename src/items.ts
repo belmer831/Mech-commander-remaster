@@ -3,13 +3,14 @@ import type { Loc, WKind } from './sim';
 
 export type SlotType = 'B' | 'E' | 'M'; // ballistic, energy, missile
 export interface Item {
-  id: string; name: string; short: string; type: SlotType; size: 1 | 2 | 3; tons: number;
+  id: string; name: string; short: string; type: SlotType; size: 1 | 2 | 3 | 4; tons: number;
   kind: WKind; range: number; cd: number; dmg: number; shots: number; heat: number;
   arc: number; // firing arc: degrees either side of where the torso points that this weapon can swing onto (the whole arc is twice this);
   // narrow for big, long-range or precision guns. Brent (2026-12-22): whole arcs of about 30 to 90 degrees, premium precision ~15
   min: number; // can't hit anything closer than this (0 = no minimum): the Bastion's big missile racks lob their salvo too high to land at its feet
   research: number; // salvage to unlock; 0 = available from the start
   project?: 's3';
+  experimental?: boolean;
   blurb: string;
 }
 // Heat: reduce energy weapon heat by 20%, other weapons by 15%. Keep catalog values in sync with the simulation and refit UI.
@@ -32,6 +33,15 @@ export const ITEMS: Record<string, Item> = Object.fromEntries([
 ITEMS.drum = { ...ITEMS.ac, id: 'drum', research: 10, name: 'Drum cannon', short: 'DC', project: 's3',
   blurb: 'Adapted from the S3 sentry cannon recovered in First Contact.' };
 
+// Same torso socket as the cassette. A 14 t prototype leaves exactly 14 t for two standard guns.
+export const PC14 = { id: 'pc14', charge: 1.8, overload: 2, lift: .90, forward: .58, muzzle: 1.115 } as const;
+ITEMS.pc14 = {
+  id: PC14.id, name: 'PC-14 Particle Cannon', short: 'PC-14', type: 'E', size: 4, tons: 14,
+  kind: 'energy', range: 10, min: 0, arc: 15, cd: 4.5, dmg: 90, shots: 1, heat: 44,
+  experimental: true, research: 0,
+  blurb: `Replaces Bastion’s missile rack. Hold a clear shot for ${PC14.charge} s to fire. The blast disables enemy mechs for ${PC14.overload} s.`,
+};
+
 // a weapon's reach as shown to the player: "4–13" when it has a minimum
 export const rangeText = (w: { range: number; min?: number }) => w.min ? `${w.min}–${w.range}` : `${w.range}`;
 
@@ -39,12 +49,12 @@ export const rangeText = (w: { range: number; min?: number }) => w.min ? `${w.mi
 // training squads still have access to the standard combined-arms loadout.
 export const BASTION_START = [null, null, 'lrm'] as const;
 
-export interface Slot { loc: Loc; type: SlotType; size: 1 | 2 | 3 }
+export interface Slot { loc: Loc; type: SlotType; size: 1 | 2 | 3; superheavy?: boolean }
 // player chassis: hardpoints and how many tons of weapons they carry
 export const HARDPOINTS: Record<string, { tons: number; slots: Slot[]; stock: string[] }> = {
   Warden: { tons: 18, slots: [{ loc: 'ra', type: 'B', size: 2 }, { loc: 'la', type: 'E', size: 2 }, { loc: 't', type: 'M', size: 2 }], stock: ['ac', 'las', 'srm4'] },
   Kestrel: { tons: 9, slots: [{ loc: 'la', type: 'E', size: 2 }, { loc: 'ra', type: 'E', size: 2 }], stock: ['las', 'las'] },
-  Bastion: { tons: 28, slots: [{ loc: 'ra', type: 'B', size: 3 }, { loc: 'la', type: 'B', size: 3 }, { loc: 't', type: 'M', size: 3 }], stock: ['ac', 'ac', 'srm6'] },
+  Bastion: { tons: 28, slots: [{ loc: 'ra', type: 'B', size: 3 }, { loc: 'la', type: 'B', size: 3 }, { loc: 't', type: 'M', size: 3, superheavy: true }], stock: ['ac', 'ac', 'srm6'] },
 };
 export const LOC_NAME: Record<Loc, string> = { la: 'Left arm', ra: 'Right arm', t: 'Torso', ll: 'Left leg', rl: 'Right leg' };
-export const fits = (s: Slot, i: Item) => s.type === i.type && i.size <= s.size;
+export const fits = (s: Slot, i: Item) => i.size === 4 ? !!s.superheavy && i.type === 'E' : s.type === i.type && i.size <= s.size;

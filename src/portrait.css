@@ -573,3 +573,7 @@ body #sbx.crossing-brief .go {background:#ffcc70;border-color:#ffcc70;color:#141
 #combat.watching [data-cmd=sim-fight] {color:var(--mint)}
 #combat.watching header b {display:none}
 #combat.watching header small {font:13px S3Label,monospace}
+
+#combat .guns .charging {background:#13313e;border-color:#85efff;color:white}
+#combat .guns .charging i {opacity:1;background:linear-gradient(90deg,#196780,#03b8cf 80%,#c1ffff);box-shadow:0 0 8px #61f7ff}
+#combat .guns .charging b {text-shadow:0 1px 3px #042643,0 0 3px #042643}

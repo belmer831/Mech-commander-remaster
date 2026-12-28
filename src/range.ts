@@ -1,6 +1,6 @@
 // Only the exercise recipe belongs to the player. The simulated squad is disposable.
 import { campaign, maxArmor, type RosterMech } from './campaign';
-import { HARDPOINTS } from './items';
+import { HARDPOINTS, PC14 } from './items';
 import { MW, MH } from './iso';
 import type { GameMap, Spawn } from './map';
 import { RELAY } from './radar';
@@ -29,7 +29,7 @@ export const scenarios = {
 } satisfies Record<string,Scenario>;
 export type ScenarioId = keyof typeof scenarios;
 export const scenarioIds=Object.keys(scenarios) as ScenarioId[];
-export type Exercise = { course:Course; targets:Target[]; live:boolean; trial:boolean; fog:boolean; waves?:number; mission?:ScenarioId; watch?:boolean };
+export type Exercise = { course:Course; targets:Target[]; live:boolean; trial:boolean; fog:boolean; waves?:number; mission?:ScenarioId; watch?:boolean; fieldTest?:boolean };
 export function missionExercise(mission:ScenarioId):Exercise {
   const {course,waves}=scenarios[mission];
   return {mission, course, targets:[...waves[0]], live:true, trial:true, fog:false};
@@ -49,6 +49,10 @@ export function rangeName(c:Exercise) {
 }
 let selected:Exercise | undefined;
 export function canFieldSquad() { return campaign().roster.some(m=>m.loadout.some(Boolean)); }
+export function fieldTest():Exercise|undefined {
+  if(!campaign().roster.some(m=>m.chassis==='Bastion' && m.loadout[2]===PC14.id))return;
+  return {course:'range', targets:['Warlord'], trial:false, live:true, fog:false, fieldTest:true};
+}
 export function defaultExercise():Exercise {
   const course = campaign().roster.length===3 ? 'flank' : 'range';
   const { target,live }=courses[course];
@@ -62,7 +66,7 @@ export function exercise():Exercise {
 export function practiceDraft(resume:boolean):Exercise {
   if(resume || (selected&&!selected.mission)){
     const c=exercise();
-    if(!c.mission)return {...c,targets:[...c.targets]};
+    if(!c.mission)return {...c,fieldTest:undefined,targets:[...c.targets]};
   }
   return {...defaultExercise(),targets:[],live:true};
 }
@@ -78,6 +82,7 @@ export function practiceSquad(config=exercise()):RosterMech[] {
 }
 
 export function instructions(c:Exercise) {
+  if(c.fieldTest) return 'Tap Execute. Bastion will close in and charge the PC‑14.';
   if(c.watch) return 'Stripes boost enemy aim. Tap a station to toggle it.';
   if(c.mission) return scenarios[c.mission].tip;
   if(c.live && c.targets.includes('radar')) return 'Enemies on striped tiles lead moving targets and shoot more accurately.';

@@ -55,7 +55,7 @@ export async function renderDesign(canvas:HTMLCanvasElement, id:string, wire:boo
   const twin=id==='drum';
   if (twin) await load('twin'); else buildWeapon(id);
   if (canvas.isConnected) {
-    draw(canvas,{id:twin?'twin':id,mode:twin && !single?'pair':'solo',yaw:single?1.22:twin ? .77 : 1.05,pitch:single?.27:twin ? .47 : .38},
+    draw(canvas,{id:twin?'twin':id,mode:twin && !single?'pair':'solo',yaw:id==='pc14'?.79:single?1.22:twin ? .77 : 1.05,pitch:single?.27:twin ? .47 : .38},
       {px:.035,py:.065,wire});
     const copy = document.createElement('canvas');
     copy.width=canvas.width; copy.height=canvas.height;
@@ -194,6 +194,23 @@ export function inspect(origin:InspectFrom, trigger?:HTMLButtonElement, onAction
 
   function renderProject() {
     const stage = projectStage(id);
+    if (item.experimental) {
+      const enabled=unlocked(id);
+      const hasBastion=campaign().roster.some(m=>m.chassis==='Bastion');
+      const state=bay ? (mount?.installed?'Equipped':'Refit preview') : enabled ? 'Experimental · Unlocked' : 'Experimental weapons';
+      primary.disabled=false;
+      primary.innerHTML=bay ? glyph('down')+'Back to '+parentView : enabled ? glyph('bay')+'Refit Bastion'
+        : glyph('bolt')+(hasBastion?'Unlock PC-14':'Unlock PC-14 + Bastion');
+      get('.details').innerHTML=`
+        <div class="eyebrow project-state pc-state">${state}</div>
+        <h1 id="s3-title">${item.name}</h1>
+        <p>${item.blurb}</p>
+        ${weaponSpecs(item)}
+        <div class="s3-figures">${item.heat} heat · ${item.arc*2}° firing arc</div>
+        <p class="pc-note">${enabled ? 'Bastion only · Torso mount' :
+          'Free test unlock. '+(hasBastion?'':'Adds Bastion to your garage. ')+'Equip in the Bay.'}</p>`;
+      return;
+    }
     if (stage === 'hidden') { dialog.close(); return; }
     const available = campaign().salvage, cost = item.research;
     const complete = stage === 'complete', active = stage === 'active';
@@ -247,7 +264,7 @@ export function inspect(origin:InspectFrom, trigger?:HTMLButtonElement, onAction
     ready = false;
     dialog.dataset.view = mode;
     canvas.style.removeProperty('top');
-    const blueprint = !original && !fitted && !unlocked(id);
+    const blueprint = !original && !fitted && !unlocked(id) && !item.experimental;
     dialog.dataset.wire=String(blueprint);
     canvas.style.visibility = 'hidden'; shade.hidden = true;
     canvas.setAttribute('aria-label', (original ? 'S3 sentry cannon' : fitted ? 'Bastion with twin cannons' : (bay?item.name:designName(id))+(blueprint?' blueprint':'')) + (fitted ? '. Use left and right arrows to rotate.' : '. Use arrow keys to rotate.'));
@@ -284,7 +301,7 @@ export function inspect(origin:InspectFrom, trigger?:HTMLButtonElement, onAction
       bounds = next==='item' ? orbitBounds(singleId,'solo') : orbitBounds(original ? 'sentry' : 'twin', next);
       ready = true;
       loader.textContent = '';
-      [yaw, pitch] = home[next];
+      [yaw, pitch] = item.experimental && next==='item' ? [.62,.33] : home[next];
       redraw();
     } catch {
       if (ticket !== revision || !dialog.open) return;
@@ -304,6 +321,11 @@ export function inspect(origin:InspectFrom, trigger?:HTMLButtonElement, onAction
     get('.switch-view').onclick = () => show(mode === 'pair' ? 'mech' : 'pair');
     primary.onclick = () => {
       if (mode === 'solo') { goBack(); return; }
+      if (item.experimental && !unlocked(id)) {
+        afterClose='unlock';
+        dialog.close();
+        return;
+      }
       const stage = projectStage(id);
       if (stage === 'ready') {
         startResearch(id);

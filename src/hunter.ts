@@ -1,3 +1,4 @@
+import { PC14 } from './items';
 import { SLIDE_TIME } from './evade';
 import { posePixels } from './poseUpload';
 import { type BayPlacement, drawContacts, bayFrame, bayAnchor, bayPixels, rigScale } from './discovery/bay';
@@ -10,6 +11,7 @@ import { preloadHunter, RAIDER, renderer, type HunterRenderer, type ModelKey, ty
 
 const PI = Math.PI;
 const BASTION = 'bastion/h1-07a';
+const pcMount=[null,null,PC14.id];
 const WARLORD = 'warlord/w1';
 const clamp = (x:number) => Math.max(0, Math.min(1,x));
 let serial=0;
@@ -108,6 +110,7 @@ export class Rig {
       return this.socket(kind==='missile' ? id['Cell'+((slot??0)%4)] : id.R_Muzzle,1);
     }
     if (id.Missile_Bay!==undefined) {
+      if (kind==='energy' && slot===2) return this.socket(id.Missile_Bay,1.18,0,PC14.lift,PC14.forward+PC14.muzzle);
       if(kind==='missile') {
         const ports=id.Cell4===undefined ? 4 : 6;
         return this.socket(id['Cell'+((slot??0)%ports)],1.18);
@@ -286,7 +289,7 @@ export class Hunter {
     return this.cached && this.high.texture===this.texture && poseCovers(this.high,x,y);
   }
   fire(kind:WKind,arm=0) {
-    if(kind!=='missile')this.armShot[arm]=this.elapsed;
+    if(kind!=='missile' && arm!==2)this.armShot[arm]=this.elapsed;
     this.shot[kind]=this.elapsed;
     // A new target can be acquired and fired upon within the same sim tick.
     if (kind==='missile') this.rack=1;
@@ -395,7 +398,7 @@ export class Hunter {
     // position. On a sustained failure let World draw its original sprites.
     return ++this.failed<=6 && this.cached && this.high.texture===this.texture;
   }
-  private paint(dt:number,pose:(rig:Rig)=>void, baySlots?:(string|null)[]) {
+  private paint(dt:number,pose:(rig:Rig)=>void, baySlots?:(string|null)[], fieldSlots?:(string|null)[]) {
     this.elapsed+=dt;
     const model=renderer(this.asset);
     if (!model) return this.keepPose();
@@ -415,7 +418,7 @@ export class Hunter {
         slots: baySlots, tint: this.tint, pilot: this.scene.cache.binary.get(pilotKey),
         time: this.reduceMotion?.matches ? 0 : this.elapsed + (this.light ? 0 : this.heavy ? 4 : 8)
       } : undefined;
-      if (!model.draw(this.rig.world,this.texture,this.radius,this.visibleTriangles,bay)) return this.keepPose();
+      if (!model.draw(this.rig.world,this.texture,this.radius,this.visibleTriangles,bay,fieldSlots)) return this.keepPose();
       if (baySlots && !this.contacts) {
         this.contacts=this.scene.add.graphics().setDepth(-1.5).setPosition(this.low.x,this.low.y).setScale(rigScale);
         drawContacts(this.contacts,this.asset,this.rig.world,model.id,!!bay?.pilot);
@@ -560,7 +563,13 @@ export class Hunter {
     // The bay lives under the turret. Losing either gun leaves it intact.
     if(heavy) {
       const rack=u.weapons.find(w=>w.kind==='missile');
-      if(!rack)rig.hide(id.Missile_Bay);
+      if(u.weapons.some(w=>w.itemId===PC14.id)) {
+        // The rack joint carries the fitted weapon. Its default launcher and
+        // caps are masked in the draw pass, leaving the live socket intact.
+        if(!u.alive && this.fractureRanges.length)rig.hide(id.Missile_Bay);
+        const age=now-this.shot.energy;
+        if(age<.32) rig.pitch(id.Missile_Bay,-.082*Math.sin(Math.PI*age/.32));
+      } else if(!rack)rig.hide(id.Missile_Bay);
       else if(u.alive && now-this.shot.missile<1.12) {
         const t=now-this.shot.missile;
         // Keep the ports on the face. Retract only caps for actual launches.
@@ -621,7 +630,9 @@ export class Hunter {
       if(this.airborne!==!!u.jump || (!u.alive&&deathAge<1.4)) this.next=-1;
       this.airborne=!!u.jump;
       const flight=u.jump?jumpPhase(u.jump,alpha):0;
-      const ready=this.paint(dt,rig=>this.articulatedPose(rig,u,face,torso,deathAge,delta,distance,flight));
+      const fitted=this.asset===BASTION && u.weapons.some(w=>w.itemId===PC14.id);
+      const ready=this.paint(dt,rig=>this.articulatedPose(rig,u,face,torso,deathAge,delta,distance,flight),
+        undefined, fitted && (u.alive || !this.fractureRanges.length) ? pcMount : undefined);
       if(this.debris.length)this.drawDebris();
       return ready;
     }

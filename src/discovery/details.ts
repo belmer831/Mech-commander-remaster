@@ -6,7 +6,7 @@ import { duration, projectLabels } from './project';
 export const garageLabels = { bay: 'Bay', research: 'Lab', missions: 'Missions' } as const;
 export const weaponGlyph = { B: 'cannon', E: 'bolt', M: 'rocket' } as const;
 export const typeName = { B: 'Ballistic', E: 'Energy', M: 'Missile' };
-export const sizeName = ['', 'Small', 'Medium', 'Large'];
+export const sizeName = ['', 'Small', 'Medium', 'Large', 'Superheavy'];
 const paths = {
   info: 'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0M12 11v5m0-9v.4',
   down: 'M5 9l7 7 7-7',
@@ -45,11 +45,11 @@ export function weaponSpecs(item:Item) {
     ${tile(item.id==='drum' ? 'Weight / gun' : 'Weight',item.tons+' tons','weight')}
     ${tile('Damage/shot',String(item.dmg),'crosshair')}
     ${tile('Range',item.min+'–'+item.range+' tiles','reach')}
-    ${tile('Fire cycle',(item.shots>1 ? item.shots+' shots/' : '')+item.cd+' s','cycle')}
+    ${tile(item.experimental ? 'Reload' : 'Fire cycle',(item.shots>1 ? item.shots+' shots/' : '')+item.cd+' s','cycle')}
   </dl>`;
 }
 
-export type LabAction = 'refresh' | 'missions' | 'bay';
+export type LabAction = 'refresh' | 'missions' | 'bay' | 'unlock';
 export const dots = '<i class="s3-dots" aria-hidden="true"><i></i><i></i><i></i></i>';
 export function progressHeading(id: string) {
   const remaining = campaign().projects![id], total = duration(id);

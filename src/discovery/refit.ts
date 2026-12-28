@@ -1,6 +1,6 @@
 import { inspect, renderDesign } from './index';
 import { campaign, loadoutTons, saveCampaign, type RosterMech } from '../campaign';
-import { fits, HARDPOINTS, ITEMS, LOC_NAME } from '../items';
+import { fits, HARDPOINTS, ITEMS, LOC_NAME, PC14 } from '../items';
 import { glyph, sizeName, typeName } from './details';
 import { availableFor, equip, fitOptions } from './project';
 
@@ -53,7 +53,7 @@ export function loadoutStrip(mech:RosterMech) {
     const loc=LOC_NAME[slot.loc], offline=mech.armor[slot.loc]<=0;
     return `<button data-a="${w?'inspect-slot':'empty-slot'}" data-v="${i}" ${w?'data-weapon="'+w.id+'"':''}
       aria-label="${w?'Inspect '+w.name:'Refit empty mount'} on ${loc.toLowerCase()}${offline?', offline':''}">
-      <small class="${offline?'bad':'s3-'+slot.type}">${loc}${glyph(w?'info':'plus')}</small>
+      <small class="${offline?'bad':'s3-'+(w?.type??slot.type)}">${loc}${glyph(w?'info':'plus')}</small>
       ${w?'<canvas width="180" height="66" aria-hidden="true"></canvas>':'<span class="vacant"></span>'}
       <b data-short="${offline?'Offline':w?.short??'Empty'}">${w?w.name:'Empty'}${offline?' · Offline':''}</b>
     </button>`;
@@ -69,12 +69,12 @@ export function refitDock(edit:Refit) {
   const reason=option && !installed ? option.blocked : '';
   const slots=displaySlots(mech).map(({slot:s,index:k})=>`
     <button data-a="hardpoint" data-v="${k}" aria-pressed="${slot===k}">
-      <b>${LOC_NAME[s.loc]}</b><small class="s3-${s.type}">${typeName[s.type]} · ${sizeName[s.size]}</small>
+      <b>${LOC_NAME[s.loc]}</b><small class="s3-${s.type}">${s.superheavy && availableFor(mech,'pc14') ? 'Missile / PC-14' : typeName[s.type]+' · '+sizeName[s.size]}</small>
     </button>`).join('');
   const weapons=Object.values(ITEMS).filter(w=>fits(hp.slots[slot],w) && availableFor(mech,w.id));
   const options=weapons.map(w=>{
     const mounted=mech.loadout[slot]===w.id;
-    const stats=`${w.shots>1?w.shots+' × ':''}${w.dmg} dmg · ${w.min}–${w.range} tiles · ${w.cd} s`;
+    const stats=w.experimental ? `${w.dmg} dmg · ${w.range} tiles · ${PC14.overload} s overload` : `${w.shots>1?w.shots+' × ':''}${w.dmg} dmg · ${w.min}–${w.range} tiles · ${w.cd} s`;
     return `<button data-a="try-on" data-v="${w.id}" data-weapon="${w.id}" aria-pressed="${choice===w.id}">
       <canvas width="240" height="100" aria-hidden="true"></canvas>
       <span><b>${w.name}</b><small>${stats}</small></span>
@@ -87,7 +87,9 @@ export function refitDock(edit:Refit) {
     </header>
     <div class="mounts" role="group" aria-label="Hardpoints">${slots}</div>
     <div class="arsenal">
-      <div class="arsenal-title" aria-live="polite">${item && !installed ? 'Preview · '+item.name : 'Compatible weapons · '+weapons.length}
+      <div class="arsenal-title${installed && item?.experimental?' testing':''}" aria-live="polite">${installed && item?.experimental ?
+        '<button data-a="pc-test">'+glyph('sandbox')+'Test in sandbox</button>' :
+        item && !installed ? 'Preview · '+item.name : 'Compatible weapons · '+weapons.length}
         <span class="scroll-cue" aria-hidden="true">Scroll ${glyph('down')}</span>
       </div>
       <div class="weapons" role="region" aria-label="Compatible weapons">${options || '<p class="empty-mount">Research Twin Drum Cannons in the Lab to equip this arm.</p>'}</div>
