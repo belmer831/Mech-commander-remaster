@@ -26,8 +26,54 @@ const {chromium}=require('playwright');
         r.left>innerWidth/2 && r.bottom>innerHeight-65;
     });
     await page.waitForSelector('.s3-bay');
+    await page.evaluate(()=>document.fonts.ready.then(()=>true));
+    const checkBar=async hidden=>{
+      const state=await page.locator('.garage-bar').evaluate(bar=>{
+        const {top,bottom}=bar.getBoundingClientRect();
+        return {top,bottom,inert:bar.inert};
+      });
+      assert.equal(state.inert,hidden);
+      assert.ok(Math.abs(hidden?state.bottom:state.top)<1,'resource bar rests at the screen edge');
+    };
+    // Sample the real animation at fixed fractions, independent of frame rate.
+    // A replayed slide-in would jump past the destination and reverse direction.
+    const moveDock=async (action,reverse=false)=>{
+      const {start,steps,end,continuous}=await page.evaluate(({action,reverse})=>{
+        const dock=()=>document.querySelector('#hud .dock');
+        const top=()=>dock().getBoundingClientRect().top;
+        const click=key=>dock().querySelector('[data-a="'+key+'"]').click();
+        const motion=()=>dock().getAnimations()[0];
+        if(reverse) {
+          click('refit');
+          motion().currentTime=motion().effect.getTiming().duration/2;
+        }
+        const start=top(),bar=document.querySelector('.garage-bar');
+        const barEdge=bar.getBoundingClientRect().bottom;
+        click(action);
+        const continuous=bar.isConnected && getComputedStyle(bar).opacity==='1' &&
+          Math.abs(bar.getBoundingClientRect().bottom-barEdge)<1;
+        const slide=motion(),steps=[];
+        for(let i=0;i<=10;i++){
+          slide.currentTime=i*slide.effect.getTiming().duration/10;
+          steps.push(top());
+        }
+        slide.finish();
+        return {start,steps,end:top(),continuous};
+      },{action,reverse});
+      assert.ok(continuous,'keep the opaque resource bar in place until the camera moves');
+      assert.ok(Math.abs(start-steps[0])<1,'start at the visible dock edge');
+      assert.ok(Math.abs(end-steps.at(-1))<1,'no jump when the motion ends');
+      const sign=Math.sign(end-start);
+      assert.ok(sign && steps.every((v,i)=>!i || sign*(v-steps[i-1])>=-.1),'single direction');
+      await settle();
+      await checkBar(action==='refit');
+    };
     // Kestrel is the sole starter, but occupies the middle physical pad.
     const starter=await camera();
+    await moveDock('refit');
+    await moveDock('back-bay');
+    await moveDock('back-bay',true);
+    assert.deepEqual(await camera(),starter);
     await tap('refit');
     await settle();
     assert.ok(await page.evaluate(()=>{
@@ -93,10 +139,13 @@ const {chromium}=require('playwright');
       await page.setViewportSize({width,height});
       await page.waitForFunction(()=>Math.abs(document.querySelector('#hud').getBoundingClientRect().width-innerWidth)<2);
       assert.ok(await bounds(),width+' × '+height);
+      await checkBar(true);
       assert.equal(await page.getAttribute('[data-v=drum]','aria-pressed'),'true');
     }
     await tap('back-bay');
     assert.equal(await nav.count(),1);
+    assert.ok(await page.evaluate(()=>!document.querySelector('.dock').getAnimations({subtree:true}).length));
+    await checkBar(false);
     assert.equal((await camera())[3],2);
     await tap('refit');
     assert.ok(await page.evaluate(()=>{const h=game.scene.keys.hangar;return !h.tweens.isTweening(h.cameras.main)}));
