@@ -1,18 +1,25 @@
-"""Run with Blender 4.3 against mesa-zinc.blend. See README.md for usage."""
+"""Rebuild the static garage layers. Run from Blender against mesa-zinc.blend."""
 from pathlib import Path
+import json
 import os
 
 import bpy
 
 scene = bpy.context.scene
+source = Path(bpy.data.filepath).parent
+src = source.parents[1] / 'src'
+lens = json.loads((src / 'discovery/bayCamera.json').read_text())
 render = scene.render
 camera = scene.camera.data
-# Keep the same focal length in pixels, shift and deck origin as the study.
-# Give the camera 20 px of side travel and extra headroom under the status bar.
-width, height = 820, 1180
-left, top = 20, 160
-camera.sensor_height *= height / render.resolution_y
-camera.shift_y = ((camera.shift_y + .5) * render.resolution_y + top) / height - .5
+# Level projection, optical centre on the shared horizon. The crop is off-axis.
+width, height = 1280, 1240
+top = 100
+horizon = lens['deck'] - lens['pixelsPerUnit'] * lens['eyeHeight']
+scene.camera.location = (0, -lens['distance'], lens['eyeHeight'])
+scene.camera.rotation_euler = (1.5707963267948966, 0, 0)
+camera.sensor_fit = 'VERTICAL'
+camera.lens = lens['distance'] * lens['pixelsPerUnit'] * camera.sensor_height / height
+camera.shift_y = (horizon + top) / height - .5
 render.resolution_x, render.resolution_y = width, height
 render.resolution_percentage = 100
 render.use_border = render.use_crop_to_border = True
@@ -23,16 +30,14 @@ scene.cycles.use_denoising = not external
 render.image_settings.file_format = 'PNG' if external else 'WEBP'
 render.image_settings.quality = 95
 
-# Bounds relative to the 780 x 941 hero view. The deck is at (390, 814.08).
+# Horizontal offsets from bay centre. Room includes 20 px of parallax each side.
 layers = {
-    'room': (-20, -160, 820, 1180, 24),
-    'portal': (0, -160, 780, 1080, 32),
-    'hoist': (206, 4, 122, 270, 48),
-    'pilot': (110, 715, 120, 160, 64),
+    'room': (-640, -100, 1280, 1240, 24),
+    'portal': (-620, -100, 1240, 1140, 32),
+    'hoist': (-180, 212, 128, 266, 48),
 }
 groups = {'05': 'hoist', '08': 'pilot', '10': 'portal'}
-source = Path(bpy.data.filepath).parent
-directory = source / 'out' if external else source.parents[1] / 'src/assets/hangar'
+directory = source / 'out' if external else src / 'assets/hangar'
 directory.mkdir(exist_ok=True, parents=True)
 geometry = [o for o in scene.objects if o.type in {'MESH', 'CURVE'} and not o.hide_render]
 for name, (x, y, w, h, samples) in layers.items():
@@ -40,19 +45,12 @@ for name, (x, y, w, h, samples) in layers.items():
         continue
     for obj in geometry:
         group = groups.get(obj.users_collection[0].name[:2], 'room')
-        # Keep the bridge in front of the moving wheels. Exclude both moving
-        # objects from the static room so they leave no duplicate shadows.
         rail = name == 'hoist' and obj.users_collection[0].name.startswith('04')
         obj.is_holdout = rail
-        obj.hide_render = group in {'hoist', 'pilot'} and group != name
-        catcher = name == 'pilot' and obj.name.startswith('Deck plate')
-        # Only the pilot should cast onto the transparent shadow catcher.
-        if name == 'pilot' and not catcher and group != 'pilot':
-            obj.hide_render = True
-        obj.is_shadow_catcher = catcher
-        obj.visible_camera = name == group or rail or catcher
-    render.border_min_x = (left + x + .1) / width
-    render.border_max_x = (left + x + w + .1) / width
+        obj.hide_render = group == 'pilot' or (group == 'hoist' and group != name)
+        obj.visible_camera = name == group or rail
+    render.border_min_x = (width / 2 + x + .1) / width
+    render.border_max_x = (width / 2 + x + w + .1) / width
     render.border_min_y = (height - top - y - h + .1) / height
     render.border_max_y = (height - top - y + .1) / height
     render.filepath = str(directory / (name + render.file_extension))

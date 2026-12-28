@@ -1,12 +1,11 @@
 import type Phaser from 'phaser';
 import type { ModelKey } from '../hunterRenderer';
+import lens from './bayCamera.json';
 
-// A fixed lens aimed near the hip, with the image origin at the centre of
-// the deck. Use the same homogeneous divide for the WebGL rig and Phaser floor.
-const pitch = 8 * Math.PI / 180, height = 3.15, distance = 22;
-const c = Math.cos(pitch), s = Math.sin(pitch);
-const inverse = 1 / (distance + s * height);
-export const bayLens = new Float32Array([c, s, inverse, height * c]);
+// Off-axis lens shared with Blender. A level camera keeps verticals vertical.
+const inverse = 1 / lens.distance;
+export const bayLens = new Float32Array([1, 0, inverse, lens.eyeHeight]);
+export const rigScale = lens.pixelsPerUnit / 12.5;
 // Crop transparent margins before choosing the offscreen target. The chassis
 // still occupies exactly the same world coordinates as its contact shadows.
 export const bayFrame=128, bayAnchor=106;
@@ -16,8 +15,8 @@ export function bayPixels(scale:number, cameraZoom:number) {
 }
 export const bayYaw = Math.PI / 4 + 27 * Math.PI / 180;
 export function ground(side:number, depth:number, scale:number) {
-  const k = scale * 12.5 / (1 - depth * c * inverse);
-  return { x: side * k, y: depth * (s + height * c * c * inverse) * k };
+  const k = scale * 12.5 / (1 - depth * inverse);
+  return { x: side * k, y: depth * lens.eyeHeight * inverse * k };
 }
 
 type Ink = Phaser.GameObjects.Graphics;
@@ -25,10 +24,19 @@ type Ink = Phaser.GameObjects.Graphics;
 const soles:Partial<Record<ModelKey,[number,number,number]>> = {
   'bastion/h1-07a': [.54,-1.03,1.21], 'hunter/d1': [.51,-.64,1.03], 'kestrel/k02': [.32,-1.33,.85],
 };
-export function drawContacts(g:Ink, key:ModelKey, pose:Float32Array, id:Record<string,number>) {
+export function drawContacts(g:Ink, key:ModelKey, pose:Float32Array, id:Record<string,number>, pilot:boolean) {
   const [radius,heel,toe] = soles[key]!;
   // The feet stay planted throughout the hangar idle. Transform once per pose.
   g.clear();
+  if (pilot) {
+    // The two boot centres stay planted throughout the radio gesture.
+    for (const [x,d] of [[-2.371,.818],[-2.176,1.07]]) {
+      const p=ground(x,d,1);
+      for (let i=6; i>=0; i--) {
+        g.fillStyle(0x03080c,.16-i*.02).fillEllipse(p.x,p.y,2.5+i*.75,.5+i*.21);
+      }
+    }
+  }
   for (const j of [id.L_Ankle, id.R_Ankle]) {
     const b = j*16;
     const foot = (u:number,v:number) => {

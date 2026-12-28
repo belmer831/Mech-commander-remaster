@@ -26,8 +26,9 @@ import { openRangePanel } from './rangePanel';
 import { resetRuns } from './sandboxReport';
 import { inspectSlot, loadoutStrip, bindArsenal, applyRefit, chooseWeapon, drawChoices, previewSlots, refitDock, selectSlot, visitDesign, type Refit } from './discovery/refit';
 import { missionAccess, missionSheet } from './discovery/missions';
-import { buildStation, preloadStation, stationApron } from './discovery/station';
-import { bayFrame, ground } from './discovery/bay';
+import { buildStation, preloadStation } from './discovery/station';
+import lens from './discovery/bayCamera.json';
+import { rigScale } from './discovery/bay';
 import { garageLabels, glyph } from './discovery/details';
 import { garageChrome, type GarageTab, labCompletionPending, labSheet, renderLab } from './discovery/lab';
 
@@ -43,9 +44,9 @@ export class Hangar extends Phaser.Scene {
   refit?:Refit;
   private focusedBay=false;
   private resizePending=false;
-  W = 0; H = 0; HH = 0; floorY = 0; S = 4; bayX: number[] = []; bayW = 100; tall = false; page = 0;
+  W = 0; H = 0; floorY = 0; S = 4; bayX: number[] = []; bayW = 100; tall = false; page = 0;
   get wide() { return !this.tall && this.W >= 790; }
-  private updateStation!: (dt: number) => void;
+  private station!: ReturnType<typeof buildStation>;
   hud!: HTMLDivElement; open: { kind: 'mech'; i: number } | { kind: 'settings' } | null = null;
   drag: { x: number; y: number; sx: number; swiping: boolean } | null = null; msg = ''; msgT = 0;
   constructor() { super('hangar'); }
@@ -186,50 +187,41 @@ export class Hangar extends Phaser.Scene {
 
   // ---------- the space ----------
   build() {
-    const W = this.W, H = this.H, tall = this.tall;
-    // The portrait HUD is in CSS pixels. Landscape uses the scene's scale.
-    const barH = tall ? 72 / UIS : 64;
-    const dockH = tall ? Math.min(H * .59, (H * UIS <= 675 ? 280 : 345) / UIS) : this.wide ? 218 : 300;
-    this.bayW = tall ? W : W / 3;
-    this.bayX = [0, 1, 2].map(i => this.bayW * (i + 0.5));
-    // mechs as big as the space between the bar and the plates allows
-    this.S = Phaser.Math.Clamp(Math.min(this.bayW * 0.8 / 75, (H - barH - dockH - 16) / MH), 1.2, tall ? 4.5 : 4);
-    if (tall) {
-      // Reserve the handset's status area and the tallest dock before the
-      // rig is created. Its size stays fixed through all weapon selections.
-      const style=getComputedStyle(document.documentElement);
-      const inset=(key:string)=>parseFloat(style.getPropertyValue(key))||0;
-      const allowance=(H*UIS<=690 ? 338 : 405)+inset('--safe-top')+inset('--safe-bottom');
-      this.S=Math.max(1.2,Math.min(this.S,(H-allowance/UIS)/108));
-    }
-    this.HH = Math.max(H * 2.2, 860);
-    this.floorY = this.HH - dockH;
-    const F = this.floorY;
-    const occupied = BAY_ORDER.map(name => campaign().roster.some(m => m.chassis === name));
-    this.updateStation = buildStation(this, this.bayX, this.bayW, F, this.S, tall, occupied);
-    const floor = this.add.graphics().setDepth(-2);
+    this.bayW = this.tall ? this.W : this.W / 3;
+    this.bayX = BAY_ORDER.map((_,i) => this.bayW * (i + .5));
+    this.floorY = this.H;
+    this.station = buildStation(this, this.bayX, this.bayW, this.floorY, this.tall);
+    this.fitStation(this.H);
     this.hunter = undefined; this.kestrel = undefined; this.bastion = undefined;
     // the squad, huge; wrecked mechs slump dark in their bay
     campaign().roster.forEach(m => {
       const i = BAY_ORDER.indexOf(m.chassis);
       const d = [3, 2, 1][i], wr = wrecked(m);
-      // Leave headroom for Bastion's launcher on short screens and fit the
-      // full weapon span on narrow ones. Keep the same scale through Refit.
-      const k = m.chassis === 'Bastion' ? Math.min(this.S * 0.95, this.bayW / bayFrame) : this.S;
-      // Leave room for guns projecting past the left shoulder.
-      const bx = this.bayX[i] + [3, 1, 7][i] * k;
-      for (let r=10; r>0; r--) floor.fillStyle(0x080e12,.062).fillEllipse(bx,F,(32+3.4*r)*k,(6+1.2*r)*k);
-      const low = this.add.image(bx, F, `legs_player_${d}`).setOrigin(SPR_CX / SPR, SPR_CY / SPR).setScale(k * (m.chassis === 'Kestrel' ? 0.85 : 1)).setDepth(-1);
-      const high = this.add.image(bx, F, `torso_player_${d}`).setOrigin(SPR_CX / SPR, SPR_CY / SPR).setScale(low.scale).setDepth(-0.5);
+      const pad = this.station.pads[i];
+      const floor = this.add.graphics().setDepth(-2);
+      const bx = [3, 1, 6][i] * rigScale;
+      // Flatten the light pools onto the same nearly edge-on deck as the soles.
+      for (let r=10; r>0; r--) {
+        floor.fillStyle(0x080e12,.062).fillEllipse(bx,0,(28+3*r)*rigScale,(1.5+.39*r)*rigScale);
+      }
+      const low = this.add.image(0, 0, 'legs_player_' + d).setOrigin(SPR_CX / SPR, SPR_CY / SPR).setScale(rigScale).setDepth(-1);
+      const high = this.add.image(0, 0, 'torso_player_' + d).setOrigin(SPR_CX / SPR, SPR_CY / SPR).setScale(rigScale).setDepth(-.5);
+      pad.add([floor,low,high]).sort('depth');
+      if (wr) { low.setTint(0x4a4644); high.setTint(0x3a3634).setAngle(8); }
+      else if (damage(m) > 0) high.setTint(0xd8c8b8);
       if (m.chassis === 'Warden') this.hunter = new Hunter(this, low, high, true);
       if (m.chassis === 'Kestrel') this.kestrel = new Hunter(this, low, high, true, 'kestrel/k02');
       if (m.chassis === 'Bastion') this.bastion = new Hunter(this, low, high, true, 'bastion/h1-07a');
-      if (wr) { low.setTint(0x4a4644); high.setTint(0x3a3634).setAngle(8); }
-      else if (damage(m) > 0) high.setTint(0xd8c8b8);
     });
-    const c = this.cameras.main;
-    c.setScroll(tall ? this.scrollFor(this.page) : 0, this.HH - H);
-    this.updateStation(0);
+    this.cameras.main.setScroll(this.tall ? this.scrollFor(this.page) : 0, 0);
+    this.station.update(0);
+  }
+
+  private fitStation(height: number) {
+    const fit = Math.max(.01, Math.min(this.bayW / lens.width, height / (lens.bottom - lens.top)));
+    this.S = rigScale * fit;
+    this.station.fit(fit);
+    return fit;
   }
 
   private warmAt = 0;
@@ -237,7 +229,7 @@ export class Hangar extends Phaser.Scene {
     if (this.garageTab !== 'bay') return;
     const start = frames.begin();
     const dt = dms / 1000;
-    this.updateStation(dt);
+    this.station.update(dt);
     campaign().roster.forEach((m,i) => {
       const model = this.modelFor(m.chassis);
       if (model && (!this.tall || this.page === i || (this.drag && !model.modelReady))) {
@@ -357,7 +349,7 @@ export class Hangar extends Phaser.Scene {
     for(const name of dock.querySelectorAll<HTMLElement>('.bay-loadout b[data-short]')) {
       if(name.scrollWidth>name.clientWidth) name.textContent=name.dataset.short!;
     }
-    const c=this.cameras.main, base=this.HH-this.H, scale=this.tall?UIS:1;
+    const c=this.cameras.main, scale=this.tall?UIS:1;
 
     const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
     const move=(scrollX:number,scrollY:number,zoom:number)=>{
@@ -375,18 +367,23 @@ export class Hangar extends Phaser.Scene {
       const room=height-top-10/UIS;
       // Allow for the shoulder rack, light aerials and the Bastion’s raised launcher.
       const bay=BAY_ORDER.indexOf(campaign().roster[this.refit.i].chassis);
+      if (immediate) this.fitStation(room);
       const head=[91,78,103][bay]*this.S;
-      const deck=Math.max(ground(0,3.25,this.S).y+17, stationApron(this.bayW));
+      const deck=(lens.bottom-lens.deck)*this.S/rigScale;
       const zoom=Math.min(this.tall?1.18:2.25,room/(head+deck),width/([78,72,94][bay]*this.S));
       const foot=top+(room+(head-deck)*zoom)/2;
       move(this.bayX[bay]-width/(2*zoom),this.floorY-foot/zoom,DPR*zoom);
       return;
     }
-    const clearance=Math.max(ground(0,3.25,this.S).y + 12/scale, stationApron(this.bayW));
-    const preferred=this.tall ? (this.H*UIS<=675 ? 23 : 34)/UIS : 0;
-    const lift=Math.max(preferred,this.floorY-base+clearance-dock.offsetTop/scale);
-    // Match Phaser's pixel rounding on both direct entry and the return from Refit.
-    const scrollY=c.roundPixels ? Math.floor(base+lift) : base+lift;
+    // Measure the actual HUD rails, including safe areas and wrapped text.
+    // offsetTop stays stable through the dock's entrance animation.
+    const bar=this.hud.querySelector<HTMLElement>('.garage-bar');
+    const top=bar ? (bar.offsetTop + bar.offsetHeight)/scale : 0;
+    const bottom=dock.offsetTop/scale;
+    const fit=this.fitStation(bottom - top);
+    const spare=Math.max(0,bottom-top-(lens.bottom-lens.top)*fit);
+    const foot=bottom-(lens.bottom-lens.deck)*fit-Math.min(spare*.4,60*fit);
+    const scrollY=this.floorY-foot;
     if(this.focusedBay) {
       move(this.tall?this.scrollFor(this.page):0,scrollY,DPR);
       this.focusedBay=false;

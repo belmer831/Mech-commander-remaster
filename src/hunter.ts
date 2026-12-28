@@ -1,6 +1,7 @@
 import { SLIDE_TIME } from './evade';
 import { posePixels } from './poseUpload';
 import { bayYaw, drawContacts, bayFrame, bayAnchor, bayPixels } from './discovery/bay';
+import { pilotKey } from './discovery/pilot';
 import Phaser from 'phaser';
 import { SPR } from './art';
 import { DT, type Unit, type Loc, type WKind, type Sim } from './sim';
@@ -150,6 +151,8 @@ export function prepareFragments() {
 }
 export class Hunter {
   private contacts?: Phaser.GameObjects.Graphics;
+  private readonly reduceMotion?: MediaQueryList;
+  private readonly tint: number;
   private rig?:Rig;
   private texture?: Phaser.Textures.Texture;
   private failed=0;
@@ -184,7 +187,9 @@ export class Hunter {
   private fractureRanges: TriangleRange[]=[];
   constructor(private scene:Phaser.Scene, private low:Phaser.GameObjects.Image,
     private high:Phaser.GameObjects.Image, private bay=false, private asset:ModelKey='hunter/d1') {
-    if (!bay) preloadHunter(asset);
+    this.tint = high.tintTopLeft;
+    if (bay) this.reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
+    else preloadHunter(asset);
     // Direct uploads may have newer pixels than Phaser's recovery copy.
     const repaint=()=>{ this.next=-1; this.settled=false; };
     scene.game.canvas.addEventListener('webglcontextrestored',repaint);
@@ -398,7 +403,7 @@ export class Hunter {
     if (this.elapsed>=this.next) {
       if (!this.texture) {
         const size=this.bay
-          ? bayPixels(this.low.scaleX,this.scene.cameras.main.zoom) : 256;
+          ? bayPixels(this.low.scaleX * this.low.parentContainer.scaleX,this.scene.cameras.main.zoom) : 256;
         const tex=!this.bay && this.scene.game.renderer.type===Phaser.WEBGL
           ? this.scene.textures.addUint8Array(this.key,new Uint8Array(size*size*4),size,size)
           : this.scene.textures.createCanvas(this.key,size,size);
@@ -406,10 +411,15 @@ export class Hunter {
         this.texture=tex; tex.setFilter(Phaser.Textures.FilterMode.LINEAR);
       }
       this.rig.reset(); pose(this.rig); this.rig.compose();
-      if (!model.draw(this.rig.world,this.texture,this.radius,this.visibleTriangles,baySlots)) return this.keepPose();
+      const bay = baySlots ? {
+        slots: baySlots, tint: this.tint, pilot: this.scene.cache.binary.get(pilotKey),
+        time: this.reduceMotion?.matches ? 0 : this.elapsed + (this.light ? 0 : this.heavy ? 4 : 8)
+      } : undefined;
+      if (!model.draw(this.rig.world,this.texture,this.radius,this.visibleTriangles,bay)) return this.keepPose();
       if (baySlots && !this.contacts) {
         this.contacts=this.scene.add.graphics().setDepth(-1.5).setPosition(this.low.x,this.low.y).setScale(this.low.scaleX);
-        drawContacts(this.contacts,this.asset,this.rig.world,model.id);
+        drawContacts(this.contacts,this.asset,this.rig.world,model.id,!!bay?.pilot);
+        this.low.parentContainer.add(this.contacts).sort('depth');
       }
       this.failed=0;
       // Respect the stepped rate at rest. A moving scout needs more than
@@ -423,14 +433,16 @@ export class Hunter {
     if (this.high.texture!==this.texture) {
       const bay=this.bay;
       this.high.setTexture(this.key).setScale(this.low.scaleX*(bay ? bayFrame : SPR)/this.texture.source[0].width);
-      if (bay) this.high.setOrigin(.5,bayAnchor/bayFrame);
+      // The rig has its own collapse pose and damage tint. Keep the pilot upright.
+      if (bay) this.high.setOrigin(.5,bayAnchor/bayFrame).clearTint().setAngle(0);
     }
     return true;
   }
   weaponAt(x:number,y:number,slots:(string|null)[],reach:number) {
     if (!this.bay || !this.rig || !this.cached || this.high.texture!==this.texture) return -1;
-    const size=this.high.displayWidth;
-    const u=(x-this.high.x)/size+this.high.originX, v=(y-this.high.y)/size+this.high.originY;
+    const pad = this.high.parentContainer;
+    const size=this.high.displayWidth * pad.scaleX;
+    const u=(x-pad.x)/size+this.high.originX, v=(y-pad.y)/size+this.high.originY;
     return this.rig.model.pickBayWeapon(this.rig.world,slots,u,v,reach/size);
   }
   // A stranded ally has a pose but cannot be targeted, spot enemies or
@@ -452,6 +464,13 @@ export class Hunter {
     this.paint(dt,rig=>{
       rig.clip(armor.t<=0?'Collapse':'Hangar',armor.t<=0?84:(this.elapsed*24)%120);
       rig.yaw(0,bayYaw);
+      // Chassis proportions and lateral centring belong in world space.
+      // Scaling the resolved image would give each rig its own horizon.
+      const size = this.light ? .85 : this.heavy ? .87 : 1;
+      const shift = (this.light ? .08 : this.heavy ? .48 : .24) * Math.SQRT1_2;
+      for (let j = 0; j < 12; j++) rig.local[j] *= size;
+      rig.local[9] += shift;
+      rig.local[11] += shift;
       const id=rig.model.id;
       if(armor.la<=0) rig.hide(id.L_Shoulder);
       if(armor.ra<=0) rig.hide(id.R_Shoulder);
