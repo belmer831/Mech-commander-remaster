@@ -6,6 +6,7 @@ import { reviewBuild, nextPrompt, previousPrompt, recordPrompt, leaveReviewStep 
 import { music } from './music';
 import { sfx } from './sound';
 import { rangeText } from './items';
+import { EVADE_HOLD_MS } from './evade';
 import type { UI } from './ui';
 import { ABILITY, PING, OVERHEAT, type Unit, type Weapon, type Objective, type Loc } from './sim';
 import { RES, UIS } from './world';
@@ -123,6 +124,9 @@ export class Portrait {
         addEventListener('pointerup',done); addEventListener('pointercancel',done);
       }
       this.pointer(e);
+    });
+    root.addEventListener('contextmenu',e=>{
+      if((e.target as Element).closest('.jet-key'))e.preventDefault();
     });
     // Prevent the compatibility click from hitting the canvas or a newly opened sheet.
     root.addEventListener('touchstart', e => {
@@ -319,17 +323,25 @@ export class Portrait {
       if (picked.size > 1 && live.length) { w.selectSquad(live); used = true; }
     };
     if (card) { ui.clearAim(); pick(id); }
-    const holdMs = 380;
+    const jets = unit?.ability==='jump';
+    const holdMs = jets ? EVADE_HOLD_MS : 380;
+    if(jets)el.classList.add('priming');
     const hold = () => {
-      if (moved || !active()) return;
+      if (used || moved || !active()) return;
       used = true;
+      if (jets && unit?.alive) {
+        el.classList.remove('priming');
+        ui.toggleEvade(unit);
+        return;
+      }
       if (gun) { this.inspect = ''; this.show(id); return; }
       ui.toggleCard(+id.slice(4));
     };
-    const timer = card || gun ? window.setTimeout(hold, holdMs) : 0;
+    const timer = card || gun || jets ? window.setTimeout(hold, holdMs) : 0;
     const move = (p: PointerEvent) => {
       if (p.pointerId !== e.pointerId) return;
       if (!active()) return cancel();
+      if (jets && used) return;
       if (track) {
         if (!w.fcSpan) return;
         w.fcHold = true;
@@ -338,6 +350,7 @@ export class Portrait {
       }
       if (Math.hypot(p.clientX-e.clientX,p.clientY-e.clientY) > 9) moved = true;
       if (!moved) return;
+      if (jets) el.classList.remove('priming');
       const over = document.elementFromPoint(p.clientX,p.clientY);
       if (card) {
         const hit = over?.closest('article')?.querySelector<HTMLElement>('[data-cmd^=card]')?.dataset.cmd;
@@ -352,6 +365,7 @@ export class Portrait {
     };
     const cancel = () => {
       clearTimeout(timer);
+      if(jets)el.classList.remove('priming');
       gesture.abort();
       if (ui.dragCast) ui.clearAim();
       this.cancel = undefined;
@@ -366,7 +380,7 @@ export class Portrait {
       const aim = ui.dragCast ? ui.aim : null;
       // Drawing a full squad can delay the timer past pointerup. A held
       // gun is still an inspection, even if both input events queued up.
-      if (gun && !used && p.timeStamp - e.timeStamp >= holdMs) hold();
+      if ((gun || jets) && !used && p.timeStamp - e.timeStamp >= holdMs) hold();
       // A browser can omit the click on the first tap after a scrub. Handle taps on
       // release, retaining click for keyboards, assistive technology and mouse input.
       const tap = touch && !moved && !used && !track;
@@ -509,7 +523,7 @@ export class Portrait {
         ${plan?'<div class="track"><div></div><i></i></div>':''}</article>`;
     }).join('');
     this.find('.abilities').innerHTML = sim.player.map((u,i)=>u.ability ? button('ab'+i, u.name+' '+ABILITY[u.ability].name,
-      `<span>${icon(u.ability)}<small></small></span>`) : '').join('')
+      `<span>${icon(u.ability)}<small></small>${u.ability==='jump'?`<svg class="jet-loop" aria-hidden="true" viewBox="0 0 40 40"><rect x="2" y="2" width="36" height="36" rx="9" pathLength="100"/><rect x="2" y="2" width="36" height="36" rx="9" pathLength="100"/></svg>`:''}</span>`) : '').join('')
       + button('ping',PING.name,`<span>${icon('ping')}<small></small></span>`);
     this.measure();
     w.frameTray();
@@ -649,6 +663,13 @@ export class Portrait {
       if (!u.ability) return;
       const el = this.control('ab'+i);
       el.toggleAttribute('hidden', !ui.btn('ab'+i).show());
+      if(u.ability==='jump') {
+        el.classList.add('jet-key');
+        el.classList.toggle('evading',!!u.evadeArmed);
+        el.classList.toggle('standby',!!u.evadeArmed && !sim.canEvade(u));
+        attribute(el,'aria-pressed',String(!!u.evadeArmed));
+        attribute(el,'aria-label',u.name+' Jump Jets. Tap to jump. Hold to turn auto-evade '+(u.evadeArmed?'off':'on')+'.');
+      }
       const live = u.over>0 || !!u.jump;
       el.classList.toggle('active',live || (ui.mode==='ability' && ui.abUnit===u));
       el.classList.toggle('cool',!live&&!sim.canUse(u));

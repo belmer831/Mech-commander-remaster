@@ -15,10 +15,11 @@ import { guard } from './guard';
 import Phaser from 'phaser';
 import { PunchFX, type Punch } from './punch';
 import { MissileFX } from './missiles';
+import { EvadeFX } from './evadeFX';
 import { AutocannonFX } from './autocannon';
 import { prepareFragments, Hunter, jumpHeight, jumpPhase } from './hunter';
 import { TankView } from './tank';
-import { preloadHunter } from './hunterRenderer';
+import { preloadHunter, RAIDER } from './hunterRenderer';
 import { SmokeScreen } from './smokeScreen';
 import { CombatReactor, reactorTint } from './combatReactor';
 import { profileFor, wreckMask } from './reactorProfiles';
@@ -146,6 +147,7 @@ export class World extends Phaser.Scene {
   missiles!: MissileFX;
   punch!: PunchFX;
   autocannon!: AutocannonFX;
+  evadeFX!: EvadeFX;
   crateViews = new Map<number, Phaser.GameObjects.Image>();
   fireViews = new Map<object, { lit: boolean; imgs: { img: Phaser.GameObjects.Image; s: number; ph: number }[] }>();
   private smokeViews = new Map<Sim['smokes'][number], SmokeScreen>();
@@ -175,6 +177,7 @@ export class World extends Phaser.Scene {
     preloadHunter('jackal/g2');
     if (['tut0','tut1'].includes(missionStore.get())) {
       preloadDesertKit(this);
+      preloadHunter(RAIDER); // scripted ambush and gate reinforcements
       preloadHunter('warlord/w1'); // scripted reinforcement
       preloadHunter('tanks/L1A'); // the light flankers join after the salvage lesson
     }
@@ -279,6 +282,7 @@ export class World extends Phaser.Scene {
     this.missiles = new MissileFX(this, sim.scars);
     this.punch = new PunchFX(this);
     this.autocannon = new AutocannonFX(this);
+    this.evadeFX = new EvadeFX(this);
     this.fx = this.add.graphics().setDepth(1e5);
     this.top = this.add.graphics().setDepth(2e5);
     this.reactorFlash = this.add.graphics().setDepth(200010);
@@ -454,7 +458,7 @@ export class World extends Phaser.Scene {
 
   // Reserve space for the same brackets and arrow that drawFocus renders.
   private focusHeight(unit?: Unit) {
-    return unit?.kind === 'turret' ? 58 : unit?.kind === 'mech' && unit.cls === 'Heavy' ? 121 : unit?.name === 'Warden' ? 96 : 84;
+    return unit?.kind === 'turret' ? 58 : unit?.kind === 'mech' && unit.cls === 'Heavy' ? 121 : unit?.name === 'Warden' || unit?.name === 'Raider' ? 96 : 84;
   }
 
   private drawFocus(at: {x:number; y:number} | undefined, alpha: number) {
@@ -798,7 +802,8 @@ export class World extends Phaser.Scene {
     // The drum sits directly on its footing. Keep the contact patch close to
     // the casting and match the warm, light shadow of the surrounding cover.
     if (u.kind === 'turret') shadow.setScale(.93 * k, 1.04 * k).setTintFill(0x35251d).setAlpha(.48);
-    const hunter = u.name === 'Jackal' ? new Hunter(this, low, high, false, 'jackal/g2')
+    const hunter = u.name === 'Raider' ? new Hunter(this, low, high, false, RAIDER)
+      : u.name === 'Jackal' ? new Hunter(this, low, high, false, 'jackal/g2')
       : u.name === 'Warlord' ? new Hunter(this, low, high, false, 'warlord/w1')
       : u.team !== 'player' ? undefined
       : u.name === 'Warden' ? new Hunter(this, low, high)
@@ -1166,6 +1171,8 @@ export class World extends Phaser.Scene {
     let punch: Punch | undefined;
     for (const ev of this.sim.events) {
       this.audio.event(ev);
+      if(ev.e==='thrust') this.evadeFX.thrust(ev.u,ev.slide,this.sim.time);
+      if(ev.e==='avoided') this.evadeFX.miss(ev.u,ev.projectile,ev.boosted,this.sim.time);
       if (ev.e === 'fire') {
         const u = ev.u;
         this.coverGuide.fired(this.sim,u,ev.target,ev.w.kind === 'missile');
@@ -1845,6 +1852,7 @@ export class World extends Phaser.Scene {
     }
     this.missiles.draw(this.sim.time+this.acc);
     this.autocannon.draw(this.sim.time+this.acc);
+    this.evadeFX.draw(this.sim.time+this.acc,this.zoom*UIS,a);
     for (const id of this.turretShots.keys()) if (!this.sim.projs.some(p => p.id === id)) this.turretShots.delete(id);
 
     // ground overlays: selection, path, markers

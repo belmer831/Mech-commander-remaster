@@ -13,6 +13,8 @@ const {gunzipSync}=require('node:zlib');
   // A model re-export can leave every triangle in bounds but move the
   // fracture into the wrong limb. Check the joints in release order too.
   const jointsByWave={
+    Raider:['','Cell0 Cell1 Cell2 Cell3 L_Shoulder Raider_Rack','R_Cannon R_Shoulder R_Weapon_Hardpoint',
+      'Brow Chin Optics','L_Greave R_Greave'],
     Warlord:['','Cell0 Cell1 Cell2 Cell3 L_Shoulder Missile_Bay',
       'R_Cannon R_Shoulder R_Weapon_Hardpoint','Cabin Roof','L_Stack R_Stack'],
     Bastion:['','Cell0 L_Cannon L_Hip L_Shoulder L_Weapon_Hardpoint Missile_Bay',
@@ -26,7 +28,7 @@ const {gunzipSync}=require('node:zlib');
     Kestrel:['','L_Laser L_Shoulder L_Weapon_Hardpoint','R_Laser R_Shoulder R_Weapon_Hardpoint',
       'Torso_Yaw','L_Knee R_Hock']
   };
-  for(const [name,path,count] of [['Warlord','warlord/w1',13],['Bastion','bastion/h1-07a',25],['Warden','warden/03c-p1',18],['Kestrel','kestrel/k02',14],['Jackal','jackal/g2',12]]) {
+  for(const [name,path,count] of [['Raider','raider/r16c',13],['Warlord','warlord/w1',13],['Bastion','bastion/h1-07a',25],['Warden','warden/03c-p1',18],['Kestrel','kestrel/k02',14],['Jackal','jackal/g2',12]]) {
     const data=gunzipSync(fs.readFileSync('public/'+path+'.bin'));
     const vertexStart=data.readUInt32LE(0)+4;
     const header=JSON.parse(data.subarray(4,vertexStart));

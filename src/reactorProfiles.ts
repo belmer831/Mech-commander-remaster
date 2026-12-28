@@ -19,6 +19,14 @@ const kestrel=[
   [piece('canopy',.31,692,4776,4),piece('back plating',.34,13088,2852,4)],
   [piece('left knee',.51,18440,1384),piece('right hock',.56,9352,1632)]
 ];
+// R16C. Release each arm independently, then the cockpit and the two
+// vented upper shin plates. Leave the engine, pelvis and leg frames.
+const raider=[
+  [piece('left shoulder',.40,8578,650),piece('launcher',.39,9228,2226)],
+  [piece('right shoulder',.45,5548,2136),piece('receiver',.37,7684,380),piece('barrel',.31,8064,514)],
+  [piece('roof',.42,2600,1436,4),piece('chin',.33,4036,808),piece('optic',.21,4844,704)],
+  [piece('left greave',.49,16670,428),piece('right greave',.49,13426,428)]
+];
 // Offsets from tools/jackal/build.py. Keep the hip and legs under the wreck.
 const jackal=[
   [piece('left pod',.26,12338,2244),piece('left laser',.35,14582,964)],
@@ -53,15 +61,17 @@ function variant(parts:Piece[][],size:number,rate:number,spray:number,force:numb
 }
 const scout=variant(kestrel,.70,1.23,.58,1.10,1.02);
 const hostileScout=variant(jackal,.70,1.23,.58,1.10,1.02);
+const hostileMedium=variant(raider,.84,1.10,.79,1.02,1.02);
 const hostileHeavy=variant(warlord,1,1,1,1,1);
 const medium=variant(warden,.84,1.10,.79,1.02,1.02);
 
 // Flatten static geometry once, before a lethal hit or a resumed wreck.
-const masks = new Map([scout,hostileScout,hostileHeavy,medium,bastion].map(profile =>
+const masks = new Map([scout,hostileScout,hostileMedium,hostileHeavy,medium,bastion].map(profile =>
   [profile,profile.waves.flatMap(w=>w.parts.flatMap(part=>part.ranges))] as const));
 export const wreckMask = (u:Unit) => masks.get(profileFor(u))!;
 
 export function profileFor(u:Unit) {
+  if(u.name==='Raider')return hostileMedium;
   if(u.name==='Jackal')return hostileScout;
   if(u.name==='Warlord')return hostileHeavy;
   return u.name==='Bastion'?bastion:u.name==='Kestrel'?scout:medium;
