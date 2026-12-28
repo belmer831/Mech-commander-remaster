@@ -150,6 +150,41 @@ for(const side of [-1,1]) {
   }
 }
 
+// Legs follow the shortest turn from their own bearing, even when the
+// torso turns across the route or the world bearing wraps after many laps.
+{
+  const s=drill();
+  for(const u of s.player) {
+    for(const o of s.units) o.alive=o===u;
+    for(const side of [-1,1]) {
+      const start=side*(5*Math.PI-.04), heading=side*(-Math.PI+.04);
+      Object.assign(u,{x:14.5,y:28.5,face:start,watch:null,
+        path:[{x:14.5+3*Math.cos(heading),y:28.5+3*Math.sin(heading)}]});
+      s.walk(u);
+      close(u.face-start,side*.08);
+      for(const reverse of [false,true]) {
+        const axis=reverse ? Math.PI : 0;
+        Object.assign(u,{x:14.5,y:28.5,face:axis+side*.45,path:[{x:18.5,y:28.5}]});
+        for(let i=0;i<12;i++) {
+          u.watch=axis+(i%2 ? 0 : Math.PI);
+          s.walk(u);
+          close(u.face,axis+side*Math.max(0,.45-(i+1)*u.turn*DT));
+        }
+        assert.ok(u.x>14.5);
+      }
+      // A half-tile move used to arc past the intended bearing by up to 50°.
+      Object.assign(u,{x:14.5,y:28.5,face:side*.7,watch:null,path:[{x:15,y:28.5}]});
+      for(let i=0;i<30 && u.path.length;i++) {
+        const prev=u.face;
+        s.walk(u);
+        close(u.y,28.5);
+        assert.ok(side*u.face>=-1e-6 && Math.abs(u.face)<=Math.abs(prev)+1e-6);
+      }
+      assert.equal(u.path.length,0);
+    }
+  }
+}
+
 // The weapon arc follows a twisted torso, not the direction of the legs.
 {
   const {s,u}=setup();
