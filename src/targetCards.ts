@@ -69,7 +69,7 @@ export class TargetCards {
       if(!u.alive || u.rise || !w.seen(u)) continue;
       const q=toScreen(u.px+(u.x-u.px)*alpha,u.py+(u.y-u.py)*alpha);
       const x=(q.x-cam.worldView.x)*scale, y=(q.y-cam.worldView.y)*scale;
-      const roof=y-scale*(u.kind!=='mech'?58:u.name==='Bastion'?121:90);
+      const roof=y-scale*(u.kind!=='mech'?58:u.cls==='Heavy'?121:90);
       units.push({x:x-24,y:roof,w:48,h:y-roof+10});
       if(targets.has(u) && x>=0 && x<=right && y>=top && roof<bottom) points.set(u,{x,y,roof});
     }

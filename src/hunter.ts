@@ -8,6 +8,7 @@ import { preloadHunter, renderer, type HunterRenderer, type ModelKey, type Trian
 
 const PI = Math.PI;
 const BASTION = 'bastion/h1-07a';
+const WARLORD = 'warlord/w1';
 const clamp = (x:number) => Math.max(0, Math.min(1,x));
 let serial=0;
 
@@ -102,8 +103,11 @@ export class Rig {
   muzzle(kind:WKind,slot?:number) {
     const id=this.model.id;
     if (id.Missile_Bay!==undefined) {
-      const joint=kind==='missile' ? id['Cell'+((slot??0)%6)] : slot===1 ? id.R_Muzzle : id.L_Muzzle;
-      return this.socket(joint,1.18);
+      if(kind==='missile') {
+        const ports=id.Cell4===undefined ? 4 : 6;
+        return this.socket(id['Cell'+((slot??0)%ports)],1.18);
+      }
+      return this.socket(slot===1 ? id.R_Muzzle : id.L_Muzzle ?? id.R_Muzzle,1.18);
     }
     if (id.L_Muzzle!==undefined) return this.socket(slot===1?id.R_Muzzle:id.L_Muzzle,.85);
     // Warden carries muzzle sockets on the recoiling parts. The missile
@@ -189,6 +193,7 @@ export class Hunter {
     });
   }
   private get light() { return this.asset==='kestrel/k02' || this.asset==='jackal/g2'; }
+  private get heavy() { return this.asset===BASTION || this.asset===WARLORD; }
   // Extract textured, isolated geometry from the current pose. The selected
   // triangles are also omitted from subsequent wreck draws, not duplicated.
   get modelReady() { return this.cached && !!this.rig; }
@@ -290,9 +295,9 @@ export class Hunter {
       .setOrigin(this.high.originX,this.high.originY).setScale(this.high.scaleX)
       .setDepth(this.high.depth+.1).setVisible(false);
     const m=this.rig.world, t=model.id.Torso_Yaw*16;
-    const gun=model.id[(left?'L_':'R_')+(this.asset===BASTION?'Cannon':'Laser')]*16;
+    const gun=model.id[(left?'L_':'R_')+(this.heavy?'Cannon':'Laser')];
     this.debris.push({image,texture,rig:new Rig(model),time:this.elapsed,side,next:0,
-      heading:Math.atan2(m[t+2],m[t]),armed:Math.hypot(m[gun],m[gun+1],m[gun+2])>.1});
+      heading:Math.atan2(m[t+2],m[t]),armed:gun!==undefined && Math.hypot(m[gun*16],m[gun*16+1],m[gun*16+2])>.1});
     this.next=-1;
   }
   // The enemy rig stops ticking when it leaves vision. Drop detached parts
@@ -318,10 +323,10 @@ export class Hunter {
       r.reset(); r.clip(name,clamp(age/.555)*(model.layout.clips[name][1]-1));
       r.yaw(0,d.heading); r.compose();
       // Mask after composing so the shoulder retains its original transform.
-      const weapon=this.asset===BASTION?'Cannon':'Laser';
+      const weapon=this.heavy?'Cannon':'Laser';
       model.layout.names.forEach((bone,j)=>{
         if(!bone.startsWith(prefix)||!['Shoulder','Weapon_Hardpoint',weapon].includes(bone.slice(2))
-           ||(!d.armed&&(bone.endsWith(weapon)||this.asset===BASTION&&bone.endsWith('Hardpoint')))) r.world.fill(0,j*16,j*16+16);
+           ||(!d.armed&&(bone.endsWith(weapon)||this.heavy&&bone.endsWith('Hardpoint')))) r.world.fill(0,j*16,j*16+16);
       });
       if(model.draw(r.world,d.texture,this.radius)) d.image.setVisible(true);
       d.next=age+(age>=.555?1:.032);
@@ -336,17 +341,19 @@ export class Hunter {
     const {x,y}=this.high;
     // Feather each boot separately in the live ankle frame. No fixed pool
     // under the body. Raised soles leave less contact on the ground.
-    const scout=this.asset==='kestrel/k02', heavy=this.asset===BASTION, k=this.light ? .85 : heavy ? 1.18 : 1;
+    const scout=this.asset==='kestrel/k02', heavy=this.heavy, k=this.light ? .85 : heavy ? 1.18 : 1;
     // The Jackal's compact split feet have a higher ankle and a shorter heel.
     const jackal=this.asset==='jackal/g2';
-    const ankleY=jackal ? .49 : scout ? .30 : .37;
+    const warlord=this.asset===WARLORD;
+    const ankleY=warlord ? .51 : jackal ? .49 : scout ? .30 : .37;
     const m=this.rig.world,id=this.rig.model.id;
     for (const ankle of [id.L_Ankle,id.R_Ankle]) {
       const i=16*ankle;
       const contact=1-.94*clamp((m[i+13]-ankleY)/.47);
       for (const [pad,opacity] of [[.29,.08],[.15,.16],[.02,.31]]) {
-        const half=(jackal ? .46 : scout ? .38 : heavy ? .53 : .55)+pad;
-        const heel=(jackal ? -.51 : scout ? -.75 : heavy ? -1.03 : -.66)-pad, toe=(scout ? 1.14 : heavy ? 1.21 : 1.07)+pad;
+        const half=(warlord ? .825 : jackal ? .46 : scout ? .38 : heavy ? .53 : .55)+pad;
+        const heel=(jackal ? -.51 : scout ? -.75 : heavy ? -1.03 : -.66)-pad;
+        const toe=(warlord ? 1.58 : scout ? 1.14 : heavy ? 1.21 : 1.07)+pad;
         const corners=[[-half,heel],[half,heel],[half,toe-.23],[half-.2,toe],[-half+.2,toe],[-half,toe-.23]];
         const pts=corners.map(([side,fwd])=>{
           const a=m[i+12]+side*m[i]+fwd*m[i+8], b=m[i+14]+side*m[i+2]+fwd*m[i+10];
@@ -447,7 +454,7 @@ export class Hunter {
   }
   private articulatedPose(rig:Rig,u:Unit,face:number,torso:number,deathAge:number,delta:number,distance:number,flight:number) {
     const id=rig.model.id, now=this.elapsed, parts=u.parts!, age=now-this.change;
-    const heavy=this.asset===BASTION;
+    const heavy=this.heavy;
     if(heavy) this.lastFace=face;
     const clip=(name:string,phase:number,weight=1)=>rig.clip(name,clamp(phase)*(rig.model.layout.clips[name][1]-1),weight);
     if(!u.alive) clip('Collapse',deathAge/1.35);
@@ -497,16 +504,21 @@ export class Hunter {
       else if(u.alive && now-this.shot.missile<1.12) {
         const t=now-this.shot.missile;
         // Keep the ports on the face. Retract only caps for actual launches.
-        rig.clip('SRM6',clamp((t+.14)/1.26)*30,1,id.Missile_Bay);
-        for(let i=0;i<Math.min(rack.shots,6);i++)
+        // Warlord has a fixed four-port cassette under the left armor.
+        if(this.asset===BASTION)rig.clip('SRM6',clamp((t+.14)/1.26)*30,1,id.Missile_Bay);
+        for(let i=0;i<Math.min(rack.shots,this.asset===BASTION?6:4);i++)
           if(t>=i*.12 && t<.85)rig.hide(id['Cell'+i]);
       }
     }
     for(const loc of ['la','ra'] as const) {
       const left=loc==='la', side=left?'Left':'Right';
       const fire=now-this.armShot[left?0:1], duration=heavy ? .44 : .31;
-      if(parts[loc].hp<=0)rig.hide(left?id.L_Shoulder:id.R_Shoulder);
-      else if(fire<duration&&u.alive)clip((heavy?'Cannon_':'Laser_')+side,fire/duration);
+      if(parts[loc].hp<=0) {
+        rig.hide(left?id.L_Shoulder:id.R_Shoulder);
+        continue;
+      }
+      if(left && this.asset===WARLORD)continue; // armor only, no arm weapon
+      if(fire<duration&&u.alive)clip((heavy?'Cannon_':'Laser_')+side,fire/duration);
       if(!u.weapons.some(w=>w.loc===loc)) {
         rig.hide(heavy ? (left?id.L_Weapon_Hardpoint:id.R_Weapon_Hardpoint) : (left?id.L_Laser:id.R_Laser));
       }
@@ -535,7 +547,7 @@ export class Hunter {
     const delta=angDiff(this.lastFace??face,face);
     // The heavy's planted foot compensates for every degree turned
     // since its previous pose, including skipped draws at high refresh.
-    if(this.asset!==BASTION) this.lastFace=face;
+    if(!this.heavy) this.lastFace=face;
     if (u.moving!==this.inMotion) { this.change=this.elapsed; this.inMotion=u.moving; this.turn=0; }
     if (u.moving && Math.hypot(u.x-u.px,u.y-u.py)>.0001)
       this.reverse=(u.x-u.px)*Math.cos(face)+(u.y-u.py)*Math.sin(face)<0;
@@ -544,7 +556,7 @@ export class Hunter {
     // Pose the feet at the same interpolated distance as the unit.
     const step=u.moving ? Math.hypot(u.x-u.px,u.y-u.py) : 0;
     const distance=Math.max(0,u.stride-(1-clamp(alpha))*step);
-    if(scout || this.asset===BASTION) {
+    if(scout || this.heavy) {
       if(this.airborne&&!u.jump) this.landing=this.elapsed;
       if(this.airborne!==!!u.jump || (!u.alive&&deathAge<1.4)) this.next=-1;
       this.airborne=!!u.jump;

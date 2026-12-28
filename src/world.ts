@@ -159,6 +159,7 @@ export class World extends Phaser.Scene {
     preloadHunter('jackal/g2');
     if (missionStore.get()==='tut0') {
       preloadDesertKit(this);
+      preloadHunter('warlord/w1'); // scripted reinforcement
       preloadHunter('tanks/L1A'); // the light flankers join after the salvage lesson
     }
     if (!this.textures.exists(DRUM_TURRET)) {
@@ -403,7 +404,7 @@ export class World extends Phaser.Scene {
 
   // Reserve space for the same brackets and arrow that drawFocus renders.
   private focusHeight(unit?: Unit) {
-    return unit?.kind === 'turret' ? 58 : unit?.name === 'Bastion' ? 121 : unit?.name === 'Warden' ? 96 : 84;
+    return unit?.kind === 'turret' ? 58 : unit?.kind === 'mech' && unit.cls === 'Heavy' ? 121 : unit?.name === 'Warden' ? 96 : 84;
   }
 
   private drawFocus(at: {x:number; y:number} | undefined, alpha: number) {
@@ -619,7 +620,7 @@ export class World extends Phaser.Scene {
     // the normal hit radius. Only accept visible, live silhouettes.
     if(!best) for(const v of this.views) {
       if(!v.u.alive || v.u.rise)continue;
-      if(((v.u.name==='Bastion' || (v.u.name==='Jackal' && this.seen(v.u))) && v.hunter?.covers(w.x,w.y)) ||
+      if(((v.u.name==='Bastion' || (v.u.team==='enemy' && this.seen(v.u))) && v.hunter?.covers(w.x,w.y)) ||
          (v.tank && this.seen(v.u) && v.tank.covers(w.x,w.y))) {
         best=v.u; break;
       }
@@ -748,6 +749,7 @@ export class World extends Phaser.Scene {
     // the casting and match the warm, light shadow of the surrounding cover.
     if (u.kind === 'turret') shadow.setScale(.93 * k, 1.04 * k).setTintFill(0x35251d).setAlpha(.48);
     const hunter = u.name === 'Jackal' ? new Hunter(this, low, high, false, 'jackal/g2')
+      : u.name === 'Warlord' ? new Hunter(this, low, high, false, 'warlord/w1')
       : u.team !== 'player' ? undefined
       : u.name === 'Warden' ? new Hunter(this, low, high)
       : u.name === 'Kestrel' ? new Hunter(this, low, high, false, 'kestrel/k02')
@@ -1925,7 +1927,7 @@ export class World extends Phaser.Scene {
       if (u.team === 'enemy' && ((!u.active && u.hp === u.maxHp) || !this.seen(u))) continue;
       const s = toScreen(u.px + (u.x - u.px) * a, u.py + (u.y - u.py) * a);
       // Keep the health bar clear of the roof, antenna and launcher at every heading.
-      const w = 40, y = s.y - (v.hunter && u.name === 'Bastion' ? 121 : v.hunter && u.name === 'Warden' ? 96 : u.kind === 'mech' ? 84 : 58);
+      const w = 40, y = s.y - (u.kind === 'mech' ? this.focusHeight(u) : 58);
       tg.fillStyle(0x000000, 0.6); tg.fillRect(s.x - w / 2 - 1, y - 1, w + 2, 5);
       const f = u.hp / u.maxHp;
       tg.fillStyle(u.team === 'player' ? (f > 0.35 ? 0x8fe388 : 0xffc24a) : 0xff5a36); tg.fillRect(s.x - w / 2, y, w * f, 3);
