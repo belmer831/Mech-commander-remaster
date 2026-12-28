@@ -262,16 +262,49 @@ for prefix,sign in [('R_',-1),('L_',1)]:
 origin=np.array(O); offset=origin.copy()
 for i,p in enumerate(parent):
  if p>=0:offset[i]-=origin[p]
+
+# Two footfalls per cycle. Match the light chassis scale and the isometric
+# tile projection so that the planted sole travels exactly with the floor.
+cycle_tiles=1.31
+travel=cycle_tiles*32*sqrt(2)/(12.5*.85)
+support=26/48  # two keys of double support after each touchdown
+def ease(t):
+ t=max(0,min(1,t))
+ return t*t*(3-2*t)
+
+def stride_path(phase,direction,injured):
+ # Add one full stride in world space during recovery. Velocity and
+ # acceleration vanish at both ends, including across the loop seam.
+ s=max(0,(phase-support)/(1-support))
+ reach=s**3*(10+s*(-15+6*s))
+ along=direction*travel*(support/2-phase+reach)
+ # Heel up first, tuck the split toes under the chassis, then show
+ # the underside of the boot as the leg reaches for the next plant.
+ arc=ease(s/.41)*ease((1-s)/.59)
+ lift=arc*(.33 if injured else .88)
+ pitch=direction*lift*(.56-1.04*ease((s-.30)/.405))
+ return along,lift,pitch
+
 def pose(name,t):
  r=np.tile(np.eye(3),(len(J),1,1));o=offset.copy();u=2*pi*t
- step=name in ('Patrol','Reverse','Pivot_Left','Pivot_Right','Limp_Left','Limp_Right','Start','Stop')
+ walk=name in ('Patrol','Reverse','Start','Stop') or 'Limp_' in name
+ pivot=name in ('Pivot_Left','Pivot_Right')
  p=J.index('Pelvis');a=J.index('Torso_Yaw')
- stretch=1
- if step:
-  stretch=t if name=='Start' else 1-t if name=='Stop' else 1
-  o[p,1]-=(.065+.104*cos(2*u))*stretch
-  o[a,1]+=.029*cos(2*u)*stretch
-  r[a]=ry(.042*sin(u))*1.0@rx(.028*stretch)
+ if walk:
+  stride=ease(t) if name=='Start' else ease(1-t) if name=='Stop' else 1
+  direction=-1 if name.startswith('Reverse') else 1
+  # Catch the weight just after contact, then drive out of the crouch.
+  # The cabin follows the loaded hip with a slight delay.
+  load=cos(2*u-.70)
+  shift=-sin(u-.14)
+  o[p]+=stride*A([.16*shift,-.145-.186*load,direction*(.08-.054*sin(2*u))])
+  o[a,1]+=.036*load*stride
+  pitch=(.095+.035*cos(2*u-1.05))*stride*direction
+  r[a]=rz(-.044*shift*stride)@rx(pitch)
+ elif pivot:
+  o[p,1]-=.065+.104*cos(2*u)
+  o[a,1]+=.029*cos(2*u)
+  r[a]=ry(.042*sin(u))@rx(.028)
  elif name in ('Laser_Left','Laser_Right'):
   right=name.endswith('Right');j=J.index(('R_' if right else 'L_')+'Laser')
   o[j,2]-=.174*min(1,t*6)*(.5+.5*cos(pi*max(0,(t-.19)/.81)))
@@ -295,24 +328,37 @@ def pose(name,t):
  for prefix,sg in [('R_',-1),('L_',1)]:
   h,k,f=[J.index(prefix+x) for x in ('Hip','Knee','Ankle')]
   v,w=offset[k],offset[f];l1,l2=np.linalg.norm(v),np.linalg.norm(w);target=origin[f]-origin[h]-(o[p]-offset[p])
-  if step:
-   ph=(t+(.5 if sg>0 else 0))%1;span=.79*stretch
-   if 'Pivot' in name:span*=sg*(.67 if name.endswith('Right') else -.67)
-   if name=='Reverse':span*=-1
+  ph=(t+(.5 if sg>0 else 0))%1
+  toe=0
+  if walk:
+   injured=name.endswith('Limp_Left' if sg>0 else 'Limp_Right')
+   along,lift,toe=stride_path(ph,direction,injured)
+   target+=stride*A([0,lift,along])
+   toe*=stride
+   # Stabilize the guns as the cabin dips. Keep the laser slide free
+   # for the runtime recoil layer and the turret free for live aiming.
+   r[J.index(prefix+'Shoulder')]=rx(-pitch)
+  elif pivot:
+   span=.79*sg*(.67 if name.endswith('Right') else -.67)
    if ph<.5:target[2]+=span*(1-4*ph)
    else:
     s=2*ph-1;target[2]+=span*(-1-2*s+12*s*s-8*s**3)
-    target[1]+=.43*stretch*sin(pi*s)**2*(.26 if name.startswith('Limp_'+prefix[0]) else 1)
-  d=np.linalg.norm(target);ang=lambda v:atan2(-v[2],-v[1])
-  q=ang(target)+acos(np.clip((d*d+l1*l1-l2*l2)/(2*d*l1),-1,1))-ang(v)
-  b=ang(target-rx(q)@v)-ang(w)
-  r[h]=rx(q);r[k]=rx(b-q);r[f]=rx(-b)
+    target[1]+=.43*sin(pi*s)**2
+  # Tilt the leg plane from the hip pin to the ankle, solve the two
+  # links in that plane, then undo the tilt before pitching the boot.
+  plane=rz(atan2(target[0],-target[1]))
+  local=plane.T@target
+  d=np.linalg.norm(local);ang=lambda v:atan2(-v[2],-v[1])
+  q=ang(local)+acos(np.clip((d*d+l1*l1-l2*l2)/(2*d*l1),-1,1))-ang(v)
+  b=ang(local-rx(q)@v)-ang(w)
+  r[h]=plane@rx(q);r[k]=rx(b-q);r[f]=rx(-b)@plane.T@rx(toe)
   assert np.linalg.norm(r[h]@v+r[h]@r[k]@w-target)<.0001
  return o,r
 def mat(o,r):return np.concatenate([r.transpose(0,2,1).reshape(-1,9),o],axis=1)
 clips={};samples=[mat(offset,np.tile(np.eye(3),(len(J),1,1))).ravel()]
 moves={}
-for name,count,dur in [('Ready',49,2),('Patrol',49,.79),('Hangar',121,5),('Laser_Left',13,.31),('Laser_Right',13,.31),('Reverse',49,1),('Pivot_Left',37,.88),('Pivot_Right',37,.88),('Start',49,1),('Stop',49,1),('Limp_Left',49,1),('Limp_Right',49,1),('Shutdown',25,.7),('Restart',28,.85),('Power_Up',35,.7),('Collapse',61,1.35),('Loss_Left',41,.555),('Loss_Right',41,.555)]+[('Hit_'+d,20,.52) for d in ['Left','Right','Rear','Front']]:
+for name,count,dur in [('Ready',49,2),('Patrol',49,.79),('Hangar',121,5),('Laser_Left',13,.31),('Laser_Right',13,.31),('Reverse',49,1),('Pivot_Left',37,.88),('Pivot_Right',37,.88),('Start',49,1),('Stop',49,1),('Limp_Left',49,1),('Limp_Right',49,1),
+                       ('Reverse_Limp_Left',49,1),('Reverse_Limp_Right',49,1),('Shutdown',25,.7),('Restart',28,.85),('Power_Up',35,.7),('Collapse',61,1.35),('Loss_Left',41,.555),('Loss_Right',41,.555)]+[('Hit_'+d,20,.52) for d in ['Left','Right','Rear','Front']]:
  frames=[pose(name,t) for t in np.linspace(0,1,count)]
  ids=[j for j in range(len(J)) if any(np.linalg.norm(o[j]-offset[j])+np.linalg.norm(r[j]-np.eye(3))>.00001 for o,r in frames)]
  moves[name]=frames,ids,dur
@@ -329,7 +375,7 @@ for j,name in enumerate(J):
   assert ids[-1]-ids[0]+1==len(ids)
   print(name,ids[0],len(ids))
 print('vertices',len(mesh),'triangles',len(tris));assert len(mesh)<65536
-header=json.dumps(dict(cycleTiles=round(4*.79*12.5*.85/(32*sqrt(2)),5),names=J,parents=parent,vertices=len(mesh),indices=3*len(tris),clips=clips),separators=(',',':')).encode()
+header=json.dumps(dict(cycleTiles=cycle_tiles,names=J,parents=parent,vertices=len(mesh),indices=3*len(tris),clips=clips),separators=(',',':')).encode()
 header+=b' '*(-len(header)%4)
 with gzip.GzipFile('jackal/g2.bin','wb',mtime=0) as out:out.write(struct.pack('<I',len(header))+header+vtx+A(tris,dtype='<u2').tobytes()+np.rint(np.concatenate(samples)*4096).astype('<i2').tobytes())
 # Exchange GLB. Rigid parts use the same parent transformations as the game.

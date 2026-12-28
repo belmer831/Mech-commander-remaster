@@ -376,7 +376,8 @@ async function load(key:ModelKey, version:number) {
   // together so returning players cannot mix D1 geometry with Ranger paint.
   const asset=key==='hunter/d1'?'warden/03c-p1':key;
   image.src='./'+asset+'.webp'+revision;
-  const response=await fetch('./'+asset+'.bin'+revision);
+  // Refresh Jackal's baked stride without redownloading the unchanged paint.
+  const response=await fetch('./'+asset+'.bin'+(key==='jackal/g2'?'?v=2':revision));
   if (!response.ok || !response.body) throw new Error('Missing mesh '+key);
   const [bytes] = await Promise.all([
     new Response(response.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer(), image.decode()

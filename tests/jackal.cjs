@@ -64,6 +64,12 @@ const url=(process.env.URL || 'http://localhost:4173/')+'?training=first-contact
       check(h.lastGait==='Patrol' && Math.abs(h.rig.world[ankle]-initial)>.001,'walking');
       j.parts.ll.hp=0;draw();
       check(h.lastGait==='Limp_Left','injured gait');
+      j.py=j.y;j.y-=.1;j.stride+=.1;draw();
+      check(h.lastGait==='Reverse_Limp_Left','backing up with left leg damage');
+      j.parts.ll.hp=j.parts.ll.max;j.parts.rl.hp=0;draw();
+      check(h.lastGait==='Reverse_Limp_Right','backing up with right leg damage');
+      j.parts.rl.hp=j.parts.rl.max;draw();
+      check(h.lastGait==='Reverse','backing up');
       j.parts.la.hp=0;s.events.push({e:'limb',u:j,loc:'la'});w.handleEvents();draw();
       check(h.debris.length===1,'severed arm');
       s.vis.fill(0);s.playerSees.clear();s.visVersion++;draw();
@@ -75,7 +81,7 @@ const url=(process.env.URL || 'http://localhost:4173/')+'?training=first-contact
       for(let i=0;i<35;i++){draw(.1);check(!w.reactorNotice?.includes('Jackal'),'squad notification')}
       check(v.wreckMasked,'wreck');
     });
-    await page.route('**/jackal/g2.bin',r=>r.abort());
+    await page.route('**/jackal/g2.bin*',r=>r.abort());
     await page.reload();
     await page.waitForFunction(()=>window.game?.scene.getScene('world')?.coach);
     assert.ok(await page.evaluate(()=>{
