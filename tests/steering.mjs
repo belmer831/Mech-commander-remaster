@@ -7,6 +7,7 @@ const { Sim, DT, CHASSIS } = await load('sim');
 const { TUTS, tutSquad, setupTut } = await load('tutorials');
 const { makeDrill } = await load('map');
 const { angDiff } = await load('iso');
+const { forecast } = await load('forecast');
 const close = (a,b) => assert.ok(Math.abs(a-b)<1e-6, a+' != '+b);
 const drill = (kind='Warlord') => new Sim(makeDrill(kind));
 const setup = () => {
@@ -150,8 +151,70 @@ for(const side of [-1,1]) {
   }
 }
 
-// Legs follow the shortest turn from their own bearing, even when the
-// torso turns across the route or the world bearing wraps after many laps.
+// Cut back 150 degrees toward the tank while firing. The first tick used
+// to choose a 30-degree turn away from it and move immediately in reverse.
+for (const side of [-1,1]) {
+  const {s,u}=setup(), enemy=s.enemies[0];
+  Object.assign(enemy,{x:u.x,y:u.y+side*4});
+  u.torso=side*Math.PI/2;
+  s.updateVision();
+  s.engage(u,enemy);
+  s.orderMove(u,u.x+4,u.y);
+  s.think(u);
+  assert.ok(u.moving && u.aim===enemy);
+  const {x,y}=u, heading=side*5*Math.PI/6;
+  s.orderMove(u,x+3*Math.cos(heading),y+3*Math.sin(heading));
+  const pivot=forecast(s,u).segs[0];
+  for(let tick=1;tick<=12;tick++) {
+    s.think(u);
+    assert.equal(u.moving,false);
+    close(u.x,x);
+    close(u.y,y);
+    close(u.face,side*tick*u.turn*DT);
+  }
+  close(pivot.t1-pivot.t0,12*DT);
+  s.think(u);
+  assert.ok(u.moving && u.x<x && side*(u.y-y)>0);
+}
+
+// Walk past a tank on either side. Once it is behind Kestrel, plant the
+// feet and pivot before continuing in reverse. Jets are independent.
+for (const side of [-1, 1]) {
+  const s=drill('tank'), u=s.player[1], tank=s.enemies[0];
+  assert.equal(u.name,'Kestrel');
+  Object.assign(u,{x:14.5,y:28.5,face:0,torso:0,beh:null,evadeArmed:side>0});
+  Object.assign(tank,{x:16.5,y:u.y+side*3});
+  s.updateVision();
+  s.engage(u,tank);
+  s.orderMove(u,20.5,u.y);
+  const plan=forecast(s,u);
+  let planted=0, resumed=false;
+  for(let i=0;i<80 && u.x<20;i++) {
+    const {x,y,face,stride}=u;
+    s.think(u);
+    assert.equal(u.aim,tank);
+    assert.ok(Math.abs(angDiff(face,u.face))<=u.turn*DT+1e-6);
+    close(u.y,y);
+    if(!u.moving) {
+      assert.ok(x>tank.x && !resumed);
+      close(u.x,x);
+      close(u.stride,stride);
+      close(Math.abs(angDiff(face,u.face)),u.turn*DT);
+      close(angDiff(u.torso,u.watch),0);
+      planted++;
+    } else if(planted) {
+      assert.ok(u.x>x && Math.abs(angDiff(u.face,Math.PI))<=.5);
+      resumed=true;
+    }
+  }
+  assert.equal(planted,15,'Kestrel should be stationary for 0.75s during a half-turn');
+  assert.ok(resumed && u.x>=20);
+  assert.ok(plan.segs.some(seg=>seg.ax>tank.x && seg.ax===seg.bx && seg.t1-seg.t0>=.7),
+    'Plan should show the pivot even on a straight route past a target');
+  close(u.abT,0);
+}
+
+// Take the shortest turn to the selected stance even after many laps.
 {
   const s=drill();
   for(const u of s.player) {
@@ -166,7 +229,8 @@ for(const side of [-1,1]) {
         const axis=reverse ? Math.PI : 0;
         Object.assign(u,{x:14.5,y:28.5,face:axis+side*.45,path:[{x:18.5,y:28.5}]});
         for(let i=0;i<12;i++) {
-          u.watch=axis+(i%2 ? 0 : Math.PI);
+          // A target near broadside must not flip the stance on every tick.
+          u.watch=Math.PI/2+(i%2 ? .1 : -.1);
           s.walk(u);
           close(u.face,axis+side*Math.max(0,.45-(i+1)*u.turn*DT));
         }

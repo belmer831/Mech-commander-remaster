@@ -2,7 +2,7 @@
 // as planned, so a ghost pip can walk the route in real time and show when each mech should come into range of a known
 // enemy. It replays the orders without running the battle: enemies stay where the squad last saw them, and the walk
 // uses the mech's own speed (squad pace, leg damage, turning on the spot at sharp corners).
-import { ABILITY, legTurn, Sim, type Unit, type Threat } from './sim';
+import { ABILITY, DT, FACE_RELEASE, LEG_SLACK, legTurn, Sim, type Unit, type Threat } from './sim';
 
 type P = { x: number; y: number };
 // one stretch of the timeline: from a to b between t0 and t1 (a jump is a stretch with arc set)
@@ -52,28 +52,33 @@ export function forecast(sim: Sim, u: Unit, claim: P[] = []): Forecast {
   const legs = u.parts ? (u.parts.ll.hp > 0 ? 0.5 : 0) + (u.parts.rl.hp > 0 ? 0.5 : 0) : 1;
   const spd = Math.max(0.05, (u.pace ? Math.min(u.speed, u.pace) : u.speed) * (0.35 + 0.65 * legs));
   const threats = sim.knownThreats();
+  const focus = threats.find(h => h.u === u.aim) ?? threats.find(h => h.u.id === u.fpId);
   const rng = Math.max(0, ...sim.guns(u).map(w => w.range));
   const missilesOnly = rng > 0 && sim.guns(u).every(w => w.kind === 'missile');
   let t = 0, at: P = { x: u.x, y: u.y }, face = u.face, abT = Math.max(0, u.abT);
   const still = (dt: number) => { if (dt > 0) { segs.push({ ax: at.x, ay: at.y, bx: at.x, by: at.y, t0: t, t1: t + dt }); t += dt; } };
   // walk a polyline; stopAt (for attack orders) ends the walk early once it returns true at a sample point
   // ways: the player's waypoints along this path, marked as the walk reaches each one
-  const walk = (path: P[], stopAt?: (x: number, y: number) => boolean, ways: P[] = []) => {
+  const walk = (path: P[], stopAt?: (x: number, y: number) => boolean, ways: P[] = [], target?: P) => {
     for (const wp of path) {
       if (t >= HORIZON) return;
       const dx = wp.x - at.x, dy = wp.y - at.y, d = Math.hypot(dx, dy);
       if (d < 0.01) continue;
       const isWay = ways.some(w => Math.hypot(w.x - wp.x, w.y - wp.y) < 0.05);
-      // sharp corners: the mech turns on the spot before striding off (the walk turns while slowing near 0.9 rad)
       const want = Math.atan2(dy, dx);
-      const tracking = u.watch != null || (rng > 0 && threats.some(h => inReach(h, at.x, at.y, rng)));
-      const {delta, backward} = legTurn(face, want, tracking);
-      const turn = Math.abs(delta);
-      if (turn > 0.3) still((turn - 0.3) / u.turn);
-      face += delta;
       let left = d, x = at.x, y = at.y;
       while (left > 1e-6) {
-        const th = rng > 0 ? threats.find(h => inReach(h, x, y, rng)) : undefined;
+        // Passing a target can require a pivot even on a straight segment.
+        const th = rng <= 0 ? undefined : focus && inReach(focus, x, y, rng) ? focus : threats.find(h => inReach(h, x, y, rng));
+        const look = target ?? th ?? (u.fp && sim.dist(at, u.fp) <= FACE_RELEASE ? u.fp : null);
+        const watch = look ? Math.atan2(look.y - y, look.x - x) : u.fp ? null : u.watch;
+        const {delta, backward} = legTurn(face, want, watch);
+        const turn = Math.abs(delta);
+        // The tick that brings the legs within slack already includes a stride.
+        if (watch != null) {
+          if (turn > LEG_SLACK) still((Math.ceil((turn - LEG_SLACK) / (u.turn * DT)) - 1) * DT);
+        } else if (turn > .3) still((turn - .3) / u.turn);
+        face += delta;
         const v = spd * (th ? .85 : 1) * (backward ? .8 : 1);
         const step = Math.min(left, v * SAMPLE), nx = x + dx / d * step, ny = y + dy / d * step;
         segs.push({ ax: x, ay: y, bx: nx, by: ny, t0: t, t1: t + step / v }); t += step / v; x = nx; y = ny; left -= step;
@@ -100,7 +105,7 @@ export function forecast(sim: Sim, u: Unit, claim: P[] = []): Forecast {
     if (u.beh && sim.teamSees(u.team, tu)) {
       const r = sim.attackRoute(u, at, tu, face, !now, now ? u.post : stay ? { x: at.x, y: at.y } : null, HORIZON - t);
       if (now && r.goal) claim.push(r.goal);
-      walk(r.pts); return;
+      walk(r.pts, undefined, [], tu); return;
     }
     const th = threats.find(h => h.u === tu); const tx = th?.x ?? tu.x, ty = th?.y ?? tu.y;
     const tgt: Threat = th ?? { u: tu, x: tx, y: ty, reach: tu.maxRange, now: false };
@@ -113,7 +118,7 @@ export function forecast(sim: Sim, u: Unit, claim: P[] = []): Forecast {
     if (stay && inReach(tgt, at.x, at.y, rng)) return;
     // the nearest spot it can fire from (missiles: this side of a wall will do), or the target itself when there is none
     const s = sim.firingSpot(u, at, tu, tgt, want, true) ?? tgt;
-    walk(sim.movePath(u, at.x, at.y, s.x, s.y), (x, y) => inReach(tgt, x, y, want));
+    walk(sim.movePath(u, at.x, at.y, s.x, s.y), (x, y) => inReach(tgt, x, y, want), [], tgt);
   };
   const jump = (tx: number, ty: number, dur: number) => {
     segs.push({ ax: at.x, ay: at.y, bx: tx, by: ty, t0: t, t1: t + dur, arc: true }); t += dur; at = { x: tx, y: ty };
