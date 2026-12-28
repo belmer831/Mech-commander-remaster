@@ -110,6 +110,8 @@ export interface Unit {
   down?: number; // how long the current shutdown lasts in all
   ventFrom?: number; // starting heat of a voluntary coolant flush; absent for forced shutdown
   ventCD?: number; // remaining emergency valve recharge, in simulation seconds
+  // Undefined at rest. Keep the chosen gait through turns, replans and patrol laps.
+  walkBack?: boolean;
   // watch: the bearing it keeps its guns on while walking // kt: when it last planned a back-off
   // facing point: where the torso keeps turning. Set when the unit engages an enemy (fires at it or is ordered to attack it), follows
   // that enemy while it is in sight, freezes where it was last seen, and is let go once the unit is FACE_RELEASE tiles from it.
@@ -126,15 +128,14 @@ export interface Unit {
   flee?: { x: number; y: number }[] | null;
   target: Unit | null; aim: Unit | null; fire: { x: number; y: number; b: Building | null } | null; repath: number; moving: boolean; stride: number;
 }
-// When tracking, face along the route toward the threat. Only near broadside
-// are both stances equally useful, so keep the one nearest the current legs.
-export function legTurn(face: number, heading: number, watch: Unit['watch']) {
+// From rest, allow a retreat if the legs already favor reverse and the
+// target is ahead of that stance (or nearly broadside). Once underway,
+// changing aim cannot flip the legs or cancel a turn at a real cutback.
+export function legTurn(face: number, heading: number, watch: Unit['watch'], gait?: boolean) {
   const forward = angDiff(face, heading);
-  if (watch == null) return { backward: false, delta: forward };
-  const reverse = angDiff(face, heading + Math.PI);
-  const df = Math.abs(angDiff(watch, heading)), db = Math.abs(angDiff(watch, heading + Math.PI));
-  const backward = Math.abs(df - db) < .8 ? Math.abs(reverse) < Math.abs(forward) : db < df;
-  return { backward, delta: backward ? reverse : forward };
+  const backward = gait ?? (watch != null && Math.abs(forward) > Math.PI / 2 + 1e-10 &&
+    Math.abs(angDiff(watch, heading)) >= Math.PI / 2 - .4);
+  return { backward, delta: backward ? angDiff(face, heading + Math.PI) : forward };
 }
 // how far off where its legs point a tracking mech can walk (radians); further off, it turns its legs before stepping
 export const LEG_SLACK = 0.5;
@@ -733,6 +734,7 @@ export class Sim {
       const tx = x, ty = y;
       u.jump = { sx: u.x, sy: u.y, tx, ty, t: 0, dur: 0.6 + Math.hypot(tx - u.x, ty - u.y) * 0.08 };
       u.path = []; u.loop = null; u.post = null; u.order = u.target || u.fire ? u.order : 'idle'; u.dest = null; u.heat += JET_HEAT;
+      u.walkBack = undefined;
       u.face = Math.atan2(ty - u.y, tx - u.x);
     } else if (a === 'smoke') {
       this.smokes.push({ x, y, r: SMOKE.radius, t: SMOKE.duration }); this.updateVision();
@@ -767,7 +769,7 @@ export class Sim {
   // a player's Stop also keeps the mech from picking a fight on its own for a few seconds
   // pause one mech where it stands (keeps its orders) or let it carry on
   setHeld(u: Unit, on: boolean) { u.held = on; if (on) u.moving = false; }
-  orderStop(u: Unit) { if (!this.atPost(u)) u.post = null; u.held = false; u.loop = null; u.queue = []; u.order = 'idle'; u.path = []; u.wps = []; u.dest = null; u.ask = undefined; u.jam = undefined; u.pace = 0; u.target = null; u.aim = null; u.fire = null; u.fp = null; u.fpId = 0; u.watch = null; u.moving = false; u.auto = false; u.mv = ''; if (u.beh) u.holdT = 4; }
+  orderStop(u: Unit) { if (!this.atPost(u)) u.post = null; u.walkBack = undefined; u.held = false; u.loop = null; u.queue = []; u.order = 'idle'; u.path = []; u.wps = []; u.dest = null; u.ask = undefined; u.jam = undefined; u.pace = 0; u.target = null; u.aim = null; u.fire = null; u.fp = null; u.fpId = 0; u.watch = null; u.moving = false; u.auto = false; u.mv = ''; if (u.beh) u.holdT = 4; }
 
   // ---- tick ----
   step() {
@@ -900,8 +902,11 @@ export class Sim {
     }
     const want = look ? Math.atan2(look.y - u.y, look.x - u.x) : this.travelHeading(u);
     const tgt = aim ?? spot;
-    // Stationary legs recenter independently. Their shortest turn may be opposite the torso's.
-    if (look && u.speed > 0 && !u.moving && (!u.path.length || u.held || hold)) {
+    // The last waypoint of a lap is still a corner. Don't turn toward
+    // the target for a tick while waiting for lap() to refill the path.
+    const stopped = !u.moving && ((!u.path.length && !u.loop?.length) || u.held || hold);
+    if (stopped) u.walkBack = undefined;
+    if (look && u.speed > 0 && stopped) {
       const delta = angDiff(u.face, want), mt = u.turn * DT;
       if (Math.abs(delta) > this.preferredStanceArc(u, tgt) * 0.7) u.face += Math.max(-mt, Math.min(mt, delta));
     }
@@ -1547,8 +1552,9 @@ export class Sim {
     const want = Math.atan2(dy, dx), mx = u.turn * DT;
     const spd = this.walkSpeed(u);
     if (u.kind === 'mech') {
-      const tracking = u.watch != null;
-      const { delta, backward } = legTurn(u.face, want, u.watch);
+      const { delta, backward } = legTurn(u.face, want, u.watch, u.walkBack);
+      u.walkBack = backward;
+      const tracking = u.watch != null || backward;
       u.face += Math.max(-mx, Math.min(mx, delta));
       const off = Math.max(0, Math.abs(delta) - mx);
       if (tracking ? off > LEG_SLACK : Math.abs(delta) >= .9) return;

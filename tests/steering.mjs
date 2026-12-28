@@ -177,8 +177,7 @@ for (const side of [-1,1]) {
   assert.ok(u.moving && u.x<x && side*(u.y-y)>0);
 }
 
-// Walk past a tank on either side. Once it is behind Kestrel, plant the
-// feet and pivot before continuing in reverse. Jets are independent.
+// A tank crossing behind a straight run only changes the aim, never the gait.
 for (const side of [-1, 1]) {
   const s=drill('tank'), u=s.player[1], tank=s.enemies[0];
   assert.equal(u.name,'Kestrel');
@@ -188,30 +187,82 @@ for (const side of [-1, 1]) {
   s.engage(u,tank);
   s.orderMove(u,20.5,u.y);
   const plan=forecast(s,u);
-  let planted=0, resumed=false;
-  for(let i=0;i<80 && u.x<20;i++) {
-    const {x,y,face,stride}=u;
+  assert.ok(plan.segs.every(seg=>seg.ax!==seg.bx),'no phantom pivot in Plan');
+  for(let i=0;i<42;i++) {
+    const {x,y}=u;
     s.think(u);
     assert.equal(u.aim,tank);
-    assert.ok(Math.abs(angDiff(face,u.face))<=u.turn*DT+1e-6);
-    close(u.y,y);
-    if(!u.moving) {
-      assert.ok(x>tank.x && !resumed);
-      close(u.x,x);
-      close(u.stride,stride);
-      close(Math.abs(angDiff(face,u.face)),u.turn*DT);
-      close(angDiff(u.torso,u.watch),0);
-      planted++;
-    } else if(planted) {
-      assert.ok(u.x>x && Math.abs(angDiff(u.face,Math.PI))<=.5);
-      resumed=true;
-    }
+    assert.ok(u.moving);
+    close(u.x-x,u.speed*DT);
+    close(u.y,y); close(u.face,0);
   }
-  assert.equal(planted,15,'Kestrel should be stationary for 0.75s during a half-turn');
-  assert.ok(resumed && u.x>=20);
-  assert.ok(plan.segs.some(seg=>seg.ax>tank.x && seg.ax===seg.bx && seg.t1-seg.t0>=.7),
-    'Plan should show the pivot even on a straight route past a target');
+  assert.ok(side*u.torso>Math.PI/2);
   close(u.abT,0);
+}
+
+// A reversal while walking costs a full pivot. A deliberate retreat from
+// rest can still backpedal at 80%, even after saving and changing aim.
+{
+  const {s,u}=setup(), e=s.enemies[0];
+  Object.assign(e,{x:u.x+4,y:u.y});
+  s.updateVision(); s.engage(u,e);
+  s.orderMove(u,u.x+2,u.y); s.think(u);
+  const x=u.x;
+  s.orderMove(u,x-3,u.y);
+  for(let i=0;i<15;i++) {
+    s.think(u);
+    close(u.x,x);
+    assert.ok(!u.moving);
+  }
+  s.think(u);
+  assert.ok(u.x<x);
+  s.orderStop(u);
+  u.face=0; s.engage(u,e);
+  s.orderMove(u,u.x-3,u.y);
+  const start=u.x;
+  s.think(u);
+  close(start-u.x,u.speed*DT*.8);
+  const resumed=drill();
+  assert.ok(resumed.load(s.save()));
+  const k=resumed.player[1], target=resumed.enemies[0];
+  Object.assign(target,{x:k.x-4,y:k.y+1});
+  resumed.updateVision();
+  const plan=forecast(resumed,k);
+  assert.ok(plan.segs.every(seg=>seg.bx<seg.ax));
+  const before=k.x;
+  resumed.think(k);
+  close(before-k.x,k.speed*DT*.8);
+  close(k.face,0);
+}
+
+// The legs should turn once per circuit, including the join between laps.
+for(const n of [4,6,12]) for(const side of [-1,1]) {
+  const s=drill('turret'), k=s.player[1], t=s.enemies[0];
+  s.map.blocked.fill(0); s.map.height.fill(0);
+  const pts=Array.from({length:n},(_,i)=>{
+    const a=.35+side*2*Math.PI*i/n;
+    return {x:t.x+5.5*Math.cos(a),y:t.y+5.5*Math.sin(a)};
+  });
+  const bearing=(a,b)=>Math.atan2(b.y-a.y,b.x-a.x);
+  Object.assign(k,pts[0],{face:bearing(pts[0],pts[1]),torso:bearing(pts[0],t)});
+  for(const w of k.weapons) w.t=100;
+  s.updateVision(); s.engage(k,t);
+  s.orderMove(k,pts[n-1].x,pts[n-1].y,pts.slice(1,-1));
+  s.loopHere(k);
+  let travel=0, corners=0, planted=0;
+  for(let i=0;i<1000 && corners<2*n;i++){
+    const prev=k.face, wp=k.path[0];
+    s.think(k);
+    const delta=angDiff(prev,k.face);
+    assert.ok(Math.abs(delta)<=k.turn*DT+1e-6);
+    travel+=Math.abs(delta);
+    if(!k.moving && Math.abs(delta)>1e-6) planted++;
+    if(wp && k.path[0]!==wp) corners++;
+  }
+  assert.equal(corners,2*n);
+  // The final incoming side ends just before the last corner.
+  assert.ok(Math.abs(travel-(corners-1)*2*Math.PI/n)<.05, n+' points, turned '+travel);
+  if(n<=6) assert.ok(planted>=corners-1,'sharp corners still require a pivot');
 }
 
 // Take the shortest turn to the selected stance even after many laps.
@@ -221,13 +272,13 @@ for (const side of [-1, 1]) {
     for(const o of s.units) o.alive=o===u;
     for(const side of [-1,1]) {
       const start=side*(5*Math.PI-.04), heading=side*(-Math.PI+.04);
-      Object.assign(u,{x:14.5,y:28.5,face:start,watch:null,
+      Object.assign(u,{x:14.5,y:28.5,face:start,watch:null,walkBack:undefined,
         path:[{x:14.5+3*Math.cos(heading),y:28.5+3*Math.sin(heading)}]});
       s.walk(u);
       close(u.face-start,side*.08);
       for(const reverse of [false,true]) {
         const axis=reverse ? Math.PI : 0;
-        Object.assign(u,{x:14.5,y:28.5,face:axis+side*.45,path:[{x:18.5,y:28.5}]});
+        Object.assign(u,{x:14.5,y:28.5,face:axis+side*.45,walkBack:undefined,path:[{x:18.5,y:28.5}]});
         for(let i=0;i<12;i++) {
           // A target near broadside must not flip the stance on every tick.
           u.watch=Math.PI/2+(i%2 ? .1 : -.1);
@@ -237,7 +288,7 @@ for (const side of [-1, 1]) {
         assert.ok(u.x>14.5);
       }
       // A half-tile move used to arc past the intended bearing by up to 50°.
-      Object.assign(u,{x:14.5,y:28.5,face:side*.7,watch:null,path:[{x:15,y:28.5}]});
+      Object.assign(u,{x:14.5,y:28.5,face:side*.7,watch:null,walkBack:undefined,path:[{x:15,y:28.5}]});
       for(let i=0;i<30 && u.path.length;i++) {
         const prev=u.face;
         s.walk(u);

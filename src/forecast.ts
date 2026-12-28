@@ -56,6 +56,7 @@ export function forecast(sim: Sim, u: Unit, claim: P[] = []): Forecast {
   const rng = Math.max(0, ...sim.guns(u).map(w => w.range));
   const missilesOnly = rng > 0 && sim.guns(u).every(w => w.kind === 'missile');
   let t = 0, at: P = { x: u.x, y: u.y }, face = u.face, abT = Math.max(0, u.abT);
+  let gait = u.walkBack;
   const still = (dt: number) => { if (dt > 0) { segs.push({ ax: at.x, ay: at.y, bx: at.x, by: at.y, t0: t, t1: t + dt }); t += dt; } };
   // walk a polyline; stopAt (for attack orders) ends the walk early once it returns true at a sample point
   // ways: the player's waypoints along this path, marked as the walk reaches each one
@@ -66,20 +67,21 @@ export function forecast(sim: Sim, u: Unit, claim: P[] = []): Forecast {
       if (d < 0.01) continue;
       const isWay = ways.some(w => Math.hypot(w.x - wp.x, w.y - wp.y) < 0.05);
       const want = Math.atan2(dy, dx);
+      // Decide at the start of a segment, never because the guns crossed the route.
+      const th = rng <= 0 ? undefined : focus && inReach(focus, at.x, at.y, rng) ? focus : threats.find(h => inReach(h, at.x, at.y, rng));
+      const look = target ?? th ?? (u.fp && sim.dist(at, u.fp) <= FACE_RELEASE ? u.fp : null);
+      const watch = look ? Math.atan2(look.y - at.y, look.x - at.x) : u.fp ? null : u.watch;
+      const {delta, backward} = legTurn(face, want, watch, gait);
+      gait = backward;
+      const turn = Math.abs(delta);
+      // The tick that brings the legs within slack already includes a stride.
+      if (watch != null || backward) {
+        if (turn > LEG_SLACK) still((Math.ceil((turn - LEG_SLACK) / (u.turn * DT)) - 1) * DT);
+      } else if (turn > .3) still((turn - .3) / u.turn);
+      face += delta;
+      const v = spd * (backward ? .8 : 1);
       let left = d, x = at.x, y = at.y;
       while (left > 1e-6) {
-        // Passing a target can require a pivot even on a straight segment.
-        const th = rng <= 0 ? undefined : focus && inReach(focus, x, y, rng) ? focus : threats.find(h => inReach(h, x, y, rng));
-        const look = target ?? th ?? (u.fp && sim.dist(at, u.fp) <= FACE_RELEASE ? u.fp : null);
-        const watch = look ? Math.atan2(look.y - y, look.x - x) : u.fp ? null : u.watch;
-        const {delta, backward} = legTurn(face, want, watch);
-        const turn = Math.abs(delta);
-        // The tick that brings the legs within slack already includes a stride.
-        if (watch != null) {
-          if (turn > LEG_SLACK) still((Math.ceil((turn - LEG_SLACK) / (u.turn * DT)) - 1) * DT);
-        } else if (turn > .3) still((turn - .3) / u.turn);
-        face += delta;
-        const v = spd * (th ? .85 : 1) * (backward ? .8 : 1);
         const step = Math.min(left, v * SAMPLE), nx = x + dx / d * step, ny = y + dy / d * step;
         segs.push({ ax: x, ay: y, bx: nx, by: ny, t0: t, t1: t + step / v }); t += step / v; x = nx; y = ny; left -= step;
         at = { x, y };
@@ -121,6 +123,7 @@ export function forecast(sim: Sim, u: Unit, claim: P[] = []): Forecast {
     walk(sim.movePath(u, at.x, at.y, s.x, s.y), (x, y) => inReach(tgt, x, y, want), [], tgt);
   };
   const jump = (tx: number, ty: number, dur: number) => {
+    gait = undefined;
     segs.push({ ax: at.x, ay: at.y, bx: tx, by: ty, t0: t, t1: t + dur, arc: true }); t += dur; at = { x: tx, y: ty };
     face = Math.atan2(ty - segs[segs.length - 1].ay, tx - segs[segs.length - 1].ax);
   };
