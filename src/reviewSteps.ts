@@ -1,3 +1,4 @@
+import { marks, zones } from './crossing';
 import type { Coach } from './tutorials';
 import { toScreen } from './iso';
 import type { World } from './world';
@@ -66,7 +67,16 @@ export function leaveReviewStep() {
 
 function follow(w: World, c: Coach) {
   const s = w.sim, ui = w.ui;
-  if (c.free && c.step === 'ready' && w.paused) {
+  if(w.mission==='tut1' && c.free && !c.btn){
+    const depot=w.tst.phase==='depot';
+    if(!w.paused)w.setPaused(true);
+    for(const [i,p] of [depot?marks.scout:marks.flank,depot?marks.support:null,zones[w.tst.secured].center].entries()){
+      if(!p)continue;
+      w.selected=[s.player[i]];
+      w.stopSelected();
+      w.groupMove(p.x,p.y);
+    }
+  } else if (c.free && c.step === 'ready' && w.paused) {
     // Use the same defensive positions as the mission hint. Honor a plan
     // already made by the reviewer and let Execute be its own prompt.
     if (s.player.some(u => u.alive && u.path.length)) w.setPaused(false);
@@ -119,7 +129,7 @@ function defend(w: World) {
 }
 
 export function nextPrompt(w: World) {
-  if (!reviewBuild || w.mission !== 'tut0' || !w.coach || w.sim.result || w.briefing) return;
+  if (!reviewBuild || !['tut0','tut1'].includes(w.mission) || !w.coach || w.sim.result || w.briefing) return;
   if (pending) return;
   recordPrompt(w);
   if (history[cursor + 1]) return restore(w, cursor + 1);
@@ -128,7 +138,9 @@ export function nextPrompt(w: World) {
   w.tst.reviewed = true;
   w.cameras.main.panEffect.reset();
   w.acc = 0;
+  const executing=w.mission==='tut1' && w.paused && w.coach.btn==='mode';
   follow(w, w.coach);
+  if(executing && !w.paused) w.simulationTick(true);
   // No intermediate renders, queued sounds, or bursts of combat effects.
   // The normal coach still owns selection, targeting, and tactical pauses.
   for (let i = 0; i < 90 / DT && !s.result; i++) {
@@ -148,7 +160,7 @@ export function nextPrompt(w: World) {
     if (c.free && w.tst.t0 && i % 10 === 0) defend(w);
     w.simulationTick(true);
   }
-  if (s.result) w.settle();
+  if (s.result) { if(w.mission==='tut1')s.outro=0; w.settle(); }
   else w.ui.toast('No new prompt yet. Continue playing and try again.');
 }
 

@@ -19,8 +19,20 @@ const ONLY = process.argv[2];
     await p.waitForSelector('#sbx [data-a=go]');
     const before = await p.evaluate(() => { const W = window.game.scene.getScene('world'); return { m: W.mission, t: W.sim.time, brief: !!document.querySelector('#sbx [data-a="go"]'), n: W.sim.enemies.length, sal: W.tst.salvageMax }; });
     await p.screenshot({ path: `/tmp/tut-${id}-brief.png` });
-    await p.click('#sbx [data-a="go"]'); await p.waitForTimeout(700);
-    const plan = await p.evaluate(() => { const W = window.game.scene.getScene('world'), U = window.game.scene.getScene('ui'); const r = { paused: W.paused, t: W.sim.time }; U.btn('mode').on(); return r; });
+    await p.click('#sbx [data-a="go"]');
+    if(id==='tut1' && await p.locator('#crossing-tour button').count()){
+      rec('Tour holds combat', await p.evaluate(()=>game.scene.keys.world.sim.time===0 && game.scene.keys.world.briefing),'before orders');
+      await p.click('#crossing-tour button');
+      await p.waitForSelector('#combat .coach:not([hidden])');
+    }
+    if(id==='tut1')await p.click('[data-cmd=coachnext]');
+    await p.waitForTimeout(700);
+    const plan = await p.evaluate(() => { const W = window.game.scene.getScene('world'), U = window.game.scene.getScene('ui'); const r = { paused: W.paused, t: W.sim.time }; if(W.mission==='tut1'){
+      const [k,b]=W.sim.player;
+      W.sim.orderMove(b,23,32);W.sim.orderMove(k,15,26.25);W.sim.appendMove(k,23,26.25);W.sim.loopFrom(k,0);
+      W.updateCoach();
+    }
+    U.btn('mode').on(); return r; });
     await p.waitForFunction(() => window.game.scene.getScene('world').sim.time > 0.5);
     const after = await p.evaluate(() => { const W = window.game.scene.getScene('world'); return { t: W.sim.time, players: W.sim.player.map(u => `${u.name}@${u.x.toFixed(0)},${u.y.toFixed(0)}`).join(' '), blocked: W.sim.player.filter(u => W.sim.map.blocked[Math.floor(u.y) * W.sim.map.w + Math.floor(u.x)]).length }; });
     await p.screenshot({ path: `/tmp/tut-${id}-play.png` });
@@ -58,11 +70,29 @@ const ONLY = process.argv[2];
       if (b.alive && c.s.canUse(b) && c.alive().some(e => e.active && c.d(b, e) < 9)) c.s.useAbility(b);
     };
     const bots = {
-      // stage out of the turrets' sight, one lane each, then go in together
-      tut1: (c) => { const [w, b] = c.P;
-        if (c.phase === 0) { c.s.orderMove(w, L(17, 5).x, L(17, 5).y); c.s.orderMove(b, L(17, 14.5).x, L(17, 14.5).y); c.phase = 1; }
-        else if (c.phase === 1 && !w.path.length && !b.path.length) c.phase = 2;
-        else if (c.phase >= 2) { keepOn(c, w); keepOn(c, b); } },
+      // patrol, suppress the crossing, then escort the damaged Warden through three zones
+      tut1: c => {
+        const {s,st}=c,[k,b,w]=s.player;
+        const move=(u,x,y)=>s.orderMove(u,x+10,y+14);
+        const patrol=(x,y,x2)=>{move(k,x,y);s.appendMove(k,x2+10,y+14);s.loopFrom(k,0);};
+        if(c.phase===0){
+          move(b,13,18);patrol(5,12.25,13);
+          s.plan(b,{k:'attack',t:s.enemies[0]});c.phase=1;
+        }else if(c.phase===1&&!s.enemies[0].alive){
+          s.orderStop(k);move(b,10.8,12.5);move(k,4.35,4.11);c.phase=2;
+        }else if(c.phase===2&&w){
+          move(w,6.4,12.85);s.setHeld(w,true);move(b,12.6,13.5);
+          patrol(3.55,7.1,8.5);c.phase=3;
+        }else if(c.phase===3&&st.phase==='fight'&&c.alive('flank').length){
+          const j=c.alive('flank')[0];if(b.target!==j)s.orderAttack(b,j);
+        }else if(c.phase===3&&st.phase==='bridge'){
+          s.orderStop(k);move(k,3.45,12.3);s.setHeld(w,false);c.phase=4;
+        }else if(c.phase===4&&st.phase==='depot'){
+          move(k,8.45,17.45);move(b,3,17.5);move(w,4.55,19.8);c.phase=5;
+        }else if(c.phase===5&&st.phase==='pad'){
+          move(k,3.1,25.1);move(w,8.5,28);c.phase=6;
+        }
+      },
       // keep the LRM fed: always attack the nearest turret, the far ones last
       tut2: (c) => keepOn(c, c.P[0]),
       // into cover: Kestrel behind the west barricade, Warden and Bastion against the wall; hold there

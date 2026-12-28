@@ -106,6 +106,7 @@ export class UI extends Phaser.Scene {
     };
     t('reactor', 16, '#ff9578').setOrigin(.5,0).setPadding(13,7).setBackgroundColor('#10191e').setDepth(10).setVisible(false);
     t('fps', 12, '#9ba5af'); t('sal', 12, '#ffd07a'); t('toast', 15).setOrigin(0.5);
+    t('approach', 13, '#0b0d0f').setOrigin(0.5).setVisible(false);
     for (let i = 0; i < 8; i++) { t(`ob${i}`, 12); t(`pin${i}`, 13, '#0b0d0f').setOrigin(0.5); }
     for (let i = 0; i < 3; i++) { t(`cn${i}`, 12); t(`cc${i}`, 10, '#9ba5af'); }
     t('all', 12).setOrigin(0.5); t('vent', 11, '#d7f5ff').setOrigin(0.5);
@@ -185,7 +186,7 @@ export class UI extends Phaser.Scene {
     this.portrait = undefined;
     this.cardHold = null; this.scrub = false; this.downBtn = null; this.clearAim();
     // Guided steps use the HTML coach for Continue and other required actions.
-    if (this.H > this.W || this.world.mission === 'tut0') {
+    if (this.H > this.W || this.world.mission === 'tut0' || this.world.mission === 'tut1') {
       for (const t of Object.values(this.texts)) t.setVisible(false);
       this.portrait = new Portrait(this);
     }
@@ -698,10 +699,7 @@ export class UI extends Phaser.Scene {
     const w = this.world, sim = w.sim, end = sim.result, objs = sim.objectives, T = this.texts, g = this.g;
     // site pins: over the site when on screen, pinned to the screen edge with a pointer when not
     const cam = w.cameras.main, wv = cam.worldView, placed: { x: number; y: number }[] = [];
-    objs.forEach((o, i) => {
-      const lab = T[`pin${i}`], show = !end && ((o.active && !o.done && (!w.tut?.coach || !!w.coach?.free)) || w.coach?.pin === o.id); // guided training has its own marker
-      lab.setVisible(show); if (!show) return;
-      const approach = w.coach?.pin === o.id ? w.coach.pinAt : undefined;
+    const drawPin = (lab:Phaser.GameObjects.Text, o:{x:number;y:number;id:string;kind?:string;optional?:boolean}, approach?:{x:number;y:number}) => {
       const site = approach ?? o, scale = approach ? 1.18 / UIS : 1;
       const s0 = toScreen(site.x, site.y), sx = (s0.x - wv.x) * cam.zoom / DPR, sy = (s0.y - (o.kind === 'kill' ? 118 : 60) - wv.y) * cam.zoom / DPR;
       const minY = this.portrait ? Math.max(topY + 20, (approach || w.coach?.free) && w.coach?.text ? this.portrait.coachBottom() / UIS + 22*scale : 0) : Math.max(sx < ox + objW + 24 ? oy + oh + 20 : (T.banner.visible ? 100 : 30) + SAFE.t, topY + 20), maxY = this.stackTop - 24*scale, minX = 22*scale, maxX = this.W - 22*scale;
@@ -723,7 +721,19 @@ export class UI extends Phaser.Scene {
       g.fillStyle(0x0b0d0f, 0.7); g.fillCircle(0, 0, 13); g.fillStyle(col); g.fillCircle(0, 0, 11);
       g.restore();
       lab.setPosition(px, py).setScale(scale).setText(o.kind === 'extract' ? 'EX' : o.id);
+    };
+    const cue=w.coach;
+    objs.forEach((o,i)=>{
+      const lab=T[`pin${i}`], guided=cue?.pin===o.id;
+      const show=!end && ((o.active && !o.done && (!w.tut?.coach || !!cue?.free)) || guided);
+      lab.setVisible(show);
+      if(show)drawPin(lab,o,guided?cue?.pinAt:undefined);
     });
+    // A warning can point to a road without registering a mission objective.
+    const warning=T.approach;
+    if(!end && cue?.pin && cue.pinAt && !objs.some(o=>o.id===cue.pin)){
+      drawPin(warning.setVisible(true),{...cue.pinAt,id:cue.pin},cue.pinAt);
+    } else warning.setVisible(false);
   }
 
   private finish() {
@@ -739,6 +749,10 @@ export class UI extends Phaser.Scene {
           this.events.once('shutdown', close);
           coverGame(this.game,true);
           this.report = true;
+          return;
+        }
+        if(import.meta.env.MODE==='review' && w.tut.id==='tut1' && w.tres.review && w.tres.win){
+          this.report=showTutReport(w.tres,w.tut,{again:()=>this.restart(),leave:()=>location.assign('?training=crossing&beat=47'),next:null});
           return;
         }
         const nx = w.tres.win ? nextTraining()?.id : undefined;

@@ -5,11 +5,11 @@ import type { Unit } from './sim';
 import type { World } from './world';
 import { HORIZON, patrolReturn, posAt, type Forecast } from './forecast';
 import { toScreen } from './iso';
-import { onPlane, planeArc, polar, slope } from './ground';
+import { planeArc, polar, slope } from './ground';
 
 type Point = { x: number; y: number };
 const project = (p: Point) => toScreen(p.x,p.y);
-const ink = 0x151c1e, chalk = 0xeeeede, patrol = 0xb3d8d6, range = 0xffbd78;
+const ink = 0x151c1e, chalk = 0xeeeede, patrol = 0x70f6e0, range = 0xffbd78;
 const attackMove = 0xe6c7aa;
 const time = (t: number) => t.toFixed(1) + 's';
 const dist = (a: Point,b: Point) => Math.hypot(a.x-b.x,a.y-b.y);
@@ -46,7 +46,7 @@ export class Routes {
 
   // A continuous route, with a dashed return or queued leg. Drop only collinear
   // forecast samples, never a corner chosen by the pathfinder.
-  private line(path: Point[], color: number, dashed=false, both=false, arrows=true) {
+  private line(path: Point[], color: number, dashed=false) {
     const g = this.lines, k = this.k;
     if (path.length < 2) return;
     const pts:Point[] = [];
@@ -57,7 +57,9 @@ export class Routes {
         (b.x-a.x)*(q.x-b.x)+(b.y-a.y)*(q.y-b.y)>0) pts.pop();
       pts.push(q);
     }
-    for (const [width,c,alpha] of [[2.25,ink,.22],[1.05,color,dashed ? .63 : .73]]) {
+    const strokes=color===patrol ? [[4.7,ink,.86],[2.15,color,dashed?.78:1]]
+      : [[2.25,ink,.22],[1.05,color,dashed ? .63 : .73]];
+    for (const [width,c,alpha] of strokes) {
       g.lineStyle(width*k,c,alpha);
       if (dashed) {
         let offset=0;
@@ -82,14 +84,11 @@ export class Routes {
       this.segments.push([a,b]);
       if (len > span) { longest = i; span = len; }
     }
-    if (!arrows || span < (both ? 43 : 65)*k) return;
+    // Spinning endpoint rings identify the patrol in either direction.
+    if (color === patrol || span < 65*k) return;
     const a = pts[longest-1], b = pts[longest];
     const dx = (b.x-a.x)/span, dy = (b.y-a.y)/span;
-    const d = span * (both ? .5 : .67);
-    const x = a.x + dx*d, y = a.y + dy*d;
-    const offset = both ? 5*k : 0;
-    this.arrow(x+dx*offset, y+dy*offset, dx, dy, color);
-    if (both) this.arrow(x-dx*offset, y-dy*offset, -dx, -dy, color);
+    this.arrow(a.x+dx*span*.67,a.y+dy*span*.67,dx,dy,color);
   }
 
   private waypoint(p: Point, c: number) {
@@ -136,13 +135,14 @@ export class Routes {
   }
 
   private loopMark(p: Point) {
-    const c = project(p), g = this.marks, r = 8.4*this.size;
-    g.fillStyle(ink,.49); g.fillEllipse(c.x,c.y,2*r,2*r*slope);
-    g.lineStyle(1.25*this.k,patrol,.98);
-    planeArc(g,c,r,.04*Math.PI,1.69*Math.PI);
-    const a = onPlane(c,.39*r,-1.34*r), b = onPlane(c,.13*r,-.45*r);
-    const tip = onPlane(c,.99*r,-.51*r);
-    g.fillStyle(patrol); g.fillTriangle(a.x,a.y,b.x,b.y,tip.x,tip.y);
+    const c=project(p),g=this.marks,k=this.k,r=14*k;
+    const phase=this.w.time.now/680, end=phase+1.55*Math.PI;
+    g.fillStyle(ink,.88).fillEllipse(c.x,c.y,2*r+4*k,(2*r+4*k)*slope);
+    g.lineStyle(2.2*k,patrol,1);
+    planeArc(g,c,r,phase,end);
+    const tip=polar(c,r,end+.46),outer=polar(c,r+5*k,end-.07),inner=polar(c,r-6*k,end-.07);
+    g.fillStyle(patrol).fillTriangle(tip.x,tip.y,outer.x,outer.y,inner.x,inner.y);
+    g.fillEllipse(c.x,c.y,6*k,6*k*slope);
   }
 
   // Pool text objects. Alternate sides when flags share a short final leg.
@@ -231,19 +231,22 @@ export class Routes {
       const path=[u,...u.path];
       if(loop) {
         const back=this.returnLeg(u);
-        // Avoid doubling the stroke on a two-point out-and-back.
-        if (!both || !back.every(p => path.some(q => dist(p,q) < .05))) {
-          this.line(back,patrol,true,false,!both);
-        }
-        // A route may join a patrol partway along. Its approach is one-way.
+        // After passing the first endpoint, the live path shortens.
+        // Keep the full two-point patrol visible until the next lap.
         const first=u.loop![0];
         const join=path.findIndex(p=>dist(p,first)<.05);
         if(join>0 && back.length>1 && dist(back[back.length-1],first)<.05) {
           this.line(path.slice(0,join+1),chalk);
           path.splice(0,join);
         }
+        if(both && join<0 && back.length>1){
+          const turn=back.findIndex(p=>dist(p,first)<.05);
+          this.line(turn>0?back.slice(0,turn+1):back,patrol);
+        } else if (!both || !back.every(p => path.some(q => dist(p,q) < .05))) {
+          this.line(back,patrol,true);
+        }
       }
-      this.line(path,c,false,both,!loop || both);
+      this.line(path,c);
       for (const wp of u.wps ?? []) {
         if (!u.loop?.some(p => dist(p,wp) < .05)) this.waypoint(wp,loop ? chalk : c);
       }
@@ -277,9 +280,8 @@ export class Routes {
     // pausing the timeline reveals the exact event names and predicted times.
     const inspect = selected && w.paused && w.fcHold;
     if (loop && selected) {
-      for (const pt of u.loop!) if (dist(pt,loop) > .05) this.waypoint(pt,patrol);
-      this.loopMark(loop);
-      if (inspect) this.label(project(loop),name+(u.loop!.length === 2 ? '↔ PATROL' : 'PATROL'),patrol,true);
+      for (const pt of u.loop!) this.loopMark(pt);
+      if (inspect) this.label(project(loop),name+'PATROL',patrol,true);
     } else if (!loop && target) {
       this.stop(target,c,selected);
       if (inspect && arrival) {

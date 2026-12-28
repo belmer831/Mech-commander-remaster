@@ -19,10 +19,10 @@ export function observeContacts(s: Sim): Unit | null {
     if (e.team !== 'enemy' || !e.alive || e.rise || !s.teamSees('player', e)) continue;
     h.last = s.time;
     if (h.seen.includes(e.id)) continue;
-    // Record the whole group, including arrivals during an existing fight.
+    // Reinforcements join the current fight unless they open a separate front.
     // A later reappearance of any of these units cannot trigger a pause.
     h.seen.push(e.id);
-    if (quiet && !first) first = e;
+    if ((quiet || e.independentContact) && !first) first = e;
   }
   // Fire on the discovery tick must not suppress the initial sighting.
   // A volley continuing through smoke keeps the current fight open.

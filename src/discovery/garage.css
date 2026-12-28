@@ -449,3 +449,8 @@ body #hud .s3-refit .weapons.below {--fade-bottom:14px}
 body #hud .s3-refit .weapons:is(.above,.below) {
   mask-image:linear-gradient(transparent,#000 var(--fade-top,0px),#000 calc(100% - var(--fade-bottom,0px)),transparent);
 }
+body #hud .rescue-note {display:grid;gap:5px;border-left:3px solid #f5be67;padding:4px 10px;background:#101e26;color:#edf5f7}
+body #hud .rescue-note b {font:700 21px/1.1 S3Head,sans-serif;text-transform:uppercase}
+body #hud .rescue-note p {margin:0;font-size:14px;line-height:1.3}
+body #hud .rescue-note button.go {height:40px;min-height:40px;margin:3px 0}
+body #hud.s3-wide .s3-bay .rescue-note {grid-area:1/2/4/3;align-self:stretch}

@@ -24,7 +24,7 @@ const {chromium} = require('playwright');
       assert.equal(await card.locator('button').getAttribute('data-v'),'tut'+n);
       assert.equal(await page.locator('.training-replay').count(),0);
       if(n===0) assert.equal(await card.locator('b').textContent(),'First Contact');
-      if(n===1) assert.equal(await card.locator('b').textContent(),'Pinned at the crossing');
+      if(n===1) assert.equal(await card.locator('b').textContent(),'Pinned at the Crossing');
     };
     const run = async (n,result,fromTab=true) => {
       if(fromTab) await tap('training');
@@ -32,13 +32,19 @@ const {chromium} = require('playwright');
       assert.equal(await page.locator('#sbx .tl').count(),0);
       assert.equal(await page.evaluate(()=>game.scene.keys.world.mission),'tut'+n);
       await tap('go');
+      if(n===1 && await page.locator('#crossing-tour button').count()) await page.click('#crossing-tour button');
       await page.waitForFunction(()=>!game.scene.keys.world.briefing);
       await page.evaluate(outcome=>{
         const w=game.scene.keys.world;
+        if(w.mission==='tut1' && outcome==='win'){
+          const u=w.sim.mech('Warden','player',16,37);
+          for(const [part,hp] of Object.entries({la:0,ra:0,t:12,ll:0,rl:26}))u.parts[part].hp=hp;
+          u.hp=38;
+        }
         w.sim.finish(outcome); w.sim.outro=0; w.settle();
       },result);
       await page.waitForSelector(n===0 && result==='win'?'#mission-debrief #hangar':'#sbx [data-a=leave]');
-      assert.equal(await page.locator('#sbx [data-a=next]').count(), Number(n>0 && n<9 && result==='win'));
+      assert.equal(await page.locator('#sbx [data-a=next]').count(), Number(n>1 && n<9 && result==='win'));
     };
     const owned = () => page.evaluate(()=>__camp().roster.map(m=>m.chassis));
     await page.goto(url);
@@ -61,10 +67,25 @@ const {chromium} = require('playwright');
     assert.deepEqual(await owned(),['Kestrel','Bastion']);
     console.log('PASS first win, loss, reload and lock');
     for(let n=1;n<10;n++) {
-      await run(n,'win',n!==2);
-      assert.deepEqual(await owned(),['Kestrel','Bastion']);
-      if (n===1) { await tap('next'); continue; }
+      await run(n,'win',n!==3);
+      assert.deepEqual(await owned(),['Warden','Kestrel','Bastion']);
+      if (n===1) {
+        assert.match(await page.innerText('#sbx .card'), /spare armor/);
+        assert.deepEqual(await page.locator('.depot-aid b').allTextContents(), ['385 cr','128 cr']);
+      }
+      if (n===2) { await tap('next'); continue; }
       await tap('leave');
+      if (n===1) {
+        await page.waitForSelector('.rescue-note');
+        assert.equal(await page.locator('.garage-bar .cr').first().textContent(),'2 / 3');
+        assert.match(await page.innerText('.rescue-note'), /385 cr/);
+        assert.match(await page.innerText('.rescue-note button'), /128 cr/);
+        const credits=await page.evaluate(()=>__camp().credits);
+        await page.tap('.rescue-note button');
+        assert.equal(await page.evaluate(()=>__camp().credits),credits-128);
+        await page.waitForSelector('.rescue-note [data-a=replay-crossing]');
+        assert.equal(await page.locator('.garage-bar .cr').first().textContent(),'3 / 3');
+      }
       await open(n+1);
     }
     console.log('PASS next briefing, all 10 missions and unlock');
@@ -82,7 +103,7 @@ const {chromium} = require('playwright');
     await open(10);
     await tap('deploy');
     await page.waitForFunction(()=>game.scene.keys.world?.mission==='dustline');
-    assert.deepEqual(await page.evaluate(()=>game.scene.keys.world.sim.player.map(u=>u.name)),['Kestrel','Bastion']);
+    assert.deepEqual(await page.evaluate(()=>game.scene.keys.world.sim.player.map(u=>u.name)),['Warden','Kestrel','Bastion']);
     await page.evaluate(()=>{const w=game.scene.keys.world;w.settle('retreat'); w.ui.toHangar()});
     await page.waitForSelector('#hud .garage-tabs');
     await page.evaluate(()=>localStorage.setItem('mech-tutorial-stars',JSON.stringify({tut0:1,tut2:2})));

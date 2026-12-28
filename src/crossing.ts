@@ -1,0 +1,368 @@
+// Training 02. All spatial tests and inputs share the same coordinates.
+import { MW, MH } from './iso';
+import { G, type GameMap } from './map';
+import { BASTION_START } from './items';
+import type { Sim, Unit } from './sim';
+import type { Coach, CoachView, TutDef, TutState } from './tutorials';
+import { line, opening } from './crossingCopy';
+
+export const rescueArmor={la:0,ra:0,t:12,ll:0,rl:26};
+// Local coordinates keep the canal road and firing solutions fixed.
+// 23 × 33 less the canal's 57 water tiles gives 702 land tiles.
+// First Contact has 706 including its six arrival platforms.
+export const bounds={left:-4,right:19,top:-2,bottom:31};
+export const tile = (x:number,y:number) => ({ x:x+10, y:y+14 });
+type Point = ReturnType<typeof tile>;
+export const marks = {
+  R:tile(13,18), A:tile(5,12.25), B:tile(13,12.25), F:tile(10.8,12.5),
+  G:tile(4.35,4.11), SOS:tile(6.15,3.5), D:tile(12.6,13.5),
+  northA:tile(3.55,7.1), northB:tile(8.5,7.1), S:tile(3.45,12.3),
+  scout:tile(8.45,17.45), support:tile(3,17.5), flank:tile(3.1,25.1),
+};
+export const zones = [
+  { ...tile(5,12), center:tile(6.4,12.85), name:'Bridge' },
+  { ...tile(3,19), center:tile(4.55,19.8), name:'Depot' },
+  { ...tile(7,27), center:tile(8.5,28), name:'Extraction' },
+];
+export const inside = (p:Point,z:Point) => p.x>=z.x && p.x<z.x+3 && p.y>=z.y && p.y<z.y+2;
+// The warning and the actual arrivals share a location.
+export const eastEntry = {x:18.35,y:5.5};
+const near = (a:Point,b:Point,r=.85) => Math.hypot(a.x-b.x,a.y-b.y)<=r;
+// Kestrel can stop on F during patrol. The planner reserves a nearby tile
+// for Bastion until Kestrel moves, but the player already issued the order.
+const headed = (u:Unit,p:Point) => near(u.dest ?? u,p) ||
+  (!!u.dest && !!u.path.length && !u.loop && !!u.ask && near(u.ask,p));
+const group = (s:Sim,id:string) => s.enemies.find(e=>e.group===id);
+const targeting = (u:Unit,t:Unit) => u.target===t || u.queue?.some(a=>a.k==='attack' && a.t===t);
+const lesson = 'Coordinate a patrol with Bastion’s rockets and escort Warden home.';
+
+function arena():GameMap {
+  const w=MW,h=MH,n=w*h,ground=new Uint8Array(n),blocked=new Uint8Array(n).fill(1),
+    height=new Uint8Array(n),island=new Uint8Array(n);
+  const map:GameMap = {w,h,ground,blocked,height,island,theme:'desert',noDrop:true,
+    buildings:[],props:[],rocks:[],walls:[],sites:[],playerStart:tile(6.5,29.5),
+    spawns:[{type:'turret',...tile(9,6),group:'gate'}],
+    desert:{key:'crossing-3',lanes:[
+        [5,12,18,12],[5,12,5,7],[5,7,19,7],[10,4,18,4],[-4,1,12,1],
+        [-4,12,5,12],[13,31,13,12],[9,29,5,13],[4,19,19,19],
+        [-4,27,9,27],[4,19,0,25],[18,12,18,24],[8,28,14,29]
+      ].map(([x,y,u,v])=>[x+10,y+14,u+10,v+14]),
+      aprons:[{...tile(9,6),radius:2.1},{...zones[2].center,radius:2.4},{...tile(13,18),radius:1.7}],
+      tracks:[[tile(13,31),tile(14,14),tile(12,12),tile(3,12)],
+        [tile(19,19),tile(11,20),tile(9,16),tile(4,19)],
+        [tile(-4,27),tile(4,27),tile(5,20),tile(5,13)],
+        [tile(19,7),tile(11,6),tile(4,9),tile(4,-2)]],
+      dressing:[{...tile(2.6,7),style:0},{...tile(11,23),style:1},{...tile(12,3),style:2},
+        {...tile(-2.3,16),style:1},{...tile(17.5,29),style:0},{...tile(16.5,.5),style:2}]}};
+  const idx=(x:number,y:number)=>(y+14)*w+x+10;
+  for(let y=bounds.top;y<bounds.bottom;y++)for(let x=bounds.left;x<bounds.right;x++){
+    const i=idx(x,y),canal=y>=8 && y<11;
+    if(canal && (x<3 || x>=7)){ground[i]=G.Water;continue;}
+    blocked[i]=0; island[i]=1; ground[i]=canal?G.Bridge:G.Yard;
+  }
+  // Low barriers at Warden and waypoint A leave both markers visible.
+  // Keep the three zone walls and the break in
+  // the southwest sight line. Leave the perimeter open for flank routes.
+  const kit = [
+    [0,0,2,2,3],[0,5,1,3,2],[7,0,3,1,2],[13,2,2,2,3],[6,5,3,1,1],[9,5,1,1,3],
+    [1,14,2,1,1],[4,12,1,1,1],[4,13,1,1,3],[6,19,1,2,3],[6,27,1,2,3],
+    [14,15,2,1,1],[0,17,2,1,2],[0,22,2,2,2],[3,22,1,2,3],[10,27,2,1,1],
+    [-3,18,1,2,2],[2,29,1,2,2],[10,22,2,1,1],[16,23,2,2,3],[15,28,1,2,2],
+    [8,30,2,1,1],[-4,24,2,1,1],
+  ];
+  for(const [x,y,width,d,z] of kit){
+    if(z===3)map.buildings.push({...tile(x,y),w:width,d,h:3,kind:'block',hp:1000,maxHp:1000,
+      alive:true,seed:x+y,banner:false});
+    for(let j=y;j<y+d;j++)for(let i=x;i<x+width;i++){
+      const k=idx(i,j);blocked[k]=1;height[k]=z;
+      if(z===2 && (x===0 || y===0) && (i+j)%3===0)map.rocks.push(tile(i,j));
+      else if(z===1||z===2)map.walls.push({...tile(i,j),h:z});
+    }
+  }
+  return map;
+}
+
+function tank(s:Sim,id:string,x:number,y:number,hp:number,dx:number,dy:number,light=false){
+  const u=s.spawn({type:'tank',...tile(x,y),group:id});
+  u.active=true; u.hp=u.maxHp=hp;u.approach=tile(dx,dy);
+  u.face=u.torso=x>8?Math.PI:0;
+  if(light){u.name='Light tank';u.weapons[0].dmg=id==='sentry'?5:7;}
+  s.updateVision();
+  return u;
+}
+
+// Both defenders wait on the north road, beyond the initial patrol's sight.
+// A crossing order changes their destination, never their position.
+function bridgeGuards(s:Sim){
+  const guard=group(s,'guard') ?? tank(s,'guard',12.25,1.35,95,12.25,1.35);
+  const sentry=group(s,'sentry') ?? tank(s,'sentry',10.65,1.35,55,10.65,1.35,true);
+  return {guard,sentry};
+}
+
+// All stage changes happen in simulation time. A player may stand still to
+// read a live prompt or open Plan without spawning the next encounter.
+function track(s:Sim,st:TutState){
+  const [k,b,w]=s.player,gun=s.enemies[0];
+  const lost=s.player.find(u=>!u.alive);
+  if(lost){st.lost=lost.name;s.finish('lose');return;}
+  if(gun.alive){
+    if(k.loop && !k.held && s.events.some(e=>e.e==='fire' && e.u===b))st.paired=true;
+    if(s.projs.some(p=>p.team==='enemy'))st.fired=true;
+    return;
+  }
+  if(!w){
+    // Older checkpoints taken before the crossing did not include these units.
+    const {guard,sentry}=bridgeGuards(s);
+    if(st.phase==='approach' && (k.y<25.9 || headed(k,marks.G) || headed(b,marks.F) && !k.loop && k.path.length)){
+      st.phase='crossing';
+      guard.approach=tile(10,4);
+      sentry.approach=tile(7.85,6.8);
+    }
+    if(!guard.alive && !sentry.alive && near(k,marks.SOS,1.95)){
+      const u=s.mech('Warden','player',marks.SOS.x,marks.SOS.y);
+      u.face=u.torso=u.pface=u.ptorso=Math.PI/2;
+      u.beh=null; u.ability=null; u.weapons=[];
+      const armor=rescueArmor;
+      for(const key of Object.keys(armor) as (keyof typeof armor)[])u.parts![key].hp=armor[key];
+      u.hp=Object.values(armor).reduce((a,b)=>a+b,0);
+      st.phase='rescue';
+      s.updateVision();
+    }
+    return;
+  }
+  if(st.phase==='rescue' && (w.path.length || k.loop)){
+    tank(s,'lead',eastEntry.x,eastEntry.y,85,10.65,6.9,true);
+    tank(s,'wing',18.35,7.35,85,13.25,7.3,true);
+    st.phase='fight';
+  }
+  if(st.phase==='fight'){
+    const lead=group(s,'lead')!,wing=group(s,'wing')!;
+    let jackal=group(s,'flank');
+    if(!jackal && (!lead.alive || !wing.alive)){
+      jackal=s.spawn({type:'Jackal',...tile(.65,12.4),group:'flank',tough:.65});
+      jackal.independentContact=true; jackal.active=true; jackal.face=jackal.torso=0;jackal.retreatT=1e6;
+      s.orderMove(jackal,14.5,25.55);
+      for(const wp of jackal.weapons)wp.dmg=6;
+      s.updateVision();
+    }
+    if(!w.held && w.path.length)st.early=true;
+    if(!lead.alive&&!wing.alive&&jackal&&!jackal.alive)st.phase='bridge';
+  }
+  if(w.y>=24.35 && !group(s,'west'))tank(s,'west',-3.65,12.4,90,1.1,12.4);
+  if(st.phase==='depot'){
+    if(w.path.length || !inside(w,zones[0]) || st.depotPlan)st.depart??=s.time;
+    if(s.time-st.depart>=3.4&&!group(s,'east'))tank(s,'east',17.4,19.65,80,12.5,19.5,true);
+  }
+  if(st.phase==='pad' && !group(s,'rear') && (w.y>=zones[1].y+3.8||k.y>=zones[1].y+4||b.y>=zones[1].y+4))
+    tank(s,'rear',-3.65,27.45,100,2.1,27.45);
+  const z=zones[st.secured];
+  if(!z || !inside(w,z) || (st.secured<2 && (w.path.length || w.queue?.length)))return;
+  const threat=group(s,st.secured?'east':'west');
+  if(st.phase==='pad'){st.secured=3;s.finish('win');return;}
+  // Wait for the final shell before offering the next plan. A checkpoint
+  // cannot include a projectile that is still in flight.
+  if(!threat || threat.alive || s.projs.some(p=>p.team==='enemy'))return;
+  if(st.phase==='bridge'){st.phase='depot';st.secured=1;}
+  else if(st.phase==='depot'){st.phase='pad';st.secured=2;}
+}
+
+function coach(s:Sim,v:CoachView,_part:number,st:TutState):Coach {
+  const [k,b,w]=s.player,gun=s.enemies[0];
+  // Let the squad answer the last transmission before teaching controls.
+  // The game is already in Plan. No timer, new pause or extra orders.
+  if(st.radio && v.paused && s.time===0){
+    return {part:1,parts:48,step:'radio',title:opening.speaker,text:opening.reply,
+      pauseLesson:true,look:b,next:{label:opening.action,go:()=>{st.radio=false;}}};
+  }
+  const only=(u:Unit)=>v.selected.length===1&&v.selected[0]===u;
+  const cue=(n:number,props:Partial<Coach>={}):Coach=>{
+    const {title,body,action}=line(n);
+    return {part:n,parts:48,title,text:action??body,description:action?body:undefined,
+      combatTip:!action,step:String(n),...props,
+      ...(st.phase==='rescue' && v.paused && n>=24 && n<=31
+        ? {pin:'!',pinAt:tile(eastEntry.x,eastEntry.y)} : {})};
+  };
+  const card=(n:number,u:Unit)=>cue(n,{btn:'card'+s.player.indexOf(u),at:u,look:u});
+  const mode=(n:number,look?:Point)=>cue(n,{btn:'mode',look});
+  const move=(n:number,at:Point,label:string)=>cue(n,{at,look:at,groundMark:'move',label});
+  const target=(n:number,at:Unit)=>cue(n,{at,look:at,frameTarget:true});
+  const resume=(n:number,u:Unit)=>only(u)?cue(n,{title:'Resume '+u.name,description:'The route is still on hold.',
+    text:'Tap Resume to continue.',combatTip:false,btn:'pause',step:'resume'+u.id}):card(n,u);
+  const run=(n:number,look?:Point)=>cue(n,{title:'Orders Ready',description:'Your squad is waiting in Plan.',
+    text:'Tap Execute to resume.',btn:'mode',combatTip:false,step:'continue',look});
+  const patrolCenter=()=>{
+    const [a=k,b=a]=k.loop??[];
+    return {x:(a.x+b.x)/2,y:(a.y+b.y)/2};
+  };
+  const patrol=(north:boolean)=>{
+    const [a,end]=north?[marks.northA,marks.northB]:[marks.A,marks.B],n=north?28:5;
+    if(!only(k))return card(n-1,k);
+    const pts=s.routePts(k);
+    if(!pts.length && near(k,a,.4))return move(n+1,end,'B');
+    if(!pts.some(p=>near(p,a)) && !near(k,a,.4))return move(n,a,'A');
+    if(!pts.some(p=>near(p,end)))return move(n+1,end,'B');
+    return move(n+2,a,'A');
+  };
+  // Store only stable identifiers in the tracker. Sim.load rebinds targets.
+  const checkpoint=(base:number)=>{
+    // Retry after a cleared wave even if the last friendly salvo is still airborne.
+    if(st.reviewed||st.mark?.base===base||s.projs.some(p=>p.team==='enemy'))return;
+    st.mark={sim:s.save(),base,phase:st.phase,secured:st.secured,paired:st.paired};
+  };
+  const contact=st.pauseContact && s.enemies.find(u=>u.id===st.pauseContact);
+  if(v.paused && contact && contact!==gun && contact.group!=='flank'){
+    if(contact.group==='sentry'||contact.group==='guard')return cue(52,{
+      title:'Bridge Guard',description:'Kestrel has spotted enemy armor on the far bank. Tactical pause has engaged.',
+      text:'Tap Execute to continue the crossing.',btn:'mode',step:'contact'+contact.id,look:contact});
+    const sighting={look:contact,btn:'mode',step:'contact'+contact.id};
+    if(contact.group==='west')return cue(52,sighting);
+    const where:Record<string,string>={east:'east of the depot',rear:'near the pad'};
+    const body=where[contact.group]?'A tank has appeared '+where[contact.group]+'.':'Two light tanks are approaching from the east.';
+    return cue(52,{...sighting,title:'Tank Spotted',description:body+' Tactical pause has engaged.'});
+  }
+  if(gun.alive){
+    if(!s.contactHistory.seen.includes(gun.id)){
+      if(!headed(b,marks.R)){
+        if(only(b))return move(3,marks.R,'R');
+        // The radio beat has already framed Bastion.
+        return _part===1?{...card(2,b),look:undefined}:card(2,b);
+      }
+      if(b.held)return resume(2,b);
+      if(!k.loop)return patrol(false);
+      if(k.held)return resume(4,k);
+      return v.paused?mode(8,patrolCenter()):cue(8,{title:'On the Move',text:'Kestrel is heading for the canal. Bastion is moving into firing position.',description:undefined,combatTip:true,step:'advance',look:marks.A});
+    }
+    if(k.held)return only(k)?cue(49,{btn:'pause'}):card(4,k);
+    if(!k.loop && !st.fired){
+      if(!v.paused)return cue(9,{btn:'mode',description:'Kestrel needs a patrol route.',text:'Tap Pause to plan the patrol.'});
+      return patrol(false);
+    }
+    if(b.held)return resume(9,b);
+    if(!targeting(b,gun) && !st.fired){
+      if(!v.paused)return cue(9,{title:'Turret Spotted',description:'Kestrel has spotted a turret across the canal.',text:'Tap Pause to plan an attack.',btn:'mode',look:gun});
+      if(!only(b))return {...card(9,b),description:st.pauseContact?line(9).body:'Kestrel has spotted a turret across the canal.',look:tile(10,11)};
+      return target(10,gun);
+    }
+    if(v.paused)return mode(11,tile(9,10));
+    if(!b.path.length && !targeting(b,gun) && !headed(b,marks.R))
+      return only(b)?target(10,gun):card(9,b);
+    if(!st.fired)return cue(11,{text:'Kestrel is drawing the turret’s fire. Watch where the shells land.',description:undefined,combatTip:true,step:'firstShot',look:tile(9,10)});
+    return cue(12,{look:tile(9,10)});
+  }
+  if(!w){
+    const guard=group(s,'guard');
+    if(st.phase==='approach' || !guard){
+      if(k.loop || k.path.length && !headed(k,marks.G)){
+        if(!only(k))return card(13,k);
+        return cue(14,{btn:'stop'});
+      }
+      if(!v.paused && !k.path.length)return mode(15,marks.F);
+      checkpoint(15);
+      if(b.held)return resume(16,b);
+      if(!headed(b,marks.F))return only(b)?move(17,marks.F,'F'):card(16,b);
+      if(k.held)return resume(18,k);
+      if(!headed(k,marks.G))return only(k)?move(19,marks.G,'G'):card(18,k);
+      return v.paused?mode(20,marks.G):cue(20,{text:'Kestrel is crossing the canal.',description:undefined,combatTip:true,step:'cross',look:tile(7,7)});
+    }
+    if(k.held)return resume(18,k);
+    if(b.held)return resume(16,b);
+    const defender=guard.alive?guard:group(s,'sentry');
+    if(defender?.alive && !b.path.length && !s.canShoot(b,defender) && !targeting(b,defender) && !headed(b,marks.F))
+      return only(b)?move(17,marks.F,'F'):card(16,b);
+    if(!k.path.length && !near(k,marks.SOS,1.95))return only(k)?move(19,marks.G,'G'):card(18,k);
+    if(v.paused)return run(20,marks.SOS);
+    return cue(20,{text:defender?.alive?'Bastion is covering Kestrel’s crossing.':'The far bank is clear. Kestrel is closing in on Warden.',
+      description:undefined,combatTip:true,step:'cross',look:tile(7,7)});
+  }
+  const route=inside(w.dest??w,zones[0]);
+  if(st.phase==='rescue'){
+    checkpoint(21);
+    if(!v.paused){
+      if(route&&k.loop)return cue(31,{text:'Kestrel is drawing fire on the far bank.',description:undefined,combatTip:true,step:'blockade'});
+      return only(w)?mode(22,w):card(21,w);
+    }
+    if(!route)return only(w)?move(23,zones[0].center,'1'):card(21,w);
+    if(!w.held)return only(w)?cue(24,{btn:'pause',look:marks.SOS,alert:true}):card(21,w);
+    if(b.held)return resume(25,b);
+    if(!headed(b,marks.D))return only(b)?move(26,marks.D,'D'):card(25,b);
+    if(!k.loop)return patrol(true);
+    if(k.held)return resume(27,k);
+    return mode(31,patrolCenter());
+  }
+  if(st.phase==='fight'){
+    const j=group(s,'flank');
+    if(b.held)return resume(32,b);
+    if(k.held)return resume(27,k);
+    if(j?.alive && !targeting(b,j) && s.teamSees('player',j))
+      return only(b)?target(33,j):{...card(32,b),look:j,frameWith:j,
+        description:contact===j?'A Jackal is flanking the bridge from the west. Tactical pause has engaged.':line(32).body};
+    if(v.paused)return run(34,j??marks.northB);
+    if(st.early)return cue(50,{look:w});
+    if(!j)return cue(31,{description:undefined,text:'Kestrel is drawing fire on the far bank. Warden’s route is on hold.',combatTip:true,step:'blockade',look:tile(8,7)});
+    return cue(34,{look:tile(6,9)});
+  }
+  if(st.phase==='bridge'){
+    if(!st.early && !st.released){
+      checkpoint(35);
+      if(!v.paused && w.held)return mode(35,tile(5,10));
+      if(!route)return only(w)?move(23,zones[0].center,'1'):card(39,w);
+      if(k.loop)return only(k)?cue(37,{btn:'stop'}):card(36,k);
+      if(k.held)return resume(36,k);
+      if(!headed(k,marks.S) && w.held)return only(k)?move(38,marks.S,'S'):card(36,k);
+      if(!headed(k,marks.S) && v.paused)return cue(51,{description:line(51).body,text:'Tap Execute to cross alone.',combatTip:false,btn:'mode',look:tile(5,11)});
+      if(w.held)return only(w)?cue(40,{btn:'pause'}):card(39,w);
+      if(v.paused)return mode(41,tile(5,11));
+    }
+    st.released=true;
+    if(w.held)return resume(39,w);
+    if(v.paused)return run(41,w);
+    if(inside(w,zones[0])&&!w.path.length)return cue(54,{look:tile(4,12)});
+    if(!w.path.length)return only(w)?move(23,zones[0].center,'1'):card(39,w);
+    if(!headed(k,marks.S)){st.solo=true;return cue(51,{look:tile(4,11)});}
+    if(!group(s,'west'))return cue(41,{text:'Kestrel is moving ahead to guard the west road.',description:undefined,combatTip:true,step:'escort',look:tile(4,11)});
+    return cue(53,{look:tile(4,11)});
+  }
+  const depot=st.phase==='depot',n=depot?43:45,z=zones[st.secured];
+  if(!st[st.phase+'Plan']){
+    if(!v.paused)return mode(n-1,w);
+    checkpoint(n);
+    st[st.phase+'Plan']=true;
+  }
+  const foe=group(s,depot?'east':'rear');
+  const safe=inside(w,z)&&!w.path.length;
+  const look=depot?tile(6,18):tile(6,25);
+  if(!v.paused){
+    if(w.held)return resume(39,w);
+    if(safe && depot)return cue(56,{look});
+    if(!w.path.length)return cue(n,{description:foe?.alive?line(depot?55:57).body:'Warden needs a route into cover.',
+      text:'Move Warden into Zone '+(st.secured+1)+'.',step:'reroute',look,free:true});
+    if(foe?.alive)return cue(depot?55:57,{look});
+    return cue(n,{description:undefined,text:foe?'The road is clear. Bring Warden inside.':
+      depot?'The depot wall will shield Warden from the east.':'The west wall shelters Zone 3. Bring Warden inside.',
+      combatTip:true,step:'travel',look});
+  }
+  if(w.held)return resume(39,w);
+  if(safe || w.path.length)return cue(n,{description:safe?line(56).body:line(n).body,step:'ready',text:'Add orders or tap Execute.',btn:'mode',look,free:true});
+  return cue(n,{look,free:true});
+}
+
+export const crossing:TutDef={
+  id:'tut1',n:2,title:line(1).title,teaches:lesson,steps:[line(1).body],hint:lesson,
+  squad:[{c:'Kestrel',at:[6.5,29.5],load:['las','las']},{c:'Bastion',at:[13,29.5],load:[...BASTION_START]}],
+  map:arena,ratio:2,lesson:{name:'Covering fire',target:'Patrol during a missile salvo',tip:'Keep Kestrel moving while Bastion fires.'},
+  lessonVal:(_s,st)=>({ok:!!st.paired,v:st.paired?'Coordinated':'Missed'}),
+  setup(s,st){
+    for(const u of s.player){
+      u.face=u.torso=u.pface=u.ptorso=-Math.PI/2;
+      u.beh={range:'hold',cover:false,fallback:0};
+    }
+    const gun=s.enemies[0];gun.hp=gun.maxHp=94;gun.face=gun.torso=Math.PI/2;
+    bridgeGuards(s);
+    st.phase='approach';st.secured=0;st.radio=true;
+  },
+  resume(st,mark){
+    const {sim,...state}=mark;
+    Object.assign(st,state,{mark,radio:false});
+  },
+  track,coach
+};
