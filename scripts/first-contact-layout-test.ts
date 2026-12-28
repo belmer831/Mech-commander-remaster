@@ -99,9 +99,11 @@ for (let phase=0; phase<4; phase++) {
   const support=run.player[1];
   assert(run.dist(support,m.hatch!)<.01 && run.dist(support,heavy)>support.maxRange,'lift is outside missile range');
   assert(!state.salvo && heavy.hp===heavy.maxHp && run.teamSees('player',heavy),'spotting alone does not start the attack');
+  // The distance Bastion must walk depends on the fitted missile rack's reach.
+  const approach=run.dist(support,heavy)-support.maxRange;
   run.orderAttack(support,heavy);
   for(let i=0;i<160 && !state.salvo;i++) tick();
-  assert(state.salvo && run.dist(support,heavy)<=support.maxRange+.01 && run.dist(support,m.hatch!)>2.8,'Bastion closes into missile range on command');
+  assert(state.salvo && run.dist(support,heavy)<=support.maxRange+.01 && run.dist(support,m.hatch!)>=approach-.01,'Bastion closes into missile range on command');
   assert(run.dist(scout,spot)<.3 && run.dist(support,heavy)>run.sight(support),'Kestrel still spots for Bastion');
 }
 assert(m.buildings.length===1,'only the original corner workshop remains');
