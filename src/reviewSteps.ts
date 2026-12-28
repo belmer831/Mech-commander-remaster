@@ -1,8 +1,8 @@
-import { marks, zones } from './crossing';
-import type { Coach } from './tutorials';
+import { crossing, marks, zones } from './crossing';
+import type { Coach, TutState } from './tutorials';
 import { toScreen } from './iso';
 import type { World } from './world';
-import { DT, type Unit } from './sim';
+import { DT, type Sim, type Unit } from './sim';
 
 // Only included by vite build --mode review. Follow the live coach, so a
 // changed lesson or a player taking over midway doesn't invalidate snapshots.
@@ -67,7 +67,7 @@ export function leaveReviewStep() {
 
 function follow(w: World, c: Coach) {
   const s = w.sim, ui = w.ui;
-  if(w.mission==='tut1' && c.free && !c.btn){
+  if(w.mission==='tut1' && c.free && !c.btn && !(s.raid&&!s.raid.ended)){
     const depot=w.tst.phase==='depot';
     if(!w.paused)w.setPaused(true);
     for(const [i,p] of [depot?marks.scout:marks.flank,depot?marks.support:null,zones[w.tst.secured].center].entries()){
@@ -180,4 +180,27 @@ export function openCoverReview(w: World) {
   const k = w.sim.player[0], point = toScreen(k.x,k.y);
   w.cameras.main.centerOn(point.x,point.y);
   if (reviewAt === 'damage') w.ui.portrait.showDamage();
+}
+
+// Enter via the normal rescue and depot triggers. Review never awards salvage.
+export function stageSwitchReview(s:Sim,st:TutState){
+  const [k,b]=s.player;
+  for(const e of s.enemies){e.hp=0;e.alive=false;}
+  const place=(u:Unit,p:{x:number;y:number},face:number)=>{
+    u.x=u.px=p.x;u.y=u.py=p.y;
+    u.face=u.pface=u.torso=u.ptorso=face;
+  };
+  place(k,marks.SOS,0);
+  Object.assign(st,{phase:'crossing',reviewed:true,radio:false});
+  crossing.track!(s,st);
+  place(k,marks.scout,0);
+  place(b,marks.support,0);
+  place(s.player[2],zones[1].center,Math.PI/2);
+  for(const group of ['west','east']){
+    const u=s.spawn({group,type:'tank',...marks.R});
+    u.hp=0;u.alive=false;
+  }
+  Object.assign(st,{phase:'depot',secured:1});
+  s.updateVision();
+  crossing.track!(s,st);
 }

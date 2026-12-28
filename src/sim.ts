@@ -1,4 +1,5 @@
 // Fixed-tick simulation. No Phaser here, so it stays deterministic and easy to snapshot later.
+import { advanceRaid, airDistance, intercept, landingSite, shootAir, type Raid, type SwitchDrone } from './airRaid';
 import { recordHit, recordPositions, type BattleRecord } from './debrief/record';
 import { RELAY, leadOffset, linked, station, supplies } from './radar';
 import { angDiff } from './iso';
@@ -73,8 +74,8 @@ export const MISSILE_COVER = 0.25;
 export interface Weapon { short?: string; name: string; kind: WKind; range: number; min: number; arc: number; cd: number; t: number; rate?: number; dmg: number; shots: number; heat: number; loc: Loc; off: boolean; rest?: boolean } // rate: how fast this reload fills (see RELOAD)
 export interface Part { hp: number; max: number }
 // the after action report's record: damage added up per second, attacker, target and how it landed, and every unit lost
-export type HitHow = 'behind' | 'cover' | 'open' | 'jump' | 'blast' | 'fire';
-export interface Actor { name: string; kind: Kind | 'fuel'; team: Team; cls: string }
+export type HitHow = 'behind' | 'cover' | 'open' | 'jump' | 'blast' | 'fire' | 'air';
+export interface Actor { name: string; kind: Kind | 'fuel' | 'air'; team: Team; cls: string }
 export interface HitLog { s: number; by: Actor; to: Actor; how: HitHow; n: number }
 export interface LossLog { s: number; name: string; team: Team }
 export interface Unit {
@@ -176,6 +177,8 @@ export interface Proj {
   aimX?: number; aimY?: number;
 }
 export type Ev =
+  | { e:'intercept'; u:Unit; w:Weapon }
+  | { e:'air'; cue:'impact'|'down'|'warning'|'crash'; x:number }
   | { e: 'thrust'; u: Unit; slide: Slip }
   | { e: 'avoided'; u: Unit; projectile: Proj; boosted: boolean }
   | { e: 'fire'; u: Unit; w: Weapon; target: Unit | null }
@@ -238,6 +241,7 @@ const N8 = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]
 const COVER_SIDES = [[1,0],[0,1],[-1,0],[0,-1]] as const;
 
 export class Sim {
+  raid?:Raid;
   battle?: BattleRecord;
   units: Unit[] = []; projs: Proj[] = []; events: Ev[] = [];
   fires: Fire[] = [];
@@ -639,7 +643,7 @@ export class Sim {
     if (q.length && this.runStep(u, q[0])) q.shift();
   }
   // auto: the mech picked this fight itself. A player's order on something it can't shoot from its cover calls it out of there.
-  orderAttack(u: Unit, t: Unit, auto = false) { if (!auto && u.post && !this.canShoot(u, t)) u.post = null; u.lostT = 0; u.held = false; u.loop = null; this.engage(u, t); u.pace = 0; u.order = 'attack'; u.target = t; u.fire = null; u.repath = 0; u.dest = null; u.auto = auto; u.mv = ''; }
+  orderAttack(u: Unit, t: Unit, auto = false) { if(this.raid&&!auto)delete this.raid.locks[u.id]; if (!auto && u.post && !this.canShoot(u, t)) u.post = null; u.lostT = 0; u.held = false; u.loop = null; this.engage(u, t); u.pace = 0; u.order = 'attack'; u.target = t; u.fire = null; u.repath = 0; u.dest = null; u.auto = auto; u.mv = ''; }
   // force fire: shoot a building or a patch of ground until told otherwise
   orderFire(u: Unit, x: number, y: number) {
     const b = this.buildingAt(Math.floor(x), Math.floor(y));
@@ -653,12 +657,13 @@ export class Sim {
   setPace(us: Unit[]) { const p = us.length > 1 ? Math.min(...us.map(u => u.speed)) : 0; for (const u of us) u.pace = p; }
   // Range and visibility drive AI movement. A mech turning, cooling or reloading
   // can still have a good position, so those checks belong in shotStatus only.
-  weaponStatus(u: Unit, w: Weapon, t: Unit | NonNullable<Unit['fire']>): 'off' | 'rest' | 'far' | 'near' | 'blocked' | 'ok' {
+  weaponStatus(u: Unit, w: Weapon, t: Unit | SwitchDrone | NonNullable<Unit['fire']>): 'off' | 'rest' | 'far' | 'near' | 'blocked' | 'ok' {
     if (w.off) return 'off';
     if (w.rest && !this.guns(u).includes(w)) return 'rest';
-    const d = this.dist(u, t);
+    const d = 'drops' in t ? airDistance(u,t) : this.dist(u, t);
     if (d > w.range) return 'far';
     if (d < w.min) return 'near';
+    if ('drops' in t) return w.kind==='missile'||!t.alive||!t.entered?'blocked':'ok';
     if ('b' in t) {
       // Force fire at coordinates needs no spotter. Direct shots still need a clear path.
       if (w.kind !== 'missile' && !this.los(u.x, u.y, t.x, t.y, 2, this.size(u))) return 'blocked';
@@ -666,7 +671,7 @@ export class Sim {
     return 'ok';
   }
   // Shared by the firing loop and the HUD. Reload is shown separately by the fill.
-  shotStatus(u: Unit, w: Weapon, t: Unit | NonNullable<Unit['fire']>) {
+  shotStatus(u: Unit, w: Weapon, t: Unit | SwitchDrone | NonNullable<Unit['fire']>) {
     if (w.rest && !w.off) return 'rest';
     const status = this.weaponStatus(u, w, t);
     if (status !== 'ok') return status;
@@ -788,7 +793,7 @@ export class Sim {
   // a player's Stop also keeps the mech from picking a fight on its own for a few seconds
   // pause one mech where it stands (keeps its orders) or let it carry on
   setHeld(u: Unit, on: boolean) { u.held = on; if (on) u.moving = false; }
-  orderStop(u: Unit) { if (!this.atPost(u)) u.post = null; u.walkBack = undefined; u.held = false; u.loop = null; u.queue = []; u.order = 'idle'; u.path = []; u.wps = []; u.dest = null; u.ask = undefined; u.jam = undefined; u.pace = 0; u.target = null; u.aim = null; u.fire = null; u.fp = null; u.fpId = 0; u.watch = null; u.moving = false; u.auto = false; u.mv = ''; if (u.beh) u.holdT = 4; }
+  orderStop(u: Unit) { if(this.raid)delete this.raid.locks[u.id]; if (!this.atPost(u)) u.post = null; u.walkBack = undefined; u.held = false; u.loop = null; u.queue = []; u.order = 'idle'; u.path = []; u.wps = []; u.dest = null; u.ask = undefined; u.jam = undefined; u.pace = 0; u.target = null; u.aim = null; u.fire = null; u.fp = null; u.fpId = 0; u.watch = null; u.moving = false; u.auto = false; u.mv = ''; if (u.beh) u.holdT = 4; }
 
   // ---- tick ----
   step() {
@@ -802,6 +807,7 @@ export class Sim {
     for (const pg of this.pings) pg.t += DT;
     this.pings = this.pings.filter(pg => pg.t < PING.live);
     if (this.pings.length || this.pips.size) this.scanPings();
+    if(this.raid)advanceRaid(this);
     for (const u of this.units) { u.px = u.x; u.py = u.y; u.pface = u.face; u.ptorso = u.torso; }
     for (const p of this.projs) { p.px = p.x; p.py = p.y; p.pz = p.z; }
     for (const u of this.units) if (u.rise && (u.rise -= DT) <= 0) { u.rise = undefined; this.events.push({ e: 'risen', u }); this.updateVision(); }
@@ -896,10 +902,13 @@ export class Sim {
         aim ??= relay;
       }
     }
-    u.aim = aim;
+    // Air defense turns the torso without replacing a route or chasing the flight.
+    const air=this.raid && u.team==='player' && !spot && (!aim||this.raid.locks[u.id])
+      ? intercept(this,u) : undefined;
+    u.aim = air ? null : aim;
     // where the torso looks: a ground spot it was told to shell, else what it can shoot now, else its facing point
     // (an ordered target still out of reach gives way to the facing point, which may be an attacker it turned to)
-    const look: { x: number; y: number } | null = spot ?? (aim && (!u.fp || this.dist(u, aim) <= u.maxRange + 0.01) ? aim : u.fp ?? aim);
+    const look: { x: number; y: number } | null = air ?? spot ?? (aim && (!u.fp || this.dist(u, aim) <= u.maxRange + 0.01) ? aim : u.fp ?? aim);
     // while walking, a mech keeps its guns toward that point; with none it faces where it walks
     u.watch = u.kind === 'mech' && look ? Math.atan2(look.y - u.y, look.x - u.x) : null;
     // movement (hold: on attack-move with something to shoot in reach, it stands and fights)
@@ -931,7 +940,7 @@ export class Sim {
       else if (!u.path.length && (u.order === 'move' || u.order === 'attackmove') && !(u.loop?.length && this.lap(u))) { u.order = 'idle'; u.dest = null; }
     }
     const want = look ? Math.atan2(look.y - u.y, look.x - u.x) : this.travelHeading(u);
-    const tgt = aim ?? spot;
+    const tgt = air ?? aim ?? spot;
     // The last waypoint of a lap is still a corner. Don't turn toward
     // the target for a tick while waiting for lap() to refill the path.
     const stopped = !u.moving && ((!u.path.length && !u.loop?.length) || u.held || hold);
@@ -945,8 +954,11 @@ export class Sim {
     this.reload(u, u.over > 0 ? 2 : 1);
     for (const w of u.weapons) {
       if (!tgt || w.t > 0 || this.shotStatus(u, w, tgt) !== 'ok') continue;
-      if (aim && aim.id !== u.fpId) this.engage(u, aim);
-      this.fire(u, w, tgt.x, tgt.y, aim);
+      if(air) shootAir(this,u,w,air);
+      else {
+        if (aim && aim.id !== u.fpId) this.engage(u, aim);
+        this.fire(u, w, tgt.x, tgt.y, aim);
+      }
       // the part of a tick it ran over counts toward the next reload, so whole ticks don't slow the average down
       w.t = w.cd + Math.max(w.t, -DT); w.rate = reloadRate();
       for (const o of u.weapons) if (o !== w && o.name === w.name && o.t <= 0) o.t = RELOAD.gap[0] + Math.random() * (RELOAD.gap[1] - RELOAD.gap[0]);
@@ -1842,7 +1854,7 @@ export class Sim {
   // one line per second for each attacker, target and way of being hit, so the record stays small in a saved mission
   private note(u: Unit, n: number, from: Team, src: Unit | undefined, how: HitHow) {
     const s = Math.floor(this.time), who = (o: Unit): Actor => ({ name: o.name, kind: o.kind, team: o.team, cls: o.cls });
-    const by: Actor = src ? who(src) : { name: how === 'fire' ? 'Fuel fire' : how === 'blast' ? 'Fuel blast' : from === 'player' ? 'Your squad' : 'Enemy', kind: 'fuel', team: from, cls: '' };
+    const by: Actor = how==='air' ? {name:'D7 Switch',team:'enemy',kind:'air',cls:''} : src ? who(src) : { name: how === 'fire' ? 'Fuel fire' : how === 'blast' ? 'Fuel blast' : from === 'player' ? 'Your squad' : 'Enemy', kind: 'fuel', team: from, cls: '' };
     if (this.battle) recordHit(this.battle, this.time, u, n, src, by.name, how);
     for (let i = this.log.length - 1; i >= 0 && this.log[i].s === s; i--) {
       const h = this.log[i];
@@ -1858,6 +1870,17 @@ export class Sim {
     this.tally(u, n, from, src, rear ? 'behind' : this.coverInfo(u, sx, sy)?.lvl ? 'cover' : 'open'); if (rear && from === 'player' && u.team === 'enemy') this.rearDealt += n;
     this.onHurt?.(u, n, sx, sy, from);
     this.damage(u, n, loc);
+  }
+  // A blast covers the whole chassis. Share it across surviving armor, with
+  // the torso last so a lethal blast still records the limb losses.
+  bombDamage(u:Unit,n:number){
+    if(!u.parts){ this.damage(u,n); return; }
+    const fraction=Math.min(1,n/u.hp);
+    for(const loc of LOCS){
+      if(loc==='t'||!u.parts[loc].hp)continue;
+      this.damage(u,u.parts[loc].hp*fraction,loc);
+    }
+    this.damage(u,u.parts.t.hp*fraction,'t');
   }
   damage(u: Unit, n: number, at?: Loc) {
     if (!u.alive || this.result) return;
@@ -2068,7 +2091,7 @@ export class Sim {
       units: this.units.map(u => ({ ...u, target: ref(u.target), aim: ref(u.aim), queue: (u.queue ?? []).map(s => s.k === 'attack' ? { k: 'attack', t: s.t.id } : s), fire: u.fire ? { x: u.fire.x, y: u.fire.y, b: u.fire.b ? this.map.buildings.indexOf(u.fire.b) : -1 } : null })),
       blds: this.map.buildings.map(b => [b.hp, b.alive ? 1 : 0]),
       explored: Array.from(this.explored.reduce<number[]>((a, v, i) => (v && a.push(i), a), [])),
-      contactHistory: this.contactHistory,
+      contactHistory: this.contactHistory, raid:this.raid,
       ping: this.ping, pings: this.pings, pips: [...this.pips],
       smokes: this.smokes, fires: this.fires, scars: this.scars, crates: this.crates, objectives: this.objectives.map(o => [o.prog, o.done ? 1 : 0, o.active ? 1 : 0]),
     });
@@ -2080,6 +2103,13 @@ export class Sim {
     this.battle = d.battle;
     this.scars = d.scars ?? [];
     this.fires = d.fires ?? []; this.heatMap();
+    this.raid=d.raid;
+    if(this.raid&&!this.raid.wrecks){
+      this.raid.wrecks=this.raid.drones.filter(u=>u.down!==undefined).map(u=>{
+        const site=landingSite(this,u);
+        return {...site,sounded:site.time<=this.time};
+      });
+    }
     this.contactHistory = d.contactHistory ?? { seen: [] };
     this.ping = d.ping ?? { left: PING.charges, cd: 0 }; this.pings = d.pings ?? []; this.pips = new Map(d.pips ?? []);
     d.blds.forEach(([hp, alive]: number[], i: number) => {
