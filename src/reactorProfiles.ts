@@ -26,6 +26,13 @@ const jackal=[
   [piece('canopy',.31,1628,418,4)],
   [piece('aft housing',.34,2046,2460,4)]
 ];
+// W1I / W1A. Keep the undercarriage and pressure hull on the field.
+const warlord=[
+  [piece('left shield',.51,9952,1112),piece('launcher',.49,11064,1092),piece('cells',.28,12156,1504)],
+  [piece('mantlet',.55,7396,1016),piece('receiver',.39,8412,684),piece('barrel',.44,9096,856)],
+  [piece('roof',.44,4648,428,4),piece('cockpit',.49,3788,860)],
+  [piece('right stack',.52,5076,1160),piece('left stack',.52,6236,1160)]
+];
 // Warden 03C. The last wave sheds the knee actuators and ivory shin
 // fairings, leaving both load-bearing leg frames on the wreck.
 const warden=[
@@ -46,14 +53,16 @@ function variant(parts:Piece[][],size:number,rate:number,spray:number,force:numb
 }
 const scout=variant(kestrel,.70,1.23,.58,1.10,1.02);
 const hostileScout=variant(jackal,.70,1.23,.58,1.10,1.02);
+const hostileHeavy=variant(warlord,1,1,1,1,1);
 const medium=variant(warden,.84,1.10,.79,1.02,1.02);
 
 // Flatten static geometry once, before a lethal hit or a resumed wreck.
-const masks = new Map([scout,hostileScout,medium,bastion].map(profile =>
+const masks = new Map([scout,hostileScout,hostileHeavy,medium,bastion].map(profile =>
   [profile,profile.waves.flatMap(w=>w.parts.flatMap(part=>part.ranges))] as const));
 export const wreckMask = (u:Unit) => masks.get(profileFor(u))!;
 
 export function profileFor(u:Unit) {
   if(u.name==='Jackal')return hostileScout;
+  if(u.name==='Warlord')return hostileHeavy;
   return u.name==='Bastion'?bastion:u.name==='Kestrel'?scout:medium;
 }
