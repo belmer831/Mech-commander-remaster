@@ -19,7 +19,6 @@ export function garageChrome(tab:GarageTab) {
     </button>`).join('');
   return `<header class="bar garage-bar">
       <div><small>Squad ready</small><b class="cr">${n} / ${c.roster.length}</b></div>
-      <div><small>Credits</small><b>${c.credits}</b></div>
       <div><small>Salvage</small><b class="sv">${glyph('salvage')}${c.salvage}</b></div>
       <button aria-label="Settings" data-a="settings">${glyph('settings')}</button>
     </header>

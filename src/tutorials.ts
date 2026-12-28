@@ -1252,8 +1252,8 @@ export function showTutReport(r: TutResult, t: TutDef, acts: { again: () => void
     const retry=acts.retry??acts.again;
     const aid = r.win && r.recovery;
     const repairs = aid ? `<p>The crew at the depot you secured sent spare armor for Warden’s repairs.</p>
-      <div class="depot-aid"><span>Depot supplies <b>${aid.covered} cr</b></span>
-      <span>Your share <b>${aid.due} cr</b></span></div>` : '';
+      <div class="depot-aid"><span>Depot supplies <b>${aid.covered} salvage</b></span>
+      <span>Your share <b>${aid.due ? aid.due + ' salvage' : 'Free'}</b></span></div>` : '';
     el.className='arrival';
     el.innerHTML=`<div class="card"><div><div class="sector">Training 02 &nbsp; / &nbsp; ${r.stars.map(star).join('')}</div>
       <h2>${esc(r.win?title:r.lossTitle??'Squad Lost')}</h2></div>

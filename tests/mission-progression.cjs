@@ -37,7 +37,9 @@ const {chromium} = require('playwright');
       await page.waitForFunction(()=>!game.scene.keys.world.briefing);
       await page.evaluate(outcome=>{
         const w=game.scene.keys.world;
+        if(w.mission==='tut0') w.sim.salvage=10;
         if(w.mission==='tut1' && outcome==='win'){
+          w.sim.salvage=30;
           const u=w.sim.mech('Warden','player',16,37);
           for(const [part,hp] of Object.entries({la:0,ra:0,t:12,ll:0,rl:26}))u.parts[part].hp=hp;
           u.hp=38;
@@ -72,18 +74,18 @@ const {chromium} = require('playwright');
       assert.deepEqual(await owned(),['Warden','Kestrel','Bastion']);
       if (n===1) {
         assert.match(await page.innerText('#sbx .card'), /spare armor/);
-        assert.deepEqual(await page.locator('.depot-aid b').allTextContents(), ['385 cr','128 cr']);
+        assert.deepEqual(await page.locator('.depot-aid b').allTextContents(), ['52 salvage','17 salvage']);
       }
       if (n===2) { await tap('next'); continue; }
       await tap('leave');
       if (n===1) {
         await page.waitForSelector('.rescue-note');
         assert.equal(await page.locator('.garage-bar .cr').first().textContent(),'2 / 3');
-        assert.match(await page.innerText('.rescue-note'), /385 cr/);
-        assert.match(await page.innerText('.rescue-note button'), /128 cr/i);
-        const credits=await page.evaluate(()=>__camp().credits);
+        assert.match(await page.innerText('.rescue-note'), /52 salvage/);
+        assert.match(await page.innerText('.rescue-note button'), /17 salvage/i);
+        const salvage=await page.evaluate(()=>__camp().salvage);
         await page.tap('.rescue-note button');
-        assert.equal(await page.evaluate(()=>__camp().credits),credits-128);
+        assert.equal(await page.evaluate(()=>__camp().salvage),salvage-17);
         await page.waitForSelector('.rescue-note [data-a=replay-crossing]');
         assert.equal(await page.locator('.garage-bar .cr').first().textContent(),'3 / 3');
       }

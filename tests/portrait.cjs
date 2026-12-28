@@ -90,7 +90,7 @@ const assert = require('node:assert/strict');
     await page.waitForTimeout(1900); await shot('execute');
     await cmd('mode'); await cmd('card0'); await cmd('sys'); await shot('systems'); await cmd('close');
     await finish(); await shot('mission');
-    assert.deepEqual(await page.evaluate(()=>[window.__camp().credits,window.__camp().salvage,window.__camp().missions]),[1500,42,1]);
+    assert.deepEqual(await page.evaluate(()=>[window.__camp().salvage,window.__camp().missions]),[42,1]);
     await menu('leave'); await page.waitForSelector('#hud');
     assert.equal(await page.locator('#combat').count(),0);
     await menu('open'); await menu('repair'); await page.tap('button[data-a=close]');

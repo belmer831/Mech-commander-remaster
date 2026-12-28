@@ -29,7 +29,7 @@ const assert = require('node:assert/strict');
     await p.goto(url);
     await garage();
     assert.equal(loads,1);
-    await p.evaluate(() => { __camp().credits=1234; __saveCamp(); });
+    await p.evaluate(() => { __camp().salvage=1234; __saveCamp(); });
 
     // The cached HTML names a missing JS file. The retry gets the current HTML.
     await p.route(url.split('#')[0], async r => {
@@ -41,7 +41,7 @@ const assert = require('node:assert/strict');
     await p.reload({waitUntil:'commit'});
     await garage();
     assert.equal(loads,3);
-    assert.equal(await p.evaluate(()=>__camp().credits),1234);
+    assert.equal(await p.evaluate(()=>__camp().salvage),1234);
     // Build 145 has no inline error listener, so the old URL itself must recover.
     await p.route(url.split('#')[0], r => {
       loads++;
@@ -51,7 +51,7 @@ const assert = require('node:assert/strict');
     await p.reload({waitUntil:'commit'});
     await garage();
     assert.equal(loads,5);
-    assert.equal(await p.evaluate(()=>__camp().credits),1234);
+    assert.equal(await p.evaluate(()=>__camp().salvage),1234);
     for (const kind of ['script','stylesheet']) {
       const before = loads;
       missing = kind;
@@ -63,7 +63,7 @@ const assert = require('node:assert/strict');
       await button.tap();
       await garage();
       assert.equal(loads,before+3);
-      assert.equal(await p.evaluate(()=>__camp().credits),1234);
+      assert.equal(await p.evaluate(()=>__camp().salvage),1234);
     }
     // A valid download that never starts the renderer must also be recoverable.
     await p.route('**/assets/index-*.js', r => r.fulfill({
@@ -75,7 +75,7 @@ const assert = require('node:assert/strict');
     await p.getByRole('button',{name:'Try again'}).tap();
     await retry;
     await garage();
-    assert.equal(await p.evaluate(()=>__camp().credits),1234);
+    assert.equal(await p.evaluate(()=>__camp().salvage),1234);
     assert.equal(await p.evaluate(()=>game.renderer.type),1);
     // A cached page opened offline should offer recovery without navigating away.
     const before = loads;

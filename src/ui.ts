@@ -239,7 +239,7 @@ export class UI extends Phaser.Scene {
       { id: 'mode', x: pbx, y: top, w: 148, h: 40, on: () => { this.world.togglePause(); this.hintT = 0; }, show: () => !end() },
       { id: 'slow', x: sbx, y: top, w: 52, h: 40, on: () => this.world.cycleSpeed(), show: () => !end() },
       { id: 'debug', x: dbx - 4, y: top, w: 40, h: 40, on: () => { this.dbgOpen = !this.dbgOpen; }, show: () => !end() },
-      // debug menu: restart, retreat (keeps damage and salvage so far, no pay), fps counter
+      // debug menu: restart, retreat (keeps damage and salvage so far), fps counter
       { id: 'restart', x: r - 150, y: top + 48, w: 150, h: 36, on: () => { this.dbgOpen = false; this.restart(); }, show: () => !end() && this.dbgOpen },
       { id: 'retreat', x: r - 150, y: top + 88, w: 150, h: 36, on: () => { this.dbgOpen = false; this.world.settle('retreat'); this.toHangar(); }, show: () => !end() && this.dbgOpen },
       { id: 'fps', x: r - 150, y: top + 128, w: 150, h: 36, on: () => { this.fpsOn = !this.fpsOn; }, show: () => !end() && this.dbgOpen },

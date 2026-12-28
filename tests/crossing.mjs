@@ -163,6 +163,8 @@ const account=c.campaign();
 c.unlockMechs('Bastion');
 const before=structuredClone(account.roster);
 assert.equal(c.finishCrossing(again),false);
+s.salvage=0;
+account.salvage=100;
 const quote=c.finishCrossing(s);
 assert(quote);
 const w=account.roster[0];
@@ -178,10 +180,10 @@ const total=c.repairCost(w);
 const due=Math.floor(total/4);
 assert.deepEqual(quote,{covered:total-due,due});
 assert.equal(c.repairCharge(w),due);
-assert.equal(account.credits,600);
+assert.equal(account.salvage,100);
 assert.equal(JSON.parse(memory.get('mech-proto-campaign-v1')).roster[0].rescueDue,due);
 assert(c.repair(w));
-assert.equal(account.credits,600-due);
+assert.equal(account.salvage,100-due);
 assert.equal(c.damage(w),0);
 assert(!w.rescued);
 assert(new Sim(t.map(),account.roster).player.some(u=>u.name==='Warden'));
@@ -190,27 +192,27 @@ assert(!c.finishCrossing(s));
 assert.deepEqual(account,repaired);
 assert.equal(w.rescueDue,undefined);
 w.armor.la-=10;
-assert.equal(c.repairCharge(w),15,'later damage has normal prices');
-for(const funds of [0, 33, 600, 1000]){
+assert.equal(c.repairCharge(w),2,'later damage has normal prices');
+for(const funds of [0, 3, 33, 100]){
   c.resetCampaign();
   const state=c.campaign();
-  state.credits=funds;
+  state.salvage=funds;
   const aid=c.finishCrossing(s);
   assert.equal(aid.due,Math.min(due,funds));
   const rescued=state.roster.find(m=>m.chassis==='Warden');
-  state.credits+=100;
+  state.salvage+=100;
   for(const part of ['ra','t','rl','la','ll']){
-    const price=c.repairCharge(rescued,part),balance=state.credits;
+    const price=c.repairCharge(rescued,part),balance=state.salvage;
     assert(c.repair(rescued,part));
-    assert.equal(balance-state.credits,price);
+    assert.equal(balance-state.salvage,price);
   }
-  assert.equal(state.credits,funds+100-aid.due,'total matches the original quote');
+  assert.equal(state.salvage,funds+100-aid.due,'total matches the original quote');
   assert(!rescued.rescued && !c.damage(rescued));
 }
-c.resetCampaign();c.campaign().credits=0;
+c.resetCampaign();c.campaign().salvage=0;
 assert(c.finishCrossing(s));
 assert(c.repair(c.campaign().roster[0]));
-assert.equal(c.campaign().credits,0);
+assert.equal(c.campaign().salvage,0);
 assert.equal(c.damage(c.campaign().roster[0]),0);
 c.resetCampaign();c.unlockMechs('Warden');
 const current=structuredClone(c.campaign().roster);

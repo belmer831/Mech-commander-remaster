@@ -73,7 +73,9 @@ export function coverGame(game: Phaser.Game, hide: boolean) {
   covered = hide;
   frames.reset();
   if (hide) {
-    game.loop.sleep();
+    // A direct simulator link can cover the game before the first render.
+    // Let the startup screen receive game-ready before suspending the canvas.
+    game.events.once('postrender', () => { if (covered) game.loop.sleep(); });
     const label = document.getElementById('performance-meter');
     if (label) label.textContent = '3D view suspended';
   } else if (!game.loop.running) {

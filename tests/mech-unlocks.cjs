@@ -27,7 +27,7 @@ const assert = require('node:assert/strict');
     await p.waitForSelector('.s3-refit');
     await tap('back-bay');
     const before = await p.evaluate(()=>{
-      const c=__camp(); c.credits=435; c.salvage=15; c.roster[0].armor.ll=12;
+      const c=__camp(); c.salvage=15; c.roster[0].armor.ll=12;
       __saveCamp(); return c;
     });
     await tap('settings');

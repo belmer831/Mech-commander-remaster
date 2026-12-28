@@ -12,6 +12,7 @@ const { chromium } = require('playwright');
     page.on('console', msg => { if (msg.text().startsWith('PASS')) console.log(msg.text()); });
     await page.addInitScript(() => {
       window.isolatedRangeFixture = true;
+      window.addEventListener('game-ready', () => { window.startupComplete = true; }, {once:true});
       localStorage.setItem('mech-music', 'off');
     });
     const url = new URL(process.env.URL || 'http://127.0.0.1:4173/');
@@ -21,6 +22,8 @@ const { chromium } = require('playwright');
     url.searchParams.set('sim', 'setup');
     await page.goto(url.href);
     await page.waitForSelector('.sim-config [data-mission=sentry]');
+    await page.waitForFunction(() => window.startupComplete && !game.loop.running);
+    assert.ok(await page.isHidden('#launch-error'));
     assert.ok(await page.isVisible('.sim-card'));
     await page.tap('.sim-config [data-back]');
     await page.tap('[data-a=bay]');

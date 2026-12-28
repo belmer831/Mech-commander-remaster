@@ -16,7 +16,7 @@ import { DPR, UIS, UI_SIZES, uiSizePref, saveStore, missionStore } from './world
 import { CHASSIS, LOCS, coolShare, OVERHEAT, type Loc } from './sim';
 import { ITEMS, HARDPOINTS, LOC_NAME, type Item } from './items';
 import {
-  BAY_ORDER, campaign, restoreFirstContact, saveCampaign, resetCampaign, unlockMechs, serviceArms, PATCH_FRACTION, repair, REPAIR_PER_POINT, repairCost, repairCharge, wrecked, maxArmor, loadoutTons, damage, type RosterMech,
+  BAY_ORDER, campaign, restoreFirstContact, saveCampaign, resetCampaign, unlockMechs, serviceArms, PATCH_FRACTION, repair, patchUp, needsPatch, ARMOR_PER_SALVAGE, repairCost, repairCharge, wrecked, maxArmor, loadoutTons, damage, type RosterMech,
 } from './campaign';
 import { defaultBehavior, presetName, profileLabel, PRESETS } from './behavior';
 import { openBehavior, closeBehavior } from './behaviorPanel';
@@ -147,8 +147,8 @@ export class Hangar extends Phaser.Scene {
     if (last) {
       const result = last.result === 'win' ? 'Mission complete' : 'Squad driven off';
       notices.push(last.result === 'retreat'
-        ? `Retreated. No pay, +${last.salvage} salvage kept.`
-        : `${result}. +${last.credits} credits, +${last.salvage} salvage.`);
+        ? `Retreated. +${last.salvage} salvage kept.`
+        : `${result}. +${last.salvage} salvage.`);
       campaign().last = null;
       saveCampaign();
     }
@@ -464,7 +464,7 @@ export class Hangar extends Phaser.Scene {
       world.events.once(Phaser.Scenes.Events.CREATE,()=>world.scene.launch('ui'));
       this.scene.start('world');return;
     }
-    else if (a === 'patch') { for (const m of c.roster) if (wrecked(m)) for (const l of LOCS) m.armor[l] = Math.max(m.armor[l], Math.round(maxArmor(m)[l] * PATCH_FRACTION)); saveCampaign(); this.scene.restart(); return; }
+    else if (a === 'patch') { if (patchUp()) this.scene.restart(); return; }
     else if (a === 'unlock-mechs') {
       const selected = c.roster[this.page];
       unlockMechs(...BAY_ORDER);
@@ -542,8 +542,8 @@ export class Hangar extends Phaser.Scene {
   private rescueNotice(m:RosterMech){
     const {title,body,action}=line(m.rescued?47:48),charge=repairCharge(m);
     return `<div class="rescue-note"><b>${title}${import.meta.env.MODE==='review' && this.recoveryReview()?' · Preview':''}</b><p>${body}</p>
-      ${m.rescued?'<p>Depot supplies cover '+(repairCost(m)-charge)+' cr.</p>':''}
-      <button class="go" data-a="${m.rescued?'repair':'replay-crossing'}" data-v="${this.page}">${action}${m.rescued?' · '+charge+' cr':''}</button></div>`;
+      ${m.rescued?'<p>Depot supplies cover '+(repairCost(m)-charge)+' salvage.</p>':''}
+      <button class="go" data-a="${m.rescued?'repair':'replay-crossing'}" data-v="${this.page}">${action}${m.rescued?' · '+(charge?charge+' salvage':'Free'):''}</button></div>`;
   }
   state(m: RosterMech) {
     const mx = maxArmor(m), tot = LOCS.reduce((a, l) => a + mx[l], 0), cur = LOCS.reduce((a, l) => a + m.armor[l], 0), f = cur / tot;
@@ -556,7 +556,7 @@ export class Hangar extends Phaser.Scene {
     if (!this.hud) return;
     music.setPanelOpen(this.open !== null || !!this.refit || this.garageTab !== 'bay');
     const c = campaign(), anyReady = c.roster.some(m => !wrecked(m) && !m.rescued);
-    const broke = !anyReady && c.roster.every(m => repairCharge(m) > c.credits);
+    const broke = !anyReady && needsPatch();
     const go = broke ? '<button class="go" data-a="patch">Emergency patch-up</button>' : `<button class="go" data-a="deploy" ${anyReady ? '' : 'disabled'}>${this.tall?'Deploy squad':'Deploy'}</button>`;
     const tab = this.garageTab;
     if (this.open?.kind!=='settings') milestone(this.open?'repair':this.refit?'refit':tab);
@@ -582,7 +582,7 @@ export class Hangar extends Phaser.Scene {
         ${m.rescued || (m.chassis==='Warden' && this.showReady) ? this.rescueNotice(m) : loadoutStrip(m)}
         <div class="bay-actions">
           <button data-a="refit">${glyph('refit')}Refit</button>
-          <button data-a="open" data-v="${this.page}">${glyph('repair')}Repair${cost?`<small>${cost} cr</small>`:''}</button>
+          <button data-a="open" data-v="${this.page}">${glyph('repair')}Repair${damage(m)?`<small>${cost?glyph('salvage')+cost:'Free'}</small>`:''}</button>
         </div>
       </section>`;
     }
@@ -654,11 +654,14 @@ export class Hangar extends Phaser.Scene {
         <h3>Campaign</h3><button class="sm" data-a="reset">Start a new campaign</button>${returnBar()}</div>`;
     }
     const m = c.roster[o.i], ch = CHASSIS[m.chassis], hp = HARDPOINTS[m.chassis], mx = maxArmor(m), tons = loadoutTons(m), st = this.state(m), all = repairCost(m);
-    const allAction=m.rescued ? `<button class="fix grow" data-a="repair" data-v="${o.i}">Repair Warden · ${repairCharge(m)} cr</button>` : all ? `<button class="fix grow" data-a="repair" data-v="${o.i}" ${all > c.credits ? 'disabled' : ''} aria-label="Repair all · ${all} credits">Repair all · ${all} cr</button>` : '<span class="ok">Fully repaired</span>';
+    const due = repairCharge(m);
+    const allAction = all ? `<button class="fix grow" data-a="repair" data-v="${o.i}" ${due > c.salvage ? 'disabled' : ''}>${m.rescued ? 'Repair Warden' : 'Repair all'} · ${due ? due + ' salvage' : 'Free'}</button>` : '<span class="ok">Fully repaired</span>';
+    const rate = all > due ? `${m.rescued ? 'Depot supplies cover' : 'Training crew covers'} ${all - due} salvage`
+      : `1 salvage per ${ARMOR_PER_SALVAGE} armor, rounded up per part`;
     const armor = LOCS.map(l => {
       const f = m.armor[l] / mx[l], cost = repairCharge(m, l);
       return `<div class="line"><span style="width:84px">${LOC_NAME[l]}</span><div class="meter"><i style="width:${f * 100}%;background:${f <= 0 ? '#ff5a36' : f > 0.6 ? '#8fe388' : '#ffc24a'}"></i></div><span class="dim" style="width:56px;text-align:right">${m.armor[l]}/${mx[l]}</span>
-        ${f < 1 ? `<button class="sm fix" style="width:64px" data-a="repair" data-v="${o.i}:${l}" aria-label="Repair ${LOC_NAME[l]} for ${cost} credits" ${cost > c.credits ? 'disabled' : ''}>${glyph('repair')}${cost}</button>` : '<span class="ok" style="width:64px;text-align:center">OK</span>'}</div>`;
+        ${f < 1 ? `<button class="sm fix" style="width:64px" data-a="repair" data-v="${o.i}:${l}" aria-label="Repair ${LOC_NAME[l]} for ${cost} salvage" ${cost > c.salvage ? 'disabled' : ''}>${cost ? glyph('salvage') + cost : 'Free'}</button>` : '<span class="ok" style="width:64px;text-align:center">OK</span>'}</div>`;
     }).join('');
     // live stats for the current fit
     const ws = m.loadout.map(id => id ? ITEMS[id] : null).filter(Boolean) as Item[];
@@ -672,7 +675,8 @@ export class Hangar extends Phaser.Scene {
         <div class="line"><span>Tonnage</span><div class="meter"><i style="width:${Math.min(100, tons / hp.tons * 100)}%;background:${tons > hp.tons ? '#ff5a36' : '#7fdcff'}"></i></div><span class="dim">${tons} / ${hp.tons} tons</span></div>
       </div><div>
         <h3>Armor</h3>${armor}
-        <div class="dim" style="margin-top:6px">${c.credits} credits available · ${m.rescued ? `Depot supplies cover ${all-repairCharge(m)} cr` : `${REPAIR_PER_POINT} per armor point`}</div>
+        <div class="dim" style="margin-top:6px">${c.salvage} salvage available · ${rate}</div>
+        ${due > c.salvage ? `<div class="warn">${due - c.salvage} more salvage needed for all repairs</div>` : ''}
         <h3>Behavior</h3>
         <div class="row"><span><b>${profileLabel(m.beh ?? defaultBehavior(m.chassis))}</b><br><span class="dim">${PRESETS.find(p => p.name === presetName(m.beh ?? defaultBehavior(m.chassis)))?.desc ?? 'Your own mix of settings'}</span></span><button class="sm" style="margin-left:auto" data-a="beh" data-v="${o.i}">Change</button></div>
       </div></div>
