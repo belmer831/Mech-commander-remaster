@@ -114,12 +114,13 @@
 #combat .alerts div { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:7px 11px; border-radius:6px; background:#f9a13c; color:#231302; font-size:clamp(11px,3.3vw,14px); box-shadow:0 2px 10px #0009; animation:alert-beat .7s ease-in-out infinite alternate }
 #combat .alerts strong { font-weight:800; text-transform:uppercase; letter-spacing:.02em }
 #combat .alerts span { font-size:.88em; white-space:nowrap }
+#combat .alerts .critical { background:#ba2918; color:white; animation:none }
 #combat .alerts .down { background:#d5321c; color:#fff; animation:none }
 #combat .alerts .venting { background:#15485b; color:#e5f8ff; animation:none }
 #combat .alerts .vent-ready { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:0 8px; padding:3px 5px 3px 10px }
 #combat .alerts .vent-ready strong { grid-column:1; grid-row:1; align-self:end }
 #combat .alerts .vent-ready span { grid-column:1; grid-row:2; align-self:start }
-#combat .alerts .vent-ready button { grid-column:2; grid-row:1 / span 2; min-width:64px; min-height:44px; background:#15485b; border:1px solid #9de6ff; color:#e5f8ff; font-weight:800; pointer-events:auto }
+#combat .alerts .vent-ready button { grid-column:2; grid-row:1 / span 2; min-width:84px; min-height:48px; background:#15485b; border:1px solid #9de6ff; color:#e5f8ff; font-weight:800; pointer-events:auto }
 #combat article.venting { border-color:#90d8f4; background:#142f3c }
 #combat .venting .cooling { background:#102c38; border-color:#90d8f4 }
 #combat .venting .cooling i { background:#347e9d }

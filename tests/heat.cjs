@@ -1,5 +1,5 @@
 // Headless checks for heat: a stock mech firing non-stop is warned, then shuts down after sustained fire and
-// restarts by itself; Wait silences its guns and cools it faster than the shutdown would; the portrait HUD shows all of it.
+// restarts by itself; Wait silences its guns with normal passive cooling; the portrait HUD shows all of it.
 // Torso damage weakens cooling, and single weapons switched off stay quiet and keep a damaged mech running. Build, run `npx vite preview --port 4173`, then `node tests/heat.cjs`.
 const { chromium } = require('playwright');
 (async () => {
@@ -28,9 +28,9 @@ const { chromium } = require('playwright');
         s.events.length = 0;
       }
       const after = u.heat;
-      // Wait: at the warning level, the guns go quiet at once and it cools below 30 sooner than a shutdown lasts; Resume fires again
-      s.orderAttack(u, e); u.heat = 75; s.setHeld(u, true); let quiet = 0, cool = null, again = 0;
-      for (let i = 0; i < 120; i++) { s.step(); quiet += s.events.filter(v => v.e === 'fire' && v.u === u).length; s.events.length = 0; if (cool === null && u.heat < 30) cool = i / 20; }
+      // Wait: at the warning level, the guns go quiet at once and cooling remains passive; Resume fires again
+      s.orderAttack(u, e); u.heat = 75; s.setHeld(u, true); let quiet = 0, cool = 0, again = 0;
+      for (let i = 0; i < 120; i++) { s.step(); quiet += s.events.filter(v => v.e === 'fire' && v.u === u).length; s.events.length = 0; if (!i) cool = (75-u.heat)*20/u.sink; }
       s.setHeld(u, false); for (let i = 0; i < 100; i++) { s.step(); again += s.events.filter(v => v.e === 'fire' && v.u === u).length; s.events.length = 0; }
       res.push({ name, warn, down, up, fired, moved, after, quiet, cool, again });
     }
@@ -40,14 +40,14 @@ const { chromium } = require('playwright');
   for (const r of out) {
     rec(`${r.name} is warned, then shuts down under steady fire`, r.down >= 10 && r.down <= 25 && r.down - r.warn >= 1.5, `warned at ${r.warn}s, down at ${r.down}s`);
     rec(`${r.name} is locked while down, then restarts cooler`, Math.abs(r.up - r.down - 5) < 0.2 && !r.fired && r.moved < 0.01 && r.after <= 55, `${(r.up - r.down).toFixed(1)}s, ${r.fired} shots, moved ${r.moved.toFixed(2)}, heat ${r.after.toFixed(0)}`);
-    rec(`${r.name} waiting: guns quiet, cools fast, resumes`, !r.quiet && r.cool !== null && r.cool < 5 && r.again > 0, `${r.quiet} shots waiting, under 30 after ${r.cool}s, ${r.again} shots after Resume`);
+    rec(`${r.name} waiting: guns quiet, normal cooling, resumes`, !r.quiet && Math.abs(r.cool - .85) < .001 && r.again > 0, `${r.quiet} shots waiting, cooling factor ${r.cool}, ${r.again} shots after Resume`);
   }
   // Voluntary vent uses the same movement and firing lock as shutdown, but fully cools the reactor.
   const vent = await p.evaluate(() => {
     const s = new window.__Sim(window.__mkSandbox()); s.updateMission = () => {}; s.map.height.fill(0); s.map.blocked.fill(0);
     const u = s.player[0]; u.beh = null; u.heat = 69;
-    const early = s.ventHeat(u); u.heat = 92; const late = s.ventHeat(u);
-    u.heat = 80; const route = [{x: u.x+4,y:u.y}]; u.path = route; u.order = 'move';
+    const early = s.ventHeat(u); u.heat = 120; const late = s.ventHeat(u);
+    u.heat = 119; const route = [{x: u.x+4,y:u.y}]; u.path = route; u.order = 'move';
     const started = s.ventHeat(u), initial = u.heat, duration = u.shutdown, x = u.x, y = u.y;
     let fired = 0, moved = 0;
     while (u.shutdown > 0 && u.alive) { s.think(u); moved += Math.hypot(u.x-x,u.y-y); fired += s.events.filter(v=>v.e==='fire'&&v.u===u).length; s.events.length=0; }
@@ -57,7 +57,7 @@ const { chromium } = require('playwright');
     return {early, late, started, initial, duration, after, moved, fired, kept, ready, repeat, cooldownSaved};
   });
   rec('Emergency vent only works in the warning window', !vent.early && !vent.late && vent.started, JSON.stringify(vent));
-  rec('Vent holds orders, stops movement and fire, then returns to zero heat in 2s', vent.initial===80 && Math.abs(vent.duration-2)<0.01 && vent.after===0 && !vent.moved && !vent.fired && vent.kept, JSON.stringify(vent));
+  rec('Vent holds orders, stops movement and fire, then returns to zero heat in 2s', vent.initial===119 && Math.abs(vent.duration-2)<0.01 && vent.after===0 && !vent.moved && !vent.fired && vent.kept, JSON.stringify(vent));
   rec('Vent cannot be spammed; recharge survives mission save', !vent.repeat && vent.cooldownSaved, JSON.stringify(vent));
   // HUD, in Execute with the battle frozen by hand so the states hold still
   await p.click('#combat [data-cmd=mode]'); await p.waitForSelector('#combat:not(.plan)');
@@ -79,7 +79,7 @@ const { chromium } = require('playwright');
   await set(() => { const k=window.game.scene.getScene('world').sim.player[1]; k.ventFrom=undefined; k.ventCD=0; k.shutdown=0; k.heat=82; k.hot=true; });
   const lane = await p.evaluate(() => document.querySelector('#combat .track b').textContent); rec('Plan lane shows the shutdown', /Shut down/.test(lane), lane);
   await p.click('#combat [data-cmd=card1]'); await p.click('#combat [data-cmd=pause]'); await p.waitForTimeout(250);
-  const w1 = await hud(); rec('Tapping Wait answers the alert', w1.alerts.length === 1 && await p.evaluate(() => window.game.scene.getScene('world').sim.player[1].held), JSON.stringify(w1.alerts));
+  const w1 = await hud(); rec('Wait keeps the Vent alert available', w1.alerts.length === 2 && await ventButton.isVisible() && await p.evaluate(() => window.game.scene.getScene('world').sim.player[1].held), JSON.stringify(w1.alerts));
   rec('No page errors', !errs.length, errs.join(' | ') || 'none');
   // torso damage: cooling falls, it overheats sooner and stays down longer; with one gun switched off it keeps running
   const torso = await p.evaluate(() => {

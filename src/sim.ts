@@ -27,10 +27,9 @@ export const ABILITY = {
   smoke: { name: 'Smoke', cd: 24, range: 8, target: true, desc: `A smoke cloud for ${SMOKE.duration}s. Nothing can see or shoot into or through it.` },
   overcharge: { name: 'Overcharge', cd: 26, range: 0, target: false, desc: `Weapons cycle twice as fast at half heat for ${OVERCHARGE_SECONDS}s.` },
 } as const;
-// Overheating (Brent, 2026-12-22): guns fire freely until heat reaches 100; then the mech shuts down for `secs`, longer with a damaged torso (it can't move,
-// turn, shoot or use its ability) while its heat drains to `to`. The squad is warned from `warn` up, until heat drops below `calm`.
-// Wait retains its old boosted cooling rate; passive cooling is slower. Emergency vent is a proactive, short shutdown.
-export const OVERHEAT = { warn: 70, calm: 50, secs: 5, to: 0, passive: 0.85, vent: 2, ventMin: 70, ventMax: 92, ventSecs: 2, ventTo: 0, ventCD: 25 } as const;
+// The bar fills before shutdown. Keep the excess in the simulation so a burst
+// or jump can use up the remaining margin. Wait only stops movement and fire.
+export const OVERHEAT = { warn: 70, calm: 50, full: 100, shutdown: 120, secs: 5, to: 0, passive: 0.85, ventSecs: 2, ventTo: 0, ventCD: 25 } as const;
 // The heat sinks sit in the torso (Brent, 2026-12-23): cooling falls in step with torso armor, from all of `sink` down to this
 // share of it. Same for enemy mechs. The answer is to switch single weapons off (Weapon.rest) or to Wait.
 export const TORSO_COOL = 0.4;
@@ -635,11 +634,11 @@ export class Sim {
   setRest(w: Weapon, on: boolean) { w.rest = on; }
   // has it a working weapon, but every one of them switched off?
   silent(u: Unit) { const ws = u.weapons.filter(w => !w.off); return ws.length > 0 && ws.every(w => w.rest); }
-  // cooling capacity (relative torso health); passive and Wait rates are applied separately
+  // cooling capacity (relative torso health)
   cooling(u: Unit) { return u.sink * (u.parts ? coolShare(u.parts.t.hp / u.parts.t.max) : 1); }
   // how long a shutdown lasts it: longer with a damaged torso
   downTime(u: Unit) { return OVERHEAT.secs * u.sink / this.cooling(u); }
-  canVent(u: Unit) { return u.team === 'player' && u.alive && u.active && !!u.parts && !u.rise && !u.jump && u.shutdown <= 0 && (u.ventCD ?? 0) <= 0 && u.heat >= OVERHEAT.ventMin && u.heat < OVERHEAT.ventMax; }
+  canVent(u: Unit) { return u.team === 'player' && u.alive && u.active && !!u.parts && !u.rise && !u.jump && u.shutdown <= 0 && (u.ventCD ?? 0) <= 0 && u.heat >= OVERHEAT.warn && u.heat < OVERHEAT.shutdown; }
   ventHeat(u: Unit) {
     if (!this.canVent(u)) return false;
     u.ventFrom = u.heat; u.ventCD = OVERHEAT.ventCD;
@@ -792,13 +791,13 @@ export class Sim {
         // End on the intended tick even when repeated subtraction leaves a tiny remainder.
         u.shutdown = u.shutdown <= DT + 1e-9 ? 0 : u.shutdown - DT;
         u.moving = false; this.reload(u);
-        const from = u.ventFrom ?? 100, to = u.ventFrom === undefined ? OVERHEAT.to : OVERHEAT.ventTo;
+        const from = u.ventFrom ?? OVERHEAT.full, to = u.ventFrom === undefined ? OVERHEAT.to : OVERHEAT.ventTo;
         u.heat = to + (from - to) * u.shutdown / (u.down ?? OVERHEAT.secs);
         if (!u.shutdown) { u.hot = false; u.ventFrom = undefined; this.events.push({ e: 'restart', u }); }
         return;
       }
       if (this.checkHeat(u)) return; // a jump can push it over; it shuts down once it lands
-      u.heat = Math.max(0, u.heat - this.cooling(u) * DT * (u.held ? OVERHEAT.vent : OVERHEAT.passive));
+      u.heat = Math.max(0, u.heat - this.cooling(u) * DT * OVERHEAT.passive);
     }
     if (u.target && !u.target.alive) { u.target = null; u.mv = ''; if (u.order === 'attack' && !u.fire) u.order = 'idle'; }
     if (u.fire?.b && !u.fire.b.alive) { u.fire = null; if (u.order === 'attack') u.order = 'idle'; }
@@ -877,8 +876,8 @@ export class Sim {
   reload(u: Unit, k = 1) { for (const w of u.weapons) w.t -= DT * k * (w.rate ?? 1); }
   // heat warning and shutdown; true if the mech has just shut down
   checkHeat(u: Unit) {
-    if (u.heat >= 100) {
-      u.heat = 100; u.ventFrom = undefined; u.shutdown = u.down = this.downTime(u); u.over = 0; u.hot = true; u.moving = false;
+    if (u.heat >= OVERHEAT.shutdown) {
+      u.heat = OVERHEAT.full; u.ventFrom = undefined; u.shutdown = u.down = this.downTime(u); u.over = 0; u.hot = true; u.moving = false;
       this.events.push({ e: 'shutdown', u }); return true;
     }
     if (!u.hot && u.heat >= OVERHEAT.warn) { u.hot = true; this.events.push({ e: 'overheat', u }); }

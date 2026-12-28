@@ -68,11 +68,17 @@ for (const torso of [1, .5]) {
   enemy.alive = false;
   u.parts!.t.hp *= torso;
   sim.orderMove(u, 12.5, 5.5);
-  for (const [heat, eligible] of [[69,false],[70,true],[91.9,true],[92,false]] as const) {
+  for (const [heat, eligible] of [[69,false],[70,true],[92,true],[100,true],[119.9,true],[120,false]] as const) {
     u.heat = heat;
     assert(sim.canVent(u) === eligible, 'vent window changed');
   }
-  u.heat = 81;
+  // Wait still silences weapons, but grants no extra cooling.
+  u.heat = 110;
+  sim.setHeld(u, true);
+  sim.step();
+  assert(u.hot && sim.canVent(u) && Math.abs(u.heat - (110 - sim.cooling(u)*DT*OVERHEAT.passive)) < 1e-6, 'held overfill');
+  sim.setHeld(u, false);
+  u.heat = 119;
   assert(sim.ventHeat(u), 'vent failed to activate');
   const duration = u.shutdown;
   const startX = u.x;
@@ -87,7 +93,7 @@ for (const torso of [1, .5]) {
   assert(u.x > startX && u.ventCD! > 0, 'resume or cooldown');
   u.heat = 80;
   assert(!sim.ventHeat(u), 'vent ignored cooldown');
-  u.heat = 100;
+  u.heat = 120;
   sim.step();
   const stoppedAt = u.x;
   const expected = OVERHEAT.secs * u.sink / sim.cooling(u);
@@ -153,6 +159,14 @@ function jumpTest() {
   enemy.x = 16.5; enemy.y = 10.5;
   sim.enemyAI = () => {};
   return {sim, u, map, enemy};
+}
+{
+  const {sim,u} = jumpTest();
+  u.heat = OVERHEAT.full;
+  assert(!sim.checkHeat(u) && sim.canVent(u), 'full bar must still allow Vent');
+  assert(sim.useAbility(u, 8.5, 5.5), 'jump at full heat');
+  for (let i=0; i<40 && !u.shutdown; i++) sim.step();
+  assert(!u.jump && u.shutdown > 0 && !sim.canVent(u), 'jump should exhaust the margin on landing');
 }
 {
   const {sim, u, map, enemy} = jumpTest();

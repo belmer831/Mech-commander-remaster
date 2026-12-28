@@ -10,7 +10,7 @@ const fighter = () => {
   const nearest = window.__nearest = (s, u, es) => es.slice().sort((a, b) => s.dist(a, u) - s.dist(b, u))[0];
   window.__steady = s => {
     const [k, b] = s.player, seen = s.enemies.filter(e => e.alive && s.teamSees('player', e)), lead = b.alive ? b : k, t = nearest(s, lead, seen);
-    if (k.alive && k.hot) s.setHeld(k, true); else if (k.held && k.heat < 35) s.setHeld(k, false);
+    if (s.canVent(k)) s.ventHeat(k);
     if (!t) return;
     if (b.alive) { if (b.target !== t) s.orderAttack(b, t); if (s.dist(b, t) < 11 && s.canUse(b)) s.useAbility(b); }
     if (!k.alive || k.held || s.dist(k, t) > 14) return;
@@ -49,7 +49,7 @@ const fighter = () => {
       while (Date.now() - t0 < 420000 && !done) {
         await page.waitForTimeout(150);
         const s = await state();
-        if (s.part === 13) kept ??= await page.evaluate(() => { const { landed, fast, held, down, rear } = window.game.scene.getScene('world').tst; return { landed, fast, held, down, rear }; });
+        if (s.part === 13) kept ??= await page.evaluate(() => { const { landed, fast, cooled, down, rear } = window.game.scene.getScene('world').tst; return { landed, fast, cooled, down, rear }; });
         // the wave: one phone loses it the first time, and takes the offer to fight it again from just before it
         if (s.over && brent && !retried) {
           retried = true; await page.waitForTimeout(400); await page.screenshot({ path: `/tmp/first-${w}-lost.png` }); await page.tap('#sbx [data-a="retry"]');
@@ -152,7 +152,7 @@ const fighter = () => {
       check(retried === brent, 'a lost wave can be fought again');
       check(jump && kept?.landed, 'the jump lands beside the tank');
       check(kept.fast >= 2, 'the Bastion fires twice while overcharged');
-      check(kept.held >= 3 && !kept.down && kept.rear >= 1, `the Kestrel waits out the heat without shutting down, then lands rear hits: ${JSON.stringify(kept)}`);
+      check(kept.cooled && !kept.down && kept.rear >= 1, `the Kestrel cools down without shutting down, then lands rear hits: ${JSON.stringify(kept)}`);
       check(heats.length && heats.every(q => q.mark && q.ok), `the heat bar is pointed out: ${JSON.stringify(heats)}`);
       check(report && report.hits >= 3 && report.least > 0.35, 'the turret leaves a mark, and no lost limb');
       errors.push(...await page.evaluate(() => JSON.parse(localStorage.getItem('mc_errors') ?? '[]'))); // caught by the game's own error guard
@@ -206,6 +206,7 @@ const fighter = () => {
             else if (c.btn === 'mode') v.paused = !v.paused;
             else if (c.btn === 'ab0') v.armed = k;
             else if (c.btn === 'stop') s.orderStop(v.selected[0]);
+            else if (c.btn === 'vent-0') s.ventHeat(k);
             else if (c.btn === 'pause') { s.setHeld(v.selected[0], !v.selected[0].held); waits++; }
             else if (c.btn === 'ab1') { s.useAbility(b); over++; }
             else if (c.btn) v.selected = [s.player[+c.btn.slice(4)]];
