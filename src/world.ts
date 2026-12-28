@@ -1730,7 +1730,7 @@ export class World extends Phaser.Scene {
       if (changed) this.drawFog();
     }
     const radarTime=this.sim.time+this.acc;
-    const relays:Unit[]=[];
+    const relays:Unit[]=[], receivers:Unit[]=[];
     for (const v of this.views) {
       const u = v.u;
       if (u.team === 'enemy') {
@@ -1738,6 +1738,7 @@ export class World extends Phaser.Scene {
         const show = u.alive ? this.seen(u) : this.tileState(u.x, u.y) > 0;
         v.low.setVisible(show); v.high.setVisible(show); v.shadow.setVisible(show);
         if (!show) { v.hunter?.leaveVision(); continue; }
+        if (u.alive && u.active && !u.rise && u.kind!=='radar') receivers.push(u);
       }
       const x = u.px + (u.x - u.px) * a, y = u.py + (u.y - u.py) * a;
       const s = toScreen(x, y);
@@ -1912,7 +1913,7 @@ export class World extends Phaser.Scene {
     // ground overlays: selection, path, markers
     const gg = this.ground; gg.clear();
     this.drawHatch(gg);
-    this.radarField.draw(gg,this.sim.map,relays,radarTime);
+    this.radarField.draw(gg,this.sim.map,relays,receivers,radarTime,a,1/(this.zoom*UIS));
     // Paint contacts under the existing selection ring and path overlays.
     for (const v of this.views) if (v.hunter && v.high.visible && !v.shadow.visible && !v.u.rise)
       v.hunter.groundShadow(gg);
@@ -2120,7 +2121,7 @@ export class World extends Phaser.Scene {
       tg.fillStyle(u.team === 'player' ? (f > 0.35 ? 0x8fe388 : 0xffc24a) : 0xff5a36); tg.fillRect(s.x - w / 2, y, w * f, 3);
       if (linked(this.sim.units,u)) {
         const k=1/(this.zoom*UIS);
-        signalBadge(tg,s.x-w/2-10*k,y+1.5,k);
+        signalBadge(tg,s.x-w/2-12*k,y+1.5,k,radarTime);
       }
       // Sight and target commitment are independent. A lock can persist
       // after breaking sight. Only a visible observer can disclose a lock.
