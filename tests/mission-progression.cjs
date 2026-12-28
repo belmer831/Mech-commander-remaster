@@ -79,7 +79,7 @@ const {chromium} = require('playwright');
         await page.waitForSelector('.rescue-note');
         assert.equal(await page.locator('.garage-bar .cr').first().textContent(),'2 / 3');
         assert.match(await page.innerText('.rescue-note'), /385 cr/);
-        assert.match(await page.innerText('.rescue-note button'), /128 cr/);
+        assert.match(await page.innerText('.rescue-note button'), /128 cr/i);
         const credits=await page.evaluate(()=>__camp().credits);
         await page.tap('.rescue-note button');
         assert.equal(await page.evaluate(()=>__camp().credits),credits-128);
