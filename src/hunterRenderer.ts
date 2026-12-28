@@ -359,7 +359,8 @@ export class HunterRenderer {
   }
 }
 
-export type ModelKey = 'hunter/d1' | 'kestrel/k02' | 'jackal/g2' | 'warlord/w1' | 'bastion/h1-07a' | 'tanks/L1A' | 'tanks/H1E';
+export const RAIDER = 'raider/r16c';
+export type ModelKey = typeof RAIDER | 'hunter/d1' | 'kestrel/k02' | 'jackal/g2' | 'warlord/w1' | 'bastion/h1-07a' | 'tanks/L1A' | 'tanks/H1E';
 const models = new Map<ModelKey,HunterRenderer>();
 const pending = new Set<ModelKey>();
 const wanted = new Set<ModelKey>();
@@ -375,9 +376,11 @@ async function load(key:ModelKey, version:number) {
   // Keep the medium chassis key shared with the bay. Version both files
   // together so returning players cannot mix D1 geometry with Ranger paint.
   const asset=key==='hunter/d1'?'warden/03c-p1':key;
-  image.src='./'+asset+'.webp'+revision;
-  // Refresh Jackal's baked stride without redownloading the unchanged paint.
-  const response=await fetch('./'+asset+'.bin'+(key==='jackal/g2'?'?v=2':revision));
+  // Both hostile walkers use the same UV swatches and weathering.
+  const paint=key===RAIDER?'jackal/g2':asset;
+  image.src='./'+paint+'.webp'+revision;
+  // Refresh the enemy rigs without redownloading the unchanged paint.
+  const response=await fetch('./'+asset+'.bin'+(key==='jackal/g2' || key===RAIDER?'?v=2':revision));
   if (!response.ok || !response.body) throw new Error('Missing mesh '+key);
   const [bytes] = await Promise.all([
     new Response(response.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer(), image.decode()

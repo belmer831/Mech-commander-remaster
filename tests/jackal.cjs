@@ -41,7 +41,7 @@ const url=(process.env.URL || 'http://localhost:4173/')+'?training=first-contact
       const draw=(dt=.08)=>{s.time+=dt;w.fxNow+=dt*1000;w.updateReactors(dt);w.render(dt)};
       draw();
       check(v.high.visible && !v.low.visible && !v.shadow.visible && h.asset==='jackal/g2','articulated pose');
-      check(!w.views.find(q=>q.u.name==='Raider').hunter,'Raider unchanged');
+      check(w.views.find(q=>q.u.name==='Raider').hunter?.asset==='raider/r16c','distinct Raider rig');
       const id=h.rig.model.id;
       const offset=i=>h.muzzle('energy',i);
       const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
