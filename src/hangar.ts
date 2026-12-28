@@ -547,9 +547,11 @@ export class Hangar extends Phaser.Scene {
   }
   state(m: RosterMech) {
     const mx = maxArmor(m), tot = LOCS.reduce((a, l) => a + mx[l], 0), cur = LOCS.reduce((a, l) => a + m.armor[l], 0), f = cur / tot;
-    const cls = wrecked(m) ? 'bad' : repairCost(m) ? 'warn' : '';
-    const label = wrecked(m) ? 'Wrecked' : repairCost(m) ? `${Math.round(f * 100)}% armor` : 'Ready';
-    return { f, cls, label, bar: wrecked(m) ? '#ff5a36' : f > 0.6 ? '#8fe388' : '#ffc24a' };
+    // A single missing point still costs salvage. Reserve 100% for full armor.
+    const percent = cur < tot ? Math.min(99, Math.round(100 * f)) : 100;
+    const cls = wrecked(m) ? 'bad' : cur < tot ? 'warn' : '';
+    const label = wrecked(m) ? 'Wrecked' : cur < tot ? `${percent}% armor` : 'Ready';
+    return { f, percent, cls, label, bar: wrecked(m) ? '#ff5a36' : f > 0.6 ? '#8fe388' : '#ffc24a' };
   }
 
   renderHud(initial=false) {
@@ -577,7 +579,7 @@ export class Hangar extends Phaser.Scene {
       content = `<section class="dock s3-bay" aria-label="Mech Bay">
         <div class="tabs">${tabs}</div>
         <div class="identity"><b>${m.chassis}</b><span>${CHASSIS[m.chassis].cls}${m.chassis==='Warden'?' · P1 Ranger':''}</span>
-          <strong class="${st.cls}">${Math.round(100*st.f)}% armor</strong></div>
+          <strong class="${st.cls}">${st.percent}% armor</strong></div>
         <div class="meter"><i style="width:${100*st.f}%;background:${st.bar}"></i></div>
         ${m.rescued || (m.chassis==='Warden' && this.showReady) ? this.rescueNotice(m) : loadoutStrip(m)}
         <div class="bay-actions">
