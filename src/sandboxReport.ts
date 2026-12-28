@@ -1,35 +1,36 @@
 import { campaign, WIN_PAY, LOSS_PAY } from './campaign';
-// Sandbox score sheet: shown when a flank drill ends. Totals for this run, plus one small bar chart per measure
-// across the recent runs (oldest left, this run highlighted), so Brent can see whether a plan is getting better.
+import { rangeName, exercise, targetNames } from './range';
+import { finishScore, points } from './rangeScore';
 import type { Sim } from './sim';
 
-export interface Run { n: number; win: boolean; time: number; dealt: number; rear: number; taken: number; ps: number; ph: number; es: number; eh: number }
+export interface Run { score?:ReturnType<typeof finishScore>; n: number; win: boolean; time: number; dealt: number; rear: number; taken: number; ps: number; ph: number; es: number; eh: number }
 let latest: Run | undefined;
 const KEEP = 12;
-// each kind of target keeps its own run history, so the charts compare like with like (the Warlord's is the original key)
-let target = 'Warlord';
-const key = () => target === 'Warlord' ? 'mech-sandbox-runs' : `mech-sandbox-runs-${target}`;
+// Compare runs only with the same terrain, target, conditions and weapons.
+let series='';
+const key = () => 'mech-sandbox-runs-'+series;
 
 export function resetRuns() {
   for (const k of Object.keys(localStorage)) {
     if (k === 'mech-sandbox-runs' || k.startsWith('mech-sandbox-runs-')) localStorage.removeItem(k);
   }
   latest = undefined;
-  target = 'Warlord';
+  series='';
 }
 
 export function loadRuns(): Run[] { try { const v = JSON.parse(localStorage.getItem(key()) ?? '[]'); return Array.isArray(v) ? v : []; } catch { return []; } }
 export function recordRun(s: Sim) {
-  target = s.map.spawns[0].type;
+  const c=exercise();
+  series=[c.mission?'mission-v1-'+c.mission:'practice-v3',c.mission?1:c.targets.length,c.waves??1,c.course,c.mission?c.targets[0]:c.targets.join('.'),c.live,c.fog,c.trial,...(s.roster??[]).map(m=>m.chassis+'-'+m.loadout.join('.'))].join('-');
   const runs = loadRuns(), n = (runs[runs.length - 1]?.n ?? 0) + 1;
-  runs.push({ n, win: s.result === 'win', time: s.endTime || s.time, dealt: s.dealt, rear: s.rearDealt, taken: s.taken, ps: s.shots.player, ph: s.hits.player, es: s.shots.enemy, eh: s.hits.enemy });
+  runs.push({ n, score:finishScore(s,c), win: s.result === 'win', time: s.endTime || s.time, dealt: s.dealt, rear: s.rearDealt, taken: s.taken, ps: s.shots.player, ph: s.hits.player, es: s.shots.enemy, eh: s.hits.enemy });
   latest = runs[runs.length-1];
   try { localStorage.setItem(key(), JSON.stringify(runs.slice(-KEEP))); } catch { /* storage blocked: this run only */ }
 }
 
 const pct = (a: number, b: number) => (b ? (a / b) * 100 : 0);
 const clock = (t: number) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
-const ratio = (r: Run) => (r.taken ? r.dealt / r.taken : r.dealt);
+const ratio = (r: Run) => (r.taken ? r.dealt / r.taken : 0);
 // the measures charted, each with how to read it (higher or lower is better) and how to print a value
 const MEASURES: { name: string; hint: string; v: (r: Run) => number; f: (v: number) => string; cap?: number }[] = [
   { name: 'Damage dealt per damage taken', hint: 'higher is better', v: ratio, f: v => `${v.toFixed(1)}x` },
@@ -63,7 +64,7 @@ const CSS = `
 `;
 
 export function ensureReportCss() { if (!document.getElementById('sbx-css')) { const st = document.createElement('style'); st.id = 'sbx-css'; st.textContent = CSS; document.head.appendChild(st); } }
-export function showReport(onAgain: () => void, onLeave: () => void) {
+export function showReport(onAgain: () => void, onLeave: () => void, onSetup:()=>void) {
   hideReport();
   ensureReportCss();
   const runs = loadRuns(), r = latest ?? runs[runs.length - 1]; if (!r) return false;
@@ -78,23 +79,43 @@ export function showReport(onAgain: () => void, onLeave: () => void) {
     }).join('');
     return `<div class="ch"><div class="t">${m.name}</div><div class="h">${m.hint}</div><div class="plot">${cols}</div><div class="xs">${runs.map(x => `<span>${x.n}</span>`).join('')}</div></div>`;
   };
-  const el = document.createElement('div'); el.id = 'sbx';
-  el.innerHTML = `<div class="card">
-    <div><h2>${r.win ? `${target[0].toUpperCase() + target.slice(1)} down in ${clock(r.time)}` : `Squad destroyed at ${clock(r.time)}`}</h2><div class="sub">Run ${r.n}. Charts show your last ${runs.length} run${runs.length > 1 ? 's' : ''}, this one in amber.</div></div>
-    <div class="hero">
-      <div class="big"><span>Damage ratio</span><b>${r.taken?ratio(r).toFixed(1)+'×':r.dealt?'Clean':'–'}</b><span>${Math.round(r.dealt)} dealt / ${Math.round(r.taken)} taken</span></div>
-      <div class="sal"><span>Rear damage</span><b>${Math.round(pct(r.rear,r.dealt))}%</b><span>${Math.round(r.rear)} from behind</span></div>
-    </div>
-    <div class="tot">
-      ${tile(`${r.ph}/${r.ps} (${Math.round(pct(r.ph, r.ps))}%)`, 'your hits / shots')}
-      ${tile(`${r.eh}/${r.es} (${Math.round(pct(r.eh, r.es))}%)`, 'enemy hits / shots')}
-    </div>
-    <div class="charts">${MEASURES.map(chart).join('')}</div>
-    <div class="acts"><button data-a="leave">Back to hangar</button><button class="go" data-a="again">Run it again</button></div>
+  const el = document.createElement('div'); el.id = 'sbx';el.className='sim-results';
+  const prev=runs[runs.length-2], c=exercise(),name=targetNames[c.targets[0]];
+  const hasRear=!!c.mission||c.targets.some(t=>t!=='turret');
+  const difference = (n:number) => (n>0?'+':'')+n;
+  const comparison = !prev ? 'Run again to compare the same setup.' :
+    prev.win && r.win ? `${difference(+(r.time-prev.time).toFixed(1))}s · ${difference(Math.round(r.taken-prev.taken))} damage taken vs. last run` :
+    `Last run · ${prev.win?'Cleared':'Squad lost'} · ${clock(prev.time)} · ${Math.round(prev.taken)} damage taken`;
+  const s=r.score, bestMessage=!s?'':!s.saved?'Couldn’t save on this device':s.improved?'New personal best':
+    s.best && s.total===s.best?'Matched personal best':s.best?'Personal best':'Destroy an enemy to score';
+  const record=s?.improved&&s.saved?'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v6a6 6 0 0 1-12 0V3Zm0 2H2v2q0 5 5 5m11-7h4v2q0 5-5 5m-5 3v5m-5 1h10"/></svg>':'';
+  const scoreboard=s?`<section class="sim-score">
+    <div><strong>${points(s.total)} <small>pts</small></strong><span>${record}${bestMessage}
+    ${s.saved&&s.best>0&&(s.total<s.best || s.improved&&s.previous>0)?`<b>${s.improved&&s.previous?'+'+points(s.best-s.previous):points(s.best)}</b>`:''}</span></div>
+    <div class="sim-split"><span>Enemies <b>${points(s.combat)}</b></span><span>Armor <b>+${points(s.armor)}</b></span><span>Time <b>+${points(s.speed)}</b></span></div>
+    ${!r.win?'<small>Clear every wave to earn armor and time bonuses.</small>':''}
+  </section>`:'';
+  const title=!r.win?'Squad offline':c.mission?'Mission clear':c.targets.length*(c.waves??1)>1?'All targets down':name+' down';
+  el.innerHTML = `<div class="card" role="dialog" aria-label="Simulator results">
+    <div class="sim-label">Simulator · ${rangeName(c)} · Run ${r.n}</div>
+    <h2>${title} <em>${clock(r.time)}</em></h2>
+    ${scoreboard}
+    <div class="sub">${comparison}</div>
+    <div class="tot">${tile(String(Math.round(r.dealt)), 'Damage dealt')}${tile(String(Math.round(r.taken)), 'Damage taken')}
+      ${tile(r.ps?Math.round(pct(r.ph,r.ps))+'%':'–','Hit rate · '+r.ph+'/'+r.ps)}
+      ${hasRear?tile(Math.round(pct(r.rear,r.dealt))+'%','Rear damage'):tile(r.es?Math.round(pct(r.eh,r.es))+'%':c.live?'–':'Off','Enemy hit rate')}</div>
+    <details><summary>Run history · ${runs.length}</summary>
+      <div class="charts">${s?chart({name:'Mission score',hint:'higher is better',v:x=>x.score?.total??0,f:points}):''}${MEASURES.filter((m,i)=>i===0 ? runs.every(v=>v.taken>0) : i===1?hasRear:i!==3||c.live).map(chart).join('')}</div>
+    </details>
+    <p>Your garage is unchanged.</p>
+    <div class="sim-repeat"><button class="go sim-cta" data-a="again">Run again</button>
+      <button data-a="setup">${c.mission?'Missions':'Change setup'}</button></div>
+    <button data-a="leave">Back to garage</button>
   </div>`;
   el.addEventListener('click', e => {
     const a = (e.target as HTMLElement).closest('button')?.dataset.a;
-    if (a === 'again') { hideReport(); onAgain(); } else if (a === 'leave') { hideReport(); onLeave(); }
+    if(a==='setup')onSetup();
+    else if (a === 'again') { hideReport(); onAgain(); } else if (a === 'leave') { hideReport(); onLeave(); }
   });
   document.body.appendChild(el);
   return true;

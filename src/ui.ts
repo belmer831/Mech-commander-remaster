@@ -11,7 +11,10 @@ import { showMissionReport, showReport, hideReport } from './sandboxReport';
 import { showDebrief } from './debrief';
 import { showTutReport, nextTraining, retryFrom } from './tutorials';
 import { showBreakdown, unitIcon } from './damageReport';
-import { OVERHEAT, REAR, LOCK_S } from './sim';
+import { OVERHEAT } from './sim';
+import { exercise, instructions } from './range';
+import { rangeHeading, rangeReadout } from './rangeScore';
+import { openRangePanel } from './rangePanel';
 import { toScreen } from './iso';
 import { ABILITY, OVERCHARGE_SECONDS, PING, PING_COL, type Unit } from './sim';
 import { openBehavior, closeBehavior, behaviorOpen } from './behaviorPanel';
@@ -151,12 +154,13 @@ export class UI extends Phaser.Scene {
     t('sysT', 13); t('sysC', 14, '#b6bfc8').setOrigin(0.5); t('sysH', 11, '#b6bfc8', 'right').setOrigin(1, 0); t('sysF', 11, '#b6bfc8');
     for (let j = 0; j < 4; j++) { t(`sysQ${j}`, 10); t(`sysN${j}`, 12); t(`sysR${j}`, 11, '#b6bfc8'); t(`sysS${j}`, 11, '#b6bfc8', 'right').setOrigin(1, 0); }
     this.texts.hint.setText('Tap a card or mech to select, or All for the squad. Tap ground to move, an enemy to attack.\nDrag to draw a path. Hold a card to add or drop that mech, or slide across cards to pick several. Tap an objective to look at it.');
-    if (this.world.mission === 'sandbox') this.texts.hint.setText(`Flank drill: the target locks on to one mech, marked with a red crosshair, and stays on it.\nIf it has no shot at that mech for ${LOCK_S} seconds, it turns on another one that is hitting it. ${this.world.sim.enemies.some(e => this.world.sim.hasRear(e)) ? `Hits from inside the orange arc behind it do ${REAR}x damage.` : 'Turrets take no extra damage from behind.'}`);
+    if (this.world.mission === 'sandbox') this.texts.hint.setText(instructions(exercise()));
     this.hintT = this.scale.height > this.scale.width && this.world.mission === 'dustline' ? 0 : 9; this.mode = 'move';
-    // training: the vignette's own hint, shown once its brief is dismissed
+    if(this.world.mission==='sandbox') this.hintT=this.scale.height>this.scale.width && window.innerHeight<640?0:5;
     if (this.world.tut) { this.texts.hint.setText(this.world.tut.hint); this.hintT = this.world.briefing ? 0 : 14; }
     if (this.world.resumed) { this.hintT = 0; this.toast('Mission resumed where you left off'); }
     t('feedback', 12).setOrigin(0.5);
+    for(const id of ['range','resetSim','exitSim']) t(id,13,'#a0eeff').setOrigin(.5).setVisible(false);
     t('restart', 12).setOrigin(0.5); t('retreat', 12).setOrigin(0.5); t('fpsb', 12).setOrigin(0.5); t('errb', 12).setOrigin(0.5); t('sfx', 12).setOrigin(0.5); t('dbg', 16).setOrigin(0.5);
     for (let i = 0; i < 3; i++) t(`abS${i}`, 10, '#b6bfc8').setOrigin(0.5);
     t('pingS', 10, '#b6bfc8').setOrigin(0.5); this.pingFlash = 0;
@@ -228,12 +232,15 @@ export class UI extends Phaser.Scene {
     const top = m + SAFE.t, dbx = r - 36, pbx = dbx - 8 - 148, sbx = pbx - 8 - 52;
     // the bottom row (cards, All, commands, abilities) is placed every frame by row(), since what it holds changes
     this.btns = [
+      ...['range','resetSim','exitSim'].map((id,i)=>({id,x:l+i*82,y:top+49,w:76,h:40,
+        on:()=> i===0 ? this.configureRange() : i===1 ? this.restart() : this.toHangar(),
+        show:()=>this.world.mission==='sandbox' && !end()})),
       // Plan pauses the battle: orders queue up and extra taps add waypoints. Execute runs it.
       { id: 'mode', x: pbx, y: top, w: 148, h: 40, on: () => { this.world.togglePause(); this.hintT = 0; }, show: () => !end() },
       { id: 'slow', x: sbx, y: top, w: 52, h: 40, on: () => this.world.cycleSpeed(), show: () => !end() },
       { id: 'debug', x: dbx - 4, y: top, w: 40, h: 40, on: () => { this.dbgOpen = !this.dbgOpen; }, show: () => !end() },
       // debug menu: restart, retreat (keeps damage and salvage so far, no pay), fps counter
-      { id: 'restart', x: r - 150, y: top + 48, w: 150, h: 36, on: () => { this.dbgOpen = false; saveStore.clear(); this.restart(); }, show: () => !end() && this.dbgOpen },
+      { id: 'restart', x: r - 150, y: top + 48, w: 150, h: 36, on: () => { this.dbgOpen = false; this.restart(); }, show: () => !end() && this.dbgOpen },
       { id: 'retreat', x: r - 150, y: top + 88, w: 150, h: 36, on: () => { this.dbgOpen = false; this.world.settle('retreat'); this.toHangar(); }, show: () => !end() && this.dbgOpen },
       { id: 'fps', x: r - 150, y: top + 128, w: 150, h: 36, on: () => { this.fpsOn = !this.fpsOn; }, show: () => !end() && this.dbgOpen },
       // last error the game recovered from (also copied to the clipboard, to paste into a bug report)
@@ -441,15 +448,29 @@ export class UI extends Phaser.Scene {
     });
   }
   report = false;
+  configureRange() {
+    if(this.world.mission!=='sandbox')return;
+    const w=this.world, was=w.paused;
+    w.paused=true;
+    openRangePanel(()=>this.restart(),()=>{if(!document.hidden)w.paused=was;},!w.sim.result,'current');
+  }
   toHangar() {
     coverGame(this.game,false);
     hideReport();
-    if (missionStore.linkedTraining) missionStore.linkedTraining = null;
+    if(this.world.mission==='sandbox') missionStore.practice=false;
+    else if (missionStore.linkedTraining) missionStore.linkedTraining = null;
     else saveStore.clear();
     this.world.scene.stop(); this.scene.stop(); this.scene.start('hangar');
   }
   showHint() { if (this.texts?.hint) this.hintT = 14; }
-  restart() { if(!this.world.tst.reviewed)milestone(this.world.mission+'.retry'); coverGame(this.game,false); hideReport(); saveStore.clear(); this.world.scene.restart(); this.scene.restart(); }
+  restart() {
+    if(this.world.mission!=='sandbox'){
+      if(!this.world.tst.reviewed)milestone(this.world.mission+'.retry');
+      saveStore.clear();
+    }
+    coverGame(this.game,false); hideReport();
+    this.world.scene.restart(); this.scene.restart();
+  }
 
   update(t: number, dms: number) { guard('ui', () => this.frame(t, dms), m => this.toast(m)); }
   frame(_t: number, dms: number) {
@@ -486,7 +507,7 @@ export class UI extends Phaser.Scene {
     this.objLines = rows;
     const objW = 240, ox = 14 + SAFE.l, oy = 14 + SAFE.t, oh = 10 + rows.length * 18 + 16;
     panel(ox, oy, objW, oh);
-    g.fillStyle(0xff5a36); g.fillRect(ox, oy + 8, 3, oh - 16);
+    g.fillStyle(w.mission==='sandbox' ? 0x75d9ff : 0xff5a36); g.fillRect(ox, oy + 8, 3, oh - 16);
     for (let i = 0; i < 8; i++) {
       const tx = T[`ob${i}`], k = rows[i]; tx.setVisible(k !== undefined && !end);
       if (k === undefined || end) continue;
@@ -498,7 +519,15 @@ export class UI extends Phaser.Scene {
       if (o.done) { g.lineStyle(2, 0x8fe388); g.lineBetween(ox + 12, y + 9, ox + 16, y + 12); g.lineBetween(ox + 16, y + 12, ox + 23, y + 2); }
     }
     const isSb = w.mission === 'sandbox', clock = (t: number) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
-    T.sal.setVisible(!end).setPosition(ox + 28, oy + 4 + rows.length * 18 + 2).setText(isSb ? `Dmg ${Math.round(sim.dealt)}  rear ${sim.dealt ? Math.round(sim.rearDealt / sim.dealt * 100) : 0}%  ${clock(sim.time)}` : w.tut ? `Salvage ${sim.salvage} / ${w.tst.salvageMax ?? 0}   Ratio ${sim.taken > 0 ? (sim.dealt / sim.taken).toFixed(1) + 'x' : sim.dealt > 0 ? 'clean' : '-'}` : `Salvage ${sim.salvage}`);
+    if(isSb && !end) {
+      const c=exercise();
+      T.ob0.setColor('#99edff').setText('SIM  /  '+rangeHeading(c));
+      for(const [id,label] of [['range','Setup'],['resetSim','Reset'],['exitSim','Exit']]) {
+        const b=this.btn(id);panel(b.x,b.y,b.w,b.h);
+        T[id].setVisible(true).setText(label).setPosition(b.x+b.w/2,b.y+b.h/2);
+      }
+    } else for(const id of ['range','resetSim','exitSim'])T[id].setVisible(false);
+    T.sal.setVisible(!end).setPosition(ox + 28, oy + 4 + rows.length * 18 + 2).setText(isSb ? rangeReadout(sim,exercise(),clock(sim.time)) : w.tut ? `Salvage ${sim.salvage} / ${w.tst.salvageMax ?? 0}   Ratio ${sim.taken > 0 ? (sim.dealt / sim.taken).toFixed(1) + 'x' : sim.dealt > 0 ? 'clean' : '-'}` : `Salvage ${sim.salvage}`);
     g.fillStyle(isSb ? 0xffb050 : 0xffd07a); g.fillRect(ox + 12, oy + 4 + rows.length * 18 + 6, 8, 8);
     let topY = this.W < 600 ? oy + oh + 6 : 14 + SAFE.t;
     topY = this.timeline(panel, ox + objW + 10, oy + oh + 6) ?? topY;
@@ -519,7 +548,7 @@ export class UI extends Phaser.Scene {
     const db = this.btn('debug');
     T.dbg.setVisible(!end).setText('⋯').setPosition(db.x + db.w / 2, db.y + db.h / 2 - 2).setColor(this.dbgOpen ? '#0b0d0f' : '#9ba5af');
     if (!end) { g.fillStyle(this.dbgOpen ? 0xc9cfd4 : 0x0f1215, this.dbgOpen ? 1 : 0.7); g.fillCircle(db.x + db.w / 2, db.y + db.h / 2, 15); g.lineStyle(1, 0x3a424b); g.strokeCircle(db.x + db.w / 2, db.y + db.h / 2, 15); }
-    const items: [string, string][] = [['restart', 'Restart mission'], ['retreat', 'Retreat to hangar'], ['fpsb', this.fpsOn ? 'Hide fps counter' : 'Show fps counter'], ['errb', 'Last error'], ['sfx', sfx.enabled ? 'Mute sound effects' : 'Enable sound effects']];
+    const items: [string, string][] = [['restart', isSb?'Reset drill':'Restart mission'], ['retreat', isSb?'Exit simulator':'Retreat to hangar'], ['fpsb', this.fpsOn ? 'Hide fps counter' : 'Show fps counter'], ['errb', 'Last error'], ['sfx', sfx.enabled ? 'Mute sound effects' : 'Enable sound effects']];
     items.push(['feedback','Submit feedback']);
     for (const [k, label] of items) {
       const q = this.btn(k === 'fpsb' ? 'fps' : k === 'errb' ? 'err' : k);
@@ -748,6 +777,11 @@ export class UI extends Phaser.Scene {
       }
       if (!this.portrait && px > this.W - 290) py = Math.max(py, (this.dbgOpen ? 196 : 76) + SAFE.t); // keep clear of the time controls and debug menu
       placed.push({ x: px, y: py });
+      // A visible practice target already has a projected pad and a health bar.
+      if(w.mission==='sandbox'){
+        const target=sim.enemies.find(u=>u.alive);
+        if(!target || (!off && sim.teamSees('player',target))){lab.setVisible(false);return;}
+      }
       const col = o.kind === 'extract' ? 0x8fe388 : o.optional ? 0x7fdcff : 0xffc24a;
       g.save().translateCanvas(px, py).scaleCanvas(scale, scale);
       if (off) {
@@ -794,7 +828,7 @@ export class UI extends Phaser.Scene {
         }
         const nx = w.tres.win ? nextTraining()?.id : undefined;
         this.report = showTutReport(w.tres, w.tut, { again: () => this.restart(), leave: () => this.toHangar(), breakdown: w.tut.id === 'tut0' && sim.log.length ? () => showBreakdown(sim, a => unitIcon(this.textures, a)) : undefined, retry: !w.tres.win && w.tst.mark ? () => { retryFrom(w.tut!.id, w.tst); this.restart(); } : null, next: nx ? () => { missionStore.set(nx); this.restart(); } : null });
-      } else if (!w.tut) this.report = showReport(() => this.restart(), () => this.toHangar());
+      } else if (!w.tut) this.report = showReport(() => this.restart(), () => this.toHangar(), () => this.configureRange());
     }
     if (fin && !sbEnd && w.paid && !this.report) {
       this.report = showMissionReport(sim, () => this.toHangar());

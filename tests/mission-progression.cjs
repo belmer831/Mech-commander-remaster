@@ -13,11 +13,12 @@ const {chromium} = require('playwright');
     await page.route('https://fonts.googleapis.com/**',r=>r.fulfill({contentType:'text/css',body:''}));
     const url = process.env.URL || 'http://127.0.0.1:4173/';
     const tap = key => page.tap('[data-a="'+key+'"]');
-    const modes = page.locator('.s3-missions button:is([data-a=deploy],[data-a=sandbox])');
+    const modes = page.locator('.s3-missions button[data-a=deploy]');
     const open = async n => {
       await tap('missions');
       await page.waitForSelector('.s3-missions');
-      assert.deepEqual(await modes.evaluateAll(nodes=>nodes.map(el=>el.disabled)),[n<10,n<10]);
+      assert.deepEqual(await modes.evaluateAll(nodes=>nodes.map(el=>el.disabled)),[n<10]);
+      assert.ok(await page.isEnabled(".s3-missions button[data-a=sandbox]"));
       if (n===10) return;
       const card=page.locator('.training-card');
       assert.equal(await card.locator('small').textContent(),'Mission '+(n+1)+' of 10');

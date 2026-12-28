@@ -2,11 +2,11 @@
 // target picker and the crosshair. Build, run `npx vite preview --port 4173`, then `node tests/lock-on.cjs` (screenshots: /tmp/lock-*.png).
 const { chromium } = require('playwright');
 (async () => {
-  const b = await chromium.launch();
+  const b = await chromium.launch({executablePath:process.env.CHROME});
   const p = await b.newPage({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true });
   const errs = []; p.on('pageerror', e => errs.push(e.message));
   let bad = 0; const say = (ok, name, d) => { if (!ok) bad++; console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}: ${d}`); };
-  await p.goto('http://localhost:4173/'); await p.evaluate(() => localStorage.clear()); await p.reload();
+  await p.goto(process.env.URL || 'http://localhost:4173/'); await p.evaluate(() => localStorage.clear()); await p.reload();
   await p.waitForSelector('[data-a=missions]'); await require('./training-progress.cjs')(p);
   await p.tap('[data-a=missions]'); await p.tap('[data-a=sandbox]'); await p.waitForSelector('#combat.plan .drill:not([hidden])');
   const out = await p.evaluate(() => {
@@ -50,26 +50,41 @@ const { chromium } = require('playwright');
   });
   for (const [ok, n, d] of out) say(ok, n, d);
 
-  // the picker: each target loads, and the choice goes away once the clock starts
-  for (const [id, name] of [['tank', 'Tank'], ['turret', 'Turret'], ['Warlord', 'Warlord']]) {
-    await p.tap(`[data-cmd=drill-${id}]`); await p.waitForFunction(n => window.game.scene.getScene('world').sim?.enemies[0]?.name === n && document.querySelector('#combat.plan .drill:not([hidden])'), name);
-    await p.waitForTimeout(500); if (id !== 'Warlord') await p.screenshot({ path: `/tmp/lock-pick-${id}.png` });
-    say(true, `Picker loads the ${name}`, await p.evaluate(() => { const e = window.game.scene.getScene('world').sim.enemies[0]; return `${e.name}, ${e.hp} armor`; }));
+  // Replace the formation from Setup and verify the new run starts in Plan.
+  const pick = async (id, name) => {
+    await p.tap('#combat .drill [data-cmd=sim-set]');
+    await p.tap('[data-clear]');
+    await p.tap('[data-add="'+id+'"]');
+    await p.tap('[data-run]');
+    await p.waitForFunction(n => {
+      const sim = game.scene.keys.world.sim;
+      return sim.enemies.length === 1 && sim.enemies[0].name === n && !sim.time &&
+        document.querySelector('#combat.plan .drill') && !document.querySelector('.sim-config');
+    }, name);
+  };
+  for (const [id, name] of [['tank','Light tank'], ['heavy','Heavy tank'], ['turret','Turret'], ['Warlord','Warlord']]) {
+    await pick(id, name);
+    say(true, `Picker loads the ${name}`, await p.evaluate(() => {
+      const e = game.scene.keys.world.sim.enemies[0];
+      return `${e.name}, ${e.hp} armor`;
+    }));
   }
   for (const kind of ['Warlord', 'tank']) {
-    if (kind === 'tank') { await p.evaluate(() => window.game.scene.getScene('ui').restart()); await p.waitForSelector('#combat.plan .drill:not([hidden])'); await p.tap('[data-cmd=drill-tank]'); await p.waitForFunction(() => window.game.scene.getScene('world').sim.enemies[0].name === 'Tank' && window.game.scene.getScene('world').sim.time === 0); await p.waitForTimeout(500); }
+    if (kind === 'tank') await pick('tank','Light tank');
     const st = await p.evaluate(() => {
-      const W = window.game.scene.getScene('world'), s = W.sim, [d, f, o] = s.player, e = s.enemies[0];
+      const W = window.game.scene.getScene('world'), s = W.sim, e = s.enemies[0];
+      const d = s.player.find(u=>u.name==='Warden'), [f,o] = s.player.filter(u=>u!==d);
       const put = (u, x, y, a) => Object.assign(u, { x, px: x, y, py: y, face: a, pface: a, torso: a, ptorso: a });
-      put(d, 26.5, 28.5, 0); put(f, 35, 28.5, Math.PI); put(o, 16.5, 32.5, 0); for (const u of [d, f, o]) { u.beh = { ...u.beh, range: 'hold', fallback: 0 }; }
+      put(d, e.x+2, e.y+2, Math.PI); put(f, e.x+5, e.y+5, Math.PI); put(o, 34.5, 34.5, Math.PI); for (const u of [d, f, o]) { u.beh = { ...u.beh, range: 'hold', fallback: 0 }; }
       s.updateVision(); for (let i = 0; i < 10; i++) s.step(); W.selected = [];
       W.cameras.main.stopFollow?.(); W.cameras.main.centerOn((e.x - e.y) * 32 + 56 * 32 + 64, (e.x + e.y) * 16 + 160);
-      return { on: s.units.find(u => u.id === e.lock)?.name, hidden: document.querySelector('.drill').hidden };
+      return { on: s.units.find(u => u.id === e.lock)?.name };
     });
     await p.waitForTimeout(600); await p.screenshot({ path: `/tmp/lock-icon-${kind}.png` });
     say(st.on === 'Warden', `${kind} on screen locks the nearer Warden`, st.on);
   }
-  await p.waitForTimeout(200); say(await p.evaluate(() => document.querySelector('.drill').hidden), 'Picker hides once the clock has started', 'hidden');
+  say(await p.isVisible('#combat .drill [data-cmd=sim-set]') && !await p.isVisible('.sim-config'),
+    'Setup remains accessible without covering combat', 'closed');
   say(!errs.length, 'No page errors', errs.join(' | ') || 'none');
   await b.close(); process.exitCode = bad ? 1 : 0;
 })();

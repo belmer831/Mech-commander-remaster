@@ -33,7 +33,9 @@ const DRUM_ATLAS_URL = new URL('./assets/drum-s3-p2.png', import.meta.url).href;
 const DRUM_SCALE = 1.18;
 const DRUM_RECOIL_TRAVEL = 4.5; // model units, matches the deepest baked pose
 function drumRecoilPose(ms: number) { return ms < 45 ? 3 : ms < 95 ? 2 : ms < 155 ? 1 : 0; }
-import { MISSIONS, makeDrill, DRILL_TARGETS, type DrillTarget, type MissionId, type Building, type Prop } from './map';
+import { exercise, makeRange, practiceSquad } from './range';
+import { installRange, rangeWall } from './rangeArt';
+import { MISSIONS, type MissionId, type Building, type Prop } from './map';
 import { Sim, DT, Unit, ABILITY, LANDING_RADIUS, SMOKE, REAR_ARC, PING, PING_COL, RISE, coolShare } from './sim';
 import type { UI } from './ui';
 import { recordRun } from './sandboxReport';
@@ -41,7 +43,7 @@ import { announceSentry } from './discovery/field';
 import { advanceResearch } from './discovery/project';
 import { recordPositions } from './debrief/record';
 import { TUTS, isTut, tutSquad, setupTut, takeCheckpoint, grade, recordTut, showBrief, hideBrief, type Coach, type TutDef, type TutId, type TutState, type TutResult } from './tutorials';
-import { campaign, finishFirstContact, finishMission, maxArmor, remainingArmor, type RosterMech } from './campaign';
+import { campaign, finishFirstContact, finishMission, remainingArmor, type RosterMech } from './campaign';
 import type { Loc, Proj } from './sim';
 import type { Forecast } from './forecast';
 import { Planner } from './planner';
@@ -61,11 +63,19 @@ export const missionStore = {
   // A linked tutorial and its follow-ups live in this tab only. Keep the
   // interrupted mission ID and its save together for the next normal launch.
   linkedTraining: null as TutId | null,
+  practice: false,
   get(): Mid {
+    if (this.practice) return 'sandbox';
     if (this.linkedTraining) return this.linkedTraining;
     try { const v = localStorage.getItem(MISSION_KEY); return v && (v in MISSIONS || isTut(v)) ? v as Mid : 'dustline'; } catch { return 'dustline'; }
   },
   set(v: Mid) {
+    // Do not replace a campaign ID, even briefly, when opening free practice.
+    this.practice = v === 'sandbox';
+    if(this.practice) return;
+    // Never attach an old saved drill to a new campaign deployment.
+    try { if(localStorage.getItem(MISSION_KEY)==='sandbox') localStorage.removeItem(SAVE_KEY); }
+    catch { /* storage blocked */ }
     if (this.linkedTraining && isTut(v)) { this.linkedTraining = v; return; }
     try { localStorage.setItem(MISSION_KEY, v); } catch { /* storage blocked */ }
   },
@@ -75,20 +85,17 @@ export const missionStore = {
 export type Mid = MissionId | TutId;
 function squadFor(id: Mid): RosterMech[] {
   if (isTut(id)) return tutSquad(TUTS[id]);
-  const r = campaign().roster;
-  return id === 'sandbox' ? r.map(m => ({ ...m, armor: { ...maxArmor(m) } })) : r;
+  return id==='sandbox' ? practiceSquad() : campaign().roster;
 }
-// which target the flank drill fields (kept on the device)
-const DRILL_KEY = 'mech-drill-target';
-export const drillStore = {
-  get(): DrillTarget { try { return DRILL_TARGETS.find(d => d.id === localStorage.getItem(DRILL_KEY))?.id ?? 'Warlord'; } catch { return 'Warlord'; } },
-  set(v: DrillTarget) { try { localStorage.setItem(DRILL_KEY, v); } catch { /* storage blocked: stays on the Warlord */ } },
-};
 export const saveStore = {
-  get() { try { return localStorage.getItem(SAVE_KEY); } catch { return null; } },
+  get() {
+    // Saves for the retired flank drill are incompatible with the new range.
+    try { return localStorage.getItem(MISSION_KEY)==='sandbox' ? null : localStorage.getItem(SAVE_KEY); }
+    catch { return null; }
+  },
   set(v: string) { try { localStorage.setItem(SAVE_KEY, v); } catch { /* storage blocked: no resume */ } },
   clear() {
-    if (missionStore.linkedTraining) return;
+    if (missionStore.linkedTraining || missionStore.practice) return;
     try { localStorage.removeItem(SAVE_KEY); } catch { /* ignore */ }
   },
 };
@@ -187,11 +194,21 @@ export class World extends Phaser.Scene {
     this.g = 'none'; this.groundTouch = undefined; this.hoverTile = null;
     this.mission = missionStore.get();
     this.tut = isTut(this.mission) ? TUTS[this.mission] : null; this.tst = {}; this.tres = null; this.coach = null;
-    const make = this.tut ? this.tut.map : this.mission === 'sandbox' ? () => makeDrill(drillStore.get()) : MISSIONS[this.mission as MissionId];
+    const practice=this.mission==='sandbox';
+    const squad=squadFor(this.mission);
+    const make = this.tut ? this.tut.map : practice ? () => makeRange(exercise()) : MISSIONS[this.mission as MissionId];
     let map = make();
-    this.sim = new Sim(map, squadFor(this.mission)); this.paid = false;
+    this.sim = new Sim(map, squad); this.paid = false;
+    if (practice) {
+      const p=map.playerStart,t=map.practiceCamp??map.spawns[0];
+      const facing=Math.atan2(t.y-p.y,t.x-p.x);
+      for(const u of this.sim.units){
+        const angle=u.team==='player' ? facing : facing+Math.PI;
+        u.face=u.pface=u.torso=u.ptorso=angle;
+      }
+    }
     // pick up an interrupted mission where it left off, paused (training always starts fresh)
-    const saved = this.tut ? null : saveStore.get(); let resumed = false;
+    const saved = this.tut || practice ? null : saveStore.get(); let resumed = false;
     if (saved) { try { resumed = this.sim.load(saved); } catch { resumed = false; } if (!resumed) { saveStore.clear(); this.sim = new Sim(make(), squadFor(this.mission)); } }
     const sim = this.sim; this.saveT = 5;
     if (this.tut) {
@@ -226,14 +243,14 @@ export class World extends Phaser.Scene {
       }, () => this.ui?.toHangar());
       this.events.once('shutdown', hideBrief);
     } else this.briefing = false;
-    if (!this.tst.reviewed) milestone(this.mission+(this.briefing?'.briefing':resumed?'.resume':'.start'));
+    if (!practice && !this.tst.reviewed) milestone(this.mission+(this.briefing?'.briefing':resumed?'.resume':'.start'));
     map = sim.map;
     this.limbAt.clear(); this.rearT.clear();
     this.views = []; this.turretShots.clear(); this.fireViews.clear(); this.crateViews.clear(); this.beams = []; this.markers = []; this.acc = 0;
     // every level opens in Plan: nothing moves until the player taps Execute. The clock hasn't run yet, so light up what the squad sees now
     if (!frame) {
       sim.updateVision();
-      if (!sim.map.reveal) observeContacts(sim);
+      if (!sim.map.reveal && !practice) observeContacts(sim);
     }
     this.audio = new BattleSound(sim, this.cameras.main.worldView);
     if (!frame && !this.briefing && !resumed) sfx.deploy();
@@ -281,12 +298,14 @@ export class World extends Phaser.Scene {
 
     // camera
     const cam = this.cameras.main;
-    cam.setBackgroundColor(desert ? '#262e36' : '#1a1d1a');
+    cam.setBackgroundColor(practice ? '#071622' : desert ? '#262e36' : '#1a1d1a');
     cam.setBounds(-200, -100, MAP_PX_W + 400, MAP_PX_H + 200);
     this.setZoom(this.mission==='tut1'?0.76:ZOOM);
     const p = toScreen(this.sim.player[0].x + 3, this.sim.player[0].y);
-    this.trayOffset = 0;
-    cam.centerOn(p.x, p.y);
+    this.trayOffset = 0; this.rangeFramed=false;
+    if (practice) {
+      this.frameRange();
+    } else cam.centerOn(p.x, p.y);
     if (frame) {
       this.selected = frame.selected;
       this.planned = frame.planned;
@@ -321,7 +340,9 @@ export class World extends Phaser.Scene {
     // The desert island is one baked texture, with void kept transparent.
     const desert = map.theme === 'desert' && !!map.island;
     this.desertHatch=undefined;this.desertShaft=undefined;
-    if (desert) {
+    const range=map.theme==='range';
+    if(range) installRange(this,map,exercise());
+    else if (desert) {
       desertFloor(this,map);
       if(this.mission==='tut1')this.crossingField=new CrossingField(this);
       if(map.hatch&&this.textures.exists(DESERT_HATCH_KEY)){
@@ -350,9 +371,9 @@ export class World extends Phaser.Scene {
     });
     // walls and barricades share the rock list so fog of war tints them the same way
     for (const wl of map.walls) {
-      const q = toScreen(wl.x, wl.y), hh=desert ? DESERT_COVER_PX[wl.h] : wl.h===2 ? 24 : 14;
-      const k=desert ? desertWallKey(this,wl.h,wl.x*5+wl.y) : wallKey(this,wl.h,wl.x*3+wl.y);
-      this.rocks.push({ img:this.add.image(q.x,q.y-hh,k).setOrigin(.5,0).setDepth(q.y+16).setScale(desert?desertArtScale(k):1),x:wl.x,y:wl.y });
+      const q = toScreen(wl.x, wl.y), hh=desert ? DESERT_COVER_PX[wl.h] : wl.h===2 ? (range?29:24) : 14;
+      const k=range ? rangeWall(wl.h) : desert ? desertWallKey(this,wl.h,wl.x*5+wl.y) : wallKey(this,wl.h,wl.x*3+wl.y);
+      this.rocks.push({ img:this.add.image(q.x,q.y-hh,k).setOrigin(.5,0).setDepth(q.y+16).setScale(range ? .5 : desert?desertArtScale(k):1),x:wl.x,y:wl.y });
     }
     // buildings already flattened in a resumed mission are rubble
     for (const b of map.buildings) if (!b.alive) for (let yy = b.y; yy < b.y + b.d; yy++) for (let xx = b.x; xx < b.x + b.w; xx++) {
@@ -390,6 +411,11 @@ export class World extends Phaser.Scene {
     this.setZoom(this.zoom);
     cam.centerOn(x, y - this.trayOffset);
     this.trayOffset = 0;
+    if(this.mission==='sandbox') {
+      this.rangeFramed=false;
+      this.rangeBounds(0);
+      if(!this.sim.time)this.frameRange();
+    }
   }
   setZoom(z: number) { this.zoom = z; this.cameras.main.setZoom(z * DPR); }
   // screen (game px) -> world px, computed directly so it is right mid-gesture
@@ -978,7 +1004,37 @@ export class World extends Phaser.Scene {
     return { x: at.x, y: at.y };
   }
   private trayOffset = 0;
+  private rangeFramed=false;
+  private rangeBounds(lift:number) {
+    // Phaser clamps the whole canvas, including the part behind the opaque order tray.
+    // Keep the playable center pannable across the platform even on a very tall phone.
+    const cam=this.cameras.main, hub=toScreen(28.5,28.5);
+    const halfW=Math.max(620,cam.displayWidth/2+215);
+    const halfH=cam.displayHeight/2+260;
+    cam.setBounds(hub.x-halfW,hub.y+lift-halfH,2*halfW,2*halfH);
+  }
+  private frameRange(available?:number) {
+    const {playerStart,spawns,practiceCamp}=this.sim.map;
+    const center=practiceCamp??spawns[0];
+    const p=toScreen(playerStart.x,playerStart.y), t=toScreen(center.x,center.y);
+    // Include the rear rank without letting a later wave change the camera.
+    if(practiceCamp)t.y=Math.min(...spawns.map(u=>toScreen(u.x,u.y).y));
+    const h=this.scale.height/DPR;
+    // Reserve the hint above and paused flag below. Never zoom as waves or orders change.
+    const room=available===undefined ? h*.63 : available-(this.scale.height/RES<640?42:80)/UIS;
+    this.setZoom(Math.min(.94,Math.max(practiceCamp ? .29 : .37,room/(p.y-t.y+168))));
+    const lift=available===undefined?0:this.focusY(0)+(this.scale.height/RES<640?19/UIS/this.zoom:0);
+    this.rangeBounds(lift);
+    this.cameras.main.centerOn((p.x+t.x)/2,(p.y+t.y)/2-31+lift);
+  }
   frameTray() {
+    if(this.mission==='sandbox'){
+      if(!this.rangeFramed && !this.sim.time) {
+        this.frameRange(this.ui.stackTop-(this.ui.portrait?.mapTop??0));
+        this.rangeFramed=true;
+      }
+      return;
+    }
     // Only shift the initial frame on short screens. Plan/Execute should keep the map still.
     if (this.trayOffset || this.ui.H * UIS >= 700) return;
     this.trayOffset = this.focusY(0);
@@ -1000,7 +1056,7 @@ export class World extends Phaser.Scene {
     if (!skipping) for (const u of this.sim.units) if (u.team === 'player' && u.kind === 'mech') this.audio.move(u);
     if (this.tut?.track && !this.sim.result) this.tut.track(this.sim, this.tst);
     // Signal first sightings across missions. Both guided missions honor the tactical pause preference.
-    const enemy = !this.sim.result && !this.sim.map.reveal ? observeContacts(this.sim) : null;
+    const enemy = this.mission!=='sandbox' && !this.sim.result && !this.sim.map.reveal ? observeContacts(this.sim) : null;
     if (skipping) this.sim.events.length = 0;
     else {
       if (enemy) sfx.play('contact');
@@ -1072,7 +1128,7 @@ export class World extends Phaser.Scene {
   // first frame after the mission ends: pay out and carry the squad's damage back to the hangar
   settle(force?: 'retreat') {
     if (this.paid || (!this.sim.result && !force)) return; this.paid = true;
-    if (!this.tst.reviewed) milestone(this.mission+'.'+(force??this.sim.result));
+    if (this.mission!=='sandbox' && !this.tst.reviewed) milestone(this.mission+'.'+(force??this.sim.result));
     if (this.mission === 'tut0' || this.mission === 'tut1') music.stop();
     if (this.mission === 'sandbox') { if (!force) recordRun(this.sim); return; }
     if (!force && !this.tst.reviewed && this.sim.result === 'win') advanceResearch();
@@ -1108,7 +1164,7 @@ export class World extends Phaser.Scene {
   }
   // slow motion for the whole scene: the battle clock, tweens and timers together
   setSlow(k: number) { this.slow = k; this.tweens.timeScale = k; this.time.timeScale = k; }
-  saveNow() { if (this.tut) return; if (this.sim.result) saveStore.clear(); else saveStore.set(this.sim.save()); }
+  saveNow() { if (this.tut || this.mission==='sandbox') return; if (this.sim.result) saveStore.clear(); else saveStore.set(this.sim.save()); }
   handleEvents() {
     const LOC_NAME: Record<Loc, string> = { la: 'left arm', ra: 'right arm', t: 'torso', ll: 'left leg', rl: 'right leg' };
     let firing: View | undefined, arm = 0;
@@ -2072,4 +2128,3 @@ export class World extends Phaser.Scene {
     }
   }
 }
-
