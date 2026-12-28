@@ -29,8 +29,10 @@ import { missionAccess, missionSheet } from './discovery/missions';
 import { buildStation, preloadStation } from './discovery/station';
 import { bayAnchor, bayPlacement, lens, rigScale } from './discovery/bay';
 import { garageLabels, glyph } from './discovery/details';
-import { garageChrome, type GarageTab, labCompletionPending, labSheet, renderLab } from './discovery/lab';
+import { garageResources, garageTabs, type GarageTab, labCompletionPending, labSheet, renderLab } from './discovery/lab';
 
+const REFIT_MS=340;
+const REFIT_MOTION={duration:REFIT_MS,ease:'Sine.easeInOut'};
 let simulatorLinkConsumed = false;
 export class Hangar extends Phaser.Scene {
   private hunter?: Hunter;
@@ -40,6 +42,9 @@ export class Hangar extends Phaser.Scene {
   garageTab: GarageTab = 'bay';
   refit?:Refit;
   private focusedBay=false;
+  private resourceBar!:HTMLElement;
+  private panels!:HTMLDivElement;
+  private barSlide={offset:0};
   private resizePending=false;
   W = 0; H = 0; floorY = 0; S = 4; bayX: number[] = []; bayW = 100; tall = false; page = 0;
   get wide() { return !this.tall && this.W >= 790; }
@@ -316,6 +321,11 @@ export class Hangar extends Phaser.Scene {
       document.head.appendChild(st);
     }
     this.hud = document.createElement('div'); this.hud.id = 'hud';
+    // Keep the resource bar mounted when Refit rebuilds its weapon list.
+    this.resourceBar=document.createElement('header');
+    this.resourceBar.className='bar garage-bar';
+    this.panels=document.createElement('div');
+    this.hud.append(this.resourceBar,this.panels);
     // Portrait sheets use CSS pixels for touch targets.
     const scale = this.tall ? 1 : UIS;
     Object.assign(this.hud.style, { width: `${this.W * UIS / scale}px`, height: `${this.H * UIS / scale}px`, transform: scale === 1 ? "none" : `scale(${scale})` });
@@ -354,7 +364,7 @@ export class Hangar extends Phaser.Scene {
     const move=(scrollX:number,scrollY:number,zoom:number)=>{
       this.tweens.killTweensOf(c);
       if(immediate || reduced) c.setScroll(scrollX,scrollY).setZoom(zoom);
-      else this.tweens.add({targets:c,scrollX,scrollY,zoom,duration:340,ease:'Sine.easeInOut'});
+      else this.tweens.add({targets:c,scrollX,scrollY,zoom,...REFIT_MOTION});
     };
     if(this.refit) {
       if(this.focusedBay) return; // previews and loadout changes must not restart the shot
@@ -376,9 +386,8 @@ export class Hangar extends Phaser.Scene {
       return;
     }
     // Measure the actual HUD rails, including safe areas and wrapped text.
-    // offsetTop stays stable through the dock's entrance animation.
-    const bar=this.hud.querySelector<HTMLElement>('.garage-bar');
-    const top=bar ? (bar.offsetTop + bar.offsetHeight)/scale : 0;
+    // Measure the final layout before starting the dock transition.
+    const top=(this.resourceBar.offsetTop+this.resourceBar.offsetHeight)/scale;
     const bottom=dock.offsetTop/scale;
     const fit=this.fitStation(bottom - top);
     const spare=Math.max(0,bottom-top-(lens.bottom-lens.top)*fit);
@@ -592,15 +601,19 @@ export class Hangar extends Phaser.Scene {
     const notice = !this.open && !this.refit && tab==='bay' ? '<aside aria-live="polite"></aside>' : '';
     const entering=!initial && !!this.refit && !this.focusedBay;
     const leaving=!this.refit && this.focusedBay;
-    this.hud.innerHTML = (this.refit?'':garageChrome(tab)) + content + message + overlay + notice;
+    // Read the visible edge before replacing the HUD. A quick reversal can
+    // start partway through the previous move, and the Bay includes a tab bar.
+    const fromTop=this.tall && (entering || leaving)
+      ? this.hud.querySelector('.dock')?.getBoundingClientRect().top : undefined;
+    if(!this.refit || initial) this.resourceBar.innerHTML=garageResources();
+    this.resourceBar.inert=!!this.refit || !!this.open;
+    this.panels.innerHTML = (this.refit || this.open?'':garageTabs(tab)) + content + message + overlay + notice;
+    if(initial || entering || leaving) this.slideResourceBar(initial);
     if(this.open) {
-      this.hud.querySelector('.garage-tabs')?.remove();
-      this.hud.querySelector('.garage-bar')?.setAttribute('inert','');
       this.hud.querySelector('.garage-page')?.setAttribute('inert','');
     }
     if(this.refit) bindArsenal(this.hud,this.refit);
     if(entering || leaving) {
-      this.hud.querySelector('.dock')?.classList.add('arriving');
       this.hud.querySelector<HTMLElement>(entering?'.mounts [aria-pressed=true]':'[data-a=refit]')?.focus({preventScroll:true});
     }
     this.renderUpdate();
@@ -609,6 +622,7 @@ export class Hangar extends Phaser.Scene {
     if (tab==='bay') {
       drawChoices(this.hud);
       this.alignPad(initial);
+      if(entering || leaving) this.transitionDock(fromTop);
     }
     if (!this.open && !this.refit && tab==='research') renderLab(this.hud, (action,design) => {
       if (!this.hud?.isConnected || this.garageTab !== 'research') return;
@@ -620,6 +634,37 @@ export class Hangar extends Phaser.Scene {
       }
       this.renderHud();
     });
+  }
+
+  private slideResourceBar(immediate:boolean) {
+    // Use the camera's clock so the header cannot uncover the empty space
+    // above the room while the first Refit frame is still being drawn.
+    const offset=this.refit?-100:0;
+    const paint=()=>{
+      this.resourceBar.style.transform=`translateY(${this.barSlide.offset}%)`;
+    };
+    this.tweens.killTweensOf(this.barSlide);
+    if(immediate || matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      this.barSlide.offset=offset;
+      paint();
+    } else {
+      this.tweens.add({targets:this.barSlide,offset,...REFIT_MOTION,onUpdate:paint});
+    }
+  }
+
+  private transitionDock(fromTop?:number) {
+    const dock=this.hud.querySelector<HTMLElement>('.dock');
+    if(!dock?.animate || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    // Only portrait has two bottom panels. In landscape Refit is a sidebar.
+    if(fromTop!==undefined) {
+      const {bottom,height}=dock.getBoundingClientRect();
+      dock.animate([{height:bottom-fromTop+'px'},{height:height+'px'}],
+        {duration:REFIT_MS,easing:'cubic-bezier(.37,0,.63,1)'});
+    }
+    // Keep the panel itself opaque while the controls change.
+    for(const el of this.hud.querySelectorAll('.dock > *, .garage-tabs > button')) {
+      el.animate([{opacity:0},{opacity:1}],{duration:210,easing:'ease-out'});
+    }
   }
 
   // Only the hangar offers to refresh. Leave active missions and other sheets alone.

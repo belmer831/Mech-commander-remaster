@@ -441,10 +441,9 @@ body #hud.s3-garage:not(.portrait) .dock.s3-refit {
   padding-top:max(14px,var(--safe-top));padding-right:max(var(--pad),env(safe-area-inset-right));
   border-left:1px solid #526770;
 }
-@media(prefers-reduced-motion:no-preference) {
-  body #hud .dock.arriving {animation:tray-in .32s ease-out}
-  @keyframes tray-in {from {transform:translateY(28px);opacity:.35} to {transform:none;opacity:1}}
-}
+/* Keep Bay controls at their natural size as the lower panel settles. */
+body #hud.portrait .dock.s3-bay {overflow:hidden}
+body #hud.portrait .dock.s3-bay > * {flex-shrink:0}
 body #hud .s3-refit .weapons.above {--fade-top:14px}
 body #hud .s3-refit .weapons.below {--fade-bottom:14px}
 body #hud .s3-refit .weapons:is(.above,.below) {
