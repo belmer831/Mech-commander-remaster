@@ -35,20 +35,51 @@ layers = {
     'room': (-640, -100, 1280, 1240, 24),
     'portal': (-620, -100, 1240, 1140, 32),
     'hoist': (-180, 212, 128, 266, 48),
+    'heavy-room': (-640, -100, 1280, 1240, 24),
+    'heavy-portal': (-620, -100, 1240, 1140, 32),
 }
 groups = {'05': 'hoist', '08': 'pilot', '10': 'portal'}
 directory = source / 'out' if external else src / 'assets/hangar'
 directory.mkdir(exist_ok=True, parents=True)
 geometry = [o for o in scene.objects if o.type in {'MESH', 'CURVE'} and not o.hide_render]
+
+
+def clear_heavy_bay():
+    # Bay 03 has a clear span. Set the booth behind the shoulder sweep,
+    # including its door fittings and lights. Keep the same camera and deck.
+    for obj in scene.objects:
+        group = obj.users_collection[0].name
+        if group.startswith('06') or (group.startswith('03c') and
+                obj.name.startswith(('Access box', 'Reader', 'Vent', 'Door lamp'))):
+            obj.location.y += 3.6
+        if obj.name.startswith(('Knee brace', 'Angled flange')) and obj.location.y < 2:
+            # Shorten both ends along their bearing faces, preserving 45 degrees.
+            side = 1 if obj.location.x > 0 else -1
+            for vertex in obj.data.vertices:
+                if vertex.co.z + obj.location.z > 9.2:
+                    vertex.co.x += side * .85
+                else:
+                    vertex.co.z += .85
+            obj.data.update()
+
+
 for name, (x, y, w, h, samples) in layers.items():
+    # Finish all standard layers before modifying the in-memory scene.
+    if name == 'heavy-room':
+        clear_heavy_bay()
     if os.getenv('LAYER', name) != name:
         continue
+    heavy = name.startswith('heavy-')
+    layer = name.removeprefix('heavy-')
     for obj in geometry:
-        group = groups.get(obj.users_collection[0].name[:2], 'room')
-        rail = name == 'hoist' and obj.users_collection[0].name.startswith('04')
+        collection = obj.users_collection[0].name
+        group = groups.get(collection[:2], 'room')
+        rail = layer == 'hoist' and collection.startswith('04')
+        crane = collection.startswith('04') or (collection.startswith('03c') and
+                obj.name.startswith(('Stud', 'Label', 'Inset', 'Winch')))
         obj.is_holdout = rail
-        obj.hide_render = group == 'pilot' or (group == 'hoist' and group != name)
-        obj.visible_camera = name == group or rail
+        obj.hide_render = group == 'pilot' or (group == 'hoist' and group != layer) or (heavy and crane)
+        obj.visible_camera = layer == group or rail
     render.border_min_x = (width / 2 + x + .1) / width
     render.border_max_x = (width / 2 + x + w + .1) / width
     render.border_min_y = (height - top - y - h + .1) / height

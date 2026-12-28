@@ -28,11 +28,9 @@ import { inspectSlot, loadoutStrip, bindArsenal, applyRefit, chooseWeapon, drawC
 import { missionAccess, missionSheet } from './discovery/missions';
 import { buildStation, preloadStation } from './discovery/station';
 import lens from './discovery/bayCamera.json';
-import { rigScale } from './discovery/bay';
+import { bayAnchor, bayPlacement, rigScale } from './discovery/bay';
 import { garageLabels, glyph } from './discovery/details';
 import { garageChrome, type GarageTab, labCompletionPending, labSheet, renderLab } from './discovery/lab';
-
-const MH = 105; // Height of the tallest mech at scale 1.
 
 let simulatorLinkConsumed = false;
 export class Hangar extends Phaser.Scene {
@@ -122,7 +120,7 @@ export class Hangar extends Phaser.Scene {
       if (p.wasCanceled || Math.hypot(dx, dy) > 8) return;
       // tap a mech to open its bay
       const {x,y}=this.cameras.main.getWorldPoint(p.x,p.y);
-      const i = campaign().roster.findIndex(m => Math.abs(x - this.bayX[BAY_ORDER.indexOf(m.chassis)]) < this.bayW / 2 && y < this.floorY + 20 && y > this.floorY - MH * this.S - 20);
+      const i = campaign().roster.findIndex(m => Math.abs(x - this.bayX[BAY_ORDER.indexOf(m.chassis)]) < this.bayW / 2 && y < this.floorY + 20 && y > this.floorY - bayAnchor * this.S - 20);
       if (i >= 0 && (!this.refit || this.refit.i===i)) {
         const m=campaign().roster[i], model=this.modelFor(m.chassis);
         const slot=model?.weaponAt(x,y,previewSlots(m,this.refit),9/UIS*DPR/this.cameras.main.zoom)??-1;
@@ -190,7 +188,7 @@ export class Hangar extends Phaser.Scene {
     this.bayW = this.tall ? this.W : this.W / 3;
     this.bayX = BAY_ORDER.map((_,i) => this.bayW * (i + .5));
     this.floorY = this.H;
-    this.station = buildStation(this, this.bayX, this.bayW, this.floorY, this.tall);
+    this.station = buildStation(this, this.bayX, this.bayW, this.floorY, this.tall, BAY_ORDER.indexOf('Bastion'));
     this.fitStation(this.H);
     this.hunter = undefined; this.kestrel = undefined; this.bastion = undefined;
     // the squad, huge; wrecked mechs slump dark in their bay
@@ -199,19 +197,21 @@ export class Hangar extends Phaser.Scene {
       const d = [3, 2, 1][i], wr = wrecked(m);
       const pad = this.station.pads[i];
       const floor = this.add.graphics().setDepth(-2);
-      const bx = [3, 1, 6][i] * rigScale;
+      const placement = bayPlacement(CHASSIS[m.chassis].cls);
+      const bx = placement.side * lens.pixelsPerUnit;
       // Flatten the light pools onto the same nearly edge-on deck as the soles.
       for (let r=10; r>0; r--) {
-        floor.fillStyle(0x080e12,.062).fillEllipse(bx,0,(28+3*r)*rigScale,(1.5+.39*r)*rigScale);
+        floor.fillStyle(0x080e12,.062).fillEllipse(bx,0,(28+3*r)*rigScale*placement.size,(1.5+.39*r)*rigScale*placement.size);
       }
-      const low = this.add.image(0, 0, 'legs_player_' + d).setOrigin(SPR_CX / SPR, SPR_CY / SPR).setScale(rigScale).setDepth(-1);
-      const high = this.add.image(0, 0, 'torso_player_' + d).setOrigin(SPR_CX / SPR, SPR_CY / SPR).setScale(rigScale).setDepth(-.5);
+      const fallbackScale = rigScale * placement.size;
+      const low = this.add.image(0, 0, 'legs_player_' + d).setOrigin(SPR_CX / SPR, SPR_CY / SPR).setScale(fallbackScale).setDepth(-1);
+      const high = this.add.image(0, 0, 'torso_player_' + d).setOrigin(SPR_CX / SPR, SPR_CY / SPR).setScale(fallbackScale).setDepth(-.5);
       pad.add([floor,low,high]).sort('depth');
       if (wr) { low.setTint(0x4a4644); high.setTint(0x3a3634).setAngle(8); }
       else if (damage(m) > 0) high.setTint(0xd8c8b8);
-      if (m.chassis === 'Warden') this.hunter = new Hunter(this, low, high, true);
-      if (m.chassis === 'Kestrel') this.kestrel = new Hunter(this, low, high, true, 'kestrel/k02');
-      if (m.chassis === 'Bastion') this.bastion = new Hunter(this, low, high, true, 'bastion/h1-07a');
+      if (m.chassis === 'Warden') this.hunter = new Hunter(this, low, high, placement);
+      if (m.chassis === 'Kestrel') this.kestrel = new Hunter(this, low, high, placement, 'kestrel/k02');
+      if (m.chassis === 'Bastion') this.bastion = new Hunter(this, low, high, placement, 'bastion/h1-07a');
     });
     this.cameras.main.setScroll(this.tall ? this.scrollFor(this.page) : 0, 0);
     this.station.update(0);
@@ -365,12 +365,13 @@ export class Hangar extends Phaser.Scene {
       const inset=parseFloat(getComputedStyle(this.hud).getPropertyValue('--safe-top'))||0;
       const top=(inset+16)/UIS;
       const room=height-top-10/UIS;
-      // Allow for the shoulder rack, light aerials and the Bastion’s raised launcher.
+      // Use one Refit shot for the squad. Leave room for the raised launcher
+      // and the full idle sweep of the two longest guns on Bastion.
       const bay=BAY_ORDER.indexOf(campaign().roster[this.refit.i].chassis);
       if (immediate) this.fitStation(room);
-      const head=[91,78,103][bay]*this.S;
+      const head=bayAnchor*this.S;
       const deck=(lens.bottom-lens.deck)*this.S/rigScale;
-      const zoom=Math.min(this.tall?1.18:2.25,room/(head+deck),width/([78,72,94][bay]*this.S));
+      const zoom=Math.min(this.tall?1.18:2.25,room/(head+deck),width/(104*this.S));
       const foot=top+(room+(head-deck)*zoom)/2;
       move(this.bayX[bay]-width/(2*zoom),this.floorY-foot/zoom,DPR*zoom);
       return;

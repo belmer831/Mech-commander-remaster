@@ -25,7 +25,7 @@ import { CombatReactor, reactorTint } from './combatReactor';
 import { profileFor, wreckMask } from './reactorProfiles';
 import { RUPTURE } from './reactorChoreography';
 import { footShadow, makeArt, buildingKey, siteKey, wallKey, mechKey, SPR_CX, SPR_CY, SPR } from './art';
-import { toScreen, toWorld, dirIndex, angDiff, lerpAng, TW, TH, MAP_PX_W, MAP_PX_H, DIRS } from './iso';
+import { toScreen, toWorld, dirIndex, angDiff, lerpAng, chassisScale, TW, TH, MAP_PX_W, MAP_PX_H, DIRS } from './iso';
 
 // S3 / P2 drum sentry: rest 0..15, fixed foundation 16, barrel-only recoil poses 17..64.
 const DRUM_TURRET = 'drum-s3-p2';
@@ -910,7 +910,7 @@ export class World extends Phaser.Scene {
   }
   mark(x: number, y: number, c: number) { this.markers.push({ x, y, t: 0.9, c }); }
   live() { return this.selected.filter(u => u.alive); }
-  scaleOf(u: Unit) { return u.kind === 'turret' ? DRUM_SCALE : u.cls === 'Light' ? 0.85 : u.cls === 'Heavy' ? 1.18 : 1; }
+  scaleOf(u: Unit) { return u.kind === 'turret' ? DRUM_SCALE : chassisScale(u.cls); }
   // squad moves keep a loose wedge around the tapped point
   groupMove(x: number, y: number, via: { x: number; y: number }[] = [], attack = false) {
     if(this.mission==='tut1' && !attack && !via.length && this.live().length===1){
