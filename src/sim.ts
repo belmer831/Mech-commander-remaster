@@ -126,12 +126,15 @@ export interface Unit {
   flee?: { x: number; y: number }[] | null;
   target: Unit | null; aim: Unit | null; fire: { x: number; y: number; b: Building | null } | null; repath: number; moving: boolean; stride: number;
 }
-// While tracking, either gait is valid. Choose by the legs alone so turning
-// the torso across the route cannot trigger a half-turn. Ties go forward.
-export function legTurn(face: number, heading: number, tracking: boolean) {
+// When tracking, face along the route toward the threat. Only near broadside
+// are both stances equally useful, so keep the one nearest the current legs.
+export function legTurn(face: number, heading: number, watch: Unit['watch']) {
   const forward = angDiff(face, heading);
-  const backward = tracking && Math.abs(forward) > Math.PI / 2 + 1e-10;
-  return { backward, delta: backward ? angDiff(face, heading + Math.PI) : forward };
+  if (watch == null) return { backward: false, delta: forward };
+  const reverse = angDiff(face, heading + Math.PI);
+  const df = Math.abs(angDiff(watch, heading)), db = Math.abs(angDiff(watch, heading + Math.PI));
+  const backward = Math.abs(df - db) < .8 ? Math.abs(reverse) < Math.abs(forward) : db < df;
+  return { backward, delta: backward ? reverse : forward };
 }
 // how far off where its legs point a tracking mech can walk (radians); further off, it turns its legs before stepping
 export const LEG_SLACK = 0.5;
@@ -1545,7 +1548,7 @@ export class Sim {
     const spd = this.walkSpeed(u);
     if (u.kind === 'mech') {
       const tracking = u.watch != null;
-      const { delta, backward } = legTurn(u.face, want, tracking);
+      const { delta, backward } = legTurn(u.face, want, u.watch);
       u.face += Math.max(-mx, Math.min(mx, delta));
       const off = Math.max(0, Math.abs(delta) - mx);
       if (tracking ? off > LEG_SLACK : Math.abs(delta) >= .9) return;
