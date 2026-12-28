@@ -1,9 +1,17 @@
 import type Phaser from 'phaser';
 import type { ModelKey } from '../hunterRenderer';
 import { chassisScale } from '../iso';
-import lens from './bayCamera.json';
+import room from './bayCamera.json';
 
-// Off-axis lens shared with Blender. A level camera keeps verticals vertical.
+// Place the squad and pilots deeper in the baked room. Keep the original
+// focal length (distance × pixels per unit) and the same horizon on screen.
+const pixelsPerUnit = 74.5;
+export const lens = {
+  ...room,
+  pixelsPerUnit,
+  distance: room.distance * room.pixelsPerUnit / pixelsPerUnit,
+  deck: room.deck - (room.pixelsPerUnit - pixelsPerUnit) * room.eyeHeight,
+};
 const inverse = 1 / lens.distance;
 export const bayLens = new Float32Array([1, 0, inverse, lens.eyeHeight]);
 export const rigScale = lens.pixelsPerUnit / 12.5;
