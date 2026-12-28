@@ -50,7 +50,8 @@ try {
         assert.equal(sim.taken,0);assert.equal(sim.shots.enemy,0);
         assert.equal(t.x,sim.map.spawns[0].x);assert.equal(t.y,sim.map.spawns[0].y);
       }
-      if(live)assert.ok(sim.shots.enemy>0,JSON.stringify(c));
+      if(target==='radar')assert.equal(sim.shots.enemy,0);
+      else if(live)assert.ok(sim.shots.enemy>0,JSON.stringify(c));
       assert.ok(sim.result,JSON.stringify(c));
       if(!live)assert.equal(sim.result,'win',JSON.stringify(c));
       assert.equal(JSON.stringify(garage),saved);
@@ -86,7 +87,7 @@ try {
       assert.equal(s.objectives[0].need,total);
       assert.equal(s.result,null);
       assert.equal(s.player[0].hp,hp);
-      const targets=liveEnemies(s);
+      const targets=liveEnemies(s).filter(t=>!t.satelliteOf);
       assert.deepEqual(targets.map(t=>t.name),group.map(t=>targetNames[t]));
       for(const t of targets){
         assert.equal(s.map.blocked[Math.floor(t.y)*s.map.w+Math.floor(t.x)],0);
@@ -145,13 +146,13 @@ try {
   }
   assert.equal(loadRuns().length,2,'only identical compositions compare');
   console.log('PASS mixed 24-enemy battles, approach, contact, retaliation and run history.');
-  assert.equal(new Set(Object.values(scenarios).flatMap(s=>s.waves.flat())).size,6);
+  assert.equal(new Set(Object.values(scenarios).flatMap(s=>s.waves.flat())).size,Object.keys(targetNames).length);
   for(const id of scenarioIds){
     const c=missionExercise(id);
     assert.ok(c.live&&c.trial&&!c.fog);
     const s=checkWaves(c);
     const total=opposition(c).flat().length;
-    assert.equal(s.player.length,3);
+    assert.equal(s.player.length,id==='radar'?1:3);
     selectExercise(c);
     assert.equal(bestScore(id),0);
     assert.equal(finishScore(create(c),c),undefined);
@@ -176,6 +177,8 @@ try {
     // Real combat with a simple player policy. No forced deaths or scripted mission ends.
     let cleared=0;
     for(let run=0;run<6;run++){
+      // Keep combat trials reproducible independently of the earlier exercise matrix.
+      seed=7+run;
       const battle=create(c);
       let last;
       for(let k=0;k<20*360&&!battle.result;k++){
@@ -191,7 +194,7 @@ try {
       if(battle.result==='win'){
         cleared++;
         assert.equal(battle.rangeWave,scenarios[id].waves.length);
-        assert.equal(battle.enemies.length,total);
+        assert.equal(battle.enemies.length,total+(id==='radar'?2:0));
       }
       console.log(id,run+1,battle.result,'wave',battle.rangeWave,Math.round(battle.endTime)+'s',scoreParts(battle));
     }

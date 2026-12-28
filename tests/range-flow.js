@@ -38,7 +38,7 @@ export async function checkSimulator(log) {
   const add=type=>press('[data-add="'+type+'"]'),minus=type=>press('[data-remove="'+type+'"]');
   const count=type=>Number(el('[data-unit="'+type+'"] b').textContent);
   const types=['turret','tank','heavy','Jackal','Raider','Warlord'];
-  check(document.querySelectorAll('[data-add]').length===6,'all six types available');
+  check(document.querySelectorAll('[data-add]').length===7 && el('[data-add=radar]'),'all seven types available');
   check(el('[data-run]').disabled,'empty formation cannot launch');
   types.forEach(add);
   check(types.every(t=>count(t)===1),'all six types in one formation');
@@ -114,7 +114,7 @@ export async function checkSimulator(log) {
   await until(()=>el('#hud .garage-tabs'),'exit');
   check(snapshot()===garage&&!localStorage.getItem(saveKey)&&localStorage.getItem(idKey)==='dustline','early exit, damage and salvage discarded');
   act('missions');act('sim-setup');
-  check(el('[data-mode=missions]').getAttribute('aria-pressed')==='true'&&document.querySelectorAll('[data-mission]').length===3,'three scored missions in garage');
+  check(el('[data-mode=missions]').getAttribute('aria-pressed')==='true'&&document.querySelectorAll('[data-mission]').length===4 && el('[data-mission=radar]'),'four scored missions in garage');
   press('[data-mission=last]');
   check(el('.sim-brief').innerText.includes('Raider')&&el('.sim-brief').innerText.includes('Warlord'),'visible wave manifest');
   press('[data-run]');w=await awaitRange();

@@ -1,5 +1,6 @@
 import type Phaser from 'phaser';
 import type { Actor, HitHow, HitLog, Sim } from './sim';
+import { RELAY_BASE, RELAY_TEXTURE } from './radarArt';
 import { SPR } from './art';
 // "Break it down": damage dealt (up) and taken (down) over the fight, in bars of a few seconds each. The bar picked is
 // broken down underneath: who did the damage, against whom, how it landed and how much. Opens on top of the end screen.
@@ -11,7 +12,7 @@ const esc = (s: string) => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;
 const clock = (t: number) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
 const num = (n: number) => Math.round(n).toLocaleString('en-US');
 const sum = (l: { n: number }[]) => l.reduce((a, h) => a + h.n, 0);
-const typeOf = (a: Actor) => a.kind === 'mech' ? `${a.cls} mech` : a.kind === 'tank' ? 'Vehicle' : a.kind === 'turret' ? 'Emplacement' : a.team === 'player' ? 'Set off by you' : 'Set off by the enemy';
+const typeOf = (a: Actor) => a.kind === 'mech' ? `${a.cls} mech` : a.kind === 'tank' ? 'Vehicle' : a.kind === 'radar' ? 'Support' : a.kind === 'turret' ? 'Emplacement' : a.team === 'player' ? 'Set off by you' : 'Set off by the enemy';
 
 export interface Row { by: Actor; to: string; how: string; n: number }
 // hits added up per attacker and target (whole fight: per attacker), biggest first. The numbers shown add up to the total shown.
@@ -36,11 +37,15 @@ export function binning(time: number) {
 const icons = new Map<string, string>();
 export function unitIcon(tex: Phaser.Textures.TextureManager, a: Actor): string {
   const key = `${a.team}_${a.kind}`, had = icons.get(key); if (had !== undefined) return had;
-  const layers = a.kind === 'mech' ? [`legs_${a.team}_1`, `torso_${a.team}_1`] : a.kind === 'tank' ? ['hull_1', 'tturret_1'] : a.kind === 'turret' ? ['tbase', 'tgun_2'] : [];
+  const layers = a.kind === 'mech' ? [`legs_${a.team}_1`, `torso_${a.team}_1`] : a.kind === 'tank' ? ['hull_1', 'tturret_1'] : a.kind === 'turret' ? ['tbase', 'tgun_2'] : a.kind==='radar' ? [RELAY_TEXTURE] : [];
   if (!layers.length || !layers.every(k => tex.exists(k))) return '';
-  const c = document.createElement('canvas'), S = 96, mid = a.kind === 'mech' ? 74 : 90, half = a.kind === 'mech' ? 46 : 38; c.width = c.height = S;
+  const c = document.createElement('canvas'), S = 96, mid = a.kind === 'radar' ? 80 : a.kind === 'mech' ? 74 : 90, half = a.kind === 'mech' ? 46 : 38; c.width = c.height = S;
   const x = c.getContext('2d'); if (!x) return '';
-  for (const k of layers) { const src = tex.get(k).getSourceImage() as HTMLCanvasElement, f = src.width / SPR; x.drawImage(src, (SPR / 2 - half) * f, (mid - half) * f, half * 2 * f, half * 2 * f, 0, 0, S, S); }
+  if(a.kind==='radar') for(const i of [RELAY_BASE,0]) {
+    const f=tex.getFrame(RELAY_TEXTURE,i);
+    x.drawImage(f.source.image as HTMLImageElement,f.cutX+SPR/2-half,f.cutY+mid-half,half*2,half*2,0,0,S,S);
+  }
+  else for (const k of layers) { const src = tex.get(k).getSourceImage() as HTMLCanvasElement, f = src.width / SPR; x.drawImage(src, (SPR / 2 - half) * f, (mid - half) * f, half * 2 * f, half * 2 * f, 0, 0, S, S); }
   let url = ''; try { url = c.toDataURL(); } catch { /* no picture then */ }
   icons.set(key, url); return url;
 }

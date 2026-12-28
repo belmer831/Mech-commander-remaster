@@ -25,7 +25,7 @@ export const ITEMS: Record<string, Item> = Object.fromEntries([
   it('llas', 'Large laser', 'LLS', 'E', 3, 7, 8, 3.2, 26, 1, 36, 7.5, 150, 'Long reach and a big hit. Very hot.'),
   it('srm4', 'Missile rack', 'SRM4', 'M', 2, 5, 9, 4.5, 6, 4, 12, 35, 0, 'Arcs over walls onto anything the squad can see.'),
   it('srm6', 'Missile rack 6', 'SRM6', 'M', 3, 8, 9, 4.5, 6, 6, 16, 25, 0, 'A bigger salvo for heavy hardpoints. Too close and it flies overhead.', 2.5),
-  it('lrm', 'Long-range missiles', 'LRM', 'M', 3, 9, 13, 6, 5, 8, 14, 15, 180, 'Shell targets from far beyond their reach. No use against anything close.', 4),
+  it('lrm', 'Long-range missiles', 'LRM', 'M', 3, 9, 15, 6, 5, 8, 14, 15, 180, 'Shell targets from far beyond their reach. No use against anything close.', 4),
 ].map(i => [i.id, i]));
 
 // Same ballistic profile as an autocannon, with its own research and mount ID.

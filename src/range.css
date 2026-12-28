@@ -206,3 +206,5 @@ dialog.sim-config::backdrop {background:#061119e8;backdrop-filter:blur(5px)}
   .sim-config header>div {flex:1;gap:10px}
   .sim-config nav[role=group]{width:48%;margin:0}
 }
+.sim-config .sim-missions:has([data-mission=radar][aria-pressed=true]) .sim-list button {min-height:54px;padding-block:6px}
+.sim-config .relay-stats {color:#ffda87;border-left:2px solid #ffb334;padding:3px 10px;line-height:1.5}

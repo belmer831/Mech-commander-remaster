@@ -18,3 +18,6 @@
 .target-card .blocked:before { content:'⊘'; margin-right:2px; font-size:11px }
 .target-card .off { background:repeating-linear-gradient(135deg,#391f24 0 4px,#99413f 4px 7px); color:#ffd7d3; border-color:#ff857a; text-decoration:line-through }
 .target-card .rest { border:1px dashed #7b8d94; color:#8fa0a6 }
+.target-card.relay footer {color:#ffda87;font:700 11px/18px system-ui,sans-serif}
+.target-card.assisted::before {content:'';position:absolute;top:16px;left:-10px;width:16px;height:16px;border-radius:50%;
+  background:radial-gradient(circle at 4px 12px,#ffdc79 0 1.5px,#201914 2px 4px,#ffdc79 4.5px 5.5px,#201914 6px 8px,#ffdc79 8.5px 9.5px,#201914 10px)}

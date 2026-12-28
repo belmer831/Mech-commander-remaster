@@ -1,5 +1,6 @@
 // Fixed-tick simulation. No Phaser here, so it stays deterministic and easy to snapshot later.
 import { recordHit, recordPositions, type BattleRecord } from './debrief/record';
+import { RELAY, leadOffset, linked, station, supplies } from './radar';
 import { angDiff } from './iso';
 import { avoided, evade, slide, type Slip } from './evade';
 import type { GameMap, Building, Site, Spawn } from './map';
@@ -11,7 +12,7 @@ import { defaultBehavior, normBeh, type Behavior, type Range } from './behavior'
 export const TICK = 20, DT = 1 / TICK;
 const TRAVERSE_RATIO = 2; // mobile weapons traverse twice as fast as the chassis
 export type Team = 'player' | 'enemy';
-export type Kind = 'mech' | 'turret' | 'tank';
+export type Kind = 'radar' | 'mech' | 'turret' | 'tank';
 export type WKind = 'ballistic' | 'energy' | 'missile';
 export type Order = 'idle' | 'move' | 'attack' | 'attackmove';
 // one planned order: walk somewhere, attack an enemy, or use the mech's ability at a point
@@ -77,6 +78,8 @@ export interface Actor { name: string; kind: Kind | 'fuel'; team: Team; cls: str
 export interface HitLog { s: number; by: Actor; to: Actor; how: HitHow; n: number }
 export interface LossLog { s: number; name: string; team: Team }
 export interface Unit {
+  network?:string; satelliteOf?:string; signalOff?:boolean; offline?:boolean;
+  vx?: number; vy?: number; // tiles/s on the last successful stride, used only while walking
   evadeArmed?: boolean; slip?: Slip;
   id: number; kind: Kind; team: Team; name: string;
   x: number; y: number; px: number; py: number;
@@ -158,6 +161,7 @@ export const LANDING_RADIUS = 1.4;
 export const REAR = 1.75, REAR_ARC = Math.PI * 2 / 3;
 export interface Proj {
   threat?: {id:number;x:number;y:number}; dodged?:boolean;
+  assisted?:boolean; // credit the link at firing time, even after the relay falls
   id: number; kind: WKind; team: Team;
   x: number; y: number; px: number; py: number; z: number; pz: number;
   sx: number; sy: number; tx: number; ty: number; t: number; dur: number; delay: number;
@@ -257,6 +261,7 @@ export class Sim {
   // damage the squad has dealt, and how much of it landed from behind (the sandbox shows these)
   dealt = 0; rearDealt = 0;
   // damage the squad has taken, and each side's shots fired and shots that hit a unit (a missile in a volley counts as one shot)
+  radarFire = { shots:0, hits:0 };
   taken = 0; shots = { player: 0, enemy: 0 }; hits = { player: 0, enemy: 0 };
   // enemy direct-fire shells aimed at the squad, and how many of them struck cover instead (tutorial: cover)
   cov = { shots: 0, blocked: 0 };
@@ -277,6 +282,13 @@ export class Sim {
       u.roster = i; this.equip(u, r);
     });
     for (const sp of map.spawns) this.spawn(sp);
+    if (map.watchRadar) {
+      // A repeatable moving target. Projectiles still use normal flight and collision.
+      const w=this.player[0];
+      w.guard=1; w.weapons=[]; w.maxRange=w.engage=0;
+      this.orderMove(w,p.x+3,p.y-3,[{x:p.x-3,y:p.y+3}]);
+      this.loopFrom(w,0);
+    }
     this.objectives = map.sites.map(o => ({ ...o, done: false, prog: 0, active: o.kind !== 'extract' }));
     for (const c of map.crates ?? []) this.crates.push({ id: this.nid++, x: c.x, y: c.y, v: c.v });
   }
@@ -303,13 +315,17 @@ export class Sim {
   finish(r: 'win' | 'lose') { if (this.result) return; this.result = r; this.outro = OUTRO_S; this.endTime = this.time; }
   // salvage a wreck leaves; on limbSalvage maps each limb still attached adds to it
   wreckValue(u: Unit, best = false) {
-    const v = u.noWreck ? 0 : u.kind === 'turret' ? 10 : u.kind === 'tank' ? 30 : u.cls === 'Heavy' ? 60 : 40;
+    const v = u.noWreck ? 0 : u.kind === 'radar' || u.kind === 'turret' ? 10 : u.kind === 'tank' ? 30 : u.cls === 'Heavy' ? 60 : 40;
     if (!this.map.limbSalvage || !u.parts) return v;
     return v + 10 * (best ? 4 : LOCS.filter(l => l !== 't' && u.parts![l].hp > 0).length);
   }
   spawn(sp: Spawn) {
     let u: Unit;
-    if (sp.type === 'turret') u = this.add('turret', 'enemy', 'Turret', sp.x, sp.y, {
+    if (sp.type === 'radar') u = this.add('radar', 'enemy', station(sp).name, sp.x, sp.y, {
+      network:sp.network, satelliteOf:sp.satelliteOf,
+      hp: station(sp).hp, active: true, weapons: [],
+    });
+    else if (sp.type === 'turret') u = this.add('turret', 'enemy', 'Turret', sp.x, sp.y, {
       hp: 160, speed: 0, turn: 0, torsoTurn: 1.6, arc: 9, radius: 0.45, weapons: [W('Cannon', 'ballistic', 7.5, 1.5, 7)],
     });
     else if (sp.type === 'tank') { u = this.add('tank', 'enemy', 'Tank', sp.x, sp.y, {
@@ -337,7 +353,7 @@ export class Sim {
     const u: Unit = {
       id: this.nid++, kind, team, name, x, y, px: x, py: y, face: 0, pface: 0, torso: 0, ptorso: 0,
       maxHp: o.hp, alive: true, active: team === 'player', speed: 0, turn: 0, torsoTurn: 0, arc: 1, radius: 0.45,
-      maxRange: Math.max(...o.weapons.map(w => w.range)), engage: Math.min(...o.weapons.map(w => w.range)) * 0.9, order: 'idle', path: [], dest: null,
+      maxRange: Math.max(0, ...o.weapons.map(w => w.range)), engage: o.weapons.length ? Math.min(...o.weapons.map(w => w.range)) * 0.9 : 0, order: 'idle', path: [], dest: null,
       pace: 0, parts: null, heat: 0, sink: 0, shutdown: 0, cls: '', patrol: [], patrolI: 0, retreatT: 0, retreated: false,
       roster: -1, beh: null, auto: false, holdT: 0, fellBack: false, mv: '', group: '', ability: null, abT: 0, over: 0, jump: null, target: null, aim: null, fire: null, repath: 0, moving: false, stride: 0, ...o,
     } as Unit;
@@ -429,7 +445,10 @@ export class Sim {
     return true;
   }
   private stepWalk(u: Unit, x: number, y: number, stride: number) {
-    if (this.stepClear(u,x,y)) { u.x=x; u.y=y; u.stride+=stride; u.moving=true; return; }
+    if (this.stepClear(u,x,y)) {
+      u.vx=(x-u.x)/DT; u.vy=(y-u.y)/DT;
+      u.x=x; u.y=y; u.stride+=stride; u.moving=true; return;
+    }
     this.reroute(u);
   }
   private reroute(u: Unit) {
@@ -806,6 +825,7 @@ export class Sim {
   }
 
   think(u: Unit) {
+    if (u.kind==='radar') return; // stationary support, no lock or attack orders
     const foes = this.units.filter(o => o.alive && !o.rise && o.team !== u.team);
     if (u.team === 'enemy') {
       if (this.map.passive) return;
@@ -863,7 +883,17 @@ export class Sim {
       if (eng && this.dist(u, eng) <= u.maxRange + 0.01 && this.canTarget(u, eng)) aim = eng;
       else if (!u.lock) {
         let best = u.maxRange + 0.01;
-        for (const f of foes) { const d = this.dist(u, f); if (d < best && this.canTarget(u, f)) { best = d; aim = f; } }
+        // Auto-fire answers armed threats first. A deliberate order can
+        // always single out the dish, even while its defenders are firing.
+        let relay:Unit|null=null, nearestRelay=best;
+        for (const f of foes) {
+          const d=this.dist(u,f);
+          if (d>=best || !this.canTarget(u,f)) continue;
+          if (f.kind==='radar') {
+            if (d<nearestRelay) { relay=f; nearestRelay=d; }
+          } else { best=d; aim=f; }
+        }
+        aim ??= relay;
       }
     }
     u.aim = aim;
@@ -1201,7 +1231,7 @@ export class Sim {
   knownThreats(): Threat[] {
     const out: Threat[] = [];
     for (const k of this.known.values()) {
-      if (!k.u.alive) continue;
+      if (!k.u.alive || k.u.kind==='radar') continue;
       const now = this.teamSees('player', k.u);
       out.push({ u: k.u, x: now ? k.u.x : k.x, y: now ? k.u.y : k.y, now, reach: k.u.maxRange + (now || k.u.speed === 0 ? 0 : Math.min(3, (this.time - k.t) * 0.25)) });
     }
@@ -1293,7 +1323,7 @@ export class Sim {
   // nearest awake enemy the squad can see
   threat(u: Unit) {
     let best: Unit | null = null, bd = 1e9;
-    for (const f of this.units) if (f.alive && f.team !== u.team && f.active && this.teamSees(u.team, f)) { const d = this.dist(u, f); if (d < bd) { bd = d; best = f; } }
+    for (const f of this.units) if (f.alive && f.kind!=='radar' && f.team !== u.team && f.active && this.teamSees(u.team, f)) { const d = this.dist(u, f); if (d < bd) { bd = d; best = f; } }
     return best;
   }
   // Step back out to the range setting, away from an enemy that got too close. It takes the cheapest walk that restores the
@@ -1379,7 +1409,7 @@ export class Sim {
   // eye level: the lowest obstacle tier that blocks this unit's view. Mechs stand tall and see over walls (only buildings block);
   // tanks and turrets sit low, so walls blind them too. Guns are the same for everyone: walls and up block direct fire.
   eye(u: Unit) { return u.kind === 'mech' ? 3 : 2; }
-  sight(u: Unit) { return u.cls === 'Light' ? 10 : u.kind === 'tank' ? 7 : 8.5; }
+  sight(u: Unit) { return u.kind==='radar' ? 0 : u.cls === 'Light' ? 10 : u.kind === 'tank' ? 7 : 8.5; }
   teamSees(team: Team, f: Unit) {
     if (team === 'player') return this.vis[Math.floor(f.y) * this.map.w + Math.floor(f.x)] === 1 || this.playerSees.has(f);
     return this.enemySees.has(f);
@@ -1425,7 +1455,7 @@ export class Sim {
   // the cover a unit has right now against the enemy that matters most: the one that just hit it, else the one it is
   // fighting, else the nearest awake one in reach. flank: that enemy has a clear shot although it has cover on another side.
   coverState(u: Unit): { lvl: CoverLvl; flank: boolean } | null {
-    const ok = (f: Unit | null | undefined) => !!f && f.alive && f.team !== u.team && f.active && this.dist(u, f) < 14;
+    const ok = (f: Unit | null | undefined) => !!f && f.alive && f.kind!=='radar' && f.team !== u.team && f.active && this.dist(u, f) < 14;
     let foe: Unit | null = null;
     if (u.hitBy && this.time - (u.hitT ?? -99) < 4) { const f = this.units.find(o => o.id === u.hitBy); if (ok(f)) foe = f!; }
     if (!foe && ok(u.target)) foe = u.target;
@@ -1443,7 +1473,7 @@ export class Sim {
   }
   // Shared by real enemy spotting and the visible-observers-only plan preview.
   enemyCanSee(e: Unit, p: {x:number;y:number}) {
-    return this.dist(e,p) <= this.sight(e)+1 && this.los(e.x,e.y,p.x,p.y,this.eye(e));
+    return e.kind!=='radar' && this.dist(e,p) <= this.sight(e)+1 && this.los(e.x,e.y,p.x,p.y,this.eye(e));
   }
   updateVision() {
     const { w, h } = this.map, vis = this.vis;
@@ -1663,15 +1693,17 @@ export class Sim {
     this.events.push({ e: 'fire', u, w, target: unit });
     const t = { x: txx, y: tyy };
     const d = this.dist(u, t);
+    const assisted = unit && unit.team!==u.team && linked(this.units,u);
     if (w.kind === 'energy') {
-      // 90% on target; a hit on a part the cover hides strikes the cover instead
+      // A hit on a part the cover hides still strikes the cover.
       const cov = unit ? this.coverInfo(unit, u.x, u.y) : null;
       const loc = this.rollLoc(), blocked = !!cov && cov.parts.includes(loc);
-      const hit = Math.random() < 0.9 && !blocked;
+      const hit = Math.random() < (assisted ? RELAY.beamHit : .9) && !blocked;
       let ex = hit ? t.x : t.x + (Math.random() - 0.5) * 1.6, ey = hit ? t.y : t.y + (Math.random() - 0.5) * 1.6;
       if (blocked) { ex = cov!.x + 0.5; ey = cov!.y + 0.5; }
       this.events.push({ e: 'beam', armor: hit && !!unit, x1: u.x, y1: u.y, x2: ex, y2: ey, hit, team: u.team });
       this.shots[u.team]++; if (hit && unit) this.hits[u.team]++;
+      if (assisted) { this.radarFire.shots++; if(hit)this.radarFire.hits++; }
       if (hit && unit) { this.hurt(unit, w.dmg, u.x, u.y, u.team, loc, u); this.struck(unit, u); }
       else this.hitBuilding(ex, ey, w.dmg, u.team);
       return;
@@ -1687,7 +1719,10 @@ export class Sim {
       const t = Math.max(0, Math.min(1, (d - w.min) / Math.max(.01, w.range - w.min)));
       spread = 1.2 - .48 * t ** 2.5;
     }
+    if (assisted) spread *= RELAY.spread;
+    const speed = w.kind === 'missile' ? 7 : 15;
     for (let i = 0; i < w.shots; i++) {
+      const delay = i * .12;
       let tx = t.x + (Math.random() - 0.5) * spread, ty = t.y + (Math.random() - 0.5) * spread;
       let sidewinder: Proj['sidewinder'];
       if (i === wander) {
@@ -1711,15 +1746,20 @@ export class Sim {
         if (u.team === 'enemy' && unit.team === 'player') { this.cov.shots++; if (blocked) this.cov.blocked++; }
         if (blocked) { tx = cov!.x + 0.5; ty = cov!.y + 0.5; loc = undefined; }
       }
-      const speed = w.kind === 'missile' ? 7 : 15;
+      // Leave cover impacts and intentional Sidewinder misses untouched.
+      if (assisted && !sidewinder && (loc || w.kind==='missile')) {
+        const lead=leadOffset(unit,d/speed+delay,w.kind==='missile');
+        tx=Math.max(0,Math.min(this.map.w-.001,tx+lead.x));
+        ty=Math.max(0,Math.min(this.map.h-.001,ty+lead.y));
+      }
       this.projs.push({
         id: this.nid++, kind: w.kind, team: u.team, x: u.x, y: u.y, px: u.x, py: u.y, z: 0, pz: 0,
-        sx: u.x, sy: u.y, tx, ty, t: 0, dur: Math.hypot(tx - u.x, ty - u.y) / speed * (sidewinder ? 1.16 : 1), delay: i * 0.12,
+        sx: u.x, sy: u.y, tx, ty, t: 0, dur: Math.hypot(tx - u.x, ty - u.y) / speed * (sidewinder ? 1.16 : 1), delay,
         dmg: w.dmg, splash: w.kind === 'missile' ? 0.7 : 0.5, arc: w.kind === 'missile' ? 1.4 + Math.random() * 0.6 : 0, done: false, src: u.id,
         tgt: loc ? unit!.id : undefined, loc,
         threat: unit?.team==='player' && u.team==='enemy' && (loc || w.kind==='missile')
           ? {id:unit.id,x:unit.x,y:unit.y} : undefined,
-        sidewinder,
+        sidewinder, assisted:assisted || undefined,
         ...(sidewinder ? { aimX: t.x, aimY: t.y } : {}),
         sourceArm: w.kind === 'ballistic' ? (w.loc === 'ra' ? 1 : 0) : undefined,
       });
@@ -1743,6 +1783,7 @@ export class Sim {
         const s = p.src != null ? this.units.find(o => o.id === p.src) : undefined; this.hurt(u, dmg, p.sx, p.sy, p.team, u.id === p.tgt ? p.loc : undefined, s); if (s) this.struck(u, s); hit = true; struckUnit = true; target = u; if (p.kind !== 'missile') break; }
     }
     this.shots[p.team]++; if (struckUnit) this.hits[p.team]++;
+    if (p.assisted) { this.radarFire.shots++; if(struckUnit)this.radarFire.hits++; }
     const ix = Math.floor(p.x), iy = Math.floor(p.y);
     const obstacleHeight = ix >= 0 && iy >= 0 && ix < this.map.w && iy < this.map.h ? this.map.height[iy * this.map.w + ix] : 0;
     if (this.hitBuilding(p.x, p.y, p.dmg, p.team)) hit = true;
@@ -1849,6 +1890,10 @@ export class Sim {
     u.gone = this.teamSees(u.team === 'player' ? 'enemy' : 'player', u);
     u.hp = 0; u.alive = false; u.slip = undefined; u.path = []; u.moving = false; u.jump = null; this.events.push({ e: 'death', u });
     this.losses.push({ s: this.time, name: u.name, team: u.team });
+    // An unpowered post is no longer a combat target. No kill, wreck or salvage.
+    if (u.network) for(const post of this.enemies) if(post.alive && supplies(u,post)) {
+      post.offline=true; post.active=false; post.alive=false;
+    }
     // enemy wrecks leave salvage to pick up
     if (u.team === 'enemy' && !u.noWreck) this.crates.push({ id: this.nid++, x: u.x, y: u.y, v: this.wreckValue(u), sourceId: u.id });
   }
@@ -2052,6 +2097,14 @@ export class Sim {
     // Existing saves have the old per-shot catalog heat values. Refresh them once on load.
     if (d.heatTuning !== 2) for (const u of this.units) for (const w of u.weapons) {
       const item = Object.values(ITEMS).find(i => i.short === w.short); if (item) w.heat = item.heat;
+    }
+    // In-progress missions serialize weapon stats and the chassis reach derived from them.
+    for (const u of this.units) {
+      const old=u.weapons.filter(w=>w.short===ITEMS.lrm.short && w.range===13);
+      if (!old.length) continue;
+      for (const w of old) w.range=ITEMS.lrm.range;
+      u.maxRange=Math.max(...u.weapons.map(w=>w.range));
+      u.engage=Math.min(...u.weapons.map(w=>w.range))*.9;
     }
     // missions saved before minimum ranges existed: take them from the catalog
     for (const u of this.units) for (const w of u.weapons) w.min ??= Object.values(ITEMS).find(i => i.short === w.short)?.min ?? 0;

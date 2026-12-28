@@ -4,7 +4,7 @@ import { type ScenarioId, type Exercise, courses, rangeName, waveNames, oppositi
 
 // A separate key keeps bests independent of the rolling run history and garage data.
 // Bump the version if fixed deployments or the scoring rules change.
-const bestKey=(id:ScenarioId)=>'mech-sandbox-runs-best-v1-'+id;
+const bestKey=(id:ScenarioId)=>'mech-sandbox-runs-best-'+(id==='radar'?'v2-':'v1-')+id;
 export const points=new Intl.NumberFormat('en-US').format;
 export function bestScore(id:ScenarioId) {
   try {
@@ -13,7 +13,7 @@ export function bestScore(id:ScenarioId) {
   } catch { return 0; }
 }
 export function scoreParts(s:Sim) {
-  const kills=s.enemies.filter(u=>!u.alive).length;
+  const kills=s.enemies.filter(u=>!u.alive && !u.satelliteOf).length;
   const won=s.result==='win';
   const hp=s.player.reduce((a,u)=>a+(u.alive?u.hp:0),0);
   const full=s.player.reduce((a,u)=>a+u.maxHp,0);
@@ -23,7 +23,7 @@ export function scoreParts(s:Sim) {
   return {combat,armor,speed,total:combat+armor+speed};
 }
 export function finishScore(s:Sim, c:Exercise) {
-  if(!s.result||!c.mission)return;
+  if(!s.result||!c.mission||c.watch)return;
   const score=scoreParts(s);
   const previous=bestScore(c.mission);
   const best=Math.max(previous,score.total);
@@ -37,6 +37,7 @@ export function finishScore(s:Sim, c:Exercise) {
 }
 
 export function rangeHeading(c:Exercise) {
+  if(c.watch)return 'Hits / shots';
   return c.mission?rangeName(c):courses[c.course].name+' · '+(c.live?'Live fire':'Passive');
 }
 export function waveStatus(s:Sim) {
@@ -44,6 +45,10 @@ export function waveStatus(s:Sim) {
   return `Wave ${s.rangeWave}/${s.map.rangeWaves!.length}`;
 }
 export function rangeReadout(s:Sim, c:Exercise, clock:string) {
+  if(c.watch) {
+    const {hits,shots}=s.radarFire;
+    return 'Linked '+hits+'/'+shots+' · Normal '+(s.hits.enemy-hits)+'/'+(s.shots.enemy-shots);
+  }
   if(c.mission)return `${waveStatus(s)} · ${points(s.objectives[0].prog*1000)} pts · ${clock}`;
   if(s.objectives[0].need>1) return `${waveStatus(s)} · ${s.objectives[0].prog}/${s.objectives[0].need} down`;
   return `${clock} · Dealt ${Math.round(s.dealt)} · Taken ${Math.round(s.taken)}`;
