@@ -9,6 +9,8 @@ export function saveTacticalPause(on: boolean) {
   try { localStorage.setItem(KEY, on ? 'on' : 'off'); } catch { /* storage unavailable */ }
 }
 
+// Only ground contacts drive tactical pause. Aircraft have timed warnings
+// and must never start or extend the ground encounter.
 // The squad shares one encounter, even if its mechs are fighting on opposite
 // sides of the map. Keep this history separate from fading fog-of-war markers.
 export function observeContacts(s: Sim): Unit | null {

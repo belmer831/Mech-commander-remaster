@@ -59,6 +59,9 @@ export class BattleSound {
   event(ev: Ev) {
     if ('u' in ev && ev.u.team === 'enemy' && !this.sim.teamSees('player', ev.u)) return;
     switch (ev.e) {
+      case 'intercept':
+        this.at(ev.w.kind==='energy'?'laser':'autocannon',ev.u,.88);
+        break;
       case 'fire':
         if (ev.w.kind === 'energy') this.at('laser', ev.u, .88);
         break;

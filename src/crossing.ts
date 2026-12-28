@@ -1,5 +1,6 @@
 // Training 02. All spatial tests and inputs share the same coordinates.
-import { MW, MH } from './iso';
+import { airContact, beginRun, FLIGHT, flightLift, inLane } from './airRaid';
+import { MW, MH, TH } from './iso';
 import { G, type GameMap } from './map';
 import { BASTION_START } from './items';
 import type { Sim, Unit } from './sim';
@@ -17,7 +18,7 @@ export const marks = {
   R:tile(13,18), A:tile(5,12.25), B:tile(13,12.25), F:tile(10.8,12.5),
   G:tile(4.35,4.11), SOS:tile(6.15,3.5), D:tile(12.6,13.5),
   northA:tile(3.55,7.1), northB:tile(8.5,7.1), S:tile(3.45,12.3),
-  scout:tile(8.45,17.45), support:tile(3,17.5), flank:tile(3.1,25.1),
+  H:tile(5.5,22.25), scout:tile(8.45,17.45), support:tile(3,17.5), flank:tile(3.1,25.1),
 };
 export const zones = [
   { ...tile(5,12), center:tile(6.4,12.85), name:'Bridge' },
@@ -153,6 +154,15 @@ function track(s:Sim,st:TutState){
     if(w.path.length || !inside(w,zones[0]) || st.depotPlan)st.depart??=s.time;
     if(s.time-st.depart>=3.4&&!group(s,'east'))tank(s,'east',17.4,19.65,80,12.5,19.5,true);
   }
+  if(st.phase==='air'){
+    if(!s.raid?.ended)return;
+    st.phase='pad';
+  }
+  const raid=s.raid;
+  if(st.phase==='pad' && raid?.ended && raid.drones.some(d=>d.alive) && s.time>=raid.ended+FLIGHT.returnAfter){
+    // Lock the new strip to the current position once. Never follow a moving mech.
+    s.raid=beginRun(s,raid.entry,raid.exit,w.y,5,raid);
+  }
   if(st.phase==='pad' && !group(s,'rear') && (w.y>=zones[1].y+3.8||k.y>=zones[1].y+4||b.y>=zones[1].y+4))
     tank(s,'rear',-3.65,27.45,100,2.1,27.45);
   const z=zones[st.secured];
@@ -163,7 +173,12 @@ function track(s:Sim,st:TutState){
   // cannot include a projectile that is still in flight.
   if(!threat || threat.alive || s.projs.some(p=>p.team==='enemy'))return;
   if(st.phase==='bridge'){st.phase='depot';st.secured=1;}
-  else if(st.phase==='depot'){st.phase='pad';st.secured=2;}
+  else if(st.phase==='depot'){
+    st.phase='air';st.secured=2;
+    const delay=w.parts!.rl.hp>0?4.6:6.8;
+    s.raid=beginRun(s,tile(bounds.left,0).x,tile(bounds.right,0).x,tile(0,20).y,delay);
+    if(!st.reviewed)st.mark={base:61,phase:st.phase,secured:2,paired:st.paired,sim:s.save()};
+  }
 }
 
 function coach(s:Sim,v:CoachView,_part:number,st:TutState):Coach {
@@ -219,6 +234,30 @@ function coach(s:Sim,v:CoachView,_part:number,st:TutState):Coach {
     const where:Record<string,string>={east:'east of the depot',rear:'near the pad'};
     const body=where[contact.group]?'A tank has appeared '+where[contact.group]+'.':'Two light tanks are approaching from the east.';
     return cue(52,{...sighting,title:'Tank Spotted',description:body+' Tactical pause has engaged.'});
+  }
+  const raid=s.raid;
+  if(raid && !raid.ended && w){
+    const first=st.phase==='air',look=first?tile(4,18):w;
+    const pin=s.time<raid.start?{pin:'!',pinAt:{x:raid.entry,y:raid.center}}:{};
+    const incoming=raid.start-s.time;
+    const warning={...pin,look,alert:true,clock:incoming>0?incoming:undefined};
+    const danger=inLane(raid,w);
+    const leaving=w.path.length && w.dest && !inLane(raid,w.dest);
+    if(first && danger && (!leaving||w.held)){
+      if(!only(w))return cue(61,{...warning,btn:'card2',at:w});
+      if(w.held)return resume(39,w);
+      return cue(62,{...warning,at:marks.H,label:'H',groundMark:'move'});
+    }
+    if(v.paused)return cue(63,{...pin,btn:'mode',free:true,look});
+    if(!first)return cue(66,{...warning});
+    if(!raid.drones.some(d=>d.alive))return cue(64,{title:'Flight Down',text:'All three drones are down. Watch for bombs already in the air.',step:'down'});
+    if(!danger && s.time<raid.start)return cue(64,{...pin,look,title:'Clear of the Lane',text:'Warden is clear. Kestrel will fire automatically when the drones come within range.',step:'clear'});
+    if(danger)return cue(64,{...pin,look,title:'Leaving Cover',text:'Warden is moving out of the bombing lane.',step:'evading'});
+    // Frame the approach once as the passive tip appears. Time keeps running.
+    const lead=airContact(s);
+    const offset=flightLift/TH;
+    const focus=lead?{x:(lead.x+w.x-offset)/2,y:(lead.y+w.y-offset)/2}:undefined;
+    return cue(64,{look:focus,step:lead?'intercept':'approach'});
   }
   if(gun.alive){
     if(!s.contactHistory.seen.includes(gun.id)){
