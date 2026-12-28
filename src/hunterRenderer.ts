@@ -1,6 +1,7 @@
 import { uploadPose } from './poseUpload';
 import { bayLens, bayFrame, bayAnchor } from './discovery/bay';
 import { bayMounts } from './discovery/mounts';
+import { drawPilot } from './discovery/pilot';
 import { kitePaint } from './kite';
 
 // A shared offscreen renderer. Phaser still owns depth sorting, masks, camera,
@@ -36,8 +37,7 @@ void main() {
   gl_Position = vec4((vec2(x,y)*12.5 - vec2(0.,32.))/72.,
                      dot(p, vec3(.612372,-.5,-.612372))*.08, 1.);
   if (lens.z > 0.) {
-    // Tilt around the bay centre, then shift the perspective image so
-    // ground zero stays at the same anchor for each chassis and its attachments.
+    // Off-axis level camera. The deck origin anchors the room, rig and pilot.
     float d = .70710678 * (p.z - p.x);
     float z = lens.x*d + lens.y*p.y;
     float w = 1. - z*lens.z;
@@ -59,6 +59,7 @@ in float glow;
 flat in vec3 coat;
 uniform sampler2D paint;
 uniform vec4 lens;
+uniform vec3 bayTint;
 out vec4 pixel;
 ${paintFunction}
 void main() {
@@ -71,6 +72,7 @@ void main() {
   vec3 rgb = albedo*(vec3(.64,.675,.745)+n.y*.115+vec3(.61,.565,.475)*direct)
     + vec3(.09,.118,.145)*rim;
   pixel=vec4(mix(rgb,albedo*1.36+vec3(.32,.10,0.),glow),1.);
+  if (lens.z > 0.) pixel.rgb *= bayTint;
 }`;
 
 // Resolve the mesh at gameplay scale before Phaser draws its HUD and shadows.
@@ -137,6 +139,7 @@ function link(gl:WebGL2RenderingContext,vertex:string,fragment:string) {
 // has its own vertex array, paint and outline attachments.
 const surface=document.createElement('canvas');
 export type TriangleRange = readonly [first: number, count: number];
+type BayDraw = { slots: (string|null)[]; pilot?: ArrayBuffer; time: number; tint: number };
 export class HunterRenderer {
   private vao:WebGLVertexArrayObject;
   private paint:WebGLTexture;
@@ -153,6 +156,7 @@ export class HunterRenderer {
   readonly samples: Int16Array;
   readonly id: Record<string,number>;
   private lens: WebGLUniformLocation;
+  private bayTint: WebGLUniformLocation;
   private uniform: WebGLUniformLocation;
   constructor(bytes: ArrayBuffer, image: HTMLImageElement, key: ModelKey) {
     const n = new DataView(bytes).getUint32(0,true);
@@ -187,6 +191,7 @@ export class HunterRenderer {
     gl.activeTexture(gl.TEXTURE0);
     gl.useProgram(program);
     this.lens=gl.getUniformLocation(program,'lens')!;
+    this.bayTint=gl.getUniformLocation(program,'bayTint')!;
     this.uniform=gl.getUniformLocation(program,'pose[0]')!;
     this.vao=gl.createVertexArray()!; gl.bindVertexArray(this.vao);
     gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());
@@ -309,15 +314,17 @@ export class HunterRenderer {
     out.bindTexture(out.TEXTURE_2D,previous);
     return true;
   }
-  draw(m:Float32Array, texture:Phaser.Textures.Texture | CanvasRenderingContext2D, radius:number, ranges?:readonly TriangleRange[], baySlots?:(string|null)[]) {
+  draw(m:Float32Array, texture:Phaser.Textures.Texture | CanvasRenderingContext2D, radius:number, ranges?:readonly TriangleRange[], bay?:BayDraw) {
     const gl=this.gl;
     if (gl.isContextLost()) return false;
     const size=texture instanceof CanvasRenderingContext2D ? texture.canvas.width : texture.source[0].width;
     if (this.canvas.width!==size) this.canvas.width=this.canvas.height=size;
-    const fitted=baySlots ? bayMounts(gl,this.id,baySlots,m) : undefined;
+    const fitted=bay ? bayMounts(gl,this.id,bay.slots,m) : undefined;
     gl.useProgram(this.mesh);
-    if (baySlots) gl.uniform4fv(this.lens,bayLens);
-    else gl.uniform4f(this.lens,0,0,0,0);
+    if (bay) {
+      gl.uniform4fv(this.lens,bayLens);
+      gl.uniform3f(this.bayTint, (bay.tint >> 16 & 255)/255, (bay.tint >> 8 & 255)/255, (bay.tint & 255)/255);
+    } else gl.uniform4f(this.lens,0,0,0,0);
     gl.bindVertexArray(this.vao);
     gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D,this.depth);
     gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D,this.color);
@@ -334,6 +341,10 @@ export class HunterRenderer {
     if (fitted) {
       gl.uniformMatrix4fv(this.uniform,false,m);
       fitted.draw();
+    }
+    if (bay?.pilot) {
+      gl.uniform3f(this.bayTint, 1, 1, 1);
+      drawPilot(gl, this.uniform, bay.pilot, bay.time);
     }
     if (outlined) {
       gl.bindFramebuffer(gl.FRAMEBUFFER,null);
