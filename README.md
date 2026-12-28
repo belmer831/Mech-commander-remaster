@@ -24,6 +24,12 @@ Use the live battlefield camera for the first review of each model, paint scheme
 
 Warden 03C uses `public/warden/03c-p1.bin` and its matching WebP in the hangar and on the battlefield. The clips include piston travel and foot contact. See `tools/warden` for the source and rebuild checks.
 
+### Raider R16C
+
+The revised ready pose keeps about 49 degrees of knee flexion. The crouch and weight transfer are baked into the gait clips. The enemy medium uses `public/raider/r16c.bin` with the shared Jackal paint atlas. Its right arm carries the autocannon. The four missile cells mount to the torso above the left shoulder. The first scripted Raider only has a cannon, so its launcher is hidden. Gate reinforcements use the full loadout.
+
+Run `python3 tools/raider/build.py` to regenerate the runtime rig with NumPy. Pass `--glb Raider-R16C.glb` to export animated glTF as well (SciPy and Pillow). If geometry changes, update the printed fragment ranges in `src/reactorProfiles.ts`. Run `python3 tools/raider/check_walk.py` and `node tests/reactor-geometry.cjs` to check the packed mesh. Serve a production build on port 4173 and run `node tests/raider.cjs` with Playwright for both First Contact encounters.
+
 ### Bastion destruction review
 
 Open the game with `?vfx=bastion` to inspect the isolated, replayable
