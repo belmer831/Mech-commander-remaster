@@ -15,6 +15,7 @@ import { guard } from './guard';
 import Phaser from 'phaser';
 import { PunchFX, type Punch } from './punch';
 import { MissileFX } from './missiles';
+import { EvadeFX } from './evadeFX';
 import { AutocannonFX } from './autocannon';
 import { prepareFragments, Hunter, jumpHeight, jumpPhase } from './hunter';
 import { TankView } from './tank';
@@ -139,6 +140,7 @@ export class World extends Phaser.Scene {
   missiles!: MissileFX;
   punch!: PunchFX;
   autocannon!: AutocannonFX;
+  evadeFX!: EvadeFX;
   crateViews = new Map<number, Phaser.GameObjects.Image>();
   fireViews = new Map<object, { lit: boolean; imgs: { img: Phaser.GameObjects.Image; s: number; ph: number }[] }>();
   private smokeViews = new Map<Sim['smokes'][number], SmokeScreen>();
@@ -263,6 +265,7 @@ export class World extends Phaser.Scene {
     this.missiles = new MissileFX(this, sim.scars);
     this.punch = new PunchFX(this);
     this.autocannon = new AutocannonFX(this);
+    this.evadeFX = new EvadeFX(this);
     this.fx = this.add.graphics().setDepth(1e5);
     this.top = this.add.graphics().setDepth(2e5);
     this.reactorFlash = this.add.graphics().setDepth(200010);
@@ -1112,6 +1115,8 @@ export class World extends Phaser.Scene {
     let punch: Punch | undefined;
     for (const ev of this.sim.events) {
       this.audio.event(ev);
+      if(ev.e==='thrust') this.evadeFX.thrust(ev.u,ev.slide,this.sim.time);
+      if(ev.e==='avoided') this.evadeFX.miss(ev.u,ev.projectile,ev.boosted,this.sim.time);
       if (ev.e === 'fire') {
         const u = ev.u;
         this.coverGuide.fired(this.sim,u,ev.target,ev.w.kind === 'missile');
@@ -1791,6 +1796,7 @@ export class World extends Phaser.Scene {
     }
     this.missiles.draw(this.sim.time+this.acc);
     this.autocannon.draw(this.sim.time+this.acc);
+    this.evadeFX.draw(this.sim.time+this.acc,this.zoom*UIS,a);
     for (const id of this.turretShots.keys()) if (!this.sim.projs.some(p => p.id === id)) this.turretShots.delete(id);
 
     // ground overlays: selection, path, markers

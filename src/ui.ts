@@ -1,5 +1,6 @@
 import { feedback, milestone } from './playtest';
 import { rangeText } from './items';
+import { EVADE_HOLD_MS } from './evade';
 import { Portrait } from './portrait';
 import { guard, lastErrors } from './guard';
 import { sfx } from './sound';
@@ -70,6 +71,22 @@ function icon(g: Phaser.GameObjects.Graphics, c: Cmd, x: number, y: number, col:
 // resume: a play triangle (the pause button turns into this while the selected mechs are held)
 function playIcon(g: Phaser.GameObjects.Graphics, x: number, y: number, col: number) { g.fillStyle(col, 1); g.fillTriangle(x - 6, y - 10, x - 6, y + 10, x + 10, y); }
 
+// The landscape HUD uses a square canvas button. Trace its rounded edge
+// with the same pair of counterposed lights as the portrait SVG.
+function jetLights(g: Phaser.GameObjects.Graphics, b: Btn, time: number, ready: boolean) {
+  const half = b.w / 2, flat = half - 10, quarter = flat * 2 + 5 * Math.PI;
+  const pos = (time % 2700) / 2700 * 4 * quarter;
+  for (let n = 6; n >= 0; n--) {
+    const d = pos + 4 * quarter - 2 * n, edge = Math.floor(d / quarter) % 4;
+    const t = d % quarter, a = Math.max(0, t - 2 * flat) / 10;
+    const x = t < 2 * flat ? t - flat : flat + 10 * Math.sin(a);
+    const y = -flat - 10 * Math.cos(a);
+    const dx = [x, -y, -x, y][edge], dy = [y, x, -y, -x][edge];
+    g.fillStyle(n < 2 ? 0xf2fffa : 0x53ffd0, (1 - n / 8) * (ready ? 1 : .48));
+    for (const sign of [-1, 1]) g.fillCircle(b.x + half + dx * sign, b.y + half + dy * sign, 2.2 - .14 * n);
+  }
+}
+
 export class UI extends Phaser.Scene {
   g!: Phaser.GameObjects.Graphics;
   btns: Btn[] = []; downBtn: string | null = null;
@@ -84,6 +101,20 @@ export class UI extends Phaser.Scene {
   portrait?: Portrait;
   constructor() { super('ui'); }
   clearAim() { this.mode = 'move'; this.abUnit = null; this.aim = null; this.dragCast = false; }
+  toggleEvade(u: Unit) {
+    if (!u.alive || u.ability !== 'jump' || this.world.sim.result) return;
+    u.evadeArmed = !u.evadeArmed;
+    this.clearAim();
+    this.toast(u.evadeArmed ? 'Auto-evade armed' : 'Auto-evade off');
+  }
+  private checkJetHold(p: Phaser.Input.Pointer) {
+    if (!this.downBtn?.startsWith('ab') || this.dragCast || p.wasCanceled ||
+        p.getDuration() < EVADE_HOLD_MS || Math.hypot(p.x - this.downAt.x, p.y - this.downAt.y) / DPR > 12) return;
+    const u = this.world.sim.player[+this.downBtn.slice(2)];
+    if (u?.ability !== 'jump' || !this.btn(this.downBtn).show()) return;
+    this.downBtn = null; // Consume the release so it cannot also start a jump.
+    this.toggleEvade(u);
+  }
   toggleCard(i: number) {
     const w = this.world, u = w.sim.player[i];
     if (!u?.alive) return;
@@ -166,6 +197,7 @@ export class UI extends Phaser.Scene {
         if (a && !this.isOver(p.x / DPR, p.y / DPR)) { if (ping) this.world.castPing(a.x, a.y); else if (u) this.world.castAt(u, a.x, a.y); }
         return;
       }
+      this.checkJetHold(p);
       const ch = this.cardHold; this.cardHold = null;
       if (ch && (ch.done || ch.swept.length > 1 || ch.moved)) { this.downBtn = null; return; } // a hold or a slide already chose
       const b = this.btnAt(p.x / DPR, p.y / DPR);
@@ -447,6 +479,7 @@ export class UI extends Phaser.Scene {
       return;
     }
     if (!sim.result) this.row();
+    if (this.input.activePointer.isDown) this.checkJetHold(this.input.activePointer);
     T.fps.setText(`${Math.round(this.game.loop.actualFps)} fps`).setVisible(this.fpsOn && !sim.result);
     // objectives: one row each, extraction appears once it opens; salvage below
     const objs = sim.objectives, rows = objs.map((o, k) => k).filter(k => objs[k].active || objs[k].done);
@@ -609,6 +642,10 @@ export class UI extends Phaser.Scene {
         g.lineStyle(3, 0x7fdcff, fl); g.strokeRoundedRect(q.x - (1 - fl) * 12, q.y - (1 - fl) * 12, q.w + (1 - fl) * 24, q.h + (1 - fl) * 24, 14);
       }
       g.lineStyle(armed || live || ready ? 2 : 1, armed ? 0x8fe388 : ready || live ? 0x7fdcff : 0x3a424b); g.strokeRoundedRect(q.x, q.y, q.w, q.h, 10);
+      if (u.evadeArmed) {
+        const available = sim.canEvade(u);
+        jetLights(g, q, available ? this.time.now : 0, available);
+      }
       const sub = live && u.over > 0 ? `${Math.ceil(u.over)}s` : !ready && !live && u.abT > 0 ? `${Math.ceil(u.abT)}s` : '';
       abIcon(g, u.ability, q.x + q.w / 2, q.y + q.h / 2 - (sub ? 5 : 0), ready || live ? 0xe9f7ff : 0x6a737c);
       S.setVisible(!!sub).setText(sub).setColor(live ? '#e9f7ff' : '#8f99a3').setPosition(q.x + q.w / 2, q.y + q.h - 10);

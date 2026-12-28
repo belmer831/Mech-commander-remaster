@@ -544,3 +544,16 @@ body #sbx.crossing-brief .go {background:#ffcc70;border-color:#ffcc70;color:#141
 #combat .rescue-goals li {display:flex;align-items:center;gap:12px;padding:6px 0;font-size:15px}
 #combat .rescue-goals b {font:400 13px S3Label,monospace;width:20px}
 #combat .rescue-goals [aria-current] {font-weight:700;color:#ffcf76}
+/* Jump Jets: hold to sweep the perimeter, two traveling lights when armed. */
+#combat .jet-key { -webkit-touch-callout:none; user-select:none; -webkit-user-select:none }
+#combat .jet-key span { position:relative }
+#combat .skills svg.jet-loop { position:absolute; width:40px; height:40px; top:50%; left:50%; transform:translate(-50%,-50%); overflow:visible; fill:none; stroke-linecap:round; pointer-events:none }
+#combat .jet-loop rect { display:none }
+#combat .evading span { background:#103a36; border-color:#5ccab2; color:#bdffeb }
+#combat .evading .jet-loop rect { display:block; stroke:#5effd7; stroke-width:2.2; stroke-dasharray:10 40; animation:jet-orbit 1.35s linear infinite; filter:drop-shadow(0 0 2px #68ffcf) }
+#combat .evading .jet-loop rect+rect { stroke:#effffb; stroke-width:2; stroke-dasharray:2 48 }
+#combat .evading.standby .jet-loop rect { animation-play-state:paused; opacity:.5; filter:none }
+#combat .priming .jet-loop rect:first-child { display:block; stroke:#ffd379; stroke-width:2.5; stroke-dasharray:100; animation:jet-arm .44s linear forwards }
+@keyframes jet-orbit { to { stroke-dashoffset:-50 } }
+@keyframes jet-arm { from { stroke-dashoffset:100 } to { stroke-dashoffset:0 } }
+@media(prefers-reduced-motion:reduce){#combat .evading .jet-loop rect{animation:none}}

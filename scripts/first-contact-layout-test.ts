@@ -8,7 +8,9 @@ const t=TUTS.tut0,m=t.map(),s=new Sim(m,tutSquad(t));setupTut(s,t,{});
 const O=(x:number,y:number)=>({x:x+10,y:y+14});
 const points=[[8,25],[12,20],[20,15.5],[8.5,10.2],[6.5,.5],[13,15],[13.5,5.5],[15.5,5.5],[20.5,1.5],[1.5,6.5],[15.5,6.5],[15.5,15.5],[21,23.5],[17.6,11.8],[1.5,26],[-.5,9.5],[13,25],[4,25.5],[20.5,25.5],[1.5,12],[-1.5,10.5],[-.5,9.5]];
 assert(m.island&&m.theme==='desert','first contact uses the desert island');
-assert(!TUTS.tut1.map().island && !makeMap().island,'other maps remain unchanged');
+const crossing=TUTS.tut1.map();
+assert(crossing.island && crossing.theme==='desert' && crossing.desert?.key!==m.desert?.key,'the Crossing has its own desert island');
+assert(!TUTS.tut2.map().island && !makeMap().island,'other maps remain unchanged');
 let free=0;
 for(let y=0;y<m.h;y++)for(let x=0;x<m.w;x++){
   const i=y*m.w+x;if(!m.island![i])assert(isBlocked(m,x,y)&&m.height[i]===0,'void is blocked and offers no cover');
@@ -166,5 +168,5 @@ for (const u of arrivals) { u.target=parked; u.path=[]; }
 wave.updateVision();
 t.track!(wave,st);
 assert(arrivals.every(u=>u.path.length && u.path[u.path.length-1].x>u.x),'stalled second wave routes out of the inlet');
-console.log(`PASS: ${points.length} tutorial/attack anchors, ${free} walkable tiles, void collision, spotting/direct-fire, chassis cover and firing thresholds, both cover sides, jump reach, raid route, six connected approach modules and both finale waves, other levels unchanged`);
+console.log(`PASS: ${points.length} tutorial/attack anchors, ${free} walkable tiles, void collision, spotting/direct-fire, chassis cover and firing thresholds, both cover sides, jump reach, raid route, six connected approach modules and both finale waves, separate Crossing terrain`);
 
