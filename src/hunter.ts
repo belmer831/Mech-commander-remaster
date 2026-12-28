@@ -457,7 +457,12 @@ export class Hunter {
     else if(now-this.restart<.85&&!u.moving) clip('Restart',(now-this.restart)/.85);
     else {
       if(u.moving) {
-        this.lastGait=parts.ll.hp<=0?'Limp_Left':parts.rl.hp<=0?'Limp_Right':this.reverse?'Reverse':'Patrol';
+        const limp=parts.ll.hp<=0?'Limp_Left':parts.rl.hp<=0?'Limp_Right':null;
+        // Jackal has separate backward limps. Older meshes only carry the forward pair.
+        if(limp) {
+          const back='Reverse_'+limp;
+          this.lastGait=this.reverse && rig.model.layout.clips[back] ? back : limp;
+        } else this.lastGait=this.reverse?'Reverse':'Patrol';
         this.lastPhase=(distance/(rig.model.layout.cycleTiles??1.31))%1;
         this.walkWeight=clamp(age/.105);
         clip(this.lastGait,this.lastPhase,this.walkWeight);
