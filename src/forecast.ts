@@ -2,7 +2,7 @@
 // as planned, so a ghost pip can walk the route in real time and show when each mech should come into range of a known
 // enemy. It replays the orders without running the battle: enemies stay where the squad last saw them, and the walk
 // uses the mech's own speed (squad pace, leg damage, turning on the spot at sharp corners).
-import { ABILITY, Sim, Unit, type Threat } from './sim';
+import { ABILITY, legTurn, Sim, type Unit, type Threat } from './sim';
 
 type P = { x: number; y: number };
 // one stretch of the timeline: from a to b between t0 and t1 (a jump is a stretch with arc set)
@@ -65,18 +65,16 @@ export function forecast(sim: Sim, u: Unit, claim: P[] = []): Forecast {
       if (d < 0.01) continue;
       const isWay = ways.some(w => Math.hypot(w.x - wp.x, w.y - wp.y) < 0.05);
       // sharp corners: the mech turns on the spot before striding off (the walk turns while slowing near 0.9 rad)
-      const want = Math.atan2(dy, dx); let turn = Math.abs(Math.atan2(Math.sin(want - face), Math.cos(want - face)));
-      // a mech keeping its guns on an enemy may walk backward instead of turning all the way round
-      if (u.watch != null && turn > Math.PI / 2) turn = Math.PI - turn;
+      const want = Math.atan2(dy, dx);
+      const tracking = u.watch != null || (rng > 0 && threats.some(h => inReach(h, at.x, at.y, rng)));
+      const {delta, backward} = legTurn(face, want, tracking);
+      const turn = Math.abs(delta);
       if (turn > 0.3) still((turn - 0.3) / u.turn);
-      face = want;
+      face += delta;
       let left = d, x = at.x, y = at.y;
       while (left > 1e-6) {
-        // with a known enemy in range the mech walks with its guns on it: legs swing to keep the torso bearing, and
-        // walking away from it means backing up at 80%
         const th = rng > 0 ? threats.find(h => inReach(h, x, y, rng)) : undefined;
-        let v = spd;
-        if (th) { v *= 0.85; if (Math.cos(Math.atan2(th.y - y, th.x - x) - want) < 0) v *= 0.8; }
+        const v = spd * (th ? .85 : 1) * (backward ? .8 : 1);
         const step = Math.min(left, v * SAMPLE), nx = x + dx / d * step, ny = y + dy / d * step;
         segs.push({ ax: x, ay: y, bx: nx, by: ny, t0: t, t1: t + step / v }); t += step / v; x = nx; y = ny; left -= step;
         at = { x, y };

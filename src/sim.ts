@@ -122,7 +122,14 @@ export interface Unit {
   flee?: { x: number; y: number }[] | null;
   target: Unit | null; aim: Unit | null; fire: { x: number; y: number; b: Building | null } | null; repath: number; moving: boolean; stride: number;
 }
-// how far off where its legs point a mech can walk (radians); further off, it turns its legs before stepping
+// While tracking, either gait is valid. Choose by the legs alone so turning
+// the torso across the route cannot trigger a half-turn. Ties go forward.
+export function legTurn(face: number, heading: number, tracking: boolean) {
+  const forward = angDiff(face, heading);
+  const backward = tracking && Math.abs(forward) > Math.PI / 2 + 1e-10;
+  return { backward, delta: backward ? angDiff(face, heading + Math.PI) : forward };
+}
+// how far off where its legs point a tracking mech can walk (radians); further off, it turns its legs before stepping
 export const LEG_SLACK = 0.5;
 // how far past its missiles' minimum range a mech steps back when its target is too close for them (tiles)
 export const STEP_BACK = 0.75;
@@ -1500,30 +1507,26 @@ export class Sim {
     }
     const want = Math.atan2(dy, dx), mx = u.turn * DT;
     const spd = this.walkSpeed(u);
-    if (u.watch != null && u.kind === 'mech') {
-      // An enemy to keep the guns on: the torso twists to stay on it, but the legs always point along the line of travel,
-      // either forward or backward, whichever keeps them nearer the enemy. A mech walks only within LEG_SLACK of where its
-      // legs point (no crab-walking sideways); further off, it stops and turns its legs first. Backward is slower (80%).
-      const fwd = want, back = want + Math.PI;
-      const df = Math.abs(angDiff(u.watch, fwd)), db = Math.abs(angDiff(u.watch, back));
-      // route nearly square to the enemy: either way will do, so keep whichever the legs are already nearer, so they don't flip-flop
-      const backward = Math.abs(df - db) < 0.8 ? Math.abs(angDiff(u.face, back)) < Math.abs(angDiff(u.face, fwd)) : db < df;
-      const axis = backward ? back : fwd;
-      u.face += Math.max(-mx, Math.min(mx, angDiff(u.face, axis)));
-      const off = Math.abs(angDiff(u.face, axis));
-      if (off > LEG_SLACK) return;
-      // slower while the legs are still coming round, and 80% flat out going backward
-      const step = Math.min(d, spd * DT * (backward ? 0.8 : 1) * (1 - 0.3 * off / LEG_SLACK));
-      this.stepWalk(u,u.x+dx/d*step,u.y+dy/d*step,step);
+    if (u.kind === 'mech') {
+      const tracking = u.watch != null;
+      const { delta, backward } = legTurn(u.face, want, tracking);
+      u.face += Math.max(-mx, Math.min(mx, delta));
+      const off = Math.max(0, Math.abs(delta) - mx);
+      if (tracking ? off > LEG_SLACK : Math.abs(delta) >= .9) return;
+      const pace = tracking ? (backward ? .8 : 1) * (1 - .3 * off / LEG_SLACK) : Math.cos(delta) ** 3;
+      const step = Math.min(d, spd * DT * pace);
+      // Follow the route even on the first stride. Stepping along the unfinished
+      // pivot moves a nearby waypoint sideways and forces a second correction.
+      this.stepWalk(u, u.x + dx/d*step, u.y + dy/d*step, step);
       return;
     }
     const diff = angDiff(u.face, want);
     u.face += Math.max(-mx, Math.min(mx, diff));
-    // mechs turn in place before striding off; they slow down while turning
+    // Vehicles steer along the hull heading.
     const k = Math.max(0, Math.cos(diff)) ** 3;
     if (Math.abs(diff) < 0.9) {
       const step = Math.min(d, spd * DT * k);
-      // keep exact track when nearly aligned so mechs don't wobble off the path
+      // keep exact track when nearly aligned so vehicles don't wobble off the path
       const x = Math.abs(diff) < .05 ? wp.x-dx/d*(d-step) : u.x+Math.cos(u.face)*step;
       const y = Math.abs(diff) < .05 ? wp.y-dy/d*(d-step) : u.y+Math.sin(u.face)*step;
       this.stepWalk(u,x,y,step);
