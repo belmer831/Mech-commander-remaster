@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
-import lens from './bayCamera.json';
+import reference from './bayCamera.json';
+import { lens } from './bay';
 import { pilotKey } from './pilot';
 
 const assets = {
@@ -39,7 +40,8 @@ export function buildStation(scene: Phaser.Scene, centres: number[], bayWidth: n
     const room = layer(heavy ? 'heavy-room' : 'mesa-room', -640, -100, -6);
     const hoist = heavy ? undefined : layer('mesa-hoist', -180, 212, -5);
     const portal = layer(heavy ? 'heavy-portal' : 'mesa-portal', -620, -100, 1);
-    pad.add(scene.add.text(0, 43, 'BAY  0' + (i + 1),
+    // The bay number stays on the front edge of the original deck.
+    pad.add(scene.add.text(0, reference.deck + 43 - lens.deck, 'BAY  0' + (i + 1),
       { fontFamily: '"Chakra Petch", sans-serif', fontSize: '20px', color: '#b3b9b9', fontStyle: '700' })
       .setDepth(-3).setOrigin(.5));
     return { centre, pad, room, hoist, portal, lastShift: NaN };

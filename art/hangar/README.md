@@ -4,7 +4,9 @@ The editable source is `mesa-zinc.blend` (Blender 4.3). The garage uses the Zinc
 
 ## Frame and projection
 
-Blender and the game read `src/discovery/bayCamera.json`. The camera faces straight ahead from 1.65 units above deck, 22 units from the chassis. At the chassis, each world unit spans 87.75 reference pixels. Use a shifted crop to frame the overhead structure while keeping the camera level. The deck origin is at y = 1000 and the horizon is at y = 855.21.
+Blender and the game read `src/discovery/bayCamera.json`. The camera faces straight ahead from 1.65 units above deck. At the room's reference plane, 22 units from the camera, each world unit spans 87.75 reference pixels. Use a shifted crop to frame the overhead structure while keeping the camera level. The deck origin is at y = 1000 and the horizon is at y = 855.21.
+
+The shared pullback in `src/discovery/bay.ts` places the mechs, pilots and their shadows about 25.91 units from the camera. Each world unit there spans 74.5 reference pixels. Derive the distance and floor position from that scale so the lens, horizon and architecture stay fixed. Keep the bay numbers anchored to the original deck.
 
 The garage measures the space between the status bar and the dock, including safe areas. It fits the central 780 pixels and rows 90 through 1060 inside that opening. Each bay scales as a unit. Shorter screens reveal the side walls. Keep crop origins in `src/discovery/station.ts` aligned with the render script.
 
