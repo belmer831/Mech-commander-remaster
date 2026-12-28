@@ -1,5 +1,5 @@
 import { TUTS, tutSquad, setupTut, type TutState } from '../src/tutorials';
-import { Sim } from '../src/sim';
+import { ABILITY, Sim } from '../src/sim';
 import { findPath, isBlocked } from '../src/path';
 import { makeMap } from '../src/map';
 import { approachSpawn, FIRST_CONTACT_INLETS } from '../src/desertLayout';
@@ -125,7 +125,25 @@ const inlet=(id:string)=>{const [x,y]=approachSpawn(m.approaches!.find(a=>a.id==
 const left=O(13.5,5.5),east=inlet('east-light'),right=O(15.5,5.5),west=inlet('west-light');
 assert((s.coverInfo({...left,kind:'mech',cls:'Light'},east.x,east.y)?.parts.length??0)>=3,'east threat cover preserved');
 assert((s.coverInfo({...right,kind:'mech',cls:'Light'},west.x,west.y)?.parts.length??0)>=3,'west threat cover preserved');
-const raid=O(17.6,11.8),jump=O(15.5,6.5);assert(Math.hypot(raid.x-jump.x,raid.y-jump.y)<7,'jump approach within range');
+const raid=O(17.6,11.8),jump=O(15.5,6.5);assert(s.dist(raid,jump)<=ABILITY.jump.range,'jump approach within range');
+// Reverse the usual intercept. Escape the raid lane while retaining a
+// sighting for indirect fire, without requiring an impact on the tank.
+{
+  const run=new Sim(t.map(),tutSquad(t));
+  setupTut(run,t,{});
+  for(const enemy of run.enemies) enemy.alive=false;
+  const scout=run.player[0], threat=run.spawn({type:'tank',group:'raid',...raid});
+  Object.assign(scout,O(15.5,12.5));
+  threat.speed=0;
+  run.updateVision();
+  assert(run.teamSees('enemy',scout) && run.lof(threat,threat.x,threat.y,scout),'scout starts exposed');
+  const pad=O(15.5,4.5);
+  assert(run.useAbility(scout,pad.x,pad.y),'jump from the raid lane');
+  for(let i=0;i<30 && scout.jump;i++)run.step();
+  run.updateVision();
+  assert(!scout.jump && run.dist(scout,pad)<.001,'land eight tiles away across the wall');
+  assert(run.teamSees('player',threat) && !run.teamSees('enemy',scout) && !run.lof(threat,threat.x,threat.y,scout),'keep spotting from safety');
+}
 assert(findPath(m,inlet('east-raid').x,inlet('east-raid').y,raid.x,raid.y).length,'raid approach remains traversable');
 // Exercise the real finale tracker (two tanks and then two mechs) rather
 // than only proving that the authored spawn points are on the island.

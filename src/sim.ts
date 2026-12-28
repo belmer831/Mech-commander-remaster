@@ -19,10 +19,11 @@ export type Step = { k: 'move'; x: number; y: number; atk?: boolean; ask?: { x: 
 
 // one signature ability per chassis, on its own cooldown
 export type Ability = 'jump' | 'smoke' | 'overcharge';
+const JUMP_RANGE = 8;
 export const OVERCHARGE_SECONDS = 8;
 export const SMOKE = { radius: 2.3, duration: 12 } as const;
 export const ABILITY = {
-  jump: { name: 'Jump jets', cd: 14, range: 7, target: true, desc: 'Leap up to 7 tiles, over walls and buildings. The landing hits enemies close by.' },
+  jump: { name: 'Jump jets', cd: 14, range: JUMP_RANGE, target: true, desc: `Leap up to ${JUMP_RANGE} tiles over obstacles to reach cover. Landing damages nearby enemies.` },
   smoke: { name: 'Smoke', cd: 24, range: 8, target: true, desc: `A smoke cloud for ${SMOKE.duration}s. Nothing can see or shoot into or through it.` },
   overcharge: { name: 'Overcharge', cd: 26, range: 0, target: false, desc: `Weapons cycle twice as fast at half heat for ${OVERCHARGE_SECONDS}s.` },
 } as const;
