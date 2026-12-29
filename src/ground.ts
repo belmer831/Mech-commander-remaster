@@ -2,13 +2,18 @@
 // isometric foreshortening. Keep stroke width independent of the projection.
 import type Phaser from 'phaser';
 import type { Unit, Weapon } from './sim';
-import { HW, HH, lerpAng, toScreen } from './iso';
+import { HW, HH, chassisScale, lerpAng, toScreen } from './iso';
 
 type Graphics = Phaser.GameObjects.Graphics;
 type Point = { x: number; y: number };
 const tau = 2 * Math.PI;
 export const slope = HH / HW;
 const tile = Math.SQRT2 * HW;
+
+// A projected unit keeps the footprint of its chassis at every point on the route.
+export function threatRadius(u:Unit,pixel:number) {
+  return Math.max(16*pixel,36*chassisScale(u.cls));
+}
 
 // The axes of the map are rotated 45 degrees, then the vertical axis is compressed.
 export function onPlane(c: Point, u: number, v: number) {

@@ -3,14 +3,15 @@
 import type Phaser from 'phaser';
 import type { Unit } from './sim';
 import type { World } from './world';
-import { HORIZON, patrolReturn, posAt, type Forecast } from './forecast';
+import { forecastOpacity, forecastTime, rewindProgress, HORIZON, patrolReturn, posAt, type Forecast } from './forecast';
 import { toScreen } from './iso';
-import { planeArc, polar, slope } from './ground';
+import { planeArc, polar, slope, threatRadius } from './ground';
 
 type Point = { x: number; y: number };
 const project = (p: Point) => toScreen(p.x,p.y);
 const ink = 0x151c1e, chalk = 0xeeeede, patrol = 0x70f6e0, range = 0xffbd78;
 const attackMove = 0xe6c7aa;
+const callsigns: Record<string,string> = { Kestrel:'KST', Bastion:'BST', Warden:'WRD' };
 const time = (t: number) => t.toFixed(1) + 's';
 const dist = (a: Point,b: Point) => Math.hypot(a.x-b.x,a.y-b.y);
 
@@ -146,7 +147,7 @@ export class Routes {
   }
 
   // Pool text objects. Alternate sides when flags share a short final leg.
-  private label(p:Point, text:string, c:number, below=false) {
+  private label(p:Point, text:string, c:number, below=false, markerAlpha?:number, footprint=0) {
     const w=this.w, g=this.tags,k=this.k,v=w.cameras.main.worldView;
     const top=v.top+(w.ui.portrait?.mapTop ?? 0)/w.zoom, bottom=v.top+w.ui.stackTop/w.zoom;
     if(p.x<v.left || p.x>v.right || p.y<top || p.y>bottom) return;
@@ -157,23 +158,33 @@ export class Routes {
         .setOrigin(.5).setDepth(240000);
       w.fcTxt.push(t);
     }
-    t.setText(text).setAlpha(.93).setScale(k/3).setColor('#'+c.toString(16).padStart(6,'0'));
+    const marker=markerAlpha!==undefined;
+    const style=marker?'bold':'';
+    if (t.style.fontStyle!==style) t.setFontStyle(style);
+    t.setText(text).setAlpha(markerAlpha??.93).setScale(k/(marker?2.55:3)).setColor('#'+c.toString(16).padStart(6,'0'));
     const hw=t.displayWidth/2+1*k,hh=7*k;
     const sign=below?1:-1;
-    const candidates=[[0,19*sign],[-hw/k-15,0],[hw/k+15,0],[0,-19*sign],[0,49*sign],[0,-49*sign]];
+    // Reserve the full ring even between locks so names don't jump on retarget.
+    const rim=footprint/k;
+    const side=(p.x<v.centerX?-1:1)*(hw/k+Math.max(18,rim+5));
+    const vertical=Math.max(marker?20:19,rim*slope+11);
+    const horizontal=hw/k+Math.max(15,rim+5);
+    const candidates=marker
+      ? [[side,0],[-side,0],[0,-vertical],[0,vertical]]
+      : [[0,vertical*sign],[-horizontal,0],[horizontal,0],[0,-vertical*sign],[0,(vertical+30)*sign],[0,-(vertical+30)*sign]];
     // Prefer open ground. A nearby segment or a mech can force a side label.
     for(const strict of [true,false]) for(const [dx,dy] of candidates) {
       const x=Math.max(v.left+hw+5*k,Math.min(v.right-hw-5*k,p.x+dx*k));
       const y=p.y+dy*k;
-      if(y-hh<top || y+hh>bottom || (!dy && Math.abs(x-p.x)<hw+13*k)) continue;
+      if(y-hh<top || y+hh>bottom || (!dy && Math.abs(x-p.x)<hw+Math.max(13,rim+3)*k)) continue;
       let free=true;
       for(let i=0;i<this.used;i++) {
         const o=w.fcTxt[i];
-        if(Math.abs(x-o.x)<hw+o.displayWidth/2+10*k && Math.abs(y-o.y)<21*k) {free=false;break;}
+        if(Math.abs(x-o.x)<hw+o.displayWidth/2+10*k && Math.abs(y-o.y)<(marker?16:21)*k) {free=false;break;}
       }
       if(!free) continue;
       if(strict) {
-        if(this.segments.some(([a,b])=>{
+        if(!marker && this.segments.some(([a,b])=>{
           // Separating axes of a segment and an axis-aligned rectangle.
           if(Math.min(a.x,b.x)>x+hw || Math.max(a.x,b.x)<x-hw ||
              Math.min(a.y,b.y)>y+hh || Math.max(a.y,b.y)<y-hh) return false;
@@ -183,15 +194,50 @@ export class Routes {
         if([...w.sim.player,...w.sim.enemies].some(u=>{
           if(!u.alive || !w.sim.teamSees('player',u)) return false;
           const a=project(u);
-          return Math.abs(x-a.x)<hw+27 && y+hh>a.y-76 && y-hh<a.y+14;
+          return Math.abs(x-a.x)<hw+(marker?39:27) && y+hh>a.y-(marker?98:76) && y-hh<a.y+14;
         })) continue;
       }
       const sx=Math.sign(x-p.x),sy=Math.sign(dy);
-      g.lineStyle(.85*k,c,.62);
+      g.lineStyle(.85*k,c,.62*(markerAlpha??1));
       if(dy) g.lineBetween(p.x,p.y+sy*6*k,Math.max(x-hw+3*k,Math.min(x+hw-3*k,p.x)),y-sy*hh);
       else g.lineBetween(p.x+sx*6*k,y,x-sx*hw,y);
       t.setPosition(x,y).setVisible(true); this.used++; return;
     }
+  }
+
+  private projection(f:Forecast) {
+    if (!f.segs.some(s=>s.arc || s.ax!==s.bx || s.ay!==s.by)) return;
+    const w=this.w,k=this.k,g=this.marks;
+    const sample=(time:number)=>{
+      const p=posAt(f,Math.min(f.end,time)), q=project(p);
+      return {x:q.x,y:q.y-p.air*40};
+    };
+    // Resample the route instead of recording frame history. Scrubbing backwards,
+    // waiting at a destination and wrapping around all use the same short tail.
+    const rewind=rewindProgress(w), clock=forecastTime(w), head=sample(clock);
+    const returning=rewind>0 && !w.reduceForecastMotion;
+    const color=returning?0xffcc65:0xffffff;
+    const a=returning?Math.min(1,(1-rewind)*9):
+      !w.reduceForecastMotion && w.fcClock>=w.fcSpan?1:forecastOpacity(w);
+    let prev=head;
+    const samples=returning?11:8;
+    for (let i=1;i<=samples;i++) {
+      const t=returning?Math.min(w.fcSpan,clock+i*.13):Math.max(0,clock-i*.06);
+      const next=sample(t), strength=(samples+1-i)/samples;
+      if (dist(prev,next)>.01) {
+        if (returning) g.lineStyle((4+6*strength)*k,0xff9a26,.32*strength*a).lineBetween(prev.x,prev.y,next.x,next.y);
+        g.lineStyle((2+strength*4)*k,ink,.65*strength*a).lineBetween(prev.x,prev.y,next.x,next.y);
+        g.lineStyle((1+strength*(returning?4:3))*k,color,strength*a).lineBetween(prev.x,prev.y,next.x,next.y);
+      }
+      if (!t) break;
+      prev=next;
+    }
+    // The dot and its label are one annotation. Keep them together above
+    // cover, with the movement trail and the threat arrow down on the grid.
+    const diameter=(returning?9:7)*k;
+    this.tags.fillStyle(ink,.92*a).fillEllipse(head.x,head.y,diameter+3*k,diameter+3*k);
+    this.tags.fillStyle(color,a).fillEllipse(head.x,head.y,diameter,diameter);
+    this.label(head,callsigns[f.u.name]??f.u.name.slice(0,3).toUpperCase(),color,false,a,threatRadius(f.u,k));
   }
 
   // Cache the return path between turns. A lap can pass through many cells and
@@ -286,14 +332,15 @@ export class Routes {
       this.stop(target,c,selected);
       if (inspect && arrival) {
         const text = (joined ? 'IN RANGE + STOP ' : 'STOP ') + time(arrival.t);
-        this.label(target,name+text,joined ? range : c,true);
+        this.label(target,name+text,joined ? range : c,true,undefined,w.sim.map.awareness?threatRadius(u,k):0);
       }
     }
-    if (selected && entry && contact && f) {
+    if (selected && entry && contact && f && (!w.sim.map.awareness || contact.t>0)) {
       this.crossing(joined ? target! : entry, f, contact.t, !!joined);
       if (inspect && !joined) this.label(entry,name+'IN RANGE '+time(contact.t),range);
     }
     if(!f) return;
+    if(w.sim.map.awareness) return this.projection(f);
     const p=posAt(f,Math.min(w.fcClock,f.end)),q=project(p),g=this.marks;
     const y = q.y - p.air*40, alpha = selected ? .96 : .5;
     if (p.air) { g.fillStyle(ink,.35); g.fillEllipse(q.x,q.y,8*k,4*k); }

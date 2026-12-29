@@ -1,8 +1,9 @@
+import { copyForPlan, fromPlan, project, type Outlook } from './intent';
 import { forecastAll, type Forecast } from './forecast';
 import type { Sim } from './sim';
 
-type Result = { revision: number; plans: (Omit<Forecast,'u'> & { id: number })[] };
-type Job = { sim: Sim; apply: (plans: Forecast[]) => void };
+type Result = { outlook?:Outlook; revision: number; plans: (Omit<Forecast,'u'> & { id: number })[] };
+type Job = { sim: Sim; apply: (plans: Forecast[], outlook?:Outlook) => void };
 
 // Only attack previews need the expensive firing-position search. Keep normal
 // movement synchronous. At most one search runs and one newer edit waits.
@@ -26,22 +27,26 @@ export class Planner {
         if (data.revision !== this.revision) { this.send(job); return; }
         this.latest = undefined;
         const units = job.sim.player;
-        job.apply(data.plans.map(({id,...plan}) => ({...plan,u:units.find(u=>u.id===id)!})));
+        job.apply(data.plans.map(({id,...plan}) => ({...plan,u:units.find(u=>u.id===id)!})),data.outlook);
       };
     } catch { this.fallback(); }
   }
 
   request(sim:Sim, apply:Job['apply']) {
     this.cancel();
-    const attack = sim.player.some(u=>u.order==='attack'||u.queue?.some(q=>q.k==='attack'));
+    const attack = !!sim.map.awareness || sim.player.some(u=>u.order==='attack'||u.queue?.some(q=>q.k==='attack'));
     if (attack) this.warm();
-    if (!attack || !this.worker) { apply(forecastAll(sim)); return; }
+    if (!attack || !this.worker) { this.local({sim,apply}); return; }
     this.latest = {sim, apply};
     if (this.timer === undefined) this.send(this.latest);
   }
+  private local({sim,apply}:Job) {
+    apply(forecastAll(sim),sim.map.awareness ? project(fromPlan(structuredClone(copyForPlan(sim)))) : undefined);
+  }
   private send(job:Job) {
     // Never send callbacks, the battle log or cosmetic effects across threads.
-    const {onHurt, battle, events, projs, scars, ...sim} = job.sim;
+    const sim = copyForPlan(job.sim);
+    if (!sim.map.awareness) sim.projs=[];
     try {
       this.worker!.postMessage({revision:this.revision,sim});
       this.timer = window.setTimeout(()=>this.fallback(), 1200);
@@ -51,7 +56,7 @@ export class Planner {
     this.failed = true;
     const job = this.latest;
     this.destroy();
-    if (job) job.apply(forecastAll(job.sim));
+    if (job) this.local(job);
   }
   cancel() { this.latest = undefined; this.revision++; }
   destroy() {

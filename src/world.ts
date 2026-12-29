@@ -1,5 +1,9 @@
 import { canIntercept } from './airRaid';
 import { SwitchView } from './switchView';
+import { drawIntent, Handoffs } from './intentOverlay';
+import { drawForecastFire, pulseOrigins } from './forecastFire';
+import { type Outlook } from './intent';
+import { lab, drillMap, drillSquad, deploy } from './awareness';
 import { flyover } from './crossingFlyover';
 import { CrossingField } from './crossingField';
 import { inside, zones, marks } from './crossing';
@@ -52,7 +56,7 @@ import { recordPositions } from './debrief/record';
 import { TUTS, isTut, tutSquad, setupTut, takeCheckpoint, grade, recordTut, showBrief, hideBrief, type Coach, type TutDef, type TutId, type TutState, type TutResult } from './tutorials';
 import { campaign, finishFirstContact, finishMission, remainingArmor, type RosterMech } from './campaign';
 import type { Loc, Proj } from './sim';
-import type { Forecast } from './forecast';
+import { FORECAST_REST, type Forecast } from './forecast';
 import { Planner } from './planner';
 import { frames } from './performance';
 import { Routes } from './routes';
@@ -150,6 +154,7 @@ export class World extends Phaser.Scene {
   reactorNoticeTime = 0;
   private lastImpulse = -1000;
   private reactorFlash!: Phaser.GameObjects.Graphics;
+  get reduceForecastMotion() { return this.reducedMotion.matches; }
   private readonly reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
   missiles!: MissileFX;
   punch!: PunchFX;
@@ -207,11 +212,13 @@ export class World extends Phaser.Scene {
     this.mission = missionStore.get();
     this.tut = isTut(this.mission) ? TUTS[this.mission] : null; this.tst = {}; this.tres = null; this.coach = null;
     const practice=this.mission==='sandbox';
-    const squad=squadFor(this.mission);
-    const make = this.tut ? this.tut.map : practice ? () => makeRange(exercise()) : MISSIONS[this.mission as MissionId];
+    const drill=practice?lab.drill:undefined;
+    const squad=drill?drillSquad(drill):squadFor(this.mission);
+    const make = this.tut ? this.tut.map : drill ? () => drillMap(drill) : practice ? () => makeRange(exercise()) : MISSIONS[this.mission as MissionId];
     let map = make();
     this.sim = new Sim(map, squad); this.paid = false;
-    if (practice) {
+    if (drill) deploy(this.sim,drill);
+    else if (practice) {
       const p=map.playerStart,t=map.practiceCamp??map.spawns[0];
       const facing=Math.atan2(t.y-p.y,t.x-p.x);
       for(const u of this.sim.units){
@@ -292,7 +299,7 @@ export class World extends Phaser.Scene {
       prepareFragments();
       this.planner.warm();
     });
-    this.fcTxt = []; this.fcKey = ''; this.fc = []; this.fcSpan = this.fcClock = 0; this.fcHold = false;
+    this.outlook=undefined; this.fcTxt = []; this.fcKey = ''; this.fc = []; this.fcSpan = this.fcClock = 0; this.fcHold = false;
     this.ground = this.add.graphics().setDepth(-60);
     this.fog = this.make.graphics({}, false); this.fogRT = this.add.renderTexture(0, 0, Math.ceil(MAP_PX_W / 2), Math.ceil(MAP_PX_H / 2)).setOrigin(0).setScale(2).setDepth(-40); this.fog.setScale(0.5); this.fogV = -1;
     this.missiles = new MissileFX(this, sim.scars);
@@ -311,8 +318,8 @@ export class World extends Phaser.Scene {
       this.smokeViews.clear();
       for (const v of this.views) { v.reactor?.destroy(); v.reactor = undefined; }
     });
-    this.selected = this.tut?.coach || map.watchRadar ? [] : this.sim.player.slice();
-    if (practice && exercise().fieldTest) {
+    this.selected = drill ? [sim.player[drill==='rescue'?1:0]] : this.tut?.coach || map.watchRadar ? [] : this.sim.player.slice();
+    if (practice && !drill && exercise().fieldTest) {
       const heavy=sim.player.find(u=>u.weapons.some(w=>w.itemId==='pc14'));
       if (heavy && sim.enemies[0]) {
         this.selected=[heavy];
@@ -464,6 +471,7 @@ export class World extends Phaser.Scene {
   // entering Plan keeps routes already under way: a mech still walking (or mid-jump, or with orders queued) gets new taps chained on
   setPaused(p: boolean) {
     if (!p) { this.planner.cancel(); this.fcKey = ''; this.fc = []; this.fcHold = false; this.fcSpan = 0; }
+    this.outlook=undefined;
     this.paused = p; this.planned.clear();
     if (!p) delete this.tst.pauseContact;
     if (p) for (const u of this.sim.player) if (u.alive && (u.queue?.length || u.jump || ((u.order === 'move' || u.order === 'attackmove') && u.path.length))) this.planned.add(u);
@@ -1018,6 +1026,9 @@ export class World extends Phaser.Scene {
     gg.lineStyle(2, ok ? 0xe9ecef : 0xff5a36, 0.9 * al); gg.strokeEllipse(q.x, q.y, SMOKE.radius * TW * Math.SQRT2, SMOKE.radius * TH * Math.SQRT2);
   }
   // The timeline and all ground indicators share one forecast and playhead.
+  outlook?:Outlook;
+  private handoffs = new Handoffs();
+  private justRewound = false;
   private planner = new Planner();
   updateForecast(dt: number) {
     const on = this.paused && !this.sim.result;
@@ -1025,25 +1036,38 @@ export class World extends Phaser.Scene {
       // Check for edits before drawing. Closing a loop changes neither the
       // order type nor the destination, but it changes the preview immediately.
       const key = JSON.stringify(this.sim.player.filter(u => u.alive).map(u => [
-        u.id, u.order, u.beh, u.pace, u.path, u.wps, u.loop, u.dest, u.target?.id, u.jump?.tx, u.jump?.ty,
+        u.id, u.order, u.beh, u.pace, u.holdFire, u.fire?.x, u.fire?.y,
+        this.sim.map.awareness && [this.sim.pressureCap,u.heat,u.shutdown,u.over,u.evadeArmed], u.path, u.wps, u.loop, u.dest, u.target?.id, u.jump?.tx, u.jump?.ty,
         u.weapons.map(w => w.off ? 0 : w.rest ? 1 : 2),
         u.queue?.map(q => q.k === 'attack' ? ['attack', q.t.id] : [q.k, q.x, q.y, q.k === 'move' && q.atk])
       ]));
       if (key !== this.fcKey) {
         // Keep a scrubbed moment while editing. A playing preview restarts.
+        this.justRewound=false;
         this.fcKey = key;
         if (!this.fcHold) this.fcClock = 0;
         this.fc = [];
-        this.planner.request(this.sim, plans => {
-          if (this.fcKey === key && this.paused) this.fc = plans.filter(f => f.end > 0.3);
+        this.outlook=undefined;
+        this.planner.request(this.sim, (plans,outlook) => {
+          if (this.fcKey === key && this.paused) {
+            this.fc = plans.filter(f => f.end > 0.3);
+            this.outlook=outlook;
+          }
         });
       }
-      const span = this.fcSpan = Math.max(0, ...this.fc.map(f => f.end));
+      const span = this.fcSpan = Math.max(this.outlook?.end??0, ...this.fc.map(f => f.end));
       if (span > 0) {
         // play at the battle's normal pace, then rest a moment at the end before looping; the Plan timeline at the top
         // can hold the clock at any moment (scrubbing), and then the ghosts stay put there
-        if (this.fcHold) this.fcClock = Math.min(this.fcClock, span);
-        else this.fcClock = (this.fcClock + dt * BASE_SPEED) % (span + 1.2);
+        if (this.fcHold) {
+          this.fcClock = Math.min(this.fcClock, span);
+          this.justRewound=false;
+        } else {
+          const period=span+(this.sim.map.awareness ? FORECAST_REST : 1.2);
+          const next=this.fcClock+dt*BASE_SPEED;
+          this.fcClock=next%period;
+          this.justRewound=next>=period || (this.justRewound && this.fcClock<.16);
+        }
       }
     } else if (this.fcKey) { this.planner.cancel(); this.fcKey = ''; this.fc = []; this.fcHold = false; this.fcSpan = 0; }
   }
@@ -1075,7 +1099,7 @@ export class World extends Phaser.Scene {
   private frameRange(available?:number) {
     const {playerStart,spawns,practiceCamp}=this.sim.map;
     const center=practiceCamp??spawns[0];
-    const p=toScreen(playerStart.x,playerStart.y), t=toScreen(center.x,center.y);
+    const p=toScreen(playerStart.x,playerStart.y), t=this.sim.map.awareness?toScreen(26.5,24.5):toScreen(center.x,center.y);
     // Include the rear rank without letting a later wave change the camera.
     const relay=spawns[0].type==='radar' && !practiceCamp;
     if(practiceCamp || relay)t.y=Math.min(...spawns.map(u=>toScreen(u.x,u.y).y));
@@ -1095,10 +1119,14 @@ export class World extends Phaser.Scene {
       fit=Math.min(1.12,(this.scale.width/DPR-12)/(2*halfWidth));
       top/=2;
     }
-    this.setZoom(Math.min(fit,Math.max(practiceCamp ? .29 : .37,room/(p.y-t.y+(relay?2*top+90:168)))));
+    const maneuver=this.sim.map.awareness==='maneuver';
+    this.setZoom(this.sim.map.awareness
+      ? Math.max(.42,Math.min(1.38,room/(maneuver?330:305),this.scale.width/DPR/(maneuver?310:284)))
+      : Math.min(fit,Math.max(practiceCamp ? .29 : .37,room/(p.y-t.y+(relay?2*top+90:168)))));
     const lift=available===undefined?0:this.focusY(0)+(this.scale.height/RES<640?19/UIS/this.zoom:0);
     this.rangeBounds(lift);
-    this.cameras.main.centerOn((p.x+t.x)/2,(p.y+t.y)/2-top+lift);
+    const offset=maneuver?8:this.sim.map.awareness==='rescue'?-9:top;
+    this.cameras.main.centerOn((p.x+t.x)/2,(p.y+t.y)/2-offset+lift);
   }
   frameTray() {
     if(this.mission==='sandbox'){
@@ -1116,7 +1144,7 @@ export class World extends Phaser.Scene {
   // The tactical tray can occupy half of a short phone. Center targets in the playable area.
   focusY(y: number) {
     const cam = this.cameras.main;
-    if (cam.width >= cam.height) return y;
+    if (cam.width >= cam.height && !this.sim.map.awareness) return y;
     return y + Math.max(0, cam.height / DPR - this.ui.stackTop - (this.ui.portrait?.mapTop ?? 0)) / (2 * this.zoom);
   }
   centerOnSel() { const u = this.live()[0]; if (!u) return; const s = toScreen(u.x, u.y); this.cameras.main.pan(s.x, this.focusY(s.y), 250, 'Sine.easeOut'); }
@@ -1264,7 +1292,7 @@ export class World extends Phaser.Scene {
       if(ev.e==='avoided') this.evadeFX.miss(ev.u,ev.projectile,ev.boosted,this.sim.time);
       if (ev.e === 'fire') {
         const u = ev.u;
-        this.coverGuide.fired(this.sim,u,ev.target,ev.w.kind === 'missile');
+        if (!this.sim.map.awareness) this.coverGuide.fired(this.sim,u,ev.target,ev.w.kind === 'missile');
         firing = this.views.find(v => v.u === u);
         arm = ev.w.itemId===PC14.id ? 2 : ev.w.loc === 'ra' ? 1 : 0;
         firing?.hunter?.fire(ev.w.kind, arm);
@@ -1401,7 +1429,7 @@ export class World extends Phaser.Scene {
       } else if (ev.e === 'rear') {
         // a hit from behind: a short call-out over the target (at most a couple a second per unit)
         const now = this.time.now;
-        if ((this.rearT.get(ev.u.id) ?? 0) < now) { this.rearT.set(ev.u.id, now + 600); const s = toScreen(ev.u.x, ev.u.y); this.floatText(s.x, s.y - 96, 'REAR HIT', '#ffb050', 14, 900); }
+        if ((this.rearT.get(ev.u.id) ?? 0) < now) { this.rearT.set(ev.u.id, now + 600); const s = toScreen(ev.u.x, ev.u.y); this.floatText(s.x, s.y - 96, ev.ambush ? 'AMBUSH ×2.5' : 'REAR HIT', ev.ambush ? '#85ffcf' : '#ffb050', ev.ambush?17:14, ev.ambush?1400:900); }
       } else if (ev.e === 'vent') {
         const s = toScreen(ev.u.x, ev.u.y); this.floatText(s.x, s.y - 110, 'EMERGENCY VENT', '#90d8f4', 16, 1300);
         for (const dx of [-24, 24]) this.puffs(s.x + dx, s.y - 36, 5, 0xd1edf5);
@@ -1543,6 +1571,8 @@ export class World extends Phaser.Scene {
       const end=!selected || u.loop ? null : this.paused && this.planned.has(u) ? this.planEnd(u)
         : last?.k==='move' ? last : u.path.length && (u.order==='move'||u.order==='attackmove') ? u.dest : null;
       const cursor=u===lead && (dragging || touch || !end) ? aim : null;
+      // The drills show cover only while placing a route, never as a dial on a unit.
+      if (this.sim.map.awareness && !touch && !dragging) continue;
       const goal=cursor ?? end;
       if (touch && cursor) this.touchCover(u,cursor,px);
       if (goal && !sameTile(u,goal)) {
@@ -1556,6 +1586,7 @@ export class World extends Phaser.Scene {
         drawEye(this.coverLayer(q.y),q.x,q.y-14*px,px,true);
       }
       if (goal && !sameTile(u,goal)) this.coverOverlay.end();
+      if (this.sim.map.awareness) continue;
       // Incoming fire always belongs to the live position.
       const rendered = { x: u.px+(u.x-u.px)*blend, y: u.py+(u.y-u.py)*blend };
       this.coverOverlay.begin(toScreen(rendered.x,rendered.y),radius,px);
@@ -1970,6 +2001,7 @@ export class World extends Phaser.Scene {
     for (const id of this.turretShots.keys()) if (!this.sim.projs.some(p => p.id === id)) this.turretShots.delete(id);
 
     // ground overlays: selection, path, markers
+    const drill = !!this.sim.map.awareness;
     const gg = this.ground; gg.clear();
     this.drawHatch(gg);
     this.radarField.draw(gg,this.sim.map,relays,receivers,radarTime,a,1/(this.zoom*UIS));
@@ -1979,14 +2011,14 @@ export class World extends Phaser.Scene {
     for (const v of this.views) v.tank?.groundShadow(gg);
     // overcharged mechs: a pulsing ring on the ground under them for as long as it runs
     for (const u of this.sim.player) {
-      if (!u.alive || u.over <= 0) continue;
+      if (drill || !u.alive || u.over <= 0) continue;
       const s = toScreen(u.px + (u.x - u.px) * a, u.py + (u.y - u.py) * a), ph = (this.time.now / 500) % 1;
       gg.lineStyle(3, 0x7fdcff, 0.9); gg.strokeEllipse(s.x, s.y, 64, 32);
       gg.lineStyle(2, 0x9fe8ff, 1 - ph); gg.strokeEllipse(s.x, s.y, 64 + ph * 40, 32 + ph * 20);
     }
     // paused mechs: an amber ring and a small pause mark on the ground beside them
     for (const u of this.sim.player) {
-      if (!u.alive || !u.held) continue;
+      if (drill || !u.alive || !u.held) continue;
       const s = toScreen(u.px + (u.x - u.px) * a, u.py + (u.y - u.py) * a), k = this.scaleOf(u);
       gg.lineStyle(2, 0xffc24a, 0.9); gg.strokeEllipse(s.x, s.y, 84 * k, 40 * k);
       gg.fillStyle(0xffc24a, 0.95); gg.fillRect(s.x + 44 * k, s.y - 8, 4, 14); gg.fillRect(s.x + 51 * k, s.y - 8, 4, 14);
@@ -2006,13 +2038,13 @@ export class World extends Phaser.Scene {
     // awareness: an enemy that hasn't noticed the squad yet wakes when a player unit comes inside this ring with a clear line of sight
     // (tanks within 11 tiles, sight or not). A faint dashed red ring on each one in view; it goes once the enemy is fighting.
     for (const e of this.sim.enemies) {
-      if (!e.alive || e.active || e.kind==='radar' || !this.seen(e)) continue;
+      if (drill || !e.alive || e.active || e.kind==='radar' || !this.seen(e)) continue;
       const R = e.kind === 'tank' ? 11 : 9, ex = e.px + (e.x - e.px) * a, ey = e.py + (e.y - e.py) * a, c = toScreen(ex, ey);
       gg.lineStyle(2, 0xff5a36, 0.75);
       for (let k = 0; k < 64; k += 2) { const a0 = k / 64 * Math.PI * 2, a1 = (k + 1) / 64 * Math.PI * 2; gg.lineBetween(c.x + Math.cos(a0) * R * 45.25, c.y + Math.sin(a0) * R * 22.63, c.x + Math.cos(a1) * R * 45.25, c.y + Math.sin(a1) * R * 22.63); }
     }
     // enemy mechs' rear arcs (hits from there do extra damage): an outline behind each one in view, shown in Plan and in the sandbox
-    if (this.paused || this.mission === 'sandbox' || this.tut?.rearArcs || this.coach?.rear) for (const e of this.sim.enemies) {
+    if (!drill && (this.paused || this.mission === 'sandbox' || this.tut?.rearArcs || this.coach?.rear)) for (const e of this.sim.enemies) {
       if (!e.alive || !this.sim.hasRear(e) || !this.seen(e)) continue;
       const ex = e.px + (e.x - e.px) * a, ey = e.py + (e.y - e.py) * a, back = e.torso + Math.PI, half = Math.PI - REAR_ARC, R = 1.6;
       const pt = (ang: number, r: number) => toScreen(ex + Math.cos(ang) * r, ey + Math.sin(ang) * r);
@@ -2022,7 +2054,13 @@ export class World extends Phaser.Scene {
       gg.strokePath();
       for (const sd of [-1, 1]) { const q0 = pt(back + sd * half, 0.6), q1 = pt(back + sd * half, R); gg.lineStyle(1.5, 0xffb050, 0.6); gg.lineBetween(q0.x, q0.y, q1.x, q1.y); }
     }
+    if (drill) drawIntent(this,1/(this.zoom*UIS),this.handoffs,dt);
     this.routes.draw(1 / (this.zoom * UIS));
+    if (drill && this.paused && !this.sim.result) {
+      const pixel=1/(this.zoom*UIS);
+      drawForecastFire(this,pixel,lab.shotStyle);
+      if (this.justRewound) pulseOrigins(gg,this.sim.player,this.fcClock,pixel);
+    }
     // Only explicit attack orders get a reticle. Auto-aim can change without a player command.
     const reticled = new Set<Unit>();
     for (const u of this.sim.player) if (u.alive && u.jump) this.jumpArc(gg, { x: u.jump.sx, y: u.jump.sy }, { x: u.jump.tx, y: u.jump.ty }, 0x7fdcff, this.paused ? 1 : 0.6);
@@ -2056,7 +2094,7 @@ export class World extends Phaser.Scene {
         }
       }
     }
-    for (const t of reticled) {
+    if (!drill) for (const t of reticled) {
       if (!t.alive || !this.seen(t)) continue;
       const q = toScreen(t.px + (t.x - t.px) * a, t.py + (t.y - t.py) * a), spin = this.time.now / 900;
       gg.lineStyle(2.5, 0xff5a36, 0.95); gg.strokeEllipse(q.x, q.y, 60, 30);
@@ -2108,7 +2146,7 @@ export class World extends Phaser.Scene {
     ]);
     const covered=this.drawCoverPreviews(gg,a);
     const focused = this.live();
-    for (const u of focused) {
+    if (!drill) for (const u of focused) {
       this.guides.draw(gg,u,this.scaleOf(u),a,sec,1 / (this.zoom * UIS),!!this.hover,focused.length > 1,covered.has(u));
     }
     // armed ability: reach ring, then a live preview of exactly what it will do at the aim point
@@ -2205,7 +2243,7 @@ export class World extends Phaser.Scene {
     this.punch.finish();
     this.beams = this.beams.filter(b => b.t > 0);
 
-    const cardUnits = this.sim.map.watchRadar ? new Set<Unit>() : this.targetCards.draw(this,a,UIS,RES);
+    const cardUnits = drill || this.sim.map.watchRadar ? undefined : this.targetCards.draw(this,a,UIS,RES);
     // health bars and target brackets
     if(this.mission==='tut1')this.crossingField?.draw(this,gg,tg,1/(this.zoom*UIS));
     this.switches?.draw(this,gg,BASE_SPEED*this.speed,1/(this.zoom*UIS));
@@ -2216,7 +2254,7 @@ export class World extends Phaser.Scene {
     }
     for (const v of this.views) {
       const u = v.u; if (!u.alive || u.rise) continue;
-      if (cardUnits.has(u) || (this.sim.map.watchRadar && u.kind==='radar')) continue;
+      if (cardUnits?.has(u) || (this.sim.map.watchRadar && u.kind==='radar')) continue;
       if (u.team === 'enemy' && ((!u.active && u.hp === u.maxHp) || !this.seen(u))) continue;
       const s = toScreen(u.px + (u.x - u.px) * a, u.py + (u.y - u.py) * a);
       // Keep the health bar clear of the roof, antenna and launcher at every heading.
@@ -2224,6 +2262,16 @@ export class World extends Phaser.Scene {
       tg.fillStyle(0x000000, 0.6); tg.fillRect(s.x - w / 2 - 1, y - 1, w + 2, 5);
       const f = u.hp / u.maxHp;
       tg.fillStyle(u.team === 'player' ? (f > 0.35 ? 0x8fe388 : 0xffc24a) : 0xff5a36); tg.fillRect(s.x - w / 2, y, w * f, 3);
+      if (drill) {
+        // Put selection and explicit attack orders beside armor. The squad
+        // tracks already carry sight, lock counts and the ambush window.
+        if (focused.includes(u) || reticled.has(u)) {
+          const k=1/(this.zoom*UIS), x=s.x-w/2-4*k;
+          tg.fillStyle(0x0c141d,.92).fillTriangle(x+k,y+1.5,x-9*k,y+1.5-7*k,x-9*k,y+1.5+7*k);
+          tg.fillStyle(u.team==='player'?0x86ffbd:0xff7963,1).fillTriangle(x,y+1.5,x-8*k,y+1.5-5*k,x-8*k,y+1.5+5*k);
+        }
+        continue;
+      }
       if (linked(this.sim.units,u)) {
         const k=1/(this.zoom*UIS);
         signalBadge(tg,s.x-w/2-12*k,y+1.5,k,radarTime);

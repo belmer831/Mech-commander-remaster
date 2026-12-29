@@ -1,3 +1,4 @@
+import { lab, drills } from './awareness';
 import { campaign } from './campaign';
 import { rangeName, exercise, targetNames } from './range';
 import { finishScore, points } from './rangeScore';
@@ -22,7 +23,7 @@ export function loadRuns(): Run[] { try { const v = JSON.parse(localStorage.getI
 export function recordRun(s: Sim) {
   if(s.map.watchRadar)return;
   const c=exercise();
-  series=[c.mission?'mission-v1-'+c.mission:'practice-v3',c.mission?1:c.targets.length,c.waves??1,c.course,c.mission?c.targets[0]:c.targets.join('.'),c.live,c.fog,c.trial,...(s.roster??[]).map(m=>m.chassis+'-'+m.loadout.join('.'))].join('-');
+  series=[...(s.map.awareness?[s.map.awareness,s.pressureCap]:[]),c.mission?'mission-v1-'+c.mission:'practice-v3',c.mission?1:c.targets.length,c.waves??1,c.course,c.mission?c.targets[0]:c.targets.join('.'),c.live,c.fog,c.trial,...(s.roster??[]).map(m=>m.chassis+'-'+m.loadout.join('.'))].join('-');
   const runs = loadRuns(), n = (runs[runs.length - 1]?.n ?? 0) + 1;
   const radar=c.live && c.targets.includes('radar') ? {...s.radarFire} : undefined;
   runs.push({ n, radar, score:finishScore(s,c), win: s.result === 'win', time: s.endTime || s.time, dealt: s.dealt, rear: s.rearDealt, taken: s.taken, ps: s.shots.player, ph: s.hits.player, es: s.shots.enemy, eh: s.hits.enemy });
@@ -100,7 +101,7 @@ export function showReport(onAgain: () => void, onLeave: () => void, onSetup:()=
   </section>`:'';
   const title=!r.win?'Squad offline':c.mission?'Mission clear':c.targets.length*(c.waves??1)>1?'All targets down':name+' down';
   el.innerHTML = `<div class="card" role="dialog" aria-label="Simulator results">
-    <div class="sim-label">Simulator · ${rangeName(c)} · Run ${r.n}</div>
+    <div class="sim-label">Simulator · ${lab.drill?drills[lab.drill]:rangeName(c)} · Run ${r.n}</div>
     <h2>${title} <em>${clock(r.time)}</em></h2>
     ${scoreboard}
     <div class="sub">${comparison}</div>

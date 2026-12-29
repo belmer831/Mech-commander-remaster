@@ -1,4 +1,5 @@
 import { setupPlaytest } from './playtest';
+import { drillFromQuery } from './awareness';
 import { frames } from './performance';
 import { prioritizeBay } from './launch';
 import { updates } from './updates';
@@ -33,9 +34,11 @@ async function start() {
   const recovery=import.meta.env.MODE==='review' && crossing && ['47','48'].includes(query.get('beat')??'');
   if(recovery)previewRecovery(rescueArmor,query.get('beat')==='48');
   const direct = !recovery && (crossing || query.get('training') === 'first-contact') && query.get('vfx') !== 'bastion';
-  const bay = !direct && !smokeLab && query.get('vfx') !== 'bastion' && !saveStore.get();
+  const resuming=!direct && import.meta.env.MODE!=='ambush' && !!saveStore.get();
+  const drill=!resuming && drillFromQuery(query,import.meta.env.MODE==='ambush');
+  const bay = !drill && !direct && !smokeLab && query.get('vfx') !== 'bastion' && !resuming;
   if (bay) prioritizeBay();
-  const first = direct ? 'Kestrel' : campaign().roster[0]?.chassis;
+  const first = direct || drill ? 'Kestrel' : campaign().roster[0]?.chassis;
   preloadHunter(first==='Kestrel' ? 'kestrel/k02' : first==='Bastion' ? 'bastion/h1-07a' : 'hunter/d1');
   // Garage layout already realigns when fonts finish loading.
   if (bay) void document.fonts?.load('600 16px "Chakra Petch"').catch(() => {});
@@ -73,7 +76,7 @@ async function start() {
   if (direct) {
     missionStore.linkedTraining = crossing ? 'tut1' : 'tut0';
   }
-  if (!smokeLab && query.get('vfx') !== 'bastion') updates.start();
+  if (!drill && !smokeLab && query.get('vfx') !== 'bastion') updates.start();
   const scenes = smokeLab ? [(await import('./smokeLab')).SmokeLab] : query.get('vfx') !== 'bastion' ? [Hangar, World, UI]
     : query.get('v') === '7' ? [(await import('./bastionField')).BastionField]
     : query.get('v') === '6' ? [(await import('./bastionV6')).BastionV6]
