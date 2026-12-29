@@ -4,6 +4,7 @@ import { overloadLight, type Contacts } from './pc14Fields';
 import { SLIDE_TIME } from './evade';
 import { posePixels } from './poseUpload';
 import { type BayPlacement, drawContacts, bayFrame, bayAnchor, bayPixels, rigScale } from './discovery/bay';
+import { swapFrame, moveWeapon, type WeaponSwap, type SwapLight } from './discovery/weaponSwap';
 import { pilotKey } from './discovery/pilot';
 import Phaser from 'phaser';
 import { SPR } from './art';
@@ -178,6 +179,9 @@ function modelLoadFailed(key:ModelKey) {
 
 export class Hunter {
   private contacts?: Phaser.GameObjects.Graphics;
+  private swap?:WeaponSwap;
+  private swapLight?:SwapLight;
+  private displayedSlots?:(string|null)[];
   private readonly reduceMotion?: MediaQueryList;
   private readonly tint: number;
   private rig?:Rig;
@@ -481,7 +485,7 @@ export class Hunter {
       }
       this.rig.reset(); pose(this.rig); this.rig.compose();
       const bay = baySlots ? {
-        slots: baySlots, tint: this.tint, pilot: this.scene.cache.binary.get(pilotKey),
+        slots: baySlots, swap:this.swapLight, tint: this.tint, pilot: this.scene.cache.binary.get(pilotKey),
         time: this.reduceMotion?.matches ? 0 : this.elapsed + (this.light ? 0 : this.heavy ? 4 : 8)
       } : undefined;
       if (!model.draw(this.rig.world,this.texture,this.radius,this.visibleTriangles,bay,fieldSlots,surge)) return this.keepPose(true);
@@ -509,7 +513,9 @@ export class Hunter {
       this.failed=0;
       // Respect the stepped rate at rest. A moving scout needs more than
       // 20 draws/s to show the short swing and both contact intervals.
-      const fps=this.bay?19:this.asset!=='hunter/d1' && this.inMotion?36:27;
+      if (baySlots && (!this.displayedSlots || baySlots.some((id,i)=>id!==this.displayedSlots![i])))
+        this.displayedSlots=baySlots.slice();
+      const fps=this.bay?(this.swap?36:19):this.asset!=='hunter/d1' && this.inMotion?36:27;
       this.next=this.elapsed+1/fps-.002;
       this.cached=true;
     }
@@ -534,7 +540,7 @@ export class Hunter {
     const pad = this.high.parentContainer;
     const size=this.high.displayWidth * pad.scaleX;
     const u=(x-pad.x)/size+this.high.originX, v=(y-pad.y)/size+this.high.originY;
-    return this.rig.model.pickBayWeapon(this.rig.world,slots,u,v,reach/size);
+    return this.rig.model.pickBayWeapon(this.rig.world,this.displayedSlots??slots,u,v,reach/size,this.swapLight);
   }
   // A stranded ally has a pose but cannot be targeted, spot enemies or
   // receive orders until contact. Match the disarmed rescue pose exactly.
@@ -550,9 +556,22 @@ export class Hunter {
       rig.hide(id.Dorsal_Launcher_Tilt);
     });
   }
+  swapWeapon(slot:number,previous:string|null) {
+    this.next=-1;
+    this.swap=this.bay && this.cached && !this.reduceMotion?.matches
+      ? {slot,previous,start:performance.now()} : undefined;
+  }
   hangar(dt:number,armor:Armor,slots:(string|null)[]) {
     if (!this.bay) return;
     const {yaw, size, side} = this.bay;
+    // Only the rendered pose lags the saved order. A newer order supersedes it.
+    const frame=this.swap && !this.reduceMotion?.matches
+      ? swapFrame(this.swap,slots[this.swap.slot],performance.now()) : undefined;
+    if (this.swap && !frame) { this.swap=undefined; this.next=-1; }
+    if (frame?.departing) {
+      slots=slots.slice();
+      slots[frame.slot]=this.swap!.previous;
+    }
     if (!this.requested) { this.requested=true; preloadHunter(this.asset); }
     this.paint(dt,rig=>{
       rig.clip(armor.t<=0?'Collapse':'Hangar',armor.t<=0?84:(this.elapsed*24)%120);
@@ -564,6 +583,7 @@ export class Hunter {
       rig.local[9] += shift;
       rig.local[11] += shift;
       const id=rig.model.id;
+      this.swapLight=frame ? moveWeapon(rig,frame,slots[frame.slot]!,size) : undefined;
       if(armor.la<=0) rig.hide(id.L_Shoulder);
       if(armor.ra<=0) rig.hide(id.R_Shoulder);
       if(this.light) {

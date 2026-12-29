@@ -507,8 +507,10 @@ export class Hangar extends Phaser.Scene {
     if (a==='back-bay') this.refit=undefined;
     else if ((a==='fit'||a==='remove') && this.refit) {
       const id=a==='remove'?null:v;
+      const {i,slot}=this.refit, mech=c.roster[i], previous=mech.loadout[slot];
       const changed=changeWeapon(this.refit,id);
       if (changed) {
+        this.modelFor(mech.chassis)?.swapWeapon(slot,previous);
         sfx.refit(!!id);
         this.renderHud();
       } else if (!id || c.roster[this.refit.i].loadout[this.refit.slot]!==id) return;

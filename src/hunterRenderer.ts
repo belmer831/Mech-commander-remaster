@@ -1,6 +1,7 @@
 import { uploadPose } from './poseUpload';
 import { ChargePass, type BoreFrame } from './pc14Charge';
 import { bayLens, bayFrame, bayAnchor } from './discovery/bay';
+import type { SwapLight } from './discovery/weaponSwap';
 import { bayMounts } from './discovery/mounts';
 import { drawPilot } from './discovery/pilot';
 import { kitePaint } from './kite';
@@ -23,6 +24,8 @@ layout(location=5) in vec3 enamel;
 flat out vec3 coat;
 uniform mat4 pose[64];
 uniform vec4 lens;
+uniform vec4 refit;
+out vec2 service;
 out vec2 st;
 out vec3 local;
 flat out highp int joint;
@@ -48,11 +51,15 @@ void main() {
   st = uv;
   local = point / 4096.;
   joint = int(bone);
+  service = bone>=refit.x && bone<refit.y ? vec2(p.y-refit.z,refit.w) : vec2(100.,0.);
   N = mat3(m)*normal;
   glow = emissive;
   coat = enamel;
 }`;
-const fragment = (paintFunction: string) => `#version 300 es
+// Only the bay shader and its tap test need the moving cut plane.
+const servicePlane = `in vec2 service;
+void clipWeapon() { if(service.x<0.) discard; }`;
+const fragment = (paintFunction: string, bay:boolean) => `#version 300 es
 precision highp float;
 in vec2 st;
 in vec3 N;
@@ -64,7 +71,9 @@ uniform vec3 bayTint;
 uniform float surge;
 out vec4 pixel;
 ${paintFunction}
+${bay ? servicePlane : ''}
 void main() {
+  ${bay ? 'clipWeapon();' : ''}
   vec3 n = normalize(N);
   vec3 eye = lens.z>0. ? vec3(-.70710678*lens.x,lens.y,.70710678*lens.x) : vec3(-.612372,.5,.612372);
   vec3 light = normalize(vec3(-.25,1.,.62));
@@ -80,6 +89,12 @@ void main() {
     pixel.rgb += vec3(.19,.43,1.)*surge*(.12+1.3*rim+.22*abs(n.x));
   }
   if (lens.z > 0.) pixel.rgb *= bayTint;
+  ${bay ? `
+  if (service.x<50.) {
+    vec3 edge=service.y<0. ? vec3(1.,.63,.17) : vec3(.25,1.,.82);
+    float band=1.-smoothstep(.0,.095,service.x);
+    pixel.rgb+=edge*(band*1.5+max(0.,service.y)*(.26+.75*rim));
+  }` : ''}
 }`;
 
 // Resolve the mesh at gameplay scale before Phaser draws its HUD and shadows.
@@ -146,7 +161,17 @@ function link(gl:WebGL2RenderingContext,vertex:string,fragment:string) {
 // has its own vertex array, paint and outline attachments.
 const surface=document.createElement('canvas');
 export type TriangleRange = readonly [first: number, count: number];
-type BayDraw = { slots: (string|null)[]; pilot?: ArrayBuffer; time: number; tint: number };
+function meshProgram(gl:WebGL2RenderingContext, finish:string, bay:boolean) {
+  const program=link(gl,vertex,fragment(finish,bay));
+  const uniform=(name:string)=>gl.getUniformLocation(program,name)!;
+  return {program,lens:uniform('lens'),bayTint:uniform('bayTint'),surge:uniform('surge'),
+    pose:uniform('pose[0]'),refit:uniform('refit')};
+}
+function servicePlaneUniform(gl:WebGL2RenderingContext,location:WebGLUniformLocation,m:Float32Array,swap?:SwapLight) {
+  if(swap) gl.uniform4f(location,swap.first,swap.end,m[swap.first*16+13]+swap.plane,swap.light);
+  else gl.uniform4f(location,0,0,0,0);
+}
+type BayDraw = { swap?:SwapLight; slots: (string|null)[]; pilot?: ArrayBuffer; time: number; tint: number };
 export class HunterRenderer {
   private vao:WebGLVertexArrayObject;
   private paint:WebGLTexture;
@@ -156,7 +181,9 @@ export class HunterRenderer {
   private charge?:ChargePass;
   private depthPose?:Float32Array;
   private targetSize=0;
-  private mesh:WebGLProgram;
+  private finish:string;
+  private mesh:ReturnType<typeof meshProgram>;
+  private bayMesh?:ReturnType<typeof meshProgram>;
   private outline:WebGLProgram;
   private radius:WebGLUniformLocation;
   readonly canvas = surface;
@@ -164,10 +191,6 @@ export class HunterRenderer {
   readonly layout: Layout;
   readonly samples: Int16Array;
   readonly id: Record<string,number>;
-  private lens: WebGLUniformLocation;
-  private bayTint: WebGLUniformLocation;
-  private surge: WebGLUniformLocation;
-  private uniform: WebGLUniformLocation;
   constructor(bytes: ArrayBuffer, image: HTMLImageElement, key: ModelKey) {
     const n = new DataView(bytes).getUint32(0,true);
     this.layout = JSON.parse(new TextDecoder().decode(new Uint8Array(bytes,4,n)));
@@ -178,8 +201,8 @@ export class HunterRenderer {
     const gl = this.canvas.getContext('webgl2', { alpha:true, antialias:true, depth:true });
     if (!gl) throw new Error('WebGL 2 unavailable');
     this.gl = gl;
-    const finish = key==='kestrel/k02' ? kitePaint(this.id) : 'vec3 finishPaint(vec3 base) { return base; }';
-    const program=this.mesh=link(gl,vertex,fragment(finish));
+    this.finish = key==='kestrel/k02' ? kitePaint(this.id) : 'vec3 finishPaint(vec3 base) { return base; }';
+    this.mesh=meshProgram(gl,this.finish,false);
     this.outline=link(gl,screenVertex,outlineFragment);
     gl.useProgram(this.outline);
     gl.uniform1i(gl.getUniformLocation(this.outline,'silhouette'),1);
@@ -199,11 +222,6 @@ export class HunterRenderer {
     this.color=attachment(gl.TEXTURE1,gl.LINEAR);
     this.depth=attachment(gl.TEXTURE2,gl.NEAREST);
     gl.activeTexture(gl.TEXTURE0);
-    gl.useProgram(program);
-    this.lens=gl.getUniformLocation(program,'lens')!;
-    this.bayTint=gl.getUniformLocation(program,'bayTint')!;
-    this.surge=gl.getUniformLocation(program,'surge')!;
-    this.uniform=gl.getUniformLocation(program,'pose[0]')!;
     this.vao=gl.createVertexArray()!; gl.bindVertexArray(this.vao);
     gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());
     gl.bufferData(gl.ARRAY_BUFFER,new Uint8Array(bytes,start,16*vertices),gl.STATIC_DRAW);
@@ -241,7 +259,7 @@ export class HunterRenderer {
   // Only render the ID buffer on a tap. Reuse the exact pose, depth test,
   // camera and replacement meshes from the frame currently on the pad.
   private picker?:WebGLProgram;
-  pickBayWeapon(m:Float32Array, slots:(string|null)[], u:number, v:number, reach:number) {
+  pickBayWeapon(m:Float32Array, slots:(string|null)[], u:number, v:number, reach:number, swap?:SwapLight) {
     const gl=this.gl, side=384;
     if (gl.isContextLost() || u<0 || u>=1 || v<0 || v>=1) return -1;
     const fitted=bayMounts(gl,this.id,slots,m);
@@ -249,7 +267,8 @@ export class HunterRenderer {
       precision highp float;
       flat in highp int joint;
       out vec4 pixel;
-      void main(){pixel=vec4(float(joint+1)/255.,0.,0.,1.);}`);
+      ${servicePlane}
+      void main(){clipWeapon();pixel=vec4(float(joint+1)/255.,0.,0.,1.);}`);
     gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D,this.color);
     gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D,this.depth);
     gl.activeTexture(gl.TEXTURE0);
@@ -264,6 +283,7 @@ export class HunterRenderer {
       gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
       gl.useProgram(program); gl.bindVertexArray(this.vao);
       const pose=gl.getUniformLocation(program,'pose[0]');
+      servicePlaneUniform(gl,gl.getUniformLocation(program,'refit')!,m,swap);
       gl.uniform4fv(gl.getUniformLocation(program,'lens'),bayLens);
       gl.uniformMatrix4fv(pose,false,fitted?.body??m);
       gl.drawElements(gl.TRIANGLES,this.layout.indices,gl.UNSIGNED_SHORT,0);
@@ -333,12 +353,17 @@ export class HunterRenderer {
     if (this.canvas.width!==size) this.canvas.width=this.canvas.height=size;
     const slots=bay?.slots??fieldSlots;
     const fitted=slots ? bayMounts(gl,this.id,slots,m) : undefined;
-    gl.useProgram(this.mesh);
-    gl.uniform1f(this.surge,surge);
+    // Warm the scan pass with the first garage pose, keeping discard out of
+    // both combat and idle draws. A swap never needs another render target.
+    if (bay) this.bayMesh??=meshProgram(gl,this.finish,true);
+    const mesh=bay?.swap ? this.bayMesh! : this.mesh;
+    gl.useProgram(mesh.program);
+    gl.uniform1f(mesh.surge,surge);
     if (bay) {
-      gl.uniform4fv(this.lens,bayLens);
-      gl.uniform3f(this.bayTint, (bay.tint >> 16 & 255)/255, (bay.tint >> 8 & 255)/255, (bay.tint & 255)/255);
-    } else gl.uniform4f(this.lens,0,0,0,0);
+      if (bay.swap) servicePlaneUniform(gl,mesh.refit,m,bay.swap);
+      gl.uniform4fv(mesh.lens,bayLens);
+      gl.uniform3f(mesh.bayTint, (bay.tint >> 16 & 255)/255, (bay.tint >> 8 & 255)/255, (bay.tint & 255)/255);
+    } else gl.uniform4f(mesh.lens,0,0,0,0);
     gl.bindVertexArray(this.vao);
     gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D,this.depth);
     gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D,this.color);
@@ -348,17 +373,18 @@ export class HunterRenderer {
     const outlined=radius>0 && this.beginTarget(size*2);
     gl.viewport(0,0,outlined?size*2:size,outlined?size*2:size);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-    gl.uniformMatrix4fv(this.uniform,false,fitted?.body ?? m);
+    gl.uniformMatrix4fv(mesh.pose,false,fitted?.body ?? m);
     if (ranges) {
       for (const [first,count] of ranges) gl.drawElements(gl.TRIANGLES,count*3,gl.UNSIGNED_SHORT,first*6);
     } else gl.drawElements(gl.TRIANGLES,this.layout.indices,gl.UNSIGNED_SHORT,0);
     if (fitted) {
-      gl.uniformMatrix4fv(this.uniform,false,m);
+      gl.uniformMatrix4fv(mesh.pose,false,m);
       fitted.draw();
     }
     if (bay?.pilot) {
-      gl.uniform3f(this.bayTint, 1, 1, 1);
-      drawPilot(gl, this.uniform, bay.pilot, bay.time);
+      if (bay.swap) servicePlaneUniform(gl,mesh.refit,m);
+      gl.uniform3f(mesh.bayTint, 1, 1, 1);
+      drawPilot(gl, mesh.pose, bay.pilot, bay.time);
     }
     if (outlined) {
       if (fieldSlots) this.depthPose=m;
@@ -368,7 +394,7 @@ export class HunterRenderer {
       gl.useProgram(this.outline);
       gl.uniform1f(this.radius,radius);
       gl.drawArrays(gl.TRIANGLES,0,3);
-      gl.useProgram(this.mesh);
+      gl.useProgram(mesh.program);
       gl.enable(gl.DEPTH_TEST);
     }
     if (texture instanceof CanvasRenderingContext2D) {
