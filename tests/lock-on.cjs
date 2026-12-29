@@ -1,5 +1,5 @@
-// Headless checks for lock-on targeting in the flank drill: who an enemy stays on, the 3-second rule, rear damage by kind, the
-// target picker and the crosshair. Build, run `npx vite preview --port 4173`, then `node tests/lock-on.cjs` (screenshots: /tmp/lock-*.png).
+// Shared target scoring, acquisition and contact loss across all enemy kinds.
+// Run node tests/lock-on.cjs against the production preview on 4173.
 const { chromium } = require('playwright');
 (async () => {
   const b = await chromium.launch({executablePath:process.env.CHROME});
@@ -23,29 +23,35 @@ const { chromium } = require('playwright');
       const run = secs => { for (let i = 0; i < secs * 20; i++) s.step(); }; run(3);
       return { s, e, d, f, run, guns: (u, on) => { for (const w of u.weapons) w.rest = !on; } };
     };
-    for (const kind of ['Warlord', 'tank', 'turret']) {
-      { const t = mk(kind), a = t.e.target === t.d; t.f.x = 32.5; t.run(10);
-        rec(`${kind} keeps its lock when a flanker walks up`, a && t.e.target === t.d && t.e.aim === t.d, `flanker 2 tiles away, bait 5, for 10s`);
-        const r = t.s.rearDealt; t.guns(t.f, true); t.run(10);
-        const rear = t.s.rearDealt - r;
-        rec(`${kind} keeps its lock while shot from behind`, t.e.target === t.d && (kind === 'turret' ? rear === 0 : rear > 0), `10s of fire, rear damage ${Math.round(rear)}`); }
-      { const t = mk(kind); t.f.x = 32.5; t.guns(t.f, true); t.run(4); t.d.x = 10; let n = 0; while (t.e.target === t.d && n < 400) { t.s.step(); n++; }
-        rec(`${kind} turns after 3s without a shot`, t.e.target === t.f && Math.abs(n / 20 - 3) < 0.2, `${(n / 20).toFixed(2)}s after the bait left its reach`);
-        t.d.x = 25.5; t.guns(t.f, false); t.guns(t.d, true); t.run(10);
-        rec(`${kind} is then locked on the other mech`, t.e.target === t.f, 'the first bait came back and fired for 10s'); }
-      { const t = mk(kind); t.f.x = 32.5; t.guns(t.f, true); t.run(4); for (let k = 0; k < 4; k++) { t.d.x = 10; t.run(2); t.d.x = 25.5; t.run(0.2); }
-        rec(`${kind}: the 3s start over with every shot it gets`, t.e.target === t.d, 'bait out of reach for 2s, four times'); }
-      { const t = mk(kind); t.f.x = 32.5; t.d.x = 10; t.run(8);
-        rec(`${kind} stays on it when nobody else is hitting it`, t.e.target === t.d, 'bait out of reach for 8s, flanker silent'); }
-      { const t = mk(kind); t.f.x = 32.5; t.run(1); t.d.alive = false; t.run(0.2);
-        rec(`${kind} picks a new target when the bait dies`, t.e.target === t.f, 'at once'); }
+    for (const kind of ['Warlord','tank','turret']) {
+      const {s,e,d,f,run}=mk(kind);
+      rec(kind+' selects the visible bait',e.target===d,d.name);
+      // Keep both in the forward arc, with the flanker just one tile farther.
+      Object.assign(f,{x:d.x,y:d.y+2.5});run(.2);
+      rec(kind+' favors the existing lock before pressure',e.target===d,e.target?.name);
+      s.hurt(e,100,f.x,f.y,'player','t',f);run(.1);
+      rec(kind+' switches to the heavy hitter',s.pressure(e,f)===5 && e.target===f,e.target?.name);
+      f.x=45;run(.1);
+      rec(kind+' releases unseen lock immediately',e.target===d && e.lock===d.id,e.target?.name);
+      d.x=10;run(.1);
+      rec(kind+' has no invisible target',!e.target && !e.aim && !e.lock,'lost both');
+      run(3.1);
+      rec(kind+' pressure expires',s.pressure(e,f)===0,s.pressure(e,f));
     }
-    { const t = mk('Warlord'); t.f.x = 32.5; t.e.retreated = false; t.e.hp = t.e.maxHp * 0.2; t.e.speed = 1.3; let held = true; for (let i = 0; i < 160; i++) { t.s.step(); if (t.e.lock !== t.d.id || (t.e.aim && t.e.aim !== t.d)) held = false; }
-      rec('Warlord keeps its lock while it pulls back', held, 'badly hurt, flanker beside it'); }
-    { const t = mk('Warlord'); const m2 = window.__mkDrill('Warlord'); m2.buildings.length = 0; const s2 = new window.__Sim(m2); s2.load(t.s.save()); rec('Lock survives save and resume', s2.enemies[0].lock === t.d.id, `target id ${s2.enemies[0].lock}`); }
-    // everywhere else nothing changes yet
-    { const t = mk('tank', false); t.f.x = 32.5; t.guns(t.f, true); t.run(5); rec('Off the drill, tanks still have no rear', t.s.rearDealt === 0 && t.e.lock === undefined, `rear damage ${t.s.rearDealt}`); }
-    rec('Missions and training keep the old rules', !window.__mk().lockOn && !window.__mkSandbox().lockOn, 'lockOn is off there');
+    for(const lock of [true,false]) {
+      const {s,e,d,f,run}=mk('Warlord',lock);
+      f.x=e.x+4;f.y=e.y;f.torso=Math.PI;
+      s.updateVision();
+      rec('Rear flanker unseen before firing',!s.enemySees.has(f) && s.canAmbush(f,e),'range '+lock);
+      const before=s.rearDealt; s.fire(f,f.weapons[0],e.x,e.y,e);run(.1);
+      rec('Opening shot exposes the attacker',s.rearDealt>before && s.enemySees.has(f),'range '+lock);
+      d.alive=false;run(.1);
+      rec('Destroyed bait can never hold a lock',e.target!==d,'range '+lock);
+    }
+    for (const [kind,lock,hasRear] of [['turret',true,false],['tank',true,true],['tank',false,false],['Warlord',false,true]]) {
+      const {s,e}=mk(kind,lock);
+      rec(kind+' rear armor',s.hasRear(e)===hasRear,'range '+lock);
+    }
     Math.random = r0; return res;
   });
   for (const [ok, n, d] of out) say(ok, n, d);

@@ -88,7 +88,7 @@ function guided(variant) {
         if (variant !== 'early') { assert.ok(s.ventHeat(k)); vented = true; }
       } else if (c.btn === 'pause') {
         const u = v.selected[0];
-        s.setHeld(u,!u.held); waited ||= u.held;
+        s.setHoldFire(u,!u.holdFire); waited ||= u.held;
       } else if (c.btn?.startsWith('gun-')) k.weapons.forEach(w => s.setRest(w,false));
       else if (c.groundMark === 'jump') {
         assert.equal(v.armed,k);
@@ -96,7 +96,8 @@ function guided(variant) {
         assert.ok(pad.ok && s.dist(pad,st.tank) < LANDING_RADIUS);
         assert.ok(s.useAbility(k,pad.x,pad.y)); jumped = true; v.armed = null;
       } else if (c.groundMark === 'move') {
-        if (part === 12) assert.ok(s.fromRear(st.boss,c.at.x,c.at.y));
+        if (part === 12 && c.title === 'Break Contact') assert.ok(k.holdFire && s.dist(st.boss,c.at)>s.sight(st.boss));
+        else if (part === 12) assert.ok(s.fromRear(st.boss,c.at.x,c.at.y));
         s.orderMove(k,c.at.x,c.at.y);
       } else if (c.at) s.orderAttack(v.selected[0],c.at);
     }
@@ -185,3 +186,26 @@ for (const skip of [false,true]) {
   assert.equal(s.result,'win');
 }
 console.log('PASS  Full repairs, retry, 45s prep, early start, two waves and both endings');
+
+// An idle scout left at the south gate after the flank used to be outside
+// the entire patrol. With Bastion lost, a disarmed Raider never made contact.
+for (const bearing of [Math.PI/2,-Math.PI/2]) {
+  retryFrom(t.id,initial.st);
+  const {s,st,tick}=run();
+  assert.ok(takeCheckpoint(s,t,st));
+  const [k,b]=s.player;
+  Object.assign(k,{x:22,px:22,y:39,py:39,face:bearing,torso:bearing});
+  s.kill(b);
+  st.ready=true; st.eta=0;
+  tick();
+  for (const u of s.enemies.filter(u=>u.group==='wave')) s.kill(u);
+  for (let i=0;i<8/DT && !st.second;i++) tick();
+  const wave=s.enemies.filter(u=>u.group==='wave' && u.alive);
+  const raider=wave.find(u=>u.name==='Raider');
+  assert.ok(raider);
+  for(const e of wave) if(e!==raider) s.kill(e);
+  for(const w of raider.weapons) w.off=true;
+  for(let i=0;i<90/DT && raider.alive;i++) tick();
+  assert.ok(!raider.alive,'Final patrol must reach the southern approach');
+}
+console.log('PASS  Idle scout and disarmed Raider at the south gate');

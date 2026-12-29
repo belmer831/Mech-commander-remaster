@@ -22,6 +22,7 @@ export interface GameMap {
   buildings: Building[]; props: Prop[]; rocks: { x: number; y: number }[];
   playerStart: { x: number; y: number };
   spawns: Spawn[];
+  // Drill identity controls its setup and study UI only. Sensor rules are shared.
   awareness?: import('./awareness').Drill;
   practiceCamp?: {x:number;y:number}; // Free practice defenders wait here for first contact.
   watchRadar?: boolean;
@@ -50,7 +51,7 @@ export interface GameMap {
   hatch?: { x: number; y: number }; // a ground hatch reinforcements can come up through (Sim.raise)
   needDone?: number;
   limbSalvage?: boolean;
-  // enemies lock on to one target and keep it (Sim.lockTarget), and tanks take rear damage. Only the flank drill has this so far
+  // Range vehicles use attack orders and tanks expose rear armor.
   lockOn?: boolean;
 }
 // enemy placements: type, position, group (a group wakes together), optional patrol route

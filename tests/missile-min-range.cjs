@@ -41,7 +41,7 @@ const { chromium } = require('playwright');
       { const { s, u, es } = setup(S, [3]); s.orderAttack(u, es[0]); const r = run(s, u, 10); row('Stock Bastion, enemy at 3: everything fires', r, r.n.AC > 10 && r.n.SRM6 >= 2 && r.far < 0.1); }
       { const { s, u } = setup(L, []); s.orderFire(u, 22.5, 20.5); const r = run(s, u, 20); row('LRM shelling the ground 2 away: steps back first', r, r.n.LRM >= 2 && r.near >= 4 && r.far < 5); }
       { const { s, u } = setup(S, []); s.orderFire(u, 22.5, 20.5); const r = run(s, u, 10); row('Stock Bastion shelling the ground 2 away: guns do it, stays put', r, r.n.AC > 10 && !r.n.SRM6 && r.far < 0.1); }
-      { const { s, u, es } = setup(L, [2]); const w = u.weapons[0], at = d => { es[0].x = u.x + d; return s.weaponStatus(u, w, es[0]); }; const st = [at(3.9), at(4.1), at(13.1)].join(); out.push(['Weapon readout: too close, in range, too far', st === 'near,ok,far', st]); }
+      { const { s, u, es } = setup(L, [2]); const w = u.weapons[0], at = d => { es[0].x = u.x + d; return s.weaponStatus(u, w, es[0]); }; const st = [at(3.9), at(4.1), at(w.range + .1)].join(); out.push(['Weapon readout: too close, in range, too far', st === 'near,ok,far', st]); }
       { const { s } = setup(S, []), d = JSON.parse(s.save()); for (const u of d.units) for (const w of u.weapons) delete w.min; const ok = s.load(JSON.stringify(d)), m = s.player[0].weapons.map(w => w.min).join(); out.push(['Mission saved before this existed: minimums filled in', ok === false ? false : m === '0,0,2.5', `loaded ${ok}, minimums ${m}`]); }
       // walled in on every side: with nowhere to step back to it stays, rather than walking onto the target
       { const { s, u, es } = setup(L, [2]); const m = s.map; for (let y = 18; y <= 22; y++) for (let x = 18; x <= 24; x++) if (y === 18 || y === 22 || x === 18 || x === 24) m.blocked[y * m.w + x] = 1; s.orderAttack(u, es[0]); const r = run(s, u, 8); row('Boxed in at 2: stays put', r, r.far < 0.1 && !r.n.LRM); }
@@ -51,11 +51,14 @@ const { chromium } = require('playwright');
 
     // the range display, on a phone
     await require('./training-progress.cjs')(p);
+    // The campaign now unlocks Bastion with only an LRM. This fixture
+    // exercises the full three-weapon card before switching to the LRM.
+    await p.evaluate(()=>{window.__camp().roster.find(m=>m.chassis==='Bastion').loadout=['ac','ac','srm6'];});
     await p.tap('[data-a=missions]'); await p.tap('[data-a=deploy]'); await p.waitForSelector('#combat.plan');
     for (const [name, load] of [['stock', null], ['lrm', 'lrm']]) {
       await p.evaluate(load => {
         const W = game.scene.getScene('world'), s = W.sim, u = s.player[2]; W.speed = 0; s.vis.fill(1); s.explored.fill(1);
-        if (load) { const w = u.weapons[2]; Object.assign(w, { name: 'Long-range missiles', short: 'LRM', range: 13, min: 4, arc: 15 * Math.PI / 180 }); u.weapons[0].off = u.weapons[1].off = true; u.face = u.pface = u.torso = u.ptorso = 0.35; }
+        if (load) { const w = u.weapons[2]; Object.assign(w, { name: 'Long-range missiles', short: 'LRM', range: 15, min: 4, arc: 15 * Math.PI / 180 }); u.weapons[0].off = u.weapons[1].off = true; u.face = u.pface = u.torso = u.ptorso = 0.35; }
         const e = s.enemies[0]; e.x = e.px = u.x + 1.6; e.y = e.py = u.y - 1.1; s.playerSees.add(e); u.target = e; u.order = 'attack';
       }, load);
       await p.tap('[data-cmd=card2]');

@@ -332,26 +332,14 @@ export class Routes {
       this.stop(target,c,selected);
       if (inspect && arrival) {
         const text = (joined ? 'IN RANGE + STOP ' : 'STOP ') + time(arrival.t);
-        this.label(target,name+text,joined ? range : c,true,undefined,w.sim.map.awareness?threatRadius(u,k):0);
+        this.label(target,name+text,joined ? range : c,true,undefined,threatRadius(u,k));
       }
     }
-    if (selected && entry && contact && f && (!w.sim.map.awareness || contact.t>0)) {
+    if (selected && entry && contact && f && contact.t>0) {
       this.crossing(joined ? target! : entry, f, contact.t, !!joined);
       if (inspect && !joined) this.label(entry,name+'IN RANGE '+time(contact.t),range);
     }
-    if(!f) return;
-    if(w.sim.map.awareness) return this.projection(f);
-    const p=posAt(f,Math.min(w.fcClock,f.end)),q=project(p),g=this.marks;
-    const y = q.y - p.air*40, alpha = selected ? .96 : .5;
-    if (p.air) { g.fillStyle(ink,.35); g.fillEllipse(q.x,q.y,8*k,4*k); }
-    if (target && arrival && w.fcClock >= arrival.t) {
-      if (!joined) { g.fillStyle(c,alpha); g.fillEllipse(q.x,y,6*this.size,6*this.size*slope); }
-      return;
-    }
-    const d = 7*this.size;
-    g.fillStyle(ink,.63*alpha); g.fillEllipse(q.x,y,d+2*k,d*slope+2*k);
-    g.fillStyle(chalk,alpha); g.fillEllipse(q.x,y,d,d*slope);
-    if (inspect && multi && w.fcClock < f.end) this.label({x:q.x,y},u.name,chalk);
+    if (f) this.projection(f);
   }
 
   draw(pixel:number) {

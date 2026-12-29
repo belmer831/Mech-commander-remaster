@@ -114,9 +114,14 @@ export function flying(r:Raid,d:SwitchDrone){
 export function releaseTime(r:Raid,d:SwitchDrone,n:number){
   return r.start+stagger[d.slot]+(impactX(r,n)-r.entry)/FLIGHT.speed;
 }
+// Flyover warnings stay visible. Acquiring an aircraft requires a friendly
+// sensor facing it and range accounts for altitude above the firing plane.
+export function airSpotted(s:Sim,d:SwitchDrone){
+  return s.player.some(u=>u.alive && airDistance(u,d)<=s.sight(u) && s.sensorArc(u,d.x,d.y));
+}
 export function airContact(s:Sim){
   const r=s.raid;
-  return r&&!r.ended ? r.drones.find(d=>flying(r,d)&&s.player.some(u=>u.alive&&airDistance(u,d)<=s.sight(u))) : undefined;
+  return r&&!r.ended ? r.drones.find(d=>flying(r,d)&&airSpotted(s,d)) : undefined;
 }
 export function canIntercept(u:Unit){
   return u.weapons.some(w=>w.kind!=='missile'&&!w.off&&!w.rest);
@@ -127,7 +132,10 @@ export function intercept(s:Sim,u:Unit){
   const ordered=r.locks[u.id];
   let target:SwitchDrone|undefined,nearest=Infinity;
   for(const d of r.drones){
-    if(!flying(r,d))continue;
+    if(!flying(r,d) || !airSpotted(s,d)){
+      if (d.id===ordered) delete r.locks[u.id];
+      continue;
+    }
     const dist=airDistance(u,d);
     if(d.id===ordered)return d;
     if(u.lock||dist>=nearest||dist>s.sight(u))continue;

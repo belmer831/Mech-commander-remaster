@@ -25,8 +25,9 @@ const { chromium } = require('playwright');
     // the mech starts 10 tiles into an open lane so it has room to back up; the enemy is further down the lane
     const setup = (beh, dist, type = 'turret') => {
       const s = fresh(), L0 = findLine(s, dist + 12), u = s.player.find(q => q.alive), L = { ...L0, x: L0.x + L0.dx * 10, y: L0.y + L0.dy * 10 };
-      u.x = u.px = L.x; u.y = u.py = L.y; u.beh = { ...beh }; u.face = Math.atan2(L.dy, L.dx);
+      u.x = u.px = L.x; u.y = u.py = L.y; u.beh = { ...beh }; u.torso = u.face = Math.atan2(L.dy, L.dx);
       const e = dummy(s, type, L.x + L.dx * dist, L.y + L.dy * dist);
+      e.torso=e.face=u.face+Math.PI;
       s.updateVision(); return { s, u, e };
     };
     const run = (s, sec, f) => { let fires = 0, fb = 0; for (let t = 0; t < sec * 20; t++) { s.step(); for (const ev of s.events) { if (ev.e === 'fire' && ev.u.team === 'player') fires++; if (ev.e === 'fallback') fb++; } s.events.length = 0; f && f(t); } return { fires, fb }; };
@@ -50,14 +51,14 @@ const { chromium } = require('playwright');
       rec('Max range, keep distance OFF, starting close', d < 5, `stayed at ${d.toFixed(1)} tiles (no back-off without keep distance)`); }
     // KEEP DISTANCE: a slow chaser walks at the mech
     // a chaser that wants to get within 2.5 tiles; measure, after the first 3s, the average distance and the share of time it was inside 4 tiles
-    const chase = (beh) => { const { s, u, e } = setup(beh, 9, 'Warlord'); e.engage = 2.5; let sum = 0, n = 0, near = 0, mn = 99; s.orderAttack(e, u);
+    const chase = (beh) => { const { s, u, e } = setup(beh, 8, 'Warlord'); e.engage = 2.5; let sum = 0, n = 0, near = 0, mn = 99; s.orderAttack(e, u);
       run(s, 40, t => { if (t > 60) { const d = s.dist(u, e); sum += d; n++; if (d < 4) near++; mn = Math.min(mn, d); } }); return { avg: sum / n, near: near / n, mn }; };
     const fmt = r => `average ${r.avg.toFixed(1)} tiles, inside 4 tiles ${Math.round(r.near * 100)}% of the time, closest ${r.mn.toFixed(1)}`;
     { const a = chase(B({ range: 'long', kite: true })), c = chase(B({ range: 'long', kite: false }));
       rec('Keep distance ON (Max range, chased 40s)', a.near < 0.15 && a.avg > c.avg + 1.5, fmt(a));
       rec('Keep distance OFF (Max range, chased 40s)', c.near > 0.5, fmt(c)); }
     // Hold never moves on its own: keep distance and fall back are ignored while holding, and squadmates can't shove it
-    { const { s, u, e } = setup(B({ range: 'hold', kite: true }), 9, 'Warlord'); e.engage = 2.5; s.orderAttack(e, u); const x0 = u.x, y0 = u.y; let far = 0;
+    { const { s, u, e } = setup(B({ range: 'hold', kite: true }), 8, 'Warlord'); e.engage = 2.5; s.orderAttack(e, u); const x0 = u.x, y0 = u.y; let far = 0;
       run(s, 40, () => { far = Math.max(far, Math.hypot(u.x - x0, u.y - y0)); });
       rec('Hold ignores keep distance (chased 40s)', far < 0.3, `drifted at most ${far.toFixed(2)} tiles from its spot with keep distance ON`); }
     { const { s, u, e } = setup(B({ range: 'hold', fallback: 0.5 }), 6, 'turret'); e.weapons.forEach(w => w.range = 7.5); run(s, 2);
@@ -79,7 +80,7 @@ const { chromium } = require('playwright');
           const s = fresh(), u = s.player.find(q => q.alive); u.beh = B({ cover });
           // enemy 6 tiles beyond the barricade, mech 4 tiles on this side
           const f1 = s.freeSpot(bx + 6, by + 1), f2 = s.freeSpot(bx - 4, by); if (!f1 || !f2) break;
-          u.x = u.px = f2.x + .5; u.y = u.py = f2.y + .5; const e = dummy(s, 'turret', f1.x + .5, f1.y + .5); s.updateVision();
+          u.x = u.px = f2.x + .5; u.y = u.py = f2.y + .5; const e = dummy(s, 'turret', f1.x + .5, f1.y + .5); u.torso=u.face=Math.atan2(e.y-u.y,e.x-u.x); s.updateVision();
           s.orderAttack(u, e); run(s, 15);
           const inCov = !!s.coverFrom(u, e.x, e.y) && s.canHitFrom(u, u.x, u.y, e);
           if (cover) { on += inCov; n++; } else off += inCov;
@@ -120,8 +121,9 @@ const { chromium } = require('playwright');
       const M = { x: L0.x + L0.dx * 14, y: L0.y + L0.dy * 14 };
       const tur = dummy(s, 'turret', L0.x + L0.dx * 3, L0.y + L0.dy * 3); tur.weapons.forEach(w => w.range = 7.5); tur.maxRange = 7.5;
       // scout the turret first, then walk away so it is only remembered
-      u.x = u.px = tur.x + L0.dx * 4; u.y = u.py = tur.y + L0.dy * 4; s.updateVision();
-      u.x = u.px = M.x; u.y = u.py = M.y; u.beh = { ...beh }; u.face = Math.atan2(L0.dy, L0.dx);
+      u.x = u.px = tur.x + L0.dx * 4; u.y = u.py = tur.y + L0.dy * 4; u.torso=Math.atan2(-L0.dy,-L0.dx); s.updateVision();
+      if (!s.teamSees('player',tur)) throw Error('Scout never saw the turret');
+      u.x = u.px = M.x; u.y = u.py = M.y; u.beh = { ...beh }; u.torso = u.face = Math.atan2(L0.dy, L0.dx);
       const foe = dummy(s, 'Warlord', M.x + L0.dx * 6, M.y + L0.dy * 6);
       s.updateVision(); return { s, u, tur, foe, seesTur: s.teamSees('player', tur) };
     };
@@ -156,7 +158,7 @@ const { chromium } = require('playwright');
     // GUNS ON THE ENEMY WHILE MOVING: backing away from a chaser, and falling back from a turret, the mech should keep
     // the enemy inside its firing arc (legs turned no further than the torso can twist) and keep shooting
     const ang = (a, b) => { let d = b - a; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; return Math.abs(d); };
-    { const { s, u, e } = setup(B({ range: 'long', kite: true }), 9, 'Warlord'); e.engage = 2.5; s.orderAttack(e, u); let mvT = 0, inArc = 0, bear = 0, lx = u.x, ly = u.y;
+    { const { s, u, e } = setup(B({ range: 'long', kite: true }), 8, 'Warlord'); e.engage = 2.5; s.orderAttack(e, u); let mvT = 0, inArc = 0, bear = 0, lx = u.x, ly = u.y;
       const r = run(s, 40, () => { if (Math.hypot(u.x - lx, u.y - ly) > 0.01) { mvT++; const dir = Math.atan2(e.y - u.y, e.x - u.x); if (ang(u.face, dir) <= u.arc) inArc++; if (ang(u.torso, dir) < 0.2) bear++; } lx = u.x; ly = u.y; });
       rec('Backing away keeps its guns on the chaser', mvT > 100 && inArc / mvT > 0.95 && bear / mvT > 0.85 && r.fires >= 8, `while moving: enemy inside its firing arc ${Math.round(inArc / mvT * 100)}% of the time, torso on target ${Math.round(bear / mvT * 100)}%, fired ${r.fires} times in 40s`); }
     { const { s, u, e } = setup(B({ fallback: 0.5 }), 6, 'turret'); e.weapons.forEach(w => w.range = 7.5); run(s, 2);
@@ -193,7 +195,7 @@ const { chromium } = require('playwright');
     // walking straight away from its facing point (legs held still so they point at it) goes at 80% of forward speed;
     // with the legs free they twist sideways, so a real retreat is between the two
     { const sp = (back, hold) => { const { s, u, e } = setup(B({ range: 'hold' }), 6); u.beh = null; e.alive = false; e.x = e.y = -99; const L = { dx: Math.cos(u.face), dy: Math.sin(u.face) };
-        if (back) s.engage(u, { id: 999999, x: u.x + L.dx * 5, y: u.y + L.dy * 5 }); else { u.fp = null; u.face += Math.PI; }
+        if (back) s.engage(u, { id: 0, x: u.x + L.dx * 5, y: u.y + L.dy * 5 }); else { u.fp = null; u.face += Math.PI; }
         if (hold) u.turn = 0;
         s.orderMove(u, u.x - L.dx * 6, u.y - L.dy * 6); let d = 0, n = 0, px = u.x, py = u.y;
         run(s, 3, () => { if (u.moving) { d += Math.hypot(u.x - px, u.y - py); n++; } px = u.x; py = u.y; }); return d / n * 20; };
@@ -206,22 +208,23 @@ const { chromium } = require('playwright');
       run(s, 12, () => { const mx = u.x - px, my = u.y - py; if (Math.hypot(mx, my) > 0.005) { n++; const dir = Math.atan2(my, mx); const o = Math.min(ang(u.face, dir), ang(u.face, dir + Math.PI)); worst = Math.max(worst, o); if (o > 0.52) bad++; if (off(u, e) < 0.2) onT++; } px = u.x; py = u.y; });
       rec('Legs point along the walk (sidestepping past an enemy)', n > 40 && bad === 0 && onT / n > 0.8, `legs up to ${Math.round(worst * 57.3)} degrees off the line of travel (limit 30) over ${n} moving ticks, torso on the enemy ${Math.round(onT / n * 100)}% of them`); }
     // TURNS THE SHORT WAY: torso twisted 100 degrees left, a new enemy appears 170 degrees to the right (190 to the left).
-    // The short way for the torso is 90 degrees left; it must not swing 270 degrees right. The torso never twists past its arc.
+    // The short way for the torso is 90 degrees left; it must not swing 270 degrees right. The torso is free to rotate past the old body arc, without overshooting.
     { const { s, u, e } = setup(B({ range: 'hold' }), 6); e.alive = false; e.x = e.y = -99; u.beh = null; const f0 = u.face;
-      u.torso = f0 - 100 / 57.3; const tb = f0 + 170 / 57.3; const t2 = dummy(s, 'turret', u.x + Math.cos(tb) * 6, u.y + Math.sin(tb) * 6); s.updateVision(); s.engage(u, t2);
-      let trav = 0, pt = u.torso, over = 0, done = -1;
-      run(s, 8, t => { trav += ang(pt, u.torso); pt = u.torso; const tw = ang(u.face, u.torso); if (tw > u.arc + 0.05) over++; if (done < 0 && off(u, t2) < 0.05) done = t; });
-      rec('Turns the short way to a target behind', done >= 0 && trav < 2.0 && over === 0, `torso turned ${Math.round(trav * 57.3)} degrees in all to reach it (short way is 90), on target after ${(done / 20).toFixed(1)}s, twisted past its arc ${over} ticks`); }
+      u.torso = f0 - 100 / 57.3; const tb = f0 + 170 / 57.3; const t2 = dummy(s, 'turret', u.x + Math.cos(tb) * 6, u.y + Math.sin(tb) * 6); t2.flashUntil=s.time+1; s.updateVision(); s.engage(u, t2);
+      let trav = 0, pt = u.torso, done = -1;
+      run(s, 8, t => { trav += ang(pt, u.torso); pt = u.torso; if (done < 0 && off(u, t2) < 0.05) done = t; });
+      rec('Turns the short way to a target behind', done >= 0 && Math.abs(trav - Math.PI / 2) < 0.06, `torso turned ${Math.round(trav * 57.3)} degrees in all to reach it (short way is 90), on target after ${(done / 20).toFixed(1)}s`); }
     // and in general: from many starting twists to targets all round, torso travel stays close to the short way
-    { let worst = 0, wc = '', over = 0;
+    { let worst = 0, wc = '', excess = 0;
       for (let t0 = -100; t0 <= 100; t0 += 50) for (let tg = -170; tg <= 180; tg += 25) {
         const { s, u, e } = setup(B({ range: 'hold' }), 6); e.alive = false; e.x = e.y = -99; u.beh = null; const f0 = u.face;
-        u.torso = f0 + t0 / 57.3; const tb = f0 + tg / 57.3; const t2 = dummy(s, 'turret', u.x + Math.cos(tb) * 6, u.y + Math.sin(tb) * 6); s.updateVision(); s.engage(u, t2);
+        u.torso = f0 + t0 / 57.3; const tb = f0 + tg / 57.3; const t2 = dummy(s, 'turret', u.x + Math.cos(tb) * 6, u.y + Math.sin(tb) * 6); t2.flashUntil=s.time+1; s.updateVision(); s.engage(u, t2);
         // turning back on itself: the torso turned one way, then the other (more than 5 degrees each)
-        let pos = 0, neg = 0, pt = u.torso; run(s, 6, () => { const d = Math.atan2(Math.sin(u.torso - pt), Math.cos(u.torso - pt)); if (d > 0) pos += d; else neg -= d; pt = u.torso; if (ang(u.face, u.torso) > u.arc + 0.05) over++; });
+        let pos = 0, neg = 0, pt = u.torso; run(s, 6, () => { const d = Math.atan2(Math.sin(u.torso - pt), Math.cos(u.torso - pt)); if (d > 0) pos += d; else neg -= d; pt = u.torso;  });
+        excess = Math.max(excess, Math.abs(pos + neg - ang(f0 + t0 / 57.3, tb)));
         const ex = Math.min(pos, neg); if (ex > worst || (pos + neg > 4.2 && !wc)) { worst = Math.max(worst, ex); wc = `twist ${t0}, target ${tg}: ${Math.round(pos * 57.3)} right, ${Math.round(neg * 57.3)} left`; }
       }
-      rec('Turns one way only, from any twist', worst < 0.09 && over === 0, `worst back-and-forth ${Math.round(worst * 57.3)} degrees${wc ? ` (${wc})` : ''}, twisted past its arc ${over} ticks`); }
+      rec('Turns one way only, from any twist', worst < 0.09 && excess < 0.10, `worst back-and-forth ${Math.round(worst * 57.3)} degrees${wc ? ` (${wc})` : ''}, worst travel error ${(excess * 57.3).toFixed(1)} degrees`); }
     // hit from the side by an enemy it isn't facing while its own target is out of reach: turns to the attacker
     { const { s, u, e } = setup(B({ range: 'hold' }), 13); u.beh = null; s.orderAttack(u, e); u.order = 'idle'; const L = { dx: Math.cos(u.face), dy: Math.sin(u.face) };
       const a = s.spawn({ type: 'turret', x: u.x - L.dy * 5, y: u.y + L.dx * 5, group: 'dummy' }); a.active = true; a.weapons.forEach(w => w.dmg = 0.01); a.hp = a.maxHp = 1e6; s.updateVision();

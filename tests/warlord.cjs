@@ -27,7 +27,8 @@ const url=(process.env.URL||'http://localhost:4173/')+'?training=first-contact';
       const u=st.boss;
       if(!u || u.name!=='Warlord')throw Error('missing boss');
       Object.assign(u,{x:19.5,px:19.5,y:26.5,py:26.5,face:1.16,pface:1.16,torso:1.16,ptorso:1.16});
-      s.vis.fill(1);s.explored.fill(1);s.visVersion++;
+      // Pose fixture only. Reveal the actors as well as the ground.
+      s.vis.fill(1);s.playerSees=new Set(s.enemies);s.explored.fill(1);s.visVersion++;
       w.cameras.main.centerOn(1856-7*32,160+46*16+100);
       w.render(0);
     });
@@ -82,7 +83,7 @@ const url=(process.env.URL||'http://localhost:4173/')+'?training=first-contact';
       check(!visible('R_Cannon') && visible('Missile_Bay') && h.debris.length,'gun loss');
       s.vis.fill(0);s.playerSees.clear();s.visVersion++;draw();
       check(!v.high.visible && !h.debris.length,'vision loss');
-      s.vis.fill(1);s.visVersion++;draw();
+      s.vis.fill(1);s.playerSees=new Set(s.enemies);s.visVersion++;draw();
       check(v.high.visible && !v.low.visible,'reacquire');
       u.alive=false;s.events.push({e:'death',u});w.handleEvents();
       check(v.reactor,'reactor');

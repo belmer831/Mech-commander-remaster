@@ -174,7 +174,7 @@ export function forecast(sim: Sim, u: Unit, claim: P[] = []): Forecast {
   for (const [i, st] of (u.queue ?? []).entries()) {
     if (t >= HORIZON) break;
     if (st.k === 'move') { const pth = sim.movePath(u, at.x, at.y, st.x, st.y); moves.set(i, [at, ...pth]); walk(pth, undefined, pth.slice(-1)); }
-    else if (st.k === 'attack') { if (st.t.alive) closeOn(st.t, sim.sticks(u) && sim.hasCover(at, sim.size(u)), i); }
+    else if (st.k === 'attack') { if (st.t.alive && sim.teamSees(u.team,st.t)) closeOn(st.t, sim.sticks(u) && sim.hasCover(at, sim.size(u)), i); }
     else ability(st.x, st.y);
   }
   const end = Math.min(t, HORIZON);

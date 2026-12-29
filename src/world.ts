@@ -1037,8 +1037,8 @@ export class World extends Phaser.Scene {
       // order type nor the destination, but it changes the preview immediately.
       const key = JSON.stringify(this.sim.player.filter(u => u.alive).map(u => [
         u.id, u.order, u.beh, u.pace, u.holdFire, u.fire?.x, u.fire?.y,
-        this.sim.map.awareness && [this.sim.pressureCap,u.heat,u.shutdown,u.over,u.evadeArmed], u.path, u.wps, u.loop, u.dest, u.target?.id, u.jump?.tx, u.jump?.ty,
-        u.weapons.map(w => w.off ? 0 : w.rest ? 1 : 2),
+        this.sim.pressureCap,u.held,u.heat,u.shutdown,u.over,u.evadeArmed, u.path, u.wps, u.loop, u.dest, u.target?.id, u.jump?.tx, u.jump?.ty,
+        u.weapons.map(w => w.off ? 0 : w.rest ? 1 : w.charge ?? 2),
         u.queue?.map(q => q.k === 'attack' ? ['attack', q.t.id] : [q.k, q.x, q.y, q.k === 'move' && q.atk])
       ]));
       if (key !== this.fcKey) {
@@ -1063,7 +1063,7 @@ export class World extends Phaser.Scene {
           this.fcClock = Math.min(this.fcClock, span);
           this.justRewound=false;
         } else {
-          const period=span+(this.sim.map.awareness ? FORECAST_REST : 1.2);
+          const period=span+FORECAST_REST;
           const next=this.fcClock+dt*BASE_SPEED;
           this.fcClock=next%period;
           this.justRewound=next>=period || (this.justRewound && this.fcClock<.16);
@@ -2035,14 +2035,6 @@ export class World extends Phaser.Scene {
       ring.lineStyle(3, 0xffc24a, 0.95); ring.strokeEllipse(q.x, q.y, 52, 26);
       ring.lineStyle(2, 0xffc24a, 1 - k); ring.strokeEllipse(q.x, q.y, 52 + k * 44, 26 + k * 22);
     }
-    // awareness: an enemy that hasn't noticed the squad yet wakes when a player unit comes inside this ring with a clear line of sight
-    // (tanks within 11 tiles, sight or not). A faint dashed red ring on each one in view; it goes once the enemy is fighting.
-    for (const e of this.sim.enemies) {
-      if (drill || !e.alive || e.active || e.kind==='radar' || !this.seen(e)) continue;
-      const R = e.kind === 'tank' ? 11 : 9, ex = e.px + (e.x - e.px) * a, ey = e.py + (e.y - e.py) * a, c = toScreen(ex, ey);
-      gg.lineStyle(2, 0xff5a36, 0.75);
-      for (let k = 0; k < 64; k += 2) { const a0 = k / 64 * Math.PI * 2, a1 = (k + 1) / 64 * Math.PI * 2; gg.lineBetween(c.x + Math.cos(a0) * R * 45.25, c.y + Math.sin(a0) * R * 22.63, c.x + Math.cos(a1) * R * 45.25, c.y + Math.sin(a1) * R * 22.63); }
-    }
     // enemy mechs' rear arcs (hits from there do extra damage): an outline behind each one in view, shown in Plan and in the sandbox
     if (!drill && (this.paused || this.mission === 'sandbox' || this.tut?.rearArcs || this.coach?.rear)) for (const e of this.sim.enemies) {
       if (!e.alive || !this.sim.hasRear(e) || !this.seen(e)) continue;
@@ -2054,11 +2046,11 @@ export class World extends Phaser.Scene {
       gg.strokePath();
       for (const sd of [-1, 1]) { const q0 = pt(back + sd * half, 0.6), q1 = pt(back + sd * half, R); gg.lineStyle(1.5, 0xffb050, 0.6); gg.lineBetween(q0.x, q0.y, q1.x, q1.y); }
     }
-    if (drill) drawIntent(this,1/(this.zoom*UIS),this.handoffs,dt);
+    drawIntent(this,1/(this.zoom*UIS),this.handoffs,dt);
     this.routes.draw(1 / (this.zoom * UIS));
-    if (drill && this.paused && !this.sim.result) {
+    if (this.paused && !this.sim.result) {
       const pixel=1/(this.zoom*UIS);
-      drawForecastFire(this,pixel,lab.shotStyle);
+      drawForecastFire(this,pixel,drill ? lab.shotStyle : undefined);
       if (this.justRewound) pulseOrigins(gg,this.sim.player,this.fcClock,pixel);
     }
     // Only explicit attack orders get a reticle. Auto-aim can change without a player command.

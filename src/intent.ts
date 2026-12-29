@@ -31,6 +31,10 @@ export function project(s:Sim):Outlook {
   const observed=new Map(visible.map(e=>[e.id,pos(e)]));
   s.units=s.units.filter(u=>u.team==='player' || visible.includes(u));
   s.battle=undefined; s.scars=[]; s.events=[]; s.log=[];
+  // No off-screen wave spawns, hidden units or stale observer sets in the forecast.
+  s.map.rangeWaves=undefined;
+  s.reinforced=true;
+  s.updateVision(false);
   const shifts:Intent[]=[], openings:Window[]=[], salvos:Salvo[]=[];
   const lastShot=new Map<number,Salvo>();
   const previous=new Map<number,number>();
@@ -51,7 +55,7 @@ export function project(s:Sim):Outlook {
   };
   for (let i=1;i<=Math.round(10/DT) && !s.result && visible.length;i++) {
     t=i*DT;
-    s.step();
+    s.step(false);
     // Use trigger events, never hits or individual missile impacts. Group
     // staggered barrels of the same kind, keeping separate targets distinct.
     for (const ev of s.events) {
@@ -73,6 +77,10 @@ export function project(s:Sim):Outlook {
 
 export function copyForPlan(s:Sim) {
   const {onHurt,onOpening,battle,events,scars,...data}=s;
+  // Mission and test hooks belong to the live instance. The worker and the
+  // synchronous fallback both restore methods from the Sim prototype.
+  for (const [key,value] of Object.entries(data))
+    if (typeof value==='function') Reflect.deleteProperty(data,key);
   return data;
 }
 export function fromPlan(data:ReturnType<typeof copyForPlan>):Sim {

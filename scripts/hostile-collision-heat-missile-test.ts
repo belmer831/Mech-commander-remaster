@@ -8,6 +8,7 @@ function fresh(kind:'tank'|'Raider'='tank') {
   const sim=new Sim(map), u=sim.player[0], enemy=sim.enemies[0];
   for(const o of sim.player.slice(1)) o.alive=false;
   for(const o of sim.units) { o.weapons=[]; o.beh=null; o.watch=null; }
+  sim.updateVision();
   return {sim,u,enemy,map};
 }
 function walk(sim:Sim,u:ReturnType<typeof fresh>['u'],e:ReturnType<typeof fresh>['enemy'],ticks:number) {
@@ -113,7 +114,8 @@ for (const torso of [1, .5]) {
 // Use actual projectile impacts and a repeatable stream of complete salvos.
 {
   const {sim,u,enemy} = fresh();
-  const weapon = sim.mech('Bastion','player',1.5,1.5).weapons.find(w=>w.kind==='missile')!;
+  const spotter=sim.mech('Bastion','player',1.5,1.5);
+  const weapon=spotter.weapons.find(w=>w.kind==='missile')!;
   const old = Math.random;
   const results: number[] = [];
   try {
@@ -122,6 +124,8 @@ for (const torso of [1, .5]) {
       Math.random = () => ((seed = (Math.imul(1664525,seed)+1013904223) >>> 0) / 4294967296);
       enemy.x = u.x + weapon.min + frac*(weapon.range-weapon.min);
       enemy.hp = enemy.maxHp = 1e8;
+      // The missile's maximum range exceeds the shooter's sight.
+      spotter.x=enemy.x-1; spotter.y=enemy.y-2;
       sim.updateVision();
       assert(sim.weaponStatus(u,weapon,enemy)==='ok','legal range rejected');
       let hits = 0, shots = 0, wild = 0;

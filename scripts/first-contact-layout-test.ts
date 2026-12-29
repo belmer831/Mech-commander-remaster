@@ -108,7 +108,7 @@ for (let phase=0; phase<4; phase++) {
 }
 assert(m.buildings.length===1,'only the original corner workshop remains');
 assert(s.dist(m.hatch!,O(13,15))===0,'Bastion rises on the original lift');
-k.x=spot.x;k.y=spot.y;s.updateVision();
+k.x=spot.x;k.y=spot.y;k.torso=Math.atan2(tank.y-k.y,tank.x-k.x);s.updateVision();
 assert(s.teamSees('player',tank),'Kestrel sees the heavy tank from the lookout');
 assert(!s.lof(k,k.x,k.y,tank),'the central structure blocks direct fire from the marker');
 // Chassis-specific height affordances: use actual First Contact map tiles.

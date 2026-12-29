@@ -6,5 +6,5 @@ import { forecastAll } from './forecast';
 self.onmessage = ({ data }) => {
   const sim = fromPlan(data.sim);
   const plans = forecastAll(sim).map(({u, ...plan}) => ({...plan, id: u.id}));
-  self.postMessage({ revision: data.revision, plans, outlook:sim.map.awareness ? project(sim) : undefined });
+  self.postMessage({ revision: data.revision, plans, outlook:sim.playerSees.size ? project(sim) : undefined });
 };

@@ -22,6 +22,7 @@ for (const spot of [[23.5,19.5],[19.5,19.5],[14.5,16.5],[24.5,24.5]]) {
   st.one.alive=false; st.lull=1.5; t.track(s,st);
   assert.equal(st.two.held,false);
   for(let i=0;i<140;i++) {
+    s.updateVision(false);
     s.think(st.two);
     assert.ok(st.two.x<24.5 && st.two.y<23);
   }

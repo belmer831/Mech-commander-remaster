@@ -17,6 +17,9 @@ const assert = require('node:assert/strict');
       const u = window.U = s.player[0], enemy = window.E = s.enemies[0];
       window.place = (a, x, y) => { a.x = a.px = x; a.y = a.py = y; };
       s.map.reveal = true;
+      // The current sandbox has a building on the old loop origin. Isolate
+      // the route on open ground, then introduce the test wall explicitly.
+      s.map.blocked.fill(0); s.map.height.fill(0);
       for (const mate of s.player.slice(1)) place(mate, 42.5, 38.5);
       place(enemy, 41.5, 40.5);
       place(u, 13.5, 25.5);
@@ -32,18 +35,21 @@ const assert = require('node:assert/strict');
     });
     const waitLabel = text => page.waitForFunction(t => labels().includes(t), text, { timeout: 8000 });
     await page.waitForFunction(() => !!plan());
-    assert.equal(await page.evaluate(() => labels()), '');
+    assert.equal(await page.evaluate(() => labels()), 'WRD');
     await page.evaluate(() => { W.fcHold = true; });
     await waitLabel('STOP');
     assert.equal(await page.evaluate(() => plan().marks.filter(m => m.k === 'way').length), 2);
 
     await page.evaluate(() => S.loopHere(U));
     await waitLabel('PATROL');
+    // The worker can finish the waypoints after the label is drawn.
+    await page.waitForFunction(() => S.dist(plan().marks.at(-1), U) < .01);
     assert.ok(await page.evaluate(() => !labels().includes('STOP') && S.dist(plan().marks.at(-1), U) < .01));
     await page.evaluate(() => S.loopFrom(U, 0));
     await page.waitForFunction(() => S.dist(plan().marks.at(-1), U.wps[0]) < .01);
     await page.evaluate(() => S.loopFrom(U, 1));
-    await waitLabel('↔');
+    await waitLabel('PATROL');
+    await page.waitForFunction(() => S.dist(plan().marks.at(-1), U.wps[1]) < .01);
     assert.ok(await page.evaluate(() => S.dist(plan().marks.at(-1), U.wps[1]) < .01));
 
     // A wall through the return leg should cause the same detour as the next real lap.
@@ -75,14 +81,14 @@ const assert = require('node:assert/strict');
 
     // Exactly at maximum range the markers merge. There must be no phantom second stop.
     await page.evaluate(() => {
-      place(U, 15.5, 28.5); place(E, 29.5, 28.5); S.updateVision();
+      place(U, 15.5, 28.5); place(E, 29.5, 28.5); place(S.player[1],31.5,28.5); S.updateVision();
       for (const gun of U.weapons) gun.off = gun.kind !== 'missile';
       S.orderMove(U, 20.5, 28.5);
     });
     await waitLabel('IN RANGE + STOP');
     assert.equal(await page.evaluate(() => contact().t), await page.evaluate(() => plan().end));
     await page.evaluate(() => { W.fcHold = false; });
-    await page.waitForFunction(() => !labels());
+    await page.waitForFunction(() => labels()==='WRD');
     assert.deepEqual(errors, []);
     console.log('PASS  Stops, full and partial patrols, wall detour, weapon reach, coincident markers');
   } finally { await browser.close(); }

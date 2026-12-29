@@ -79,7 +79,7 @@ const { chromium } = require('playwright');
   await set(() => { const k=window.game.scene.getScene('world').sim.player[1]; k.ventFrom=undefined; k.ventCD=0; k.shutdown=0; k.heat=82; k.hot=true; });
   const lane = await p.evaluate(() => document.querySelector('#combat .track b').textContent); rec('Plan lane shows the shutdown', /Shut down/.test(lane), lane);
   await p.click('#combat [data-cmd=card1]'); await p.click('#combat [data-cmd=pause]'); await p.waitForTimeout(250);
-  const w1 = await hud(); rec('Wait keeps the Vent alert available', w1.alerts.length === 2 && await ventButton.isVisible() && await p.evaluate(() => window.game.scene.getScene('world').sim.player[1].held), JSON.stringify(w1.alerts));
+  const w1 = await hud(); rec('Hold Fire keeps the Vent alert available', w1.alerts.length === 2 && await ventButton.isVisible() && await p.evaluate(() => window.game.scene.getScene('world').sim.player[1].holdFire), JSON.stringify(w1.alerts));
   rec('No page errors', !errs.length, errs.join(' | ') || 'none');
   // torso damage: cooling falls, it overheats sooner and stays down longer; with one gun switched off it keeps running
   const torso = await p.evaluate(() => {
