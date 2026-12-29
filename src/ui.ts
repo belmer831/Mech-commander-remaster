@@ -164,6 +164,7 @@ export class UI extends Phaser.Scene {
     if (this.world.tut) { this.texts.hint.setText(this.world.tut.hint); this.hintT = this.world.briefing ? 0 : 14; }
     if (this.world.resumed) { this.hintT = 0; this.toast('Mission resumed where you left off'); }
     t('feedback', 12).setOrigin(0.5);
+    t('tactical', 12).setOrigin(0.5);
     for(const id of ['range','resetSim','exitSim']) t(id,13,'#a0eeff').setOrigin(.5).setVisible(false);
     t('restart', 12).setOrigin(0.5); t('retreat', 12).setOrigin(0.5); t('fpsb', 12).setOrigin(0.5); t('errb', 12).setOrigin(0.5); t('sfx', 12).setOrigin(0.5); t('dbg', 16).setOrigin(0.5);
     for (let i = 0; i < 3; i++) t(`abS${i}`, 10, '#b6bfc8').setOrigin(0.5);
@@ -250,6 +251,7 @@ export class UI extends Phaser.Scene {
       // last error the game recovered from (also copied to the clipboard, to paste into a bug report)
       { id: 'sfx', x: r - 150, y: top + 208, w: 150, h: 36, on: () => sfx.setEnabled(!sfx.enabled), show: () => !end() && this.dbgOpen },
       { id:'feedback', x:r-150, y:top+248, w:150, h:36, on:()=>{this.dbgOpen=false;feedback(this.game)}, show:()=>!end() && this.dbgOpen },
+      { id: 'tactical', x: r - 150, y: top + 288, w: 150, h: 36, on: () => this.world.toggleTacticalPause(), show: () => !end() && this.dbgOpen && this.world.supportsTacticalPause },
       { id: 'err', x: r - 150, y: top + 168, w: 150, h: 36, on: () => this.showLastError(), show: () => !end() && this.dbgOpen },
       // Plan timeline across the top (placed each frame): drag along it to scrub the ghost forecast, tap its left button
       // to let it play on its own again
@@ -579,7 +581,7 @@ export class UI extends Phaser.Scene {
     T.dbg.setVisible(!end).setText('⋯').setPosition(db.x + db.w / 2, db.y + db.h / 2 - 2).setColor(this.dbgOpen ? '#0b0d0f' : '#9ba5af');
     if (!end) { g.fillStyle(this.dbgOpen ? 0xc9cfd4 : 0x0f1215, this.dbgOpen ? 1 : 0.7); g.fillCircle(db.x + db.w / 2, db.y + db.h / 2, 15); g.lineStyle(1, 0x3a424b); g.strokeCircle(db.x + db.w / 2, db.y + db.h / 2, 15); }
     const items: [string, string][] = [['restart', isSb?'Reset drill':'Restart mission'], ['retreat', isSb?'Exit simulator':'Retreat to hangar'], ['fpsb', this.fpsOn ? 'Hide fps counter' : 'Show fps counter'], ['errb', 'Last error'], ['sfx', sfx.enabled ? 'Mute sound effects' : 'Enable sound effects']];
-    items.push(['feedback','Submit feedback']);
+    items.push(['feedback','Submit feedback'], ['tactical', 'Tactical pause · ' + (w.tacticalPause ? 'On' : 'Off')]);
     for (const [k, label] of items) {
       const q = this.btn(k === 'fpsb' ? 'fps' : k === 'errb' ? 'err' : k);
       T[k].setVisible(q.show()).setText(label).setPosition(q.x + q.w / 2, q.y + q.h / 2);
