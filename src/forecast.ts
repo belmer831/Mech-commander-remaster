@@ -16,6 +16,10 @@ export interface Forecast {
   moves: Map<number, P[]>; // queued moves, including the starting position after earlier orders
 }
 
+export function planDuration(plans:readonly Pick<Forecast,'end'>[]) {
+  return Math.max(0,...plans.map(f=>f.end));
+}
+
 // Only the untraveled part of the current lap remains in u.path. Join its end
 // to the next pass through the first remaining patrol point. Never extend the
 // approach to a partial loop back to the mech's original starting position.
@@ -168,6 +172,17 @@ export function forecast(sim: Sim, u: Unit, claim: P[] = []): Forecast {
   // Preview the return as well, so a contact first made on that leg has a time.
   if (u.loop?.length && u.dest && t < HORIZON) {
     const back = patrolReturn(sim, u);
+    // Mid-patrol, end the lap when we pass the paused position in the
+    // original direction. Matching the next path point avoids ending it
+    // on the opposite leg of an out-and-back patrol.
+    const next = u.path[0];
+    for (let i = back.length - 1; next && i > 0; i--) {
+      const a = back[i-1], b = back[i];
+      if (sim.dist(b, next) > .05) continue;
+      if (sim.dist(a, u) + sim.dist(u, b) <= sim.dist(a, b) + 1e-6)
+        back.splice(i, back.length - i, { x: u.x, y: u.y });
+      break;
+    }
     walk(back.slice(1), undefined, u.loop);
   }
   // then everything queued behind it

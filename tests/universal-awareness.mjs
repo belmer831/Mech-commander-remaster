@@ -84,6 +84,7 @@ for(const [name,create] of [maps[0],maps[TUT_LIST.length],maps.at(-1)]) {
   };
   s.setHoldFire(k,true);
   const held=preview();
+  assert.equal(held.end,0,'No idle playback just because an enemy is visible');
   assert(held.openings.some(o=>o.actor===k.id && o.held));
   assert(!held.salvos.some(o=>o.actor===k.id));
   s.setHoldFire(k,false);
@@ -116,3 +117,70 @@ for(const [name,create] of [maps[0],maps[TUT_LIST.length],maps.at(-1)]) {
   planner.destroy();
 }
 console.log('PASS live targeting, preview, hold fire, damage pressure and current and pre-upgrade saves');
+
+// The synchronous fallback must use the same cutoff as the browser worker.
+{
+  const {s,k,e}=fixture(maps[0][1]);
+  const b=place(s.mech('Bastion','player',20.5,23.5),20.5,23.5);
+  s.setHoldFire(b,true);
+  s.updateVision();
+  const planner=new Planner();
+  function preview() {
+    let result;
+    planner.request(s,(plans,view)=>{ result={plans,view}; });
+    const {plans,view}=result;
+    for (const marker of [...view.shifts,...view.salvos,...view.openings])
+      assert(marker.t<=view.end,'Predicted combat event after playback ends');
+    return {end:Math.max(...plans.map(f=>f.end)),view};
+  }
+  for (const w of k.weapons) w.t=1.2;
+  s.orderMove(k,k.x+1,k.y);
+  const short=preview();
+  assert(short.end>0 && short.end<1);
+  assert.equal(short.view.end,short.end);
+  assert.equal(short.view.salvos.length,0,'Reload finishes after the route');
+  s.orderMove(b,b.x+5,b.y);
+  const squad=preview();
+  assert(squad.end>short.end && squad.end<10);
+  assert.equal(squad.view.end,squad.end);
+  assert(squad.view.salvos.some(a=>a.actor===k.id && a.t>short.end));
+  s.orderStop(b);
+  s.orderAttack(k,e);
+  const attack=preview();
+  assert.equal(attack.end,0,'Already in range');
+  assert(attack.view.salvos.length>0);
+  assert.equal(attack.view.end,attack.view.salvos[0].t,'Explicit stationary attack previews the first volley');
+  planner.destroy();
+}
+console.log('PASS plan length, squad timing, stationary attack and combat marker cutoff');
+
+// Pausing partway to the next patrol point should not replay the untraveled
+// stretch twice, even when the two directions share the same ground.
+{
+  const {s,k,e}=fixture(maps[0][1]);
+  place(e,28.5,20.5);
+  s.setHoldFire(k,true);
+  s.updateVision();
+  s.orderMove(k,k.x+3,k.y);
+  s.loopFrom(k,0);
+  for (let i=0;i<8;i++) s.step(false);
+  assert(k.x>20.5 && k.x<23.5);
+  const planner=new Planner();
+  const checkLap=()=>{
+    const before=s.save();
+    let f;
+    planner.request(s,plans=>{ f=plans[0]; });
+    assert.equal(s.save(),before);
+    const last=f.segs.at(-1);
+    const distance=f.segs.reduce((d,p)=>d+Math.hypot(p.bx-p.ax,p.by-p.ay),0);
+    assert(Math.abs(distance-6)<1e-6);
+    assert(Math.hypot(last.bx-k.x,last.by-k.y)<1e-6);
+  };
+  checkLap();
+  place(k,23.5,20.5,Math.PI);
+  assert(s.lap(k));
+  place(k,22.5,20.5,Math.PI);
+  checkLap();
+  planner.destroy();
+}
+console.log('PASS paused on either leg of an out-and-back patrol');
