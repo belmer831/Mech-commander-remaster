@@ -74,19 +74,25 @@ const {chromium} = require('playwright');
       assert.deepEqual(await owned(),['Warden','Kestrel','Bastion']);
       if (n===1) {
         assert.match(await page.innerText('#sbx .card'), /spare armor/);
+        assert.equal(await page.locator('#sbx [data-a=again]').count(),0);
         assert.deepEqual(await page.locator('.depot-aid b').allTextContents(), ['52 salvage','17 salvage']);
       }
       if (n===2) { await tap('next'); continue; }
       await tap('leave');
       if (n===1) {
-        await page.waitForSelector('.rescue-note');
+        await page.waitForSelector('.s3-bay .bay-actions [data-a=open]');
+        assert.equal(await page.locator('.s3-bay .identity b').textContent(),'Warden');
+        assert.equal(await page.locator('.rescue-note, .s3-bay [data-a=replay-crossing]').count(),0);
         assert.equal(await page.locator('.garage-bar .cr').first().textContent(),'2 / 3');
-        assert.match(await page.innerText('.rescue-note'), /52 salvage/);
-        assert.match(await page.innerText('.rescue-note button'), /17 salvage/i);
         const salvage=await page.evaluate(()=>__camp().salvage);
-        await page.tap('.rescue-note button');
+        await tap('open');
+        assert.match(await page.innerText('.repair-sheet'), /Depot supplies cover 52 salvage/i);
+        await page.getByRole('button',{name:'Repair all · 17 salvage'}).tap();
+        await page.getByText('Fully repaired',{exact:true}).waitFor();
         assert.equal(await page.evaluate(()=>__camp().salvage),salvage-17);
-        await page.waitForSelector('.rescue-note [data-a=replay-crossing]');
+        await tap('close');
+        await page.waitForSelector('.s3-bay');
+        assert.equal(await page.locator('.rescue-note').count(),0);
         assert.equal(await page.locator('.garage-bar .cr').first().textContent(),'3 / 3');
       }
       await open(n+1);

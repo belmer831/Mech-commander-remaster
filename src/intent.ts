@@ -1,4 +1,5 @@
 import { DT, Sim, type Unit, type WKind } from './sim';
+import { planDuration, type Forecast } from './forecast';
 
 type Point={x:number;y:number};
 export type Intent={ t:number; enemy:number; target:number; from:Point; to:Point; why:string };
@@ -24,9 +25,27 @@ export function reason(s:Sim,e:Unit,t:Unit) {
   return [...best].sort((a,b)=>b[0]-a[0])[0][1];
 }
 
+const LOOKAHEAD=10;
+
+// A combat prediction can annotate a route, but must never lengthen it.
+// With no timed route, preview deliberate stationary attacks through the
+// first volley only. Idle squads still get current locks and readiness cues.
+export function projectPlan(s:Sim, plans:readonly Pick<Forecast,'end'>[]):Outlook {
+  const duration=planDuration(plans);
+  if (duration) return project(s,duration);
+  const attacks=s.player.filter(u=>u.alive && !u.holdFire && !u.auto && u.order==='attack');
+  const view=project(s,attacks.length ? LOOKAHEAD : DT);
+  const end=Math.max(0,...attacks.map(u=>view.salvos.find(a=>a.actor===u.id)?.t ?? 0));
+  // With no playback, only show what is ready on the very next tick, at the origin.
+  const cues=<T extends {t:number}>(items:T[])=>end ? items.filter(a=>a.t<=end)
+    : items.filter(a=>a.t===DT).map(a=>({...a,t:0}));
+  return {end,shifts:view.shifts.filter(a=>a.t<=end),openings:cues(view.openings),salvos:cues(view.salvos)};
+}
+
 // Use the real tick and shot checks on an isolated copy. Only project contacts
 // that are visible at plan time. Reinforcements and unknown observers stay secret.
-export function project(s:Sim):Outlook {
+export function project(s:Sim, duration=LOOKAHEAD):Outlook {
+  const limit=Math.min(duration,LOOKAHEAD);
   const visible=s.enemies.filter(e=>s.playerSees.has(e) && e.alive);
   const observed=new Map(visible.map(e=>[e.id,pos(e)]));
   s.units=s.units.filter(u=>u.team==='player' || visible.includes(u));
@@ -53,8 +72,8 @@ export function project(s:Sim):Outlook {
     if (u.team==='player' && !openings.some(a=>a.actor===u.id))
       openings.push({t,actor:u.id,enemy:e.id,from:pos(u),to:pos(e),held:!!u.holdFire});
   };
-  for (let i=1;i<=Math.round(10/DT) && !s.result && visible.length;i++) {
-    t=i*DT;
+  for (let i=1;i*DT<=limit+1e-8 && !s.result && visible.length;i++) {
+    t=Math.min(i*DT,limit);
     s.step(false);
     // Use trigger events, never hits or individual missile impacts. Group
     // staggered barrels of the same kind, keeping separate targets distinct.
@@ -72,7 +91,8 @@ export function project(s:Sim):Outlook {
     s.events.length=0;
     sample();
   }
-  return {shifts,openings,salvos,end:t};
+  // Keep the last lock valid between the final whole tick and the route end.
+  return {shifts,openings,salvos,end:s.result || !visible.length ? t : limit};
 }
 
 export function copyForPlan(s:Sim) {

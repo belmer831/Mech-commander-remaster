@@ -57,7 +57,7 @@ import { recordPositions } from './debrief/record';
 import { TUTS, isTut, tutSquad, setupTut, takeCheckpoint, grade, recordTut, showBrief, hideBrief, type Coach, type TutDef, type TutId, type TutState, type TutResult } from './tutorials';
 import { campaign, finishFirstContact, finishMission, remainingArmor, type RosterMech } from './campaign';
 import type { Loc, Proj } from './sim';
-import { FORECAST_REST, type Forecast } from './forecast';
+import { FORECAST_REST, planDuration, type Forecast } from './forecast';
 import { Planner } from './planner';
 import { frames } from './performance';
 import { Routes } from './routes';
@@ -125,7 +125,9 @@ export function updateScale() { UIS = calcUIS(); DPR = RES * UIS; }
 // zoom is fixed: one tuned distance for every screen (tweak here)
 const crossingBeat=reviewBuild ? new URLSearchParams(location.search).get('beat') : null;
 let crossingJump=Number(crossingBeat);
-if(!Number.isInteger(crossingJump)||crossingJump<2||crossingJump>46)crossingJump=0;
+if(!Number.isInteger(crossingJump)||crossingJump<2||(crossingJump>46&&crossingJump!==53))crossingJump=0;
+// Old route and wait review links now open the east tank warning.
+if(crossingJump===23 || crossingJump===25)crossingJump=24;
 if(crossingBeat==='radio')crossingJump=1;
 export const ZOOM = 0.882;
 // Simulation seconds per real second at 1×. The fixed simulation step stays the same.
@@ -1041,7 +1043,7 @@ export class World extends Phaser.Scene {
       // Check for edits before drawing. Closing a loop changes neither the
       // order type nor the destination, but it changes the preview immediately.
       const key = JSON.stringify(this.sim.player.filter(u => u.alive).map(u => [
-        u.id, u.order, u.beh, u.pace, u.holdFire, u.fire?.x, u.fire?.y,
+        u.id, u.order, u.auto, u.beh, u.pace, u.holdFire, u.fire?.x, u.fire?.y,
         this.sim.pressureCap,u.held,u.heat,u.shutdown,u.over,u.evadeArmed, u.path, u.wps, u.loop, u.dest, u.target?.id, u.jump?.tx, u.jump?.ty,
         u.weapons.map(w => w.off ? 0 : w.rest ? 1 : w.charge ?? 2),
         u.queue?.map(q => q.k === 'attack' ? ['attack', q.t.id] : [q.k, q.x, q.y, q.k === 'move' && q.atk])
@@ -1052,15 +1054,18 @@ export class World extends Phaser.Scene {
         this.fcKey = key;
         if (!this.fcHold) this.fcClock = 0;
         this.fc = [];
+        this.fcSpan = 0;
         this.outlook=undefined;
         this.planner.request(this.sim, (plans,outlook) => {
           if (this.fcKey === key && this.paused) {
-            this.fc = plans.filter(f => f.end > 0.3);
+            this.fc = plans.filter(f => f.end > 0);
+            this.fcSpan = planDuration(plans) || outlook?.end || 0;
+            if (!this.fcSpan) { this.fcClock = 0; this.fcHold = false; }
             this.outlook=outlook;
           }
         });
       }
-      const span = this.fcSpan = Math.max(this.outlook?.end??0, ...this.fc.map(f => f.end));
+      const span = this.fcSpan;
       if (span > 0) {
         // play at the battle's normal pace, then rest a moment at the end before looping; the Plan timeline at the top
         // can hold the clock at any moment (scrubbing), and then the ghosts stay put there
@@ -2060,7 +2065,7 @@ export class World extends Phaser.Scene {
     this.routes.draw(1 / (this.zoom * UIS));
     if (this.paused && !this.sim.result) {
       const pixel=1/(this.zoom*UIS);
-      drawForecastFire(this,pixel,drill ? lab.shotStyle : undefined);
+      if (this.fcSpan) drawForecastFire(this,pixel,drill ? lab.shotStyle : undefined);
       if (this.justRewound) pulseOrigins(gg,this.sim.player,this.fcClock,pixel);
     }
     // Only explicit attack orders get a reticle. Auto-aim can change without a player command.

@@ -1,5 +1,6 @@
 // Training 02. All spatial tests and inputs share the same coordinates.
 import { airContact, beginRun, FLIGHT, flightLift, inLane } from './airRaid';
+import { targetOf } from './intent';
 import { MW, MH, TH } from './iso';
 import { G, type GameMap } from './map';
 import { BASTION_START } from './items';
@@ -137,7 +138,7 @@ function track(s:Sim,st:TutState){
     }
     return;
   }
-  if(st.phase==='rescue' && (w.path.length || k.loop)){
+  if(st.phase==='rescue' && k.loop){
     tank(s,'lead',eastEntry.x,eastEntry.y,85,10.65,6.9,true);
     tank(s,'wing',18.35,7.35,85,13.25,7.3,true);
     st.phase='fight';
@@ -218,8 +219,9 @@ function coach(s:Sim,v:CoachView,_part:number,st:TutState):Coach {
   const mode=(n:number,look?:Point)=>cue(n,{btn:'mode',look});
   const move=(n:number,at:Point,label:string)=>cue(n,{at,look:at,groundMark:'move',label});
   const target=(n:number,at:Unit)=>cue(n,{at,look:at,frameTarget:true});
-  const resume=(n:number,u:Unit)=>only(u)?cue(n,{title:'Resume '+u.name,description:'The route is still on hold.',
-    text:'Tap Resume to continue.',combatTip:false,btn:'pause',step:'resume'+u.id}):card(n,u);
+  const openFire=(u:Unit)=>only(u)
+    ? cue(49,{title:u.name+' · Weapons on Hold',btn:'pause'})
+    : {...card(49,u),text:'Tap '+u.name+' to select it.'};
   const run=(n:number,look?:Point)=>cue(n,{title:'Orders Ready',description:'Your squad is waiting in Plan.',
     text:'Tap Execute to resume.',btn:'mode',combatTip:false,step:'continue',look});
   const patrolCenter=()=>{
@@ -241,13 +243,15 @@ function coach(s:Sim,v:CoachView,_part:number,st:TutState):Coach {
     if(st.reviewed||st.mark?.base===base||s.projs.some(p=>p.team==='enemy'))return;
     st.mark={sim:s.save(),base,phase:st.phase,secured:st.secured,paired:st.paired};
   };
+  // Frame both ends of the tether, including the west entrance on a phone.
+  const westRoad=tile(1.1,12.3);
   const contact=st.pauseContact && s.enemies.find(u=>u.id===st.pauseContact);
   if(v.paused && contact && contact!==gun && contact.group!=='flank'){
     if(contact.group==='sentry'||contact.group==='guard')return cue(52,{
       title:'Bridge Guard',description:'Kestrel has spotted enemy armor on the far bank. Tactical pause has engaged.',
       text:'Tap Execute to continue the crossing.',btn:'mode',step:'contact'+contact.id,look:contact});
     const sighting={look:contact,btn:'mode',step:'contact'+contact.id};
-    if(contact.group==='west')return cue(52,sighting);
+    if(contact.group==='west')return cue(52,{...sighting,look:westRoad});
     if(contact.group==='rear')return cue(52,{...sighting,title:'Clear the Pad',
       description:'The southwest tank has the pad in range. Destroy it so the transport can approach.'});
     const where:Record<string,string>={east:'east of the depot'};
@@ -262,9 +266,8 @@ function coach(s:Sim,v:CoachView,_part:number,st:TutState):Coach {
     const warning={...pin,look,alert:true,clock:incoming>0?incoming:undefined};
     const danger=inLane(raid,w);
     const leaving=w.path.length && w.dest && !inLane(raid,w.dest);
-    if(first && danger && (!leaving||w.held)){
+    if(first && danger && !leaving){
       if(!only(w))return cue(61,{...warning,btn:'card2',at:w});
-      if(w.held)return resume(39,w);
       return cue(62,{...warning,at:marks.H,label:'H',groundMark:'move'});
     }
     if(v.paused)return cue(63,{...pin,btn:'mode',free:true,look});
@@ -285,17 +288,17 @@ function coach(s:Sim,v:CoachView,_part:number,st:TutState):Coach {
         // The radio beat has already framed Bastion.
         return _part===1?{...card(2,b),look:undefined}:card(2,b);
       }
-      if(b.held)return resume(2,b);
+      if(b.holdFire || b.held)return openFire(b);
       if(!k.loop)return patrol(false);
-      if(k.held)return resume(4,k);
+      if(k.holdFire || k.held)return openFire(k);
       return v.paused?mode(8,patrolCenter()):cue(8,{title:'On the Move',text:'Kestrel is heading for the canal. Bastion is moving into firing position.',description:undefined,combatTip:true,step:'advance',look:marks.A});
     }
-    if(k.held)return only(k)?cue(49,{btn:'pause'}):card(4,k);
+    if(k.holdFire || k.held)return openFire(k);
     if(!k.loop && !st.fired){
       if(!v.paused)return cue(9,{btn:'mode',description:'Kestrel needs a patrol route.',text:'Tap Pause to plan the patrol.'});
       return patrol(false);
     }
-    if(b.held)return resume(9,b);
+    if(b.holdFire || b.held)return openFire(b);
     if(!targeting(b,gun) && !st.fired){
       if(!v.paused)return cue(9,{title:'Turret Spotted',description:'Kestrel has spotted a turret across the canal.',text:'Tap Pause to plan an attack.',btn:'mode',look:gun});
       if(!only(b))return {...card(9,b),description:st.pauseContact?line(9).body:'Kestrel has spotted a turret across the canal.',look:tile(10,11)};
@@ -316,14 +319,14 @@ function coach(s:Sim,v:CoachView,_part:number,st:TutState):Coach {
       }
       if(!v.paused && !k.path.length)return mode(15,marks.F);
       checkpoint(15);
-      if(b.held)return resume(16,b);
+      if(b.holdFire || b.held)return openFire(b);
       if(!headed(b,marks.F))return only(b)?move(17,marks.F,'F'):card(16,b);
-      if(k.held)return resume(18,k);
+      if(k.holdFire || k.held)return openFire(k);
       if(!headed(k,marks.G))return only(k)?move(19,marks.G,'G'):card(18,k);
       return v.paused?mode(20,marks.G):cue(20,{text:'Kestrel is crossing the canal.',description:undefined,combatTip:true,step:'cross',look:tile(7,7)});
     }
-    if(k.held)return resume(18,k);
-    if(b.held)return resume(16,b);
+    if(k.holdFire || k.held)return openFire(k);
+    if(b.holdFire || b.held)return openFire(b);
     const defender=guard.alive?guard:group(s,'sentry');
     if(defender?.alive && !b.path.length && !s.canShoot(b,defender) && !targeting(b,defender) && !headed(b,marks.F))
       return only(b)?move(17,marks.F,'F'):card(16,b);
@@ -333,52 +336,56 @@ function coach(s:Sim,v:CoachView,_part:number,st:TutState):Coach {
       description:undefined,combatTip:true,step:'cross',look:tile(7,7)});
   }
   const route=inside(w.dest??w,zones[0]);
+  // Warden stays in shelter without a movement order. Clear premature
+  // orders and legacy held routes with Stop, never with the fire toggle.
+  if(st.phase==='rescue')checkpoint(21);
+  if(w.held || (st.phase==='rescue' && (w.path.length || w.queue?.length)))
+    return only(w)?cue(23,{btn:'stop',look:w}):card(25,w);
   if(st.phase==='rescue'){
-    checkpoint(21);
-    if(!v.paused){
-      if(route&&k.loop)return cue(31,{text:'Kestrel is drawing fire on the far bank.',description:undefined,combatTip:true,step:'blockade'});
-      return only(w)?mode(22,w):card(21,w);
-    }
-    if(!route)return only(w)?move(23,zones[0].center,'1'):card(21,w);
-    if(!w.held)return only(w)?cue(24,{btn:'pause',look:marks.SOS,alert:true}):card(21,w);
-    if(b.held)return resume(25,b);
-    if(!headed(b,marks.D))return only(b)?move(26,marks.D,'D'):card(25,b);
+    if(!v.paused)return only(w)?mode(22,w):card(21,w);
+    if(b.holdFire || b.held)return openFire(b);
+    if(!headed(b,marks.D))return only(b)?move(26,marks.D,'D'):{...card(24,b),alert:true,look:tile(8,8),frameWith:b};
     if(!k.loop)return patrol(true);
-    if(k.held)return resume(27,k);
+    if(k.holdFire || k.held)return openFire(k);
     return mode(31,patrolCenter());
   }
   if(st.phase==='fight'){
     const j=group(s,'flank');
-    if(b.held)return resume(32,b);
-    if(k.held)return resume(27,k);
+    if(b.holdFire || b.held)return openFire(b);
+    if(k.holdFire || k.held)return openFire(k);
     if(j?.alive && !targeting(b,j) && s.teamSees('player',j))
       return only(b)?target(33,j):{...card(32,b),look:j,frameWith:j,
         description:contact===j?'A Jackal is flanking the bridge from the west. Tactical pause has engaged.':line(32).body};
     if(v.paused)return run(34,j??marks.northB);
     if(st.early)return cue(50,{look:w});
-    if(!j)return cue(31,{description:undefined,text:'Kestrel is drawing fire on the far bank. Warden’s route is on hold.',combatTip:true,step:'blockade',look:tile(8,7)});
+    if(!j)return cue(31,{description:undefined,text:'Kestrel is patrolling the far bank. Keep Warden out of the tanks’ sight.',combatTip:true,step:'blockade',look:tile(8,7)});
     return cue(34,{look:tile(6,9)});
   }
   if(st.phase==='bridge'){
     if(!st.early && !st.released){
       checkpoint(35);
-      if(!v.paused && w.held)return mode(35,tile(5,10));
-      if(!route)return only(w)?move(23,zones[0].center,'1'):card(39,w);
+      if(!v.paused && !w.path.length)return mode(35,tile(5,10));
+      if(k.holdFire || k.held)return openFire(k);
       if(k.loop)return only(k)?cue(37,{btn:'stop'}):card(36,k);
-      if(k.held)return resume(36,k);
-      if(!headed(k,marks.S) && w.held)return only(k)?move(38,marks.S,'S'):card(36,k);
-      if(!headed(k,marks.S) && v.paused)return cue(51,{description:line(51).body,text:'Tap Execute to cross alone.',combatTip:false,btn:'mode',look:tile(5,11)});
-      if(w.held)return only(w)?cue(40,{btn:'pause'}):card(39,w);
+      if(!headed(k,marks.S))return only(k)?move(38,marks.S,'S'):card(36,k);
+      if(!route)return only(w)?move(40,zones[0].center,'1'):card(39,w);
       if(v.paused)return mode(41,tile(5,11));
     }
     st.released=true;
-    if(w.held)return resume(39,w);
     if(v.paused)return run(41,w);
-    if(inside(w,zones[0])&&!w.path.length)return cue(54,{look:tile(4,12)});
-    if(!w.path.length)return only(w)?move(23,zones[0].center,'1'):card(39,w);
-    if(!headed(k,marks.S)){st.solo=true;return cue(51,{look:tile(4,11)});}
-    if(!group(s,'west'))return cue(41,{text:'Kestrel is moving ahead to guard the west road.',description:undefined,combatTip:true,step:'escort',look:tile(4,11)});
-    return cue(53,{look:tile(4,11)});
+    const west=group(s,'west');
+    // Use the same visible lock as the red line. The tank may be spotted
+    // before it picks a target, or switch targets as the escort moves.
+    const lock=west && targetOf(s,west);
+    if(!w.path.length && !inside(w,zones[0]))return only(w)?move(40,zones[0].center,'1'):card(39,w);
+    if(lock===w)return cue(50,{title:'Warden Targeted',look:westRoad,step:'west-warden',
+      text:'The red tether points to Warden. Use Kestrel to draw the tank’s fire.'});
+    if(lock===k)return cue(53,{look:westRoad});
+    if(!w.path.length)return cue(54,{look:tile(4,12)});
+    if(!headed(k,marks.S) && !lock){st.solo=true;return cue(51,{look:tile(4,11)});}
+    return cue(41,{text:lock?'The red tether points to '+lock.name+'. Keep Warden moving to Zone 1.':
+      'Watch the west road as Kestrel moves to protect Warden.',
+      description:undefined,combatTip:true,step:'escort',look:westRoad});
   }
   const depot=st.phase==='depot',n=depot?43:45,z=zones[st.secured];
   if(!st[st.phase+'Plan']){
@@ -390,7 +397,6 @@ function coach(s:Sim,v:CoachView,_part:number,st:TutState):Coach {
   const safe=inside(w,z)&&!w.path.length&&!w.queue?.length;
   const look=depot?tile(6,18):pad;
   if(!depot){
-    if(w.held && !safe)return resume(39,w);
     const clear=foe && !foe.alive;
     const status=safe ? (clear?'Warden is on the pad. Waiting for incoming fire to clear.':
       'Warden is on the pad. Destroy the southwest tank to call in the transport.') :
@@ -403,7 +409,6 @@ function coach(s:Sim,v:CoachView,_part:number,st:TutState):Coach {
     return cue(45,{description:status,text:'Send Warden to the round pad.',step:'reroute',look,free:true});
   }
   if(!v.paused){
-    if(w.held)return resume(39,w);
     if(safe)return cue(56,{look});
     if(!w.path.length)return cue(n,{description:foe?.alive?line(55).body:'Warden needs a route into cover.',
       text:'Move Warden into Zone '+(st.secured+1)+'.',step:'reroute',look,free:true});
@@ -412,7 +417,6 @@ function coach(s:Sim,v:CoachView,_part:number,st:TutState):Coach {
       'The depot wall will shield Warden from the east.',
       combatTip:true,step:'travel',look});
   }
-  if(w.held)return resume(39,w);
   if(safe || w.path.length)return cue(n,{description:safe?line(56).body:line(n).body,step:'ready',text:'Add orders or tap Execute.',btn:'mode',look,free:true});
   return cue(n,{look,free:true});
 }

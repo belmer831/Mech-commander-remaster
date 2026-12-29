@@ -43,7 +43,7 @@ const { chromium } = require('playwright');
     await page.tap('dialog.s3 .primary');
     assert.deepEqual(await page.evaluate(() => __camp().projects),{drum:1});
     await page.tap('dialog.s3 .primary');
-    await page.waitForSelector('.s3-missions');
+    await page.waitForSelector('.s3-lab [data-design=drum][data-stage=active]');
     await balance(0);
     await tap('bay');
     await tap('open');

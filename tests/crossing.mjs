@@ -4,6 +4,7 @@ const load=async name=>(await runnerImport('./src/'+name+'.ts',{configFile:false
 const {Sim}=await load('sim');
 const {TUTS,tutSquad,setupTut,grade,retryFrom,takeCheckpoint}=await load('tutorials');
 const {marks,zones,inside,bounds,tile,eastEntry}=await load('crossing');
+const {targetOf}=await load('intent');
 const {observeContacts}=await load('tacticalPause');
 const t=TUTS.tut1;
 // Count actual walkable area as well as the exterior footprint.
@@ -48,7 +49,7 @@ function run(seed0,auto=true,delay=0){
   const guards=['guard','sentry'].map(id=>s.enemies.find(e=>e.group===id));
   for(const g of guards)assert(g && !s.teamSees('player',g));
   const start=guards.map(({x,y})=>({x,y}));
-  let jackalContacts=0;
+  let jackalContacts=0,checkedLock=false;
   const pause=(on)=>{v.paused=on;if(!on)delete st.pauseContact};
   for(let it=0;it<5000 && !s.result;it++){
     c=t.coach(s,v,st.part??0,st);st.part=c.part;
@@ -68,22 +69,73 @@ function run(seed0,auto=true,delay=0){
       assert.equal(s.player.length,3);
       for(const id of ['guard','sentry'])assert.equal(s.enemies.find(u=>u.group===id)?.alive,false);
     }
-    if(c.part===23)assert.doesNotMatch(c.description,/tanks|east/i);
+    const evac=s.player[2];
+    if(st.phase==='rescue'||st.phase==='fight'){
+      assert(!evac.path.length && !evac.dest && !evac.held,'Warden stays in shelter without an order');
+      for(const tank of s.enemies.filter(e=>e.alive && ['lead','wing'].includes(e.group)))
+        assert(!s.observes(tank,evac),'Warden must stay out of the eastern tanks’ sight');
+    }
     if(c.part===24){
-      assert(c.alert && c.description.startsWith('Hold on!'));
-      assert.match(c.text,/Wait.*cover/);
-      assert(inside(s.player[2].dest,zones[0]));
-      assert(v.paused && c.btn==='pause');
-      assert.match(c.description,/two tanks.*east/);
+      assert(v.paused && c.alert && c.btn==='card1');
+      assert.match(c.description,/two tanks.*east.*sight/i);
+      if(seed0===1){
+        // Recover a premature move (including a route held by an older build).
+        const retry=new Sim(t.map(),tutSquad(t)),saved={};
+        setupTut(retry,t,saved);retryFrom(t.id,st);
+        assert(takeCheckpoint(retry,t,saved));
+        const ally=retry.player[2], view={paused:true,selected:[ally]};
+        retry.orderMove(ally,zones[0].center.x,zones[0].center.y);
+        assert.equal(t.coach(retry,{paused:true,selected:[retry.player[0]]},24,saved).btn,'card2');
+        assert.equal(t.coach(retry,view,24,saved).btn,'stop');
+        retry.setHeld(ally,true);
+        assert.equal(t.coach(retry,view,24,saved).btn,'stop');
+        retry.orderStop(ally);
+        assert.equal(t.coach(retry,view,23,saved).part,24);
+      }
+    }
+    if(c.part===31 && v.paused){
+      assert(k.loop && !evac.path.length);
+      s.setHoldFire(k,true);
+      const muted=t.coach(s,v,c.part,st);
+      assert.equal(muted.btn,'pause');
+      assert.match(muted.text,/Open Fire/);
+      s.setHoldFire(k,false);
+      assert(k.loop,'Hold Fire preserves the patrol');
+    }
+    if(c.part===38){
+      assert.equal(c.label,'S');
+      assert(!k.loop && !evac.path.length);
+    }
+    if(c.part===40){
+      assert.equal(v.selected[0],evac);
+      assert.equal(c.label,'1');
+      assert(v.paused && s.dist(k.dest,marks.S)<.5 && !evac.path.length);
+    }
+    if(c.part===41 && v.paused)assert.match(c.description,/red tether.*target/);
+    if(c.part===53){
+      const west=s.enemies.find(e=>e.group==='west');
+      assert.equal(targetOf(s,west),k);
+      assert.match(c.text,/red tether.*Kestrel/);
+      if(!checkedLock){
+        checkedLock=true;
+        const contact=t.coach(s,{...v,paused:true},53,{...st,pauseContact:west.id});
+        assert.equal(contact.part,52);
+        assert.match(contact.description,/red tether.*Keep Warden/);
+        const {target,aim}=west,seen=s.enemySees.has(evac);
+        west.target=west.aim=null;
+        assert.notEqual(t.coach(s,v,53,st).part,53,'Sighting alone does not establish a target');
+        west.target=evac;s.enemySees.add(evac);
+        assert.equal(t.coach(s,v,53,st).step,'west-warden');
+        west.target=target;west.aim=aim;if(!seen)s.enemySees.delete(evac);
+      }
     }
     if(st.phase==='rescue' && v.paused && c.part>=24 && c.part<=31){
       assert.equal(c.pin,'!');
       assert.deepEqual(c.pinAt,tile(eastEntry.x,eastEntry.y));
     }else if(st.phase==='air' && s.time<s.raid.start){assert.equal(c.pin,'!');}else assert.equal(c.pin,undefined);
-    if(c.part===25){assert(s.player[2].held);assert(inside(s.player[2].dest,zones[0]));}
     if(c.part===32 && auto)assert(v.paused && st.pauseContact===s.enemies.find(u=>u.group==='flank')?.id);
     if(c.part===52 && s.enemies.find(u=>u.id===st.pauseContact)?.group==='west'){
-      assert.match(c.description,/focus fire.*west road/);
+      assert.match(c.description,/red tether/);
       assert.match(c.description,/Keep Warden/);
     }
     if(c.part===45 && v.paused)assert.equal(st.mark.base,45,'extraction retry starts at depot');
@@ -100,7 +152,7 @@ function run(seed0,auto=true,delay=0){
     else if(c.btn==='mode'){pause(!v.paused);if(v.paused)continue;}
     else if(c.btn?.startsWith('card')){v.selected=[s.player[Number(c.btn.slice(4))]];continue;}
     else if(c.btn==='stop'){s.orderStop(u);continue;}
-    else if(c.btn==='pause'){s.setHeld(u,!u.held);continue;}
+    else if(c.btn==='pause'){assert(u.weapons.length);s.setHoldFire(u,false);continue;}
     else if(c.at){
       if([7,30].includes(c.part))assert(s.loopFrom(u,0));
       else if('hp' in c.at){
@@ -130,6 +182,7 @@ function run(seed0,auto=true,delay=0){
     if(auto&&contact){st.pauseContact=contact.id;pause(true);}
   }
   assert(beats.has(1));
+  if(beats.has(42))assert(checkedLock,'The escort demonstrates an actual lock before the depot');
   if(beats.has(32))assert.equal(jackalContacts,1);
   if(!s.result)throw Error('Stalled '+seed0+' '+prev+' '+JSON.stringify(s.units.map(u=>[u.name,u.hp,u.x,u.y,u.order,u.held])));
   for(const u of s.units)assert(field.island[Math.floor(u.y)*field.w+Math.floor(u.x)],u.name+' outside field');
@@ -153,8 +206,10 @@ for(let i=1;i<=+(process.env.N??10);i++){
  }
  for(const n of beats)touched.add(n);
 }
-console.log('wins',won,'skipped',Array.from({length:44},(_,i)=>i+2).filter(i=>!touched.has(i)));
+console.log('wins',won,'skipped',Array.from({length:44},(_,i)=>i+2).filter(i=>![23,25].includes(i)&&!touched.has(i)));
 assert(successful);
+for(const beat of [24,26,27,28,29,30,31,35,38,39,40,41,53])assert(touched.has(beat),'Missing beat '+beat);
+assert(!touched.has(23),'The normal path never needs a Warden Stop order');
 // The final checkpoint must reconstruct the living units and their orders,
 // including the disabled equipment and the direction of enemy contact.
 const {s,st}=successful;

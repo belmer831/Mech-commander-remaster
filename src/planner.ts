@@ -1,4 +1,4 @@
-import { copyForPlan, fromPlan, project, type Outlook } from './intent';
+import { copyForPlan, fromPlan, projectPlan, type Outlook } from './intent';
 import { forecastAll, type Forecast } from './forecast';
 import type { Sim } from './sim';
 
@@ -41,7 +41,8 @@ export class Planner {
     if (this.timer === undefined) this.send(this.latest);
   }
   private local({sim,apply}:Job) {
-    apply(forecastAll(sim),sim.playerSees.size ? project(fromPlan(structuredClone(copyForPlan(sim)))) : undefined);
+    const plans=forecastAll(sim);
+    apply(plans,sim.playerSees.size ? projectPlan(fromPlan(structuredClone(copyForPlan(sim))),plans) : undefined);
   }
   private send(job:Job) {
     // Never send callbacks, the battle log or cosmetic effects across threads.
