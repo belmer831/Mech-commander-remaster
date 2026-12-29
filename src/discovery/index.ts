@@ -199,7 +199,7 @@ export function inspect(origin:InspectFrom, trigger?:HTMLButtonElement, onAction
     if (item.experimental) {
       const enabled=unlocked(id);
       const hasBastion=campaign().roster.some(m=>m.chassis==='Bastion');
-      const state=bay ? (mount?.installed?'Equipped':'Refit preview') : enabled ? 'Experimental · Unlocked' : 'Experimental weapons';
+      const state=bay ? (mount?.installed?'Equipped':'Weapon details') : enabled ? 'Experimental · Unlocked' : 'Experimental weapons';
       primary.disabled=false;
       primary.innerHTML=bay ? glyph('down')+'Back to '+parentView : enabled ? glyph('bay')+'Refit Bastion'
         : glyph('bolt')+(hasBastion?'Unlock PC-14':'Unlock PC-14 + Bastion');
@@ -220,7 +220,7 @@ export function inspect(origin:InspectFrom, trigger?:HTMLButtonElement, onAction
     const canAfford = available >= cost;
     const need = cost - available;
     const short = stage === 'ready' && !canAfford;
-    const header = bay ? (mount?.installed?'Equipped':'Refit preview') : active ? progressHeading(id) :
+    const header = bay ? (mount?.installed?'Equipped':'Weapon details') : active ? progressHeading(id) :
       `${complete ? (isNew ? 'Research complete' : 'Unlocked technology') : short ? 'Needs salvage' : projectLabels.ready}
        <span class="s3-hint">${complete ? '' : available+' available'}</span>`;
     const unsupported = lab && complete && !fitOptions(id).length;
