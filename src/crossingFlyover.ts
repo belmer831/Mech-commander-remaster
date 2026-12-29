@@ -8,7 +8,7 @@ const screen=(p:{x:number,y:number})=>toScreen(p.x,p.y);
 const blend=(a:number,b:number,f:number)=>a+(b-a)*f;
 const ease=(x:number)=>.5-.5*Math.cos(Math.PI*Math.min(1,Math.max(0,x)));
 const route=[marks.SOS,tile(5,4.4),tile(5,9.5),zones[0].center,zones[1].center,
-  tile(5,24.5),tile(8.5,26),zones[2].center].map(screen);
+  tile(5,24.5),tile(6.5,26),zones[2].center].map(screen);
 // The bridge is a bend in the escort, not a separate objective.
 // Introduce the order during the approach, then pulse its pin just as the
 // destination comes into frame. Times use the same clock as the camera.

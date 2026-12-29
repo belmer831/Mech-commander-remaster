@@ -73,7 +73,19 @@ export class CrossingField {
     if(c && !w.sim.result){
       if(warden && st.phase!=='rescue' && st.phase!=='fight')for(const [i,z] of zones.entries()){
         if(w.sim.raid&&!w.sim.raid.ended && i>=1)continue;
-        const here=inside(warden,z)&&(!warden.path.length||i===2);
+        if(z.radius){
+          if(st.secured!==i)continue;
+          const {x,y}=toScreen(z.center.x,z.center.y);
+          const r=z.radius*32*Math.SQRT2;
+          const here=inside(warden,z)&&!warden.path.length&&!warden.queue?.length;
+          const clear=w.sim.enemies.some(e=>e.group==='rear'&&!e.alive);
+          const col=clear?mint:gold;
+          ground.lineStyle(6,0x152126,.8).strokeEllipse(x,y,r*2,r);
+          ground.lineStyle(3,col,.84+.16*Math.sin(w.time.now*.005)).strokeEllipse(x,y,r*2,r);
+          if(!here)badge(z.center,'3',col);
+          continue;
+        }
+        const here=inside(warden,z)&&!warden.path.length;
         const done=st.secured>i||here,active=st.secured===i;
         if(!active && !done)continue;
         const col=done?mint:gold,alpha=.8+.2*Math.sin(w.time.now*.005);

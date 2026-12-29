@@ -21,12 +21,18 @@ export const marks = {
   northA:tile(3.55,7.1), northB:tile(8.5,7.1), S:tile(3.45,12.3),
   H:tile(5.5,22.25), scout:tile(8.45,17.45), support:tile(3,17.5), flank:tile(3.1,25.1),
 };
+// The desert renderer draws the deck around playerStart. Its painted inner
+// circle is the loading area. A tap anywhere on the deck targets its center.
+const start:[number,number]=[6.5,28.4];
+export const pad={...tile(...start), radius:1.72, deck:2.6};
 export const zones = [
   { ...tile(5,12), center:tile(6.4,12.85), name:'Bridge' },
   { ...tile(3,19), center:tile(4.55,19.8), name:'Depot' },
-  { ...tile(7,27), center:tile(8.5,28), name:'Extraction' },
+  { x:pad.x-1.5,y:pad.y-1, center:pad, radius:pad.radius, name:'Extraction' },
 ];
-export const inside = (p:Point,z:Point) => p.x>=z.x && p.x<z.x+3 && p.y>=z.y && p.y<z.y+2;
+export const inside = (p:Point,z:typeof zones[number]) => z.radius !== undefined
+  ? Math.hypot(p.x-z.center.x,p.y-z.center.y)<=z.radius
+  : p.x>=z.x && p.x<z.x+3 && p.y>=z.y && p.y<z.y+2;
 // The warning and the actual arrivals share a location.
 export const eastEntry = {x:18.35,y:5.5};
 const near = (a:Point,b:Point,r=.85) => Math.hypot(a.x-b.x,a.y-b.y)<=r;
@@ -42,14 +48,14 @@ function arena():GameMap {
   const w=MW,h=MH,n=w*h,ground=new Uint8Array(n),blocked=new Uint8Array(n).fill(1),
     height=new Uint8Array(n),island=new Uint8Array(n);
   const map:GameMap = {w,h,ground,blocked,height,island,theme:'desert',noDrop:true,
-    buildings:[],props:[],rocks:[],walls:[],sites:[],playerStart:tile(6.5,29.5),
+    buildings:[],props:[],rocks:[],walls:[],sites:[],playerStart:{x:pad.x,y:pad.y},
     spawns:[{type:'turret',...tile(9,6),group:'gate'}],
-    desert:{key:'crossing-3',lanes:[
+    desert:{key:'crossing-4',lanes:[
         [5,12,18,12],[5,12,5,7],[5,7,19,7],[10,4,18,4],[-4,1,12,1],
         [-4,12,5,12],[13,31,13,12],[9,29,5,13],[4,19,19,19],
         [-4,27,9,27],[4,19,0,25],[18,12,18,24],[8,28,14,29]
       ].map(([x,y,u,v])=>[x+10,y+14,u+10,v+14]),
-      aprons:[{...tile(9,6),radius:2.1},{...zones[2].center,radius:2.4},{...tile(13,18),radius:1.7}],
+      aprons:[{...tile(9,6),radius:2.1},{...tile(13,18),radius:1.7}],
       tracks:[[tile(13,31),tile(14,14),tile(12,12),tile(3,12)],
         [tile(19,19),tile(11,20),tile(9,16),tile(4,19)],
         [tile(-4,27),tile(4,27),tile(5,20),tile(5,13)],
@@ -63,14 +69,14 @@ function arena():GameMap {
     blocked[i]=0; island[i]=1; ground[i]=canal?G.Bridge:G.Yard;
   }
   // Low barriers at Warden and waypoint A leave both markers visible.
-  // Keep the three zone walls and the break in
+  // Leave the deck clear and keep the break in
   // the southwest sight line. Leave the perimeter open for flank routes.
   const kit = [
     [0,0,2,2,3],[0,5,1,3,2],[7,0,3,1,2],[13,2,2,2,3],[6,5,3,1,1],[9,5,1,1,3],
-    [1,14,2,1,1],[4,12,1,1,1],[4,13,1,1,3],[6,19,1,2,3],[6,27,1,2,3],
+    [1,14,2,1,1],[4,12,1,1,1],[4,13,1,1,3],[6,19,1,2,3],[3,26,1,3,3],
     [14,15,2,1,1],[0,17,2,1,2],[0,22,2,2,2],[3,22,1,2,3],[10,27,2,1,1],
     [-3,18,1,2,2],[2,29,1,2,2],[10,22,2,1,1],[16,23,2,2,3],[15,28,1,2,2],
-    [8,30,2,1,1],[-4,24,2,1,1],
+    [10,30,2,1,1],[-4,24,2,1,1],
   ];
   for(const [x,y,width,d,z] of kit){
     if(z===3)map.buildings.push({...tile(x,y),w:width,d,h:3,kind:'block',hp:1000,maxHp:1000,
@@ -160,16 +166,27 @@ function track(s:Sim,st:TutState){
     st.phase='pad';
   }
   const raid=s.raid;
-  if(st.phase==='pad' && raid?.ended && raid.drones.some(d=>d.alive) && s.time>=raid.ended+FLIGHT.returnAfter){
-    // Lock the new strip to the current position once. Never follow a moving mech.
-    s.raid=beginRun(s,raid.entry,raid.exit,w.y,5,raid);
+  if(st.phase==='pad'){
+    // The rear guard may still be off the map. Never treat an unspawned
+    // tank as a kill, or let a passing route trigger an early recovery.
+    const rear=group(s,'rear');
+    if(!rear && (w.y>=zones[1].y+3.8||k.y>=zones[1].y+4||b.y>=zones[1].y+4))
+      tank(s,'rear',-3.65,27.45,100,2.1,27.45);
+    if(rear && !rear.alive && inside(w,zones[2]) && !w.path.length && !w.queue?.length &&
+       (!raid || raid.ended) && !s.projs.some(p=>p.team==='enemy')){
+      st.secured=3;
+      s.finish('win');
+      return;
+    }
+    if(raid?.ended && raid.drones.some(d=>d.alive) && s.time>=raid.ended+FLIGHT.returnAfter){
+      // A returning pass already in progress has to clear the pad too.
+      s.raid=beginRun(s,raid.entry,raid.exit,w.y,5,raid);
+    }
+    return;
   }
-  if(st.phase==='pad' && !group(s,'rear') && (w.y>=zones[1].y+3.8||k.y>=zones[1].y+4||b.y>=zones[1].y+4))
-    tank(s,'rear',-3.65,27.45,100,2.1,27.45);
   const z=zones[st.secured];
-  if(!z || !inside(w,z) || (st.secured<2 && (w.path.length || w.queue?.length)))return;
+  if(!z || !inside(w,z) || w.path.length || w.queue?.length)return;
   const threat=group(s,st.secured?'east':'west');
-  if(st.phase==='pad'){st.secured=3;s.finish('win');return;}
   // Wait for the final shell before offering the next plan. A checkpoint
   // cannot include a projectile that is still in flight.
   if(!threat || threat.alive || s.projs.some(p=>p.team==='enemy'))return;
@@ -235,7 +252,9 @@ function coach(s:Sim,v:CoachView,_part:number,st:TutState):Coach {
       text:'Tap Execute to continue the crossing.',btn:'mode',step:'contact'+contact.id,look:contact});
     const sighting={look:contact,btn:'mode',step:'contact'+contact.id};
     if(contact.group==='west')return cue(52,{...sighting,look:westRoad});
-    const where:Record<string,string>={east:'east of the depot',rear:'near the pad'};
+    if(contact.group==='rear')return cue(52,{...sighting,title:'Clear the Pad',
+      description:'The southwest tank has the pad in range. Destroy it so the transport can approach.'});
+    const where:Record<string,string>={east:'east of the depot'};
     const body=where[contact.group]?'A tank has appeared '+where[contact.group]+'.':'Two light tanks are approaching from the east.';
     return cue(52,{...sighting,title:'Tank Spotted',description:body+' Tactical pause has engaged.'});
   }
@@ -375,15 +394,27 @@ function coach(s:Sim,v:CoachView,_part:number,st:TutState):Coach {
     st[st.phase+'Plan']=true;
   }
   const foe=group(s,depot?'east':'rear');
-  const safe=inside(w,z)&&!w.path.length;
-  const look=depot?tile(6,18):tile(6,25);
+  const safe=inside(w,z)&&!w.path.length&&!w.queue?.length;
+  const look=depot?tile(6,18):pad;
+  if(!depot){
+    const clear=foe && !foe.alive;
+    const status=safe ? (clear?'Warden is on the pad. Waiting for incoming fire to clear.':
+      'Warden is on the pad. Destroy the southwest tank to call in the transport.') :
+      clear ? 'The tank is down. Stop Warden inside the circle on the landing pad.' : line(45).body;
+    if(v.paused){
+      const ready=safe || w.path.length>0;
+      return cue(45,{description:status,look,free:true,...(ready?{step:'ready',text:'Add orders or tap Execute.',btn:'mode'}:{})});
+    }
+    if(safe || w.path.length)return cue(57,{text:status,look,step:safe?'on-pad':clear?'inbound':'approach-pad',free:true});
+    return cue(45,{description:status,text:'Send Warden to the round pad.',step:'reroute',look,free:true});
+  }
   if(!v.paused){
-    if(safe && depot)return cue(56,{look});
-    if(!w.path.length)return cue(n,{description:foe?.alive?line(depot?55:57).body:'Warden needs a route into cover.',
+    if(safe)return cue(56,{look});
+    if(!w.path.length)return cue(n,{description:foe?.alive?line(55).body:'Warden needs a route into cover.',
       text:'Move Warden into Zone '+(st.secured+1)+'.',step:'reroute',look,free:true});
-    if(foe?.alive)return cue(depot?55:57,{look});
+    if(foe?.alive)return cue(55,{look});
     return cue(n,{description:undefined,text:foe?'The road is clear. Bring Warden inside.':
-      depot?'The depot wall will shield Warden from the east.':'The west wall shelters Zone 3. Bring Warden inside.',
+      'The depot wall will shield Warden from the east.',
       combatTip:true,step:'travel',look});
   }
   if(safe || w.path.length)return cue(n,{description:safe?line(56).body:line(n).body,step:'ready',text:'Add orders or tap Execute.',btn:'mode',look,free:true});
@@ -392,7 +423,7 @@ function coach(s:Sim,v:CoachView,_part:number,st:TutState):Coach {
 
 export const crossing:TutDef={
   id:'tut1',n:2,title:line(1).title,teaches:lesson,steps:[line(1).body],hint:lesson,
-  squad:[{c:'Kestrel',at:[6.5,29.5],load:['las','las']},{c:'Bastion',at:[13,29.5],load:[...BASTION_START]}],
+  squad:[{c:'Kestrel',at:start,load:['las','las']},{c:'Bastion',at:[13,29.5],load:[...BASTION_START]}],
   map:arena,ratio:2,lesson:{name:'Covering fire',target:'Patrol during a missile salvo',tip:'Keep Kestrel moving while Bastion fires.'},
   lessonVal:(_s,st)=>({ok:!!st.paired,v:st.paired?'Coordinated':'Missed'}),
   setup(s,st){

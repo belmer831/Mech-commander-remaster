@@ -55,8 +55,10 @@ const ONLY = process.argv[2];
       for (let i = 0; i < secs * 20; i++) {
         s.step(); if (t.track && !s.result) t.track(s, st); s.events.length = 0;
         if (!s.result) bot(ctx, i);
-        // the scripted player answers the overheating alert: the mech waits until it has cooled
-        if (!s.result) for (const u of s.player) if (u.alive) { if (u.hot && !u.held && !u.shutdown && !u.path.length) { s.setHeld(u, true); u.vent = true; } else if (u.vent && u.heat < 25) { s.setHeld(u, false); u.vent = false; } }
+        // In Crossing the escort keeps moving and uses the coolant vent.
+        if (!s.result && id==='tut1') {
+          for(const u of s.player) if(s.canVent(u))s.ventHeat(u);
+        } else if (!s.result) for (const u of s.player) if (u.alive) { if (u.hot && !u.held && !u.shutdown && !u.path.length) { s.setHeld(u, true); u.vent = true; } else if (u.vent && u.heat < 25) { s.setHeld(u, false); u.vent = false; } }
         if (s.over) break;
       }
       const r = T.grade(s, t, st);
@@ -89,8 +91,10 @@ const ONLY = process.argv[2];
           s.orderStop(k);move(k,3.45,12.3);move(w,6.4,12.85);c.phase=4;
         }else if(c.phase===4&&st.phase==='depot'){
           move(k,8.45,17.45);move(b,3,17.5);move(w,4.55,19.8);c.phase=5;
-        }else if(c.phase===5&&st.phase==='pad'){
-          move(k,3.1,25.1);move(w,8.5,28);c.phase=6;
+        }else if(c.phase===5&&st.phase==='air'){
+          move(w,5.5,22.25);c.phase=6; // waypoint H clears the bombing lane
+        }else if(c.phase===6&&st.phase==='pad'){
+          move(k,3.1,25.1);s.orderMove(w,s.map.playerStart.x,s.map.playerStart.y);c.phase=7;
         }
       },
       // keep the LRM fed: always attack the nearest turret, the far ones last

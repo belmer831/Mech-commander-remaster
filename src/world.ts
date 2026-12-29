@@ -5,8 +5,9 @@ import { drawForecastFire, pulseOrigins } from './forecastFire';
 import { type Outlook } from './intent';
 import { lab, drillMap, drillSquad, deploy } from './awareness';
 import { flyover } from './crossingFlyover';
+import { RecoveryFlight } from './recoveryFlight';
 import { CrossingField } from './crossingField';
-import { inside, zones, marks } from './crossing';
+import { inside, zones, marks, pad } from './crossing';
 import { finishCrossing } from './campaign';
 import { line } from './crossingCopy';
 import { milestone } from './playtest';
@@ -212,6 +213,7 @@ export class World extends Phaser.Scene {
     this.reviewHeld = false;
     this.g = 'none'; this.groundTouch = undefined; this.hoverTile = null;
     this.mission = missionStore.get();
+    this.recovery=undefined;
     this.tut = isTut(this.mission) ? TUTS[this.mission] : null; this.tst = {}; this.tres = null; this.coach = null;
     const practice=this.mission==='sandbox';
     const drill=practice?lab.drill:undefined;
@@ -371,6 +373,7 @@ export class World extends Phaser.Scene {
   }
 
   private crossingField?:CrossingField;
+  private recovery?:RecoveryFlight;
   private switches?:SwitchView;
   protected drawTerrain(map: Sim['map']) {
     const sim = this.sim;
@@ -989,7 +992,9 @@ export class World extends Phaser.Scene {
         if((idx>=0?this.sim.loopFrom(unit,idx):this.sim.loopHere(unit))){this.patrolSet(unit.loop!);return;}
       }
       const zone=zones[this.tst.secured];
-      if(unit.name==='Warden' && zone && inside({x,y},zone)){
+      if(unit.name==='Warden' && zone?.radius && Math.hypot(x-pad.x,y-pad.y)<=pad.deck){
+        x=pad.x; y=pad.y;
+      }else if(unit.name==='Warden' && zone && inside({x,y},zone)){
         if(this.tst.secured===0){x=zone.center.x;y=zone.center.y;}
         else{x=Phaser.Math.Clamp(x,zone.x+.35,zone.x+2.65);y=Phaser.Math.Clamp(y,zone.y+.35,zone.y+1.65);}
       }
@@ -1202,10 +1207,11 @@ export class World extends Phaser.Scene {
     if (this.paused) this.sim.spread(); // orders just changed may have freed or taken a spot
     if (!this.paused && !this.briefing && !this.reviewHeld) {
       const simulationStart = frames.begin();
-      this.acc += dt * this.speed * BASE_SPEED * this.slow;
+      // Keep airborne rounds and their trails moving during the real-time lift.
+      this.acc += this.recovery ? dt : dt * this.speed * BASE_SPEED * this.slow;
       while (this.acc >= DT) {
         this.acc -= DT;
-        if (this.simulationTick()) {
+        if (this.simulationTick() || (!this.recovery && this.mission==='tut1' && this.sim.result==='win')) {
           this.acc = 0;
           this.updateCoach();
           break;
@@ -1222,7 +1228,7 @@ export class World extends Phaser.Scene {
       const phase = !remaining ? undefined : remaining <= RISE.lock ? 'lock'
         : remaining <= RISE.lock + RISE.lift ? 'ascent' : 'doors';
       const raid=this.sim.raid;
-      if(raid){
+      if(raid && !this.recovery){
         const leader=raid.drones.find(d=>d.alive&&d.x<raid.exit);
         sfx.flyby(held||!leader||raid.ended?undefined:(leader.x-raid.entry-9)/9);
       }
@@ -1233,6 +1239,7 @@ export class World extends Phaser.Scene {
     const drawStart = frames.begin();
     this.updateReactors(dt);
     this.render(dt);
+    this.recovery?.draw(DPR);
     frames.drawDone(drawStart);
   }
 
@@ -1266,6 +1273,7 @@ export class World extends Phaser.Scene {
           recordTut(this.tres);
           if (this.tut.id === 'tut0' && this.tres.win) this.tres.banked = finishFirstContact(this.sim);
         }
+        if(this.tut.id==='tut1' && this.tres.win && this.sim.outro>0)this.recovery=new RecoveryFlight(this);
       }
       return;
     }
@@ -1364,7 +1372,7 @@ export class World extends Phaser.Scene {
           this.cameras.main.shake(220, 0.006);
         }
         // the kill that decides the mission: slow motion, and the camera swings onto it
-        if (this.sim.result && !this.finale) {
+        if (this.sim.result && !this.finale && !(this.mission==='tut1' && this.sim.result==='win')) {
           this.finale = true; this.setSlow(FINALE_SLOW); this.slowT = FINALE_MS;
           this.cameras.main.pan(s.x, s.y - 30, 700, 'Sine.easeInOut');
         }
@@ -2011,8 +2019,10 @@ export class World extends Phaser.Scene {
     this.drawHatch(gg);
     this.radarField.draw(gg,this.sim.map,relays,receivers,radarTime,a,1/(this.zoom*UIS));
     // Paint contacts under the existing selection ring and path overlays.
-    for (const v of this.views) if (v.hunter && v.high.visible && !v.shadow.visible && !v.u.rise)
-      v.hunter.groundShadow(gg);
+    for (const v of this.views) {
+      if(this.recovery && v.u===this.sim.player[2])continue;
+      if(v.hunter && v.high.visible && !v.shadow.visible && !v.u.rise)v.hunter.groundShadow(gg);
+    }
     for (const v of this.views) v.tank?.groundShadow(gg);
     // overcharged mechs: a pulsing ring on the ground under them for as long as it runs
     for (const u of this.sim.player) {
@@ -2244,6 +2254,7 @@ export class World extends Phaser.Scene {
     // health bars and target brackets
     if(this.mission==='tut1')this.crossingField?.draw(this,gg,tg,1/(this.zoom*UIS));
     this.switches?.draw(this,gg,BASE_SPEED*this.speed,1/(this.zoom*UIS));
+    if(this.recovery){tg.clear();return;}
     this.drawFocus(focus,a);
     if (hint) {
       const q = toScreen(hint.x, hint.y), up = ('hp' in hint ? 78 : 26) + Math.abs(Math.sin(this.time.now / 260)) * 10;

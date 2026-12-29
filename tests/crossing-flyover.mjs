@@ -90,7 +90,7 @@ function run(width,height,skipAt){
   }
   if(!skipAt){
     assert.deepEqual(labels,['Objective 01','Objective 02','Objective 03']);
-    assert.deepEqual(titles,['Reach Warden','Escort Warden to the depot','Get Warden to extraction']);
+    assert.deepEqual(titles,['Reach Warden','Escort Warden to the depot','Destroy the last tank and extract Warden']);
   }
   assert(pins.every(p=>p.destroyed));
   assert.equal(starts,1);
