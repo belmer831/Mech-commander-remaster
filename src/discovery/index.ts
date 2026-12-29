@@ -48,21 +48,23 @@ export async function renderSource(canvas: HTMLCanvasElement) {
 
 // Keep only small, reusable raster thumbnails. Never retain detached DOM trees.
 const thumbs = new Map<string,HTMLCanvasElement>();
-export async function renderDesign(canvas:HTMLCanvasElement, id:string, wire:boolean, single=false) {
-  const key=[id,wire,single,canvas.width,canvas.height].join(':');
+export async function designThumbnail(id:string, wire:boolean, single:boolean, width:number, height:number) {
+  const key=[id,wire,single,width,height].join(':');
   const cached=thumbs.get(key);
-  if (cached) { canvas.getContext('2d')!.drawImage(cached,0,0); return; }
+  if (cached) return cached;
   const twin=id==='drum';
   if (twin) await load('twin'); else buildWeapon(id);
-  if (canvas.isConnected) {
-    draw(canvas,{id:twin?'twin':id,mode:twin && !single?'pair':'solo',yaw:id==='pc14'?.79:single?1.22:twin ? .77 : 1.05,pitch:single?.27:twin ? .47 : .38},
-      {px:.035,py:.065,wire});
-    const copy = document.createElement('canvas');
-    copy.width=canvas.width; copy.height=canvas.height;
-    copy.getContext('2d')!.drawImage(canvas,0,0);
-    if (thumbs.size >= 40) thumbs.delete(thumbs.keys().next().value!);
-    thumbs.set(key,copy);
-  }
+  const canvas=document.createElement('canvas');
+  canvas.width=width; canvas.height=height;
+  draw(canvas,{id:twin?'twin':id,mode:twin && !single?'pair':'solo',yaw:id==='pc14'?.79:single?1.22:twin ? .77 : 1.05,pitch:single?.27:twin ? .47 : .38},
+    {px:.035,py:.065,wire});
+  if (thumbs.size >= 40) thumbs.delete(thumbs.keys().next().value!);
+  thumbs.set(key,canvas);
+  return canvas;
+}
+export async function renderDesign(canvas:HTMLCanvasElement, id:string, wire:boolean, single=false) {
+  const image=await designThumbnail(id,wire,single,canvas.width,canvas.height);
+  if(canvas.isConnected) canvas.getContext('2d')!.drawImage(image,0,0);
 }
 
 type InspectFrom = 'debrief' | 'lab' | 'bay' | 'refit';

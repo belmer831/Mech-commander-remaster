@@ -25,7 +25,7 @@ import { loadStars, resetTraining, TUT_LIST } from './tutorials';
 import { scenarioIds, selectExercise, fieldTest } from './range';
 import { openRangePanel } from './rangePanel';
 import { resetRuns } from './sandboxReport';
-import { inspectSlot, loadoutStrip, bindArsenal, applyRefit, chooseWeapon, drawChoices, previewSlots, refitDock, selectSlot, visitDesign, type Refit } from './discovery/refit';
+import { inspectSlot, loadoutStrip, warmLoadout, bindArsenal, applyRefit, chooseWeapon, drawChoices, previewSlots, refitDock, selectSlot, visitDesign, type Refit } from './discovery/refit';
 import { missionAccess, missionSheet } from './discovery/missions';
 import { buildStation, preloadStation } from './discovery/station';
 import { bayAnchor, bayPlacement, lens, rigScale, standardHeadroom, stationFraming } from './discovery/bay';
@@ -51,7 +51,9 @@ export class Hangar extends Phaser.Scene {
   get wide() { return !this.tall && this.W >= 790; }
   private station!: ReturnType<typeof buildStation>;
   hud!: HTMLDivElement; open: { kind: 'mech'; i: number } | { kind: 'settings' } | null = null;
-  drag: { x: number; y: number; sx: number; swiping: boolean } | null = null; msg = ''; msgT = 0;
+  private pan?: Phaser.Tweens.Tween;
+  drag: { x:number; y:number; sx:number; swiping:boolean; caught:boolean; last:number; velocity:number } | null = null;
+  msg = ''; msgT = 0;
   constructor() { super('hangar'); }
 
   private resuming() {
@@ -85,7 +87,9 @@ export class Hangar extends Phaser.Scene {
     // Preserve the selected hardpoint across real layout changes.
     if (this.open || this.garageTab!=='bay') this.refit=undefined;
     this.focusedBay=false;
-    this.warmAt = this.time.now + 500;
+    this.warmAt = this.time.now + 180;
+    this.pan=undefined;
+    this.tweens.setLagSmooth(500,33);
     this.drag=null;
     music.start(this.sound, 'hangar');
     if (loadStars().tut0) restoreFirstContact();
@@ -102,7 +106,11 @@ export class Hangar extends Phaser.Scene {
     this.build();
     this.input.on('pointerdown', (p: Phaser.Input.Pointer) => {
       if (this.open || this.garageTab !== 'bay') return;
-      this.drag = { x: p.x, y: p.y, sx: this.cameras.main.scrollX, swiping: false };
+      // Let a second finger stroke catch the moving camera at its current position.
+      const caught=this.pan?.isPlaying() ?? false;
+      if(caught) this.pan?.stop();
+      this.drag = { x:p.x, y:p.y, sx:this.cameras.main.scrollX, swiping:false,
+        caught, last:p.downTime, velocity:0 };
     });
     this.input.on('pointermove', (p: Phaser.Input.Pointer) => {
       const d = this.drag; if (!d || !p.isDown) return;
@@ -110,18 +118,29 @@ export class Hangar extends Phaser.Scene {
       if (!d.swiping) {
         if (Math.hypot(dx, dy) <= 8) return;
         // Discard vertical drags entirely so releasing over a mech cannot open it.
-        if (this.refit || !this.tall || campaign().roster.length === 1 || Math.abs(dx) <= Math.abs(dy)) { this.drag = null; return; }
-        d.swiping = true;
+        if (this.refit || !this.tall || campaign().roster.length === 1 || Math.abs(dx) <= Math.abs(dy)) {
+          this.cancelDrag(); return;
+        }
       }
-      this.cameras.main.scrollX = Phaser.Math.Clamp(d.sx - dx, this.scrollFor(0) - 40, this.scrollFor(campaign().roster.length - 1) + 40);
+      const c=this.cameras.main;
+      const x=Phaser.Math.Clamp(d.sx - dx, this.scrollFor(0) - 40, this.scrollFor(campaign().roster.length - 1) + 40);
+      const dt=Math.max(1,p.moveTime-d.last);
+      const speed=(x-c.scrollX)/dt;
+      d.velocity=d.swiping ? Phaser.Math.Linear(d.velocity,speed,1-Math.exp(-dt/32)) : speed;
+      d.last=p.moveTime;
+      d.swiping=true;
+      c.scrollX=x;
     });
+    this.input.on('pointerupoutside',this.cancelDrag,this);
     this.input.on('pointerup', (p: Phaser.Input.Pointer) => {
       const d = this.drag; this.drag = null;
       if (!d) return;
       const dx = (p.x - d.x) / DPR, dy = (p.y - d.y) / DPR;
-      if (d.swiping) {
-        const change = !p.wasCanceled && Math.abs(dx) > Math.max(50, Math.abs(dy));
-        this.goPage(change ? this.page - Math.sign(dx) : this.page);
+      if (d.swiping || d.caught) {
+        const change = d.swiping && !p.wasCanceled && Math.abs(dx) > Math.max(50, Math.abs(dy));
+        const next=change ? this.page - Math.sign(dx) : this.page;
+        if (next===this.page || !campaign().roster[next]) this.panToPage(0);
+        else this.goPage(next,p.upTime-d.last>80 ? 0 : d.velocity);
         return;
       }
       if (p.wasCanceled || Math.hypot(dx, dy) > 8) return;
@@ -178,16 +197,42 @@ export class Hangar extends Phaser.Scene {
   private modelFor(chassis:RosterMech['chassis']) {
     return chassis === 'Warden' ? this.hunter : chassis === 'Kestrel' ? this.kestrel : this.bastion;
   }
-  goPage(n: number) {
-    this.page = Hangar.lastPage = Phaser.Math.Clamp(n, 0, campaign().roster.length - 1);
-    if (this.tall && !this.refit) {
-      const c=this.cameras.main;
-      this.tweens.killTweensOf(c);
-      const scrollX=this.scrollFor(this.page);
-      if(matchMedia('(prefers-reduced-motion: reduce)').matches) c.setScroll(scrollX,c.scrollY).setZoom(DPR);
-      else this.tweens.add({targets:c,scrollX,zoom:DPR,duration:260,ease:'Cubic.easeOut'});
+  private cancelDrag() {
+    const d=this.drag;
+    this.drag=null;
+    if(d?.caught || d?.swiping) this.panToPage(0);
+  }
+  private panToPage(velocity:number) {
+    const c=this.cameras.main;
+    this.tweens.killTweensOf(c);
+    const scrollX=this.scrollFor(this.page), distance=scrollX-c.scrollX;
+    if(Math.abs(distance)<.01 || matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      c.setScroll(scrollX,c.scrollY).setZoom(DPR);
+      return;
     }
-    this.renderHud();
+    // Cubic Hermite interpolation matches release speed and brakes to rest.
+    // Limit the tangent so even a fast flick can't pass the destination.
+    const duration=160+140*Math.min(1.35,Math.abs(distance)/this.W);
+    const slope=Phaser.Math.Clamp(velocity*duration/distance,0,2.5);
+    const ease=(t:number)=>t*t*(3-2*t)+slope*t*(1-t)*(1-t);
+    // A delayed browser frame shouldn't spend the entire glide in one step.
+    // Limit this to the hangar pan and restore Phaser's defaults on landing.
+    this.tweens.setLagSmooth(50,33);
+    this.pan=this.tweens.add({targets:c,scrollX,zoom:DPR,duration,ease});
+    // Phaser normally consumes the first update just sampling the start value.
+    this.pan.update(0);
+  }
+  goPage(n: number, velocity=0) {
+    this.page = Hangar.lastPage = Phaser.Math.Clamp(n, 0, campaign().roster.length - 1);
+    if (this.tall && !this.refit) this.panToPage(velocity);
+    const dock=this.panels.querySelector<HTMLElement>('.dock.s3-bay');
+    if (dock && this.garageTab==='bay' && !this.refit && !this.open && !this.focusedBay) {
+      // Switching mechs only changes the tray. Keep the tabs, resources and
+      // notifications mounted, including their focus and any active timers.
+      dock.outerHTML=this.bayDock();
+      drawChoices(this.panels);
+      this.alignPad();
+    } else this.renderHud();
   }
 
   // ---------- the space ----------
@@ -237,19 +282,35 @@ export class Hangar extends Phaser.Scene {
     const start = frames.begin();
     const dt = dms / 1000;
     this.station.update(dt);
-    campaign().roster.forEach((m,i) => {
+    // The camera can move the cached full-resolution poses without rerendering
+    // the rigs, pilots and weapons or copying their textures between contexts.
+    // Include the landing frame so the last camera step reaches the display
+    // before any cost of resuming the idle animation.
+    const panning=this.tall && !this.refit && (this.drag || this.pan);
+    if(this.pan && !this.pan.isPlaying()) {
+      this.tweens.setLagSmooth(500,33);
+      this.pan=undefined;
+    }
+    const roster=campaign().roster;
+    roster.forEach((m,i) => {
       const model = this.modelFor(m.chassis);
-      if (model && (!this.tall || this.page === i || (this.drag && !model.modelReady))) {
+      if (model && (!this.tall || (this.page===i && !panning))) {
         model.hangar(dt, m.armor, previewSlots(m,this.refit));
         if (i === this.page && model.modelReady) bayReady();
       }
     });
-    // Prepare one adjacent pose at a time, after the selected mech is visible.
-    if (this.tall && !this.drag && !this.open && !this.refit && _t >= this.warmAt &&
-        this.modelFor(campaign().roster[this.page].chassis)?.modelReady) {
-      this.warmAt = _t + 350;
-      const next = campaign().roster.find((m,i) => i !== this.page && !this.modelFor(m.chassis)?.modelReady);
-      if (next) this.modelFor(next.chassis)?.hangar(0,next.armor,previewSlots(next,undefined));
+    // Warm the nearest remaining mech first. Time-slice the first draws,
+    // and never prepare the other bays in response to a touch.
+    if (this.tall && !panning && !this.open && !this.refit && _t >= this.warmAt &&
+        this.modelFor(roster[this.page].chassis)?.modelReady) {
+      const pending=roster.filter(m=>!this.modelFor(m.chassis)?.modelReady);
+      const next=this.page===roster.length-1 ? pending[pending.length-1] : pending[0];
+      if (next) {
+        const model=this.modelFor(next.chassis)!;
+        model.hangar(0,next.armor,next.loadout);
+        if (model.modelReady) warmLoadout(next);
+        this.warmAt=_t+(model.modelReady ? 150 : 65);
+      } else this.warmAt=Infinity;
     }
     frames.drawDone(start);
     if (this.msgT > 0) { this.msgT -= dt; if (this.msgT <= 0) this.hud?.querySelector('.msg')?.remove(); }
@@ -358,9 +419,9 @@ export class Hangar extends Phaser.Scene {
     const dock=this.hud.querySelector<HTMLElement>('.dock');
     if(!dock) return;
     // Use the catalog's short label only when the full name won't fit.
-    for(const name of dock.querySelectorAll<HTMLElement>('.bay-loadout b[data-short]')) {
-      if(name.scrollWidth>name.clientWidth) name.textContent=name.dataset.short!;
-    }
+    const names=Array.from(dock.querySelectorAll<HTMLElement>('.bay-loadout b[data-short]'));
+    const clipped=names.filter(name=>name.scrollWidth>name.clientWidth);
+    for(const name of clipped) name.textContent=name.dataset.short!;
     const c=this.cameras.main, scale=this.tall?UIS:1;
 
     const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -568,6 +629,30 @@ export class Hangar extends Phaser.Scene {
     return { f, percent, cls, label, bar: wrecked(m) ? '#ff5a36' : f > 0.6 ? '#8fe388' : '#ffc24a' };
   }
 
+  private bayDock() {
+    const c=campaign();
+    const m=c.roster[this.page], st=this.state(m), cost=repairCharge(m);
+    const tabs = BAY_ORDER.map(name => {
+      const i = c.roster.findIndex(m => m.chassis === name);
+      if (i < 0) {
+        const hint = name === 'Bastion' ? 'Complete First Contact to unlock Bastion' : 'Complete Pinned at the Crossing to unlock Warden';
+        return `<button disabled aria-label="${hint}" title="${hint}">${glyph('lock')}${name}</button>`;
+      }
+      return `<button class="${i===this.page?'on':''}" aria-pressed="${i===this.page}" data-a="page" data-v="${i}"><span class="dot ${this.state(c.roster[i]).cls}"></span>${name}</button>`;
+    }).join('');
+    return `<section class="dock s3-bay" aria-label="Mech Bay">
+      <div class="tabs">${tabs}</div>
+      <div class="identity"><b>${m.chassis}</b><span>${CHASSIS[m.chassis].cls}${m.chassis==='Warden'?' · P1 Ranger':''}</span>
+        <strong class="${st.cls}">${st.percent}% armor</strong></div>
+      <div class="meter"><i style="width:${100*st.f}%;background:${st.bar}"></i></div>
+      ${m.rescued || (m.chassis==='Warden' && this.showReady) ? this.rescueNotice(m) : loadoutStrip(m)}
+      <div class="bay-actions">
+        <button data-a="refit">${glyph('refit')}Refit</button>
+        <button data-a="open" data-v="${this.page}">${glyph('repair')}Repair${damage(m)?`<small>${cost?glyph('salvage')+cost:'Free'}</small>`:''}</button>
+      </div>
+    </section>`;
+  }
+
   renderHud(initial=false) {
     if (!this.hud) return;
     music.setPanelOpen(this.open !== null || !!this.refit || this.garageTab !== 'bay');
@@ -580,28 +665,7 @@ export class Hangar extends Phaser.Scene {
     if (tab === 'research') content = labSheet();
     else if (tab === 'missions') content = missionSheet(go);
     else if (this.refit) content=refitDock(this.refit);
-    else if (!this.open) {
-      const m=c.roster[this.page], st=this.state(m), cost=repairCharge(m);
-      const tabs = BAY_ORDER.map(name => {
-        const i = c.roster.findIndex(m => m.chassis === name);
-        if (i < 0) {
-          const hint = name === 'Bastion' ? 'Complete First Contact to unlock Bastion' : 'Complete Pinned at the Crossing to unlock Warden';
-          return `<button disabled aria-label="${hint}" title="${hint}">${glyph('lock')}${name}</button>`;
-        }
-        return `<button class="${i===this.page?'on':''}" aria-pressed="${i===this.page}" data-a="page" data-v="${i}"><span class="dot ${this.state(c.roster[i]).cls}"></span>${name}</button>`;
-      }).join('');
-      content = `<section class="dock s3-bay" aria-label="Mech Bay">
-        <div class="tabs">${tabs}</div>
-        <div class="identity"><b>${m.chassis}</b><span>${CHASSIS[m.chassis].cls}${m.chassis==='Warden'?' · P1 Ranger':''}</span>
-          <strong class="${st.cls}">${st.percent}% armor</strong></div>
-        <div class="meter"><i style="width:${100*st.f}%;background:${st.bar}"></i></div>
-        ${m.rescued || (m.chassis==='Warden' && this.showReady) ? this.rescueNotice(m) : loadoutStrip(m)}
-        <div class="bay-actions">
-          <button data-a="refit">${glyph('refit')}Refit</button>
-          <button data-a="open" data-v="${this.page}">${glyph('repair')}Repair${damage(m)?`<small>${cost?glyph('salvage')+cost:'Free'}</small>`:''}</button>
-        </div>
-      </section>`;
-    }
+    else if (!this.open) content=this.bayDock();
     const message = this.msgT>0 ? `<div class="msg" role="status">${this.msg}</div>` : '';
     const overlay = this.open ? `<div class="scrim" data-a="close"></div>${this.sheet()}` : '';
     const notice = !this.open && !this.refit && tab==='bay' ? '<aside aria-live="polite"></aside>' : '';
