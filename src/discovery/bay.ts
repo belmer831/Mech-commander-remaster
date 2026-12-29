@@ -24,13 +24,12 @@ export function stationFraming(width: number, height: number, portrait: boolean)
     const scale = Math.max(.01, Math.min(width / lens.width, height / (lens.bottom - lens.top)));
     return { scale, extension: 0 };
   }
-  // Leave just 14 reference pixels of each post visible on a tall phone.
-  // If the PC-14 and the deck constrain the height, extend the beam so
-  // the posts land at the same screen positions without stretching a rig.
-  const post = 348, halfWidth = post + 14;
-  const scale = Math.max(.01, Math.min(width / (2 * halfWidth), height / 860));
-  const extra = post * (width / (2 * halfWidth * scale) - 1);
-  return { scale, extension: Math.round(Math.min(184, Math.max(0, extra))) };
+  // Keep the squad at the same scale on every handset. Adjust only the
+  // room span, leaving 3% of the screen for each upright. Tall phones
+  // need a slightly shorter beam to bring the posts back into view.
+  const scale = Math.max(.01, Math.min(width / 724, height / 860));
+  const extension = Math.round(.47 * width / scale - 348);
+  return { scale, extension: Math.min(184, extension) };
 }
 
 // Crop transparent margins before choosing the offscreen target. The chassis

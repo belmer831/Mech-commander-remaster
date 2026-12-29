@@ -37,7 +37,7 @@ export function buildStation(scene: Phaser.Scene, centres: number[], bayWidth: n
       return image;
     };
     // Keep the braces, posts and side equipment at their authored sizes.
-    // Only the central expanse of beam, back wall and deck can grow. Crop
+    // Only the central expanse of beam, back wall and deck changes width. Crop
     // the outer returns against the moving room as the player swipes.
     const span = (key: keyof typeof assets, depth: number) => {
       const middle = layer(key, 0, -100, depth);
@@ -46,8 +46,8 @@ export function buildStation(scene: Phaser.Scene, centres: number[], bayWidth: n
       const left = portrait ? layer(key, 0, -100, depth) : undefined;
       const right = portrait ? layer(key, 0, -100, depth) : undefined;
       return (half: number, extra: number, shift: number) => {
-        left?.setVisible(extra > 0);
-        right?.setVisible(extra > 0);
+        left?.setVisible(extra !== 0);
+        right?.setVisible(extra !== 0);
         if (!extra || !left || !right) {
           middle.setScale(1).setX(shift - origin);
           middle.setCrop(origin - shift - half, 0, half * 2, middle.height);
