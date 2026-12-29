@@ -13,7 +13,7 @@ const hangarSeconds = 128;
 const liftURL = new URL('./assets/music/bastion-arrival.mp3', import.meta.url).href;
 const patrolURL = new URL('./assets/music/vector-scout.mp3', import.meta.url).href;
 const battleURL = new URL('./assets/music/vector-contact.mp3', import.meta.url).href;
-type Layer = { source: AudioBufferSourceNode; gain: GainNode };
+type Layer = { source: AudioBufferSourceNode; gain: GainNode; origin: number; ended: boolean };
 
 type Score = 'hangar' | 'first-contact';
 
@@ -21,6 +21,7 @@ class Music {
   private lift = new LiftAudio('music');
   enabled = musicEnabled();
   private manager?: Phaser.Sound.WebAudioSoundManager;
+  private away = false;
   private loading?: AbortController;
   private output?: GainNode;
   private score?: Score;
@@ -29,7 +30,6 @@ class Music {
   private base?: Layer;
   private battle?: Layer;
   private battleBuffer?: AudioBuffer;
-  private origin = 0;
   private lastSight = -Infinity;
   private engaged = false;
   private planning = true;
@@ -48,7 +48,6 @@ class Music {
     this.planning = true;
     this.engaged = false;
     this.lastSight = -Infinity;
-    document.addEventListener('visibilitychange', this.level);
     if (this.enabled) void this.load();
   }
 
@@ -65,39 +64,57 @@ class Music {
     if (!on) this.release(.04);
     else if (this.manager) {
       const ctx = this.manager.context;
-      if (ctx.state === 'suspended') void ctx.resume().catch(() => {});
+      if (ctx.state !== 'running' && ctx.state !== 'closed') void ctx.resume().catch(() => {});
       void this.load();
     }
   }
 
+  hide() {
+    this.away = true;
+    this.lift.pause();
+    this.level();
+    // Mobile browsers can leave a background fetch or decode pending forever.
+    this.loading?.abort();
+    this.loading = undefined;
+  }
+
+  show() {
+    this.away = false;
+    if (!this.enabled || !this.manager) return;
+    this.restoreLoops();
+    this.level();
+    void this.load();
+  }
+
   private async load() {
-    if (!this.manager || this.loading) return;
+    if (!this.manager || this.loading || this.away || document.hidden) return;
+    const hangar = this.score === 'hangar';
+    if (this.base && (hangar || (this.battleBuffer && this.liftBuffer))) return;
     const request = this.loading = new AbortController();
     const ctx = this.manager.context;
-    const hangar = this.score === 'hangar';
     const decode = async (url: string) => {
       const r = await fetch(url, { signal: request.signal });
       if (!r.ok) throw new Error('Music HTTP ' + r.status);
       return ctx.decodeAudioData(await r.arrayBuffer());
     };
     // Keep the short reinforcement score independent of the combat download.
-    if (!hangar) void decode(liftURL).then(buffer => {
+    const lift = !hangar && !this.liftBuffer && decode(liftURL).then(buffer => {
       if (!request.signal.aborted) this.liftBuffer = buffer;
     }).catch(error => { if (!request.signal.aborted) console.warn('Lift music unavailable', error); });
     try {
       if (hangar && opening) await opening;
       if (request.signal.aborted) return;
-      const base = await decode(hangar ? hangarURL : patrolURL);
-      if (request.signal.aborted) return;
-      this.output = ctx.createGain();
-      this.output.gain.value = 0;
-      this.output.connect(this.manager.destination);
-      this.origin = ctx.currentTime + .04;
-      this.base = hangar
-        ? this.loop(base, hangarSeconds, this.origin, 1, this.hangarPosition)
-        : this.loop(base, 48, this.origin, 1);
-      this.level();
-      if (hangar) return;
+      if (!this.base) {
+        const base = await decode(hangar ? hangarURL : patrolURL);
+        if (request.signal.aborted) return;
+        this.connect();
+        const start = ctx.currentTime + .04;
+        this.base = hangar
+          ? this.loop(base, hangarSeconds, start, 1, this.hangarPosition)
+          : this.loop(base, 48, start, 1);
+        this.level();
+      }
+      if (hangar || this.battleBuffer) return;
       // The larger combat cue never holds up the opening or the first tap.
       const battle = await decode(battleURL);
       if (request.signal.aborted) return;
@@ -105,7 +122,40 @@ class Music {
       if (this.engaged) this.mix();
     } catch (error) {
       if (!request.signal.aborted) console.warn('Music unavailable', error);
+    } finally {
+      await lift;
+      if (this.loading === request) this.loading = undefined;
     }
+  }
+
+  private connect() {
+    const manager = this.manager!;
+    this.output = manager.context.createGain();
+    this.output.gain.value = 0;
+    this.output.connect(manager.destination);
+  }
+
+  // Keep healthy loops untouched. An ended source or a new device needs
+  // fresh nodes, but can reuse the recording and its position on the beat.
+  private restoreLoops() {
+    if (!this.output || !this.manager || !this.base || this.away || document.hidden) return;
+    const ctx = this.manager.context, old = this.output.context;
+    if (ctx.state === 'closed') return;
+    const oldTime = old.currentTime;
+    const when = old === ctx ? oldTime : ctx.currentTime + .04;
+    if (old !== ctx) {
+      this.output.disconnect();
+      this.connect();
+    }
+    const restore = (layer: Layer, volume: number) => {
+      if (old === ctx && !layer.ended) return layer;
+      const { source, origin } = layer;
+      const length = source.loopEnd - source.loopStart;
+      const offset = Math.max(0, oldTime - origin) % length;
+      return this.loop(source.buffer!, length, when + Math.max(0, origin - oldTime), volume, offset);
+    };
+    this.base = restore(this.base, this.battle && this.engaged ? 0 : 1);
+    if (this.battle) this.battle = restore(this.battle, this.engaged ? 1 : 0);
   }
 
   private loop(buffer: AudioBuffer, seconds: number, when: number, volume: number, offset = 0): Layer {
@@ -118,16 +168,23 @@ class Music {
     source.loopEnd = Math.min(buffer.duration, source.loopStart + seconds);
     gain.gain.value = volume;
     source.connect(gain).connect(this.output!);
-    source.onended = () => { source.disconnect(); gain.disconnect(); };
+    const layer = { source, gain, origin: when - offset, ended: false };
+    source.onended = () => {
+      source.disconnect();
+      gain.disconnect();
+      layer.ended = true;
+      // Intentional stops release the layer before this event is delivered.
+      if (this.base === layer || this.battle === layer) this.restoreLoops();
+    };
     source.start(when, source.loopStart + offset);
-    return { source, gain };
+    return layer;
   }
 
   // Vector Lock shares a one-second pulse at 120 bpm across both layers.
   // Use the audio clock for rhythm, simulation time for losing contact.
   update(sim: Sim, paused: boolean, phase?: LiftPhase) {
     if (this.score !== 'first-contact') return;
-    const lifting = !!phase && !!this.liftBuffer && this.enabled && !paused;
+    const lifting = !!phase && !!this.liftBuffer && this.enabled && !paused && !this.away;
     this.lift.sync(phase, !lifting, this.liftBuffer, this.manager?.destination);
     if (this.planning !== paused || this.lifting !== lifting) {
       this.lifting = lifting;
@@ -146,7 +203,7 @@ class Music {
     const now = this.manager!.context.currentTime;
     // Enter on the next pulse. Leave both clocks running so a new sighting
     // or a pause never replays the opening horn phrase.
-    const beat = this.origin + Math.ceil(now + .025 - this.origin);
+    const beat = this.base.origin + Math.ceil(now + .025 - this.base.origin);
     if (!this.battle) this.battle = this.loop(this.battleBuffer, 88, beat, 0);
     const fade = this.engaged ? .34 : .95;
     this.base.gain.gain.setTargetAtTime(this.engaged ? 0 : 1, beat, fade);
@@ -157,7 +214,7 @@ class Music {
     if (!this.output) return;
     const gain = this.output.gain, now = this.output.context.currentTime;
     gain.cancelScheduledValues(now);
-    if (document.hidden) gain.setValueAtTime(0, now);
+    if (this.away || document.hidden) gain.setValueAtTime(0, now);
     else if (this.score === 'hangar') gain.setTargetAtTime(this.panelOpen ? .36 : .44, now, .32);
     else if (this.lifting) gain.setTargetAtTime(.035, now, .16);
     else gain.setTargetAtTime(this.planning ? .29 : .49, now, .22);
@@ -174,7 +231,7 @@ class Music {
       const now = context.currentTime;
       if (this.score === 'hangar' && this.base) {
         // Keep only the playhead between visits, not the decoded stereo track.
-        this.hangarPosition = (this.hangarPosition + Math.max(0, now - this.origin)) % hangarSeconds;
+        this.hangarPosition = Math.max(0, now - this.base.origin) % hangarSeconds;
       }
       gain.cancelScheduledValues(now);
       gain.setValueAtTime(gain.value, now);
@@ -186,7 +243,6 @@ class Music {
   }
 
   stop() {
-    document.removeEventListener('visibilitychange', this.level);
     this.release(.45);
     this.lift.stop();
     this.manager = undefined;

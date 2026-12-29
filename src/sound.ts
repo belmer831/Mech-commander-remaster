@@ -2,6 +2,7 @@ import { PC14 } from './items';
 import { opening } from './launch';
 import { LiftAudio, type LiftPhase } from './liftAudio';
 import { music } from './music';
+import { watchAudio } from './audioRecovery';
 import type Phaser from 'phaser';
 
 export type Cue =
@@ -23,14 +24,16 @@ const gap: Partial<Record<Cue, number>> = {
   detonation: .07, armor: .065, ground: .065, sidewinder: .06, reactor: .075,
 };
 
-// One mixer per game. Phaser owns the audio context, device interruption and
-// focus handling. No sounds are added to the simulation or save files.
+// One mixer per game. Keep decoded clips when the phone replaces the device.
 class SoundEffects {
   private lift = new LiftAudio('machinery');
   enabled = preference();
   private master?: GainNode;
   private context?: AudioContext;
-  private loading = false;
+  private loading?: AbortController;
+  private decoded = new Set<string>();
+  private complete = false;
+  private away = false;
   private activation = false;
   private firstTap?: { cue: 'select' | 'execute'; expires: number };
   private clips = new Map<string, AudioBuffer[]>();
@@ -42,7 +45,44 @@ class SoundEffects {
     const manager = game.sound as Phaser.Sound.WebAudioSoundManager;
     const ctx = manager?.context;
     if (!ctx || !manager.destination || this.context) return;
-    this.context = ctx;
+    let disconnect = this.connect(manager);
+    const dispose = watchAudio(manager, {
+      enabled: () => this.enabled || music.enabled,
+      online: this.online,
+      hide: () => {
+        this.away = true;
+        this.stop(false);
+        this.cancelLoad();
+        music.hide();
+      },
+      connect: () => {
+        disconnect();
+        disconnect = this.connect(manager);
+      },
+      show: () => {
+        this.away = false;
+        music.show();
+        if (!opening) this.load();
+        this.online();
+      },
+    });
+    game.events.once('destroy', () => {
+      dispose();
+      music.stop();
+      this.stop();
+      this.cancelLoad();
+      disconnect();
+      this.master = this.context = undefined;
+      this.clips.clear();
+      this.decoded.clear();
+      this.complete = false;
+    });
+    if (opening) void opening.then(() => this.load());
+    else this.load();
+  }
+
+  private connect(manager: Phaser.Sound.WebAudioSoundManager) {
+    const ctx = this.context = manager.context;
     const master = this.master = ctx.createGain();
     master.gain.value = .82;
     const limiter = ctx.createDynamicsCompressor();
@@ -53,42 +93,27 @@ class SoundEffects {
     limiter.release.value = .16;
     master.connect(limiter).connect(manager.destination);
 
-    // Capture before a HUD panel consumes the first touch on mobile.
-    const unlock = () => {
-      if ((this.enabled || music.enabled) && ctx.state !== 'running' && ctx.state !== 'closed')
-        void ctx.resume().catch(() => {});
-    };
-    const visibility = () => { if (document.hidden) this.stop(false); };
-    const gestures = ['pointerdown', 'touchend', 'keydown'];
-    for (const key of gestures) window.addEventListener(key, unlock, true);
-    document.addEventListener('visibilitychange', visibility);
-    ctx.addEventListener('statechange', this.online);
-    game.events.once('destroy', () => {
-      music.stop();
-      this.stop();
-      for (const key of gestures) window.removeEventListener(key, unlock, true);
-      document.removeEventListener('visibilitychange', visibility);
-      ctx.removeEventListener('statechange', this.online);
-      master.disconnect(); limiter.disconnect();
-      this.master = this.context = undefined;
-      this.clips.clear();
-    });
-    if (opening) void opening.then(() => this.load());
-    else this.load();
+    return () => { master.disconnect(); limiter.disconnect(); };
+  }
+
+  private cancelLoad() {
+    this.loading?.abort();
+    this.loading = undefined;
   }
 
   private load() {
     const ctx = this.context;
-    if (!this.enabled || !ctx || this.loading || this.clips.size) return;
-    this.loading = true;
-    void import('./soundFiles').then(bank => bank.decode(ctx, (cue, buffer) => {
-      if (this.context !== ctx) return;
+    if (!this.enabled || !ctx || this.loading || this.complete || this.away || document.hidden) return;
+    const request = this.loading = new AbortController();
+    void import('./soundFiles').then(bank => bank.decode(ctx, this.decoded, request.signal, (cue, buffer) => {
       const group = this.clips.get(cue) ?? [];
       group.push(buffer);
       this.clips.set(cue, group);
       if (cue === 'power_on' || cue === this.firstTap?.cue) this.online();
-    })).catch(e => console.warn('Sound effects unavailable', e))
-      .finally(() => { this.loading = false; });
+    })).then(complete => {
+      if (!request.signal.aborted) this.complete = complete;
+    }).catch(e => console.warn('Sound effects unavailable', e))
+      .finally(() => { if (this.loading === request) this.loading = undefined; });
   }
 
   // A direct training link can open before any gesture unlocks the context.
@@ -99,7 +124,7 @@ class SoundEffects {
     this.online();
   }
   private online = () => {
-    if (this.context?.state !== 'running') return;
+    if (this.away || document.hidden || this.context?.state !== 'running') return;
     if (this.activation && this.clips.has('power_on')) {
       this.activation = false;
       this.play('power_on', .8);
@@ -117,11 +142,12 @@ class SoundEffects {
     try { localStorage.setItem(pref, on ? 'on' : 'off'); } catch { /* session only */ }
     if (!on) return this.stop(false);
     this.load();
-    if (this.context?.state === 'suspended') void this.context.resume().catch(() => {});
+    const ctx = this.context;
+    if (ctx && ctx.state !== 'running' && ctx.state !== 'closed') void ctx.resume().catch(() => {});
   }
 
   updateLift(phase: LiftPhase | undefined, paused: boolean) {
-    this.lift.sync(phase, paused || !this.enabled, this.clips.get('bastion_lift')?.[0], this.master);
+    this.lift.sync(phase, paused || this.away || !this.enabled, this.clips.get('bastion_lift')?.[0], this.master);
   }
 
   // Bastion has one prototype socket. Follow the actual simulation cursor
@@ -135,7 +161,7 @@ class SoundEffects {
       offset*=stretch;
       rate*=stretch;
     }
-    const audible=this.enabled && ctx?.state==='running' && !document.hidden && master && clip &&
+    const audible=this.enabled && !this.away && ctx?.state==='running' && !document.hidden && master && clip &&
       offset!==undefined && offset>=0 && offset<clip.duration && rate>0;
     if(old) {
       const time=old.gain.context.currentTime;
@@ -161,7 +187,7 @@ class SoundEffects {
   // pitch sweep and stereo image. Never run a separate wall-clock flyover.
   flyby(position?:number) {
     const c=this.context;
-    if(position===undefined||position < -2.5||!c||!this.master||!this.enabled||document.hidden||c.state!=='running'){
+    if(position===undefined||position < -2.5||!c||!this.master||!this.enabled||this.away||document.hidden||c.state!=='running'){
       const e=this.engine;
       if(e){
         const now=e.gain.context.currentTime;
@@ -201,7 +227,7 @@ class SoundEffects {
 
   play(cue: Cue, gain = 1, pan = 0, offset = 0, duration?: number) {
     const ctx = this.context, clips = this.clips.get(cue);
-    if (!this.enabled || !ctx || !this.master || document.hidden) return;
+    if (!this.enabled || !ctx || !this.master || this.away || document.hidden) return;
     if (!clips?.length || ctx.state !== 'running') {
       if (cue === 'select' || cue === 'execute') this.firstTap = { cue, expires: performance.now() + 300 };
       return;
