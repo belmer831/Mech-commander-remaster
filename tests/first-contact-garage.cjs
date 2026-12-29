@@ -80,10 +80,15 @@ const assert = require('node:assert/strict');
     await tap('back-bay'); await steady();
     assert.deepEqual(await tray(),kestrel);
     await tap('open');
-    assert.ok(await page.locator('.repair-sheet').evaluate(sheet =>
-      sheet.scrollHeight === sheet.clientHeight &&
-      sheet.querySelector('.repair-all').getBoundingClientRect().bottom <=
-      sheet.querySelector('.armor .line').getBoundingClientRect().top));
+    const repairs = page.locator('.repair-sheet');
+    assert.ok(await repairs.evaluate(sheet => {
+      const last = [...sheet.querySelectorAll('.armor .line')].at(-1).getBoundingClientRect();
+      const total = sheet.querySelector('.repair-all').getBoundingClientRect();
+      return sheet.scrollHeight === sheet.clientHeight && total.top >= last.bottom &&
+        Math.abs(total.right - last.right) < 1;
+    }));
+    assert.doesNotMatch(await repairs.innerText(), /behavior|rounded up per part/i);
+    assert.match(await repairs.innerText(), /cooling at \d+%/i);
     assert.equal(await page.locator('[data-a=repair][data-v="1:t"]').getAttribute('aria-label'),'Repair Torso for 7 salvage');
     await tap('close');
     await page.reload(); await bay();
