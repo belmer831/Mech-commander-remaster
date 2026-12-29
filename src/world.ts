@@ -124,7 +124,9 @@ export function updateScale() { UIS = calcUIS(); DPR = RES * UIS; }
 // zoom is fixed: one tuned distance for every screen (tweak here)
 const crossingBeat=reviewBuild ? new URLSearchParams(location.search).get('beat') : null;
 let crossingJump=Number(crossingBeat);
-if(!Number.isInteger(crossingJump)||crossingJump<2||crossingJump>46)crossingJump=0;
+if(!Number.isInteger(crossingJump)||crossingJump<2||(crossingJump>46&&crossingJump!==53))crossingJump=0;
+// Old route and wait review links now open the east tank warning.
+if(crossingJump===23 || crossingJump===25)crossingJump=24;
 if(crossingBeat==='radio')crossingJump=1;
 export const ZOOM = 0.882;
 // Simulation seconds per real second at 1×. The fixed simulation step stays the same.

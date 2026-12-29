@@ -819,11 +819,11 @@ export class Portrait {
       setText(speed, w.speedLabel);
       speed.setAttribute('aria-label', `Game speed ${w.speed}×. Change to ${w.nextSpeed}×`);
     }
-    const wait = this.control('pause');
-    const held=ui.allHeld();
-    setText(wait,ui.waitingOnRoute() ? (held?'Resume':'Wait') : (held?'Open Fire':'Hold Fire'));
-    wait.classList.toggle('quiet',held);
-    attribute(wait, 'aria-label', wait.textContent!);
+    const holdFire = this.control('pause'), held=ui.allHeld();
+    setText(holdFire,held?'Open Fire':'Hold Fire');
+    holdFire.toggleAttribute('disabled',!w.live().some(u=>u.weapons.length));
+    holdFire.classList.toggle('quiet',held);
+    attribute(holdFire, 'aria-label', holdFire.textContent!);
     this.control('sys').toggleAttribute('hidden', !ui.sysUnit());
     if (this.panel==='menu' && !sim.map.awareness) this.root.querySelector('[data-cmd=beh]')?.toggleAttribute('disabled',!ui.btn('beh').show());
     this.control('allbtn').classList.toggle('active',sim.player.every(u=>!u.alive||w.selected.includes(u)));
@@ -892,7 +892,7 @@ export class Portrait {
     this.root.classList.toggle('powers',!!c?.powers ||
       (['tut0','tut1'].includes(w.mission) && !c?.pauseLesson && w.live().some(u=>u.ability)));
     if (c?.text) {
-      const text = c.text.replace(/\b(Execute|Pause|Wait|Vent|Jump Jets|Overcharge)\b/g, cmd => {
+      const text = c.text.replace(/\b(Execute|Pause|Hold Fire|Open Fire|Vent|Jump Jets|Overcharge)\b/g, cmd => {
         const style = cmd === 'Execute' ? 'execute' : cmd === 'Jump Jets' || cmd === 'Overcharge' ? 'power' : 'command';
         return `<b class="${style}">${cmd}</b>`;
       });
