@@ -294,14 +294,15 @@ export class Hangar extends Phaser.Scene {
       const model = this.modelFor(m.chassis);
       if (model && (!this.tall || (this.page===i && !panning))) {
         model.hangar(dt, m.armor, previewSlots(m,this.refit));
-        if (i === this.page && model.modelReady) bayReady();
+        if (i === this.page && model.bayVisible) bayReady();
       }
     });
     // Warm the nearest remaining mech first. Time-slice the first draws,
-    // and never prepare the other bays in response to a touch.
+    // and never prepare the other bays in response to a touch. A failed
+    // model with a visible fallback mustn't block the remaining bays.
     if (this.tall && !panning && !this.open && !this.refit && _t >= this.warmAt &&
-        this.modelFor(roster[this.page].chassis)?.modelReady) {
-      const pending=roster.filter(m=>!this.modelFor(m.chassis)?.modelReady);
+        this.modelFor(roster[this.page].chassis)?.bayVisible) {
+      const pending=roster.filter(m=>!this.modelFor(m.chassis)?.bayVisible);
       const next=this.page===roster.length-1 ? pending[pending.length-1] : pending[0];
       if (next) {
         const model=this.modelFor(next.chassis)!;
