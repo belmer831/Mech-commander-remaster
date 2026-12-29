@@ -17,7 +17,8 @@ const url=(process.env.URL || 'http://localhost:4173/')+'?training=first-contact
       w.reviewHeld=true;
       const l=s.spawn({type:'tank',group:'light',x:h.x-2,y:h.y+2});
       l.name='Light tank';
-      s.vis.fill(1);s.explored.fill(1);s.visVersion++;
+      // Pose fixture only. Reveal the actors as well as the ground.
+      s.vis.fill(1);s.playerSees=new Set(s.enemies);s.explored.fill(1);s.visVersion++;
     });
     await page.waitForFunction(()=>window.game.scene.getScene('world').views
       .filter(v=>v.tank && v.high.texture.key.startsWith('tank-pose-')).length===2);
@@ -84,7 +85,7 @@ const url=(process.env.URL || 'http://localhost:4173/')+'?training=first-contact
     await page.waitForFunction(()=>window.game?.scene.getScene('world')?.coach);
     assert.ok(await page.evaluate(()=>{
       const w=window.game.scene.getScene('world'),v=w.views.find(v=>v.tank);
-      w.sim.vis.fill(1);w.render(0);
+      w.sim.vis.fill(1);w.sim.playerSees=new Set(w.sim.enemies);w.render(0);
       return v.high.visible && v.high.texture.key.startsWith('tturret_') &&
         v.low.visible && v.low.texture.key.startsWith('hull_') && v.shadow.visible;
     }));

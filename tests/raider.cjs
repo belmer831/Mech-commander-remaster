@@ -34,7 +34,8 @@ const url=(process.env.URL || 'http://localhost:4173/')+'?training=first-contact
       for (const [u,x] of [[intro,21.5],[full,18.5]]) {
         Object.assign(u,{x,px:x,y:24.5,py:24.5,face:0,pface:0,torso:0,ptorso:0});
       }
-      s.vis.fill(1);s.explored.fill(1);s.visVersion++;
+      // Pose fixture only. Reveal the actors as well as the ground.
+      s.vis.fill(1);s.playerSees=new Set(s.enemies);s.explored.fill(1);s.visVersion++;
       w.cameras.main.panEffect.reset();
       w.cameras.main.centerOn(1712,880);
       w.render(0);
@@ -102,7 +103,7 @@ const url=(process.env.URL || 'http://localhost:4173/')+'?training=first-contact
       check(!visible(h,'R_Cannon')&&u.weapons.some(a=>a.kind==='ballistic'&&a.off)&&!rack.off,'disarm');
       s.vis.fill(0);s.playerSees.clear();s.visVersion++;frame();
       check(!v.high.visible&&!v.low.visible&&!h.debris.length,'fog');
-      s.vis.fill(1);s.visVersion++;frame();
+      s.vis.fill(1);s.playerSees=new Set(s.enemies);s.visVersion++;frame();
       check(v.high.visible&&!visible(h,'R_Cannon'),'reacquire damaged Raider');
       u.alive=false;s.events.push({e:'death',u});emit();
       check(v.reactor,'reactor started');
@@ -114,7 +115,7 @@ const url=(process.env.URL || 'http://localhost:4173/')+'?training=first-contact
     assert.ok(await page.evaluate(()=>{
       const w=game.scene.keys.world,s=w.sim;
       const u=s.spawn({type:'Raider',x:20,y:25});
-      s.vis.fill(1);s.visVersion++;w.render(0);
+      s.vis.fill(1);s.playerSees=new Set(s.enemies);s.visVersion++;w.render(0);
       const v=w.views.find(v=>v.u===u);
       return !v.hunter.modelReady && v.low.visible && v.high.visible && v.shadow.visible;
     }),'fallback sprite');

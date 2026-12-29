@@ -27,7 +27,8 @@ const url=(process.env.URL || 'http://localhost:4173/')+'?training=first-contact
       if(!j || !s.enemies.some(e=>e.name==='Raider' && e.group==='wave'))throw Error('final wave');
       // Move inside the gate and expose the battlefield for deterministic rendering.
       Object.assign(j,{x:16.5,px:16.5,y:24.5,py:24.5,face:1.38,pface:1.38,torso:1.38,ptorso:1.38});
-      s.vis.fill(1);s.explored.fill(1);s.visVersion++;
+      // Pose fixture only. Reveal the actors as well as the ground.
+      s.vis.fill(1);s.playerSees=new Set(s.enemies);s.explored.fill(1);s.visVersion++;
       w.render(0);
     });
     await page.waitForFunction(()=>window.game.scene.getScene('world').views
@@ -74,7 +75,7 @@ const url=(process.env.URL || 'http://localhost:4173/')+'?training=first-contact
       check(h.debris.length===1,'severed arm');
       s.vis.fill(0);s.playerSees.clear();s.visVersion++;draw();
       check(!v.high.visible && !v.low.visible && !v.shadow.visible && !h.debris.length,'fog');
-      s.vis.fill(1);s.visVersion++;draw();
+      s.vis.fill(1);s.playerSees=new Set(s.enemies);s.visVersion++;draw();
       check(v.high.visible && !v.low.visible,'reacquire');
       j.alive=false;s.events.push({e:'death',u:j});w.handleEvents();
       check(v.reactor,'enemy reactor');
@@ -87,7 +88,7 @@ const url=(process.env.URL || 'http://localhost:4173/')+'?training=first-contact
     assert.ok(await page.evaluate(()=>{
       const w=window.game.scene.getScene('world'),s=w.sim;
       const j=s.spawn({type:'Jackal',group:'drop',x:16.5,y:24.5});
-      s.vis.fill(1);w.render(0);
+      s.vis.fill(1);s.playerSees=new Set(s.enemies);w.render(0);
       const v=w.views.find(q=>q.u===j);
       return !v.hunter.modelReady && v.high.visible && v.low.visible && v.shadow.visible
         && v.high.texture.key.startsWith('torso_enemy_') && v.low.texture.key.startsWith('legs_enemy_');
