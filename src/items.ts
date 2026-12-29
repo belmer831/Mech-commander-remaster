@@ -34,10 +34,10 @@ ITEMS.drum = { ...ITEMS.ac, id: 'drum', research: 10, name: 'Drum cannon', short
   blurb: 'Adapted from the S3 sentry cannon recovered in First Contact.' };
 
 // Same torso socket as the cassette. A 14 t prototype leaves exactly 14 t for two standard guns.
-export const PC14 = { id: 'pc14', charge: 1.8, overload: 2, lift: .90, forward: .58, muzzle: 1.115 } as const;
+export const PC14 = { id: 'pc14', charge: 1.5, overload: 2, lift: .90, forward: .58, muzzle: 1.115 } as const;
 ITEMS.pc14 = {
   id: PC14.id, name: 'PC-14 Particle Cannon', short: 'PC-14', type: 'E', size: 4, tons: 14,
-  kind: 'energy', range: 10, min: 0, arc: 15, cd: 4.5, dmg: 90, shots: 1, heat: 44,
+  kind: 'energy', range: 10, min: 0, arc: 15, cd: 4.5, dmg: 117, shots: 1, heat: 44,
   experimental: true, research: 0,
   blurb: `Replaces Bastion’s missile rack. Hold a clear shot for ${PC14.charge} s to fire. The blast disables enemy mechs for ${PC14.overload} s.`,
 };

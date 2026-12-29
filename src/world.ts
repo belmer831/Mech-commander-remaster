@@ -1,3 +1,5 @@
+import { canIntercept } from './airRaid';
+import { SwitchView } from './switchView';
 import { flyover } from './crossingFlyover';
 import { CrossingField } from './crossingField';
 import { inside, zones, marks } from './crossing';
@@ -6,14 +8,15 @@ import { line } from './crossingCopy';
 import { milestone } from './playtest';
 import { TargetCards } from './targetCards';
 import { makeSalvage, placeSalvage, preloadSalvage, salvagePoint, showSalvage } from './salvage';
-import { reviewBuild, beginReview, nextPrompt, leaveReviewStep, openCoverReview } from './reviewSteps';
+import { stageSwitchReview, reviewBuild, beginReview, nextPrompt, leaveReviewStep, openCoverReview } from './reviewSteps';
 import { music } from './music';
 import { sfx } from './sound';
 import { BattleSound } from './battleSound';
 import { observeContacts, tacticalPausePref } from './tacticalPause';
 import { guard } from './guard';
 import Phaser from 'phaser';
-import { drawCharge, drawDischarge, drawOverload } from './particleFX';
+import { drawDischarge } from './particleFX';
+import { ParticleFields } from './pc14Fields';
 import { PC14 } from './items';
 import { PunchFX, type Punch } from './punch';
 import { MissileFX } from './missiles';
@@ -150,6 +153,7 @@ export class World extends Phaser.Scene {
   private readonly reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
   missiles!: MissileFX;
   punch!: PunchFX;
+  private fields!: ParticleFields;
   autocannon!: AutocannonFX;
   evadeFX!: EvadeFX;
   crateViews = new Map<number, Phaser.GameObjects.Image>();
@@ -228,6 +232,10 @@ export class World extends Phaser.Scene {
         Object.assign(this.tst, frame.state, { reviewed: true, look: frame.focus, at: '', lookT: this.time.now + 60 });
       }
       this.briefing = !frame && !takeCheckpoint(sim, this.tut, this.tst) && missionStore.linkedTraining !== 'tut0';
+      if(reviewBuild && this.mission==='tut1' && !frame && crossingBeat==='d7'){
+        stageSwitchReview(sim,this.tst);
+        this.briefing=false;
+      }
       if(reviewBuild && this.mission==='tut1' && this.briefing && crossingJump){
         this.tst.jump=crossingJump;
         this.tst.reviewed=true;
@@ -289,6 +297,7 @@ export class World extends Phaser.Scene {
     this.fog = this.make.graphics({}, false); this.fogRT = this.add.renderTexture(0, 0, Math.ceil(MAP_PX_W / 2), Math.ceil(MAP_PX_H / 2)).setOrigin(0).setScale(2).setDepth(-40); this.fog.setScale(0.5); this.fogV = -1;
     this.missiles = new MissileFX(this, sim.scars);
     this.punch = new PunchFX(this);
+    this.fields = new ParticleFields(this);
     this.autocannon = new AutocannonFX(this);
     this.evadeFX = new EvadeFX(this);
     this.fx = this.add.graphics().setDepth(1e5);
@@ -320,6 +329,9 @@ export class World extends Phaser.Scene {
     this.trayOffset = 0; this.rangeFramed=false;
     if (practice) {
       this.frameRange();
+    } else if(reviewBuild && !frame && sim.raid){
+      const depot=toScreen(zones[1].center.x,zones[1].center.y);
+      cam.centerOn(depot.x,depot.y);
     } else cam.centerOn(p.x, p.y);
     if (frame) {
       this.selected = frame.selected;
@@ -350,6 +362,7 @@ export class World extends Phaser.Scene {
   }
 
   private crossingField?:CrossingField;
+  private switches?:SwitchView;
   protected drawTerrain(map: Sim['map']) {
     const sim = this.sim;
     // The desert island is one baked texture, with void kept transparent.
@@ -359,7 +372,11 @@ export class World extends Phaser.Scene {
     if(range) installRange(this,map,exercise());
     else if (desert) {
       desertFloor(this,map);
-      if(this.mission==='tut1')this.crossingField=new CrossingField(this);
+      this.switches=undefined;
+      if(this.mission==='tut1'){
+        this.crossingField=new CrossingField(this);
+        this.switches=new SwitchView(this);
+      }
       if(map.hatch&&this.textures.exists(DESERT_HATCH_KEY)){
         const q=toScreen(map.hatch.x,map.hatch.y);
         this.desertShaft=this.add.graphics().setDepth(-72);
@@ -729,6 +746,16 @@ export class World extends Phaser.Scene {
     u.active = true;
   }
   tap(sx: number, sy: number) {
+    const r=this.sim.raid;
+    if(r&&!r.ended&&this.ui.mode==='move'&&!this.onCoachMark(sx,sy)){
+      const d=this.switches?.pick(this.toWorldPx(sx,sy),24/(this.zoom*UIS));
+      if(d){
+        const shooters=this.live().filter(canIntercept);
+        if(!shooters.length)this.ui.toast('Select a mech with an active laser or autocannon.');
+        for(const u of shooters)r.locks[u.id]=d.id;
+        return;
+      }
+    }
     if (this.patrolSelf(sx, sy)) return;
     // guided training: a tap on the coach's marker is a move there, even with a mech standing right next to it
     const at = this.coach?.at, g = this.pickWorld(sx, sy), marked = !!at && !('hp' in at) && this.live().length > 0 && Math.hypot(at.x - g.x, at.y - g.y) < 0.8;
@@ -1161,6 +1188,11 @@ export class World extends Phaser.Scene {
       const remaining = this.sim.units.find(u => u.team === 'player' && u.name === 'Bastion' && u.rise)?.rise;
       const phase = !remaining ? undefined : remaining <= RISE.lock ? 'lock'
         : remaining <= RISE.lock + RISE.lift ? 'ascent' : 'doors';
+      const raid=this.sim.raid;
+      if(raid){
+        const leader=raid.drones.find(d=>d.alive&&d.x<raid.exit);
+        sfx.flyby(held||!leader||raid.ended?undefined:(leader.x-raid.entry-9)/9);
+      }
       sfx.updateLift(phase, held);
       music.update(this.sim, held, phase);
     }
@@ -1183,7 +1215,7 @@ export class World extends Phaser.Scene {
         if (this.sim.battle) recordPositions(this.sim.battle, this.sim, true);
         this.tres = grade(this.sim, this.tut, this.tst);
         if(this.tut.id==='tut1'){
-          const phase=this.tst.phase,loss=phase==='pad'?60:phase==='depot'?59:phase==='bridge'?58:0;
+          const phase=this.tst.phase,loss=phase==='air'?65:phase==='pad'?60:phase==='depot'?59:phase==='bridge'?58:0;
           this.tres.review=!!this.tst.reviewed;
           if(this.tst.reviewed)delete this.tst.mark;
           this.tres.lossTitle=(this.tst.lost??'Squad')+' Lost';
@@ -1217,6 +1249,17 @@ export class World extends Phaser.Scene {
     let punch: Punch | undefined, pcHeight=0;
     for (const ev of this.sim.events) {
       this.audio.event(ev);
+      if(ev.e==='intercept'){
+        const view=this.views.find(v=>v.u===ev.u);
+        view?.hunter?.fire(ev.w.kind,ev.w.loc==='ra'?1:0);
+      }
+      if(ev.e==='air'){
+        const pan=Phaser.Math.Clamp((ev.x-15)/7,-1,1);
+        if(ev.cue==='warning')sfx.play('contact',.85,pan);
+        else if(ev.cue==='down')sfx.play('component',.7,pan);
+        else if(ev.cue==='crash')sfx.play('detonation',.94,pan);
+        else sfx.play('detonation',.35,pan,0,.5);
+      }
       if(ev.e==='thrust') this.evadeFX.thrust(ev.u,ev.slide,this.sim.time);
       if(ev.e==='avoided') this.evadeFX.miss(ev.u,ev.projectile,ev.boosted,this.sim.time);
       if (ev.e === 'fire') {
@@ -2111,26 +2154,30 @@ export class World extends Phaser.Scene {
       if(!visible)continue;
       if(u.overloadUntil) {
         const left=Math.max(0,(u.overloadUntil-tick)*DT);
-        // Keep the status readable through the whole interruption, including
-        // while paused. Limb damage notifications float above the unit.
+        // Don't lay an opaque caption over the first flash of the beam.
+        // Plan always shows the exact timer, even on the frame of impact.
+        shorting=PC14.overload-left;
         const label=v.overloadLabel ??= this.add.text(0,0,'',{
           fontFamily:'"Chakra Petch", system-ui, sans-serif',fontSize:'12px',fontStyle:'bold',
-          backgroundColor:'#072230',color:'#92f8ff',padding:{x:5,y:2}
-        }).setOrigin(.5,0).setDepth(250001).setResolution(RES);
+          backgroundColor:'#072230',color:'#92f8ff',padding:{x:5,y:2},resolution:RES
+        }).setOrigin(.5,0).setDepth(250001);
         const k=1/this.zoom;
         label.setText('SYSTEM OVERLOAD  '+(Math.ceil(left*10)/10).toFixed(1)+'s')
+          .setAlpha(this.paused?1:Phaser.Math.Clamp((shorting-.21)/.11,0,1))
           .setScale(k).setPosition(v.high.x,v.high.y+this.scaleOf(u)*19+4*k);
-        shorting=PC14.overload-left;
-        drawOverload(fx,v.high.x,v.high.y,this.scaleOf(u),left);
+        this.fields.overload(v.high.x,v.high.y,this.scaleOf(u),u.id,shorting,v.hunter?.contactsForOverload());
       }
       if(u.name!=='Bastion')continue;
       const gun=u.weapons.find(w=>w.charge);
       if(gun?.charge) {
         charging=(tick-gun.charge.start)*DT;
-        const mount=v.hunter?.muzzle('energy',2);
-        drawCharge(fx,v.high.x+(mount?.x??0),v.high.y+(mount?.y??-74),chargeFraction(gun,tick));
+        if(!v.hunter?.placeCharge()) {
+          const heading=dirIndex(lerpAng(u.ptorso,u.torso,a))*Math.PI*2/DIRS;
+          this.fields.spriteCharge(v.high,heading,chargeFraction(gun,tick));
+        }
       }
     }
+    this.fields.finish();
     const rate=this.paused || this.reviewHeld || this.briefing ? 0 : this.speed*BASE_SPEED*this.slow;
     sfx.syncPhase('pc_charge',charging,rate);
     sfx.syncPhase('pc_arc',shorting,rate);
@@ -2161,6 +2208,7 @@ export class World extends Phaser.Scene {
     const cardUnits = this.sim.map.watchRadar ? new Set<Unit>() : this.targetCards.draw(this,a,UIS,RES);
     // health bars and target brackets
     if(this.mission==='tut1')this.crossingField?.draw(this,gg,tg,1/(this.zoom*UIS));
+    this.switches?.draw(this,gg,BASE_SPEED*this.speed,1/(this.zoom*UIS));
     this.drawFocus(focus,a);
     if (hint) {
       const q = toScreen(hint.x, hint.y), up = ('hp' in hint ? 78 : 26) + Math.abs(Math.sin(this.time.now / 260)) * 10;

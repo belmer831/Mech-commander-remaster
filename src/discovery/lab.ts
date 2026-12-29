@@ -9,20 +9,21 @@ const seen = () => { try { return localStorage.getItem(key) === '1'; } catch { r
 export const labCompletionPending = () => pendingIds().length > 0;
 export type GarageTab = keyof typeof garageLabels;
 
-export function garageChrome(tab:GarageTab) {
+export function garageResources() {
   const c = campaign(), n = c.roster.filter(m=>!wrecked(m) && !m.rescued).length;
+  return `<div><small>Squad ready</small><b class="cr">${n} / ${c.roster.length}</b></div>
+    <div><small>Salvage</small><b class="sv">${glyph('salvage')}${c.salvage}</b></div>
+    <button aria-label="Settings" data-a="settings">${glyph('settings')}</button>`;
+}
+
+export function garageTabs(tab:GarageTab) {
   const active = activeIds(), fresh = labCompletionPending() || (projectStage() === 'ready' && !seen());
   const status = fresh ? '<i class="s3-pip" aria-hidden="true"></i>' : active.length ? dots : '';
   const tabs = (['bay','research','missions'] as const).map(t => `
     <button data-a="${t}" ${t===tab ? 'aria-current="page"' : ''}>
       ${glyph(t)}<span>${garageLabels[t]}${t === 'research' ? status : ''}</span>
     </button>`).join('');
-  return `<header class="bar garage-bar">
-      <div><small>Squad ready</small><b class="cr">${n} / ${c.roster.length}</b></div>
-      <div><small>Salvage</small><b class="sv">${glyph('salvage')}${c.salvage}</b></div>
-      <button aria-label="Settings" data-a="settings">${glyph('settings')}</button>
-    </header>
-    <nav class="garage-tabs" aria-label="Garage">${tabs}</nav>`;
+  return `<nav class="garage-tabs" aria-label="Garage">${tabs}</nav>`;
 }
 
 function record(id:string) {

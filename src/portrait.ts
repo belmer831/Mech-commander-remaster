@@ -1,4 +1,5 @@
 import { zones } from './crossing';
+import { raidCountdown } from './airRaid';
 import { radioWave, rescueObjectives } from './crossingCopy';
 import { feedback } from './playtest';
 import { buildLabel, updates } from './updates';
@@ -9,7 +10,7 @@ import { rangeText, PC14 } from './items';
 import { EVADE_HOLD_MS } from './evade';
 import type { UI } from './ui';
 import { ABILITY, PING, OVERHEAT, chargeFraction, type Unit, type Weapon, type Objective, type Loc } from './sim';
-import { RES, UIS } from './world';
+import { BASE_SPEED, RES, UIS } from './world';
 import { powered } from './radar';
 import { rangeName, exercise, instructions, missionExercise, selectExercise } from './range';
 import { rangeHeading, rangeReadout, waveNotice } from './rangeScore';
@@ -746,7 +747,11 @@ export class Portrait {
         : c.description ? `<p class="coach-description">${c.description}</p><p class="coach-instruction">${tapIcon}<span>${text}</span></p>`
         : `<p>${text}</p>`;
       setHTML(coach, `<small>${c.step==='radio'?wave:''}${c.title}</small>${c.clock !== undefined ? '<em class="clock"></em>' : ''}${body}${c.report ? this.report(c.report) : c.systems ? this.systemEffects() : ''}${c.next ? button('coachnext',c.next.label) : ''}`);
-      if (c.clock !== undefined) setText(coach.querySelector('.clock')!, `${Math.ceil(c.clock)}s`);
+      if (c.clock !== undefined) {
+        const raid=w.sim.raid;
+        const seconds=raid&&!raid.ended?raidCountdown(raid,w.sim.time,BASE_SPEED*w.speed):Math.ceil(c.clock);
+        setText(coach.querySelector('.clock')!,seconds>0?`${seconds}s`:'');
+      }
     }
     for (const el of this.root.querySelectorAll<HTMLElement>('.coach-tap')) if (el.dataset.cmd !== c?.btn) el.classList.remove('coach-tap');
     if (c?.btn) this.control(c.btn)?.classList.add('coach-tap');

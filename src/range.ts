@@ -32,7 +32,7 @@ export const scenarioIds=Object.keys(scenarios) as ScenarioId[];
 export type Exercise = { course:Course; targets:Target[]; live:boolean; trial:boolean; fog:boolean; waves?:number; mission?:ScenarioId; watch?:boolean; fieldTest?:boolean };
 export function missionExercise(mission:ScenarioId):Exercise {
   const {course,waves}=scenarios[mission];
-  return {mission, course, targets:[...waves[0]], live:true, trial:true, fog:false};
+  return {mission, course, targets:[...waves[0]], live:true, trial:!canFieldSquad(), fog:false};
 }
 export function opposition(c:Exercise):Target[][] {
   return c.mission ? scenarios[c.mission].waves :
@@ -66,7 +66,8 @@ export function exercise():Exercise {
 export function practiceDraft(resume:boolean):Exercise {
   if(resume || (selected&&!selected.mission)){
     const c=exercise();
-    if(!c.mission)return {...c,fieldTest:undefined,targets:[...c.targets]};
+    // Keep a training squad for retries, but use the latest garage on a fresh visit.
+    if(!c.mission)return {...c,trial:resume?c.trial:!canFieldSquad(),fieldTest:undefined,targets:[...c.targets]};
   }
   return {...defaultExercise(),targets:[],live:true};
 }
@@ -75,10 +76,12 @@ export function selectExercise(config?: Exercise) {
 }
 
 export function practiceSquad(config=exercise()):RosterMech[] {
-  if (config.trial) return (config.mission==='radar' ? ['Warden'] as const : ['Warden','Kestrel','Bastion'] as const).map(chassis=>({
+  // Watch needs one repeatable moving target. Fight on the same map uses the garage.
+  if (config.trial || (config.mission==='radar' && config.watch)) return (config.mission==='radar' ? ['Warden'] as const : ['Warden','Kestrel','Bastion'] as const).map(chassis=>({
     chassis, loadout:[...HARDPOINTS[chassis].stock], armor:{...CHASSIS[chassis].parts},
   }));
-  return campaign().roster.map(m=>({...m, loadout:[...m.loadout], beh:m.beh && {...m.beh}, armor:{...maxArmor(m)}}));
+  // Copy combat data only. Depot repair flags would keep an owned mech off the field.
+  return campaign().roster.map(m=>({chassis:m.chassis, loadout:[...m.loadout], beh:m.beh && {...m.beh}, armor:{...maxArmor(m)}}));
 }
 
 export function instructions(c:Exercise) {
@@ -130,7 +133,7 @@ export function makeRange(c:Exercise):GameMap {
     pair(29,24,1); pair(30,24,1); pair(31,24,2);
     pair(32,26,1); pair(33,26,1);
   }
-  // Scored deployments stay fixed. In practice the closest starting lanes are
+  // Scored maps keep their starting positions. In practice the closest starting lanes are
   // over 15 tiles apart, beyond every gun, missile and automatic attack radius.
   const offset=(flank||cover)?0:1;
   const a=flank?32.5:31.5, b=flank||cover?25.5:26.5;

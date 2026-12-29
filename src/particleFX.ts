@@ -27,27 +27,6 @@ function arc(g:Ink,x:number,y:number,bx:number,by:number,seed:number,amplitude:n
   }
 }
 
-// Spiral trails shorten and brighten as they feed into the lens.
-export function drawCharge(g:Ink,x:number,y:number,p:number) {
-  const n=18, phase=p*2.6+p*p*1.8;
-  for(let i=0;i<n;i++) {
-    const f=1-((phase+i*.619)%1), a=i*2.4+phase*1.5;
-    const radius=(55+noise(i)*43)*(.77+.23*p);
-    const opacity=Math.sin(f*Math.PI)*(.48+.52*p);
-    let xx=0,yy=0;
-    g.lineStyle(1.6+p, i%3?cyan:ice,opacity*.86).beginPath();
-    for(let k=0;k<5;k++){
-      const t=f+(4-k)*.043, th=a-t*1.37, r=radius*t*t;
-      xx=x+Math.cos(th)*r; yy=y+Math.sin(th)*r*.86;
-      if(k===0)g.moveTo(xx,yy);else g.lineTo(xx,yy);
-    }
-    g.strokePath().fillStyle(ice,opacity).fillCircle(xx,yy,1.6+p);
-  }
-  const r=3+p*10+Math.sin(phase*12)*1.15;
-  g.lineStyle(2,cyan,p*.8).strokeCircle(x,y,12+22*(1-p));
-  plasma(g,x,y,r,.7+.3*p);
-  if(p>.55)g.lineStyle(1.6,ice,(p-.55)*1.9).lineBetween(x-25*p,y,x+25*p,y);
-}
 
 export function drawDischarge(g:Ink,x:number,y:number,tx:number,ty:number,age:number) {
   const power=Math.max(0,1-age/.32), fade=Math.max(0,1-age/.61);
@@ -69,21 +48,4 @@ export function drawDischarge(g:Ink,x:number,y:number,tx:number,ty:number,age:nu
     const dx=Math.cos(angle),dy=Math.sin(angle),tail=d-(7+noise(i)*21)*fade;
     g.lineStyle(1.3+2*fade,i%4?ice:0xffcb79,fade).lineBetween(tx+dx*tail,ty+dy*tail,tx+dx*d,ty+dy*d);
   }
-}
-
-export function drawOverload(g:Ink,x:number,y:number,scale:number,time:number) {
-  // Crawl over the silhouette, with occasional forks grounding at the feet.
-  const key=Math.floor(time*16)*83, alpha=Math.min(1,time*4);
-  const w=34*scale, h=66*scale;
-  g.lineStyle(2.5,cyan,alpha*.74).strokeEllipse(x,y-1,2.3*w,w);
-  for(const s of [-1,1]) {
-    const dx=w*s*(.73+noise(key+s)*.34);
-    const top=y-h-10*scale*noise(key+4*s);
-    const bottom=y-h*(.23+.25*noise(key+9*s));
-    arc(g,x,top,x+dx,y-.72*h,key+13*s,8,alpha);
-    arc(g,x+dx,y-.72*h,x+dx*.55,bottom,key+17*s,9,alpha);
-    if(noise(key+5*s)>.28)arc(g,x+dx*.55,bottom,x+w*s*.72,y,key+22*s,7,alpha);
-    plasma(g,x+dx,y-.72*h,3.4,alpha);
-  }
-  if(noise(key)>.36)arc(g,x-w*.75,y-h*.32,x+w*.78,y-h*.69,key+31,8,alpha);
 }

@@ -1,4 +1,5 @@
 import { uploadPose } from './poseUpload';
+import { ChargePass, type BoreFrame } from './pc14Charge';
 import { bayLens, bayFrame, bayAnchor } from './discovery/bay';
 import { bayMounts } from './discovery/mounts';
 import { drawPilot } from './discovery/pilot';
@@ -60,6 +61,7 @@ flat in vec3 coat;
 uniform sampler2D paint;
 uniform vec4 lens;
 uniform vec3 bayTint;
+uniform float surge;
 out vec4 pixel;
 ${paintFunction}
 void main() {
@@ -72,6 +74,11 @@ void main() {
   vec3 rgb = albedo*(vec3(.64,.675,.745)+n.y*.115+vec3(.61,.565,.475)*direct)
     + vec3(.09,.118,.145)*rim;
   pixel=vec4(mix(rgb,albedo*1.36+vec3(.32,.10,0.),glow),1.);
+  if (surge>0.) {
+    // Dim the hot running lights and pick up the arc on grazing armor faces.
+    pixel.rgb *= mix(vec3(1.),vec3(.44,.62,.91),surge);
+    pixel.rgb += vec3(.19,.43,1.)*surge*(.12+1.3*rim+.22*abs(n.x));
+  }
   if (lens.z > 0.) pixel.rgb *= bayTint;
 }`;
 
@@ -146,6 +153,8 @@ export class HunterRenderer {
   private target:WebGLFramebuffer;
   private color:WebGLTexture;
   private depth:WebGLTexture;
+  private charge?:ChargePass;
+  private depthPose?:Float32Array;
   private targetSize=0;
   private mesh:WebGLProgram;
   private outline:WebGLProgram;
@@ -157,6 +166,7 @@ export class HunterRenderer {
   readonly id: Record<string,number>;
   private lens: WebGLUniformLocation;
   private bayTint: WebGLUniformLocation;
+  private surge: WebGLUniformLocation;
   private uniform: WebGLUniformLocation;
   constructor(bytes: ArrayBuffer, image: HTMLImageElement, key: ModelKey) {
     const n = new DataView(bytes).getUint32(0,true);
@@ -192,6 +202,7 @@ export class HunterRenderer {
     gl.useProgram(program);
     this.lens=gl.getUniformLocation(program,'lens')!;
     this.bayTint=gl.getUniformLocation(program,'bayTint')!;
+    this.surge=gl.getUniformLocation(program,'surge')!;
     this.uniform=gl.getUniformLocation(program,'pose[0]')!;
     this.vao=gl.createVertexArray()!; gl.bindVertexArray(this.vao);
     gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());
@@ -314,14 +325,16 @@ export class HunterRenderer {
     out.bindTexture(out.TEXTURE_2D,previous);
     return true;
   }
-  draw(m:Float32Array, texture:Phaser.Textures.Texture | CanvasRenderingContext2D, radius:number, ranges?:readonly TriangleRange[], bay?:BayDraw, fieldSlots?:(string|null)[]) {
+  draw(m:Float32Array, texture:Phaser.Textures.Texture | CanvasRenderingContext2D, radius:number, ranges?:readonly TriangleRange[], bay?:BayDraw, fieldSlots?:(string|null)[], surge=0) {
     const gl=this.gl;
+    this.depthPose=undefined;
     if (gl.isContextLost()) return false;
     const size=texture instanceof CanvasRenderingContext2D ? texture.canvas.width : texture.source[0].width;
     if (this.canvas.width!==size) this.canvas.width=this.canvas.height=size;
     const slots=bay?.slots??fieldSlots;
     const fitted=slots ? bayMounts(gl,this.id,slots,m) : undefined;
     gl.useProgram(this.mesh);
+    gl.uniform1f(this.surge,surge);
     if (bay) {
       gl.uniform4fv(this.lens,bayLens);
       gl.uniform3f(this.bayTint, (bay.tint >> 16 & 255)/255, (bay.tint >> 8 & 255)/255, (bay.tint & 255)/255);
@@ -348,6 +361,7 @@ export class HunterRenderer {
       drawPilot(gl, this.uniform, bay.pilot, bay.time);
     }
     if (outlined) {
+      if (fieldSlots) this.depthPose=m;
       gl.bindFramebuffer(gl.FRAMEBUFFER,null);
       gl.viewport(0,0,size,size);
       gl.disable(gl.DEPTH_TEST);
@@ -364,6 +378,17 @@ export class HunterRenderer {
     }
     if(!('canvas' in texture)) return this.upload(texture,size);
     const target=texture as Phaser.Textures.CanvasTexture;
+    target.context.globalCompositeOperation='copy';
+    target.context.drawImage(this.canvas,0,0);
+    target.refresh();
+    return true;
+  }
+  // Called immediately after the body upload, before any other pose or
+  // severed limb can reuse the depth attachment and the shared surface.
+  drawCharge(m:Float32Array,frame:BoreFrame,p:number,target:Phaser.Textures.CanvasTexture) {
+    if(this.depthPose!==m || this.gl.isContextLost())return false;
+    this.charge??=new ChargePass(this.gl,link);
+    this.charge.draw(frame,p,this.depth);
     target.context.globalCompositeOperation='copy';
     target.context.drawImage(this.canvas,0,0);
     target.refresh();

@@ -39,17 +39,22 @@ const assert = require('node:assert/strict');
     assert.match(await primary.innerText(),/Unlock PC-14 \+ Bastion/i);
     await page.locator('dialog.s3 canvas').first().waitFor({state:'visible'});
     await screen('details');
+    assert.match(await page.locator('dialog.s3 .details').innerText(),/117/);
     await primary.tap();
     await page.locator('[data-a=equip]').waitFor();
     assert.deepEqual((await camp()).roster[1].loadout,[null,null,'lrm']);
     await world(()=>game.scene.keys.hangar.bastion?.cached);
     await screen('preview');
     await tap('equip');
-    await page.locator('[data-a=pc-test]').waitFor();
+    await page.locator('.s3-refit [data-a=remove]').waitFor();
+    assert.equal(await page.getByRole('button',{name:/sandbox/i}).count(),0);
+    assert.match(await page.locator('.s3-refit [data-weapon=pc14]').innerText(),/117 dmg/i);
     const equipped=await camp();
     assert.deepEqual(equipped.roster[1].loadout,[null,null,'pc14']);
     await screen('fitted');
-    await tap('pc-test');
+    await tap('back-bay');
+    await tap('missions');
+    await page.getByRole('button',{name:/Test PC-14/i}).tap();
     const execute=page.getByRole('button',{name:'Execute orders and start time'});
     await execute.waitFor();
     await world(()=>game.scene.keys.world.paused && game.scene.keys.world.sim.enemies[0].name==='Warlord');
@@ -57,25 +62,72 @@ const assert = require('node:assert/strict');
     await execute.tap();
     await world(()=>game.scene.keys.world.sim.player.some(u=>u.weapons.some(w=>w.charge)));
     console.log('PASS  unlock, equip, order, charge');
-    await world(()=>game.scene.keys.world.sim.player.some(u=>u.weapons.some(w=>w.charge && game.scene.keys.world.sim.tick-w.charge.start>=21)));
+    await world(()=>game.scene.keys.world.views.some(v=>v.hunter?.intake?.image.visible && v.hunter.paintedCharge>=.55));
+    assert.ok(await page.evaluate(()=>{
+      const v=game.scene.keys.world.views.find(v=>v.u.name==='Bastion');
+      const image=v.hunter.intake.image,tip=v.hunter.muzzle('energy',2);
+      return image.depth>v.high.depth && image.depth<v.high.depth+1 &&
+        Math.hypot(image.x-v.high.x-tip.x,image.y-v.high.y-tip.y)<.001;
+    }),'charge tracks the live socket at the depth of the chassis');
     await screen('charge');
     await world(()=>game.scene.keys.world.sim.enemies[0].overloadUntil);
     await screen('blast');
     await world(()=>game.scene.keys.world.views.some(v=>v.overloadLabel?.visible && v.u.overloadUntil-game.scene.keys.world.sim.tick<=27));
+    assert.ok(await page.evaluate(()=>{
+      const w=game.scene.keys.world, target=w.views.find(v=>v.u.name==='Warlord');
+      const contacts=target.hunter.contactsForOverload();
+      return contacts?.every(p=>p.foot.y>p.knee.y && p.knee.y>p.shoulder.y) && target.overloadLabel.alpha===1 &&
+        w.fields.slots.some(s=>s.image.visible && s.stamp.startsWith(target.u.id+':'));
+    }), 'the energized joints and status belong to the disabled Warlord');
     await screen('overload');
     assert.deepEqual(await page.evaluate(()=>[...new Set(window.cues)]),['pc_charge','pc_blast','pc_arc']);
     await world(()=>!game.scene.keys.world.sim.enemies[0].overloadUntil);
+    assert.ok(await page.evaluate(()=>game.scene.keys.world.fields.slots.every(s=>!s.image.visible)));
+    assert.ok(await page.evaluate(()=>!game.scene.keys.world.views.some(v=>v.hunter?.intake?.image.visible)));
     assert.deepEqual(await camp(),equipped);
     await page.getByRole('button',{name:'Exit simulator'}).tap();
     await page.locator('.garage-tabs').waitFor();
+    assert.ok(await page.evaluate(()=>!game.textures.getTextureKeys().some(k=>k.startsWith('pc14-field-'))));
     await tap('research');
     await page.locator('[data-design=pc14]').tap();
     await primary.tap();
-    await page.locator('[data-a=pc-test]').waitFor();
+    await page.locator('.s3-refit [data-a=remove]').waitFor();
+    assert.equal(await page.getByRole('button',{name:/sandbox/i}).count(),0);
     await page.reload();
     await page.locator('[data-design=pc14]').waitFor();
     assert.deepEqual(await camp(),equipped);
-    assert.deepEqual(errors,[]);
     console.log('PASS  live discharge, recovery, sandbox isolation, persistent loadout');
+
+    // The ordinary simulator and its Watch → Fight transition must match the shortcut.
+    await tap('missions');
+    await tap('sim-setup');
+    const manifest=page.locator('.sim-manifest');
+    for(const mission of ['last','column','radar','sentry']){
+      await page.tap('[data-mission="'+mission+'"]');
+      assert.match(await manifest.innerText(),/Bastion\s*PC-14 Particle Cannon/);
+      assert.doesNotMatch(await manifest.innerText(),/Warden/);
+    }
+    await manifest.scrollIntoViewIfNeeded();
+    await screen('simulator-loadout');
+    const verifyGarage=async()=>{
+      await page.locator('#combat [data-cmd=sim-set]').waitFor();
+      await world(()=>game.scene.keys.world.views.some(v=>v.u.name==='Bastion'&&v.hunter?.modelReady));
+      assert.deepEqual(await page.evaluate(()=>game.scene.keys.world.sim.player.map(u=>
+        [u.name,u.weapons.map(g=>g.itemId),u.hp===u.maxHp])),
+        equipped.roster.map(m=>[m.chassis,m.loadout.filter(Boolean),true]));
+    };
+    await page.tap('[data-run]');
+    await verifyGarage();
+    await screen('sentry-line');
+    await page.tap('[data-cmd=sim-set]');
+    await page.tap('[data-mission=radar]');
+    await page.tap('[data-watch]');
+    await page.tap('[data-cmd=sim-fight]');
+    await verifyGarage();
+    await page.tap('[data-cmd=sim-exit]');
+    await page.locator('.garage-tabs').waitFor();
+    assert.deepEqual(await camp(),equipped);
+    assert.deepEqual(errors,[]);
+    console.log('PASS  simulator previews, scored Sentry Line and Cut the Signal after Watch');
   } finally {await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

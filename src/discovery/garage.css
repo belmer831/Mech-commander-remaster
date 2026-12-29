@@ -441,10 +441,9 @@ body #hud.s3-garage:not(.portrait) .dock.s3-refit {
   padding-top:max(14px,var(--safe-top));padding-right:max(var(--pad),env(safe-area-inset-right));
   border-left:1px solid #526770;
 }
-@media(prefers-reduced-motion:no-preference) {
-  body #hud .dock.arriving {animation:tray-in .32s ease-out}
-  @keyframes tray-in {from {transform:translateY(28px);opacity:.35} to {transform:none;opacity:1}}
-}
+/* Keep Bay controls at their natural size as the lower panel settles. */
+body #hud.portrait .dock.s3-bay {overflow:hidden}
+body #hud.portrait .dock.s3-bay > * {flex-shrink:0}
 body #hud .s3-refit .weapons.above {--fade-top:14px}
 body #hud .s3-refit .weapons.below {--fade-bottom:14px}
 body #hud .s3-refit .weapons:is(.above,.below) {
@@ -480,13 +479,6 @@ body #hud .pc-program b {font:700 clamp(21px,6vw,28px)/1.06 S3Head,sans-serif;ma
 body #hud .pc-program .pc-install {color:#c1d8de;font:14px S3Body,sans-serif}
 body #hud .pc-program strong {color:#ffcd7c;margin-top:6px;font-size:13px;letter-spacing:.035em}
 body #hud .pc-program:active {filter:brightness(1.2)}
-body #hud.s3-garage .s3-refit .arsenal-title.testing {height:auto;min-height:40px}
-body #hud.s3-garage .s3-refit [data-a=pc-test] {
-  display:flex;flex:1;align-items:center;justify-content:center;gap:8px;border:1px solid #9df7ff;
-  border-radius:5px;background:linear-gradient(#93edf7,#4fc3d3);color:#092831;min-height:42px;
-  font:700 19px/1 S3Head,sans-serif;text-transform:uppercase;letter-spacing:.025em;
-}
-body #hud.s3-garage .s3-refit [data-a=pc-test] svg {height:22px;width:22px}
 body #hud.s3-garage .s3-refit .weapons [data-weapon=pc14]:not([aria-pressed=true]){
   border-color:#41879c;background:linear-gradient(110deg,#1b4151,#122833);
 }

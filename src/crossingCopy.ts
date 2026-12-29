@@ -65,7 +65,7 @@ const lines: [string, string, string?][] = [
   /* 41 */ ["Cover the Crossing","Kestrel will guard the road while Warden crosses. Zone 1 turns green when Warden stops inside.","Tap Execute to start the escort."],
   /* 42 */ ["Across the Bridge","Warden is behind the west wall. The next attack will come from the east.","Tap Pause to plan the next move."],
   /* 43 */ ["The Depot","Move Warden into Zone 2. Kestrel can draw fire at waypoint K while Bastion covers the road from waypoint B.","Set your routes, then tap Execute."],
-  /* 44 */ ["Under Cover","The depot shields Warden from the east. The extraction pad is just ahead.","Tap Pause to plan the extraction."],
+  /* 44 */ ["Clear Skies","The drones have passed. The extraction pad is just ahead.","Tap Pause to plan the extraction."],
   /* 45 */ ["On Your Own","Bring Warden into Zone 3. A tank is approaching from the southwest.","Select a mech, then tap its destination."],
   /* 46 */ ["Warden Rescued","“I thought I was the last one out there. Thanks for coming back.”","Return to hangar"],
   /* 47 */ ["Back in the Hangar","Fit the spare armor from the depot to get Warden back in the fight.","Repair Warden"],
@@ -82,6 +82,12 @@ const lines: [string, string, string?][] = [
   /* 58 */ ["Warden Lost","The tank caught Warden alone on the west road. Get Kestrel there first to draw its fire.","Retry escort"],
   /* 59 */ ["Warden Lost","The tank attacks from the east. Draw its fire before Warden leaves the bridge.","Retry depot"],
   /* 60 */ ["Warden Lost","The southwest road leads right to the pad. Try putting a healthy mech between it and Warden.","Retry extraction"],
+  /* 61 */ ["Drones Inbound","Three Switch drones are lining up a bombing run. The depot wall can’t protect Warden from above.","Select Warden."],
+  /* 62 */ ["Drones Inbound","The depot wall won’t stop bombs. Get Warden out of the striped lane.","Tap waypoint H to move Warden clear."],
+  /* 63 */ ["Orders Ready","Keep your squad outside the striped lane.","Tap Execute to resume."],
+  /* 64 */ ["Air Defense","Kestrel’s lasers can down a drone in one hit. Bastion’s rockets can’t target aircraft."],
+  /* 65 */ ["Bombing Run","Move Warden outside the striped lane before the bombs reach the depot.","Retry air raid"],
+  /* 66 */ ["Drones Returning","The surviving drones are making another pass. Keep the squad outside the striped lane."],
 ];
 export function line(n: number) {
   const [title,body,action] = lines[n-1];

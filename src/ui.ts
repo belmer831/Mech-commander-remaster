@@ -469,6 +469,15 @@ export class UI extends Phaser.Scene {
       saveStore.clear();
     }
     coverGame(this.game,false); hideReport();
+    if(this.world.mission==='sandbox'){
+      // Switching drills may preload new assets. Build the HUD from the new
+      // squad and mode only after the simulation exists, as on garage entry.
+      const world=this.world;
+      this.scene.stop();
+      world.events.once(Phaser.Scenes.Events.CREATE,()=>world.scene.launch('ui'));
+      world.scene.restart();
+      return;
+    }
     this.world.scene.restart(); this.scene.restart();
   }
 

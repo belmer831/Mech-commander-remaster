@@ -7,12 +7,12 @@ import { SPR } from './art';
 
 const BARS = 24; // at most this many bars, so each stays wide enough to tap on a phone
 const WIDTHS = [2, 4, 5, 8, 10, 15, 20, 30, 60, 120, 300];
-const HOW: Record<HitHow, string> = { behind: 'From behind', cover: 'In cover', open: 'In the open', jump: 'Jump landing', blast: 'Explosion', fire: 'Burning fuel' };
+const HOW: Record<HitHow, string> = { behind: 'From behind', cover: 'In cover', open: 'In the open', jump: 'Jump landing', blast: 'Explosion', air:'Bombing run', fire: 'Burning fuel' };
 const esc = (s: string) => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));
 const clock = (t: number) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
 const num = (n: number) => Math.round(n).toLocaleString('en-US');
 const sum = (l: { n: number }[]) => l.reduce((a, h) => a + h.n, 0);
-const typeOf = (a: Actor) => a.kind === 'mech' ? `${a.cls} mech` : a.kind === 'tank' ? 'Vehicle' : a.kind === 'radar' ? 'Support' : a.kind === 'turret' ? 'Emplacement' : a.team === 'player' ? 'Set off by you' : 'Set off by the enemy';
+const typeOf = (a: Actor) => a.kind === 'air' ? 'Strike drone' : a.kind === 'mech' ? `${a.cls} mech` : a.kind === 'tank' ? 'Vehicle' : a.kind === 'radar' ? 'Support' : a.kind === 'turret' ? 'Emplacement' : a.team === 'player' ? 'Set off by you' : 'Set off by the enemy';
 
 export interface Row { by: Actor; to: string; how: string; n: number }
 // hits added up per attacker and target (whole fight: per attacker), biggest first. The numbers shown add up to the total shown.

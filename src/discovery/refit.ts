@@ -87,9 +87,7 @@ export function refitDock(edit:Refit) {
     </header>
     <div class="mounts" role="group" aria-label="Hardpoints">${slots}</div>
     <div class="arsenal">
-      <div class="arsenal-title${installed && item?.experimental?' testing':''}" aria-live="polite">${installed && item?.experimental ?
-        '<button data-a="pc-test">'+glyph('sandbox')+'Test in sandbox</button>' :
-        item && !installed ? 'Preview · '+item.name : 'Compatible weapons · '+weapons.length}
+      <div class="arsenal-title" aria-live="polite">${item && !installed ? 'Preview · '+item.name : 'Compatible weapons · '+weapons.length}
         <span class="scroll-cue" aria-hidden="true">Scroll ${glyph('down')}</span>
       </div>
       <div class="weapons" role="region" aria-label="Compatible weapons">${options || '<p class="empty-mount">Research Twin Drum Cannons in the Lab to equip this arm.</p>'}</div>

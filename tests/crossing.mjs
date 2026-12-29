@@ -71,7 +71,7 @@ function run(seed0,auto=true,delay=0){
     if(st.phase==='rescue' && v.paused && c.part>=24 && c.part<=31){
       assert.equal(c.pin,'!');
       assert.deepEqual(c.pinAt,tile(eastEntry.x,eastEntry.y));
-    }else assert.equal(c.pin,undefined);
+    }else if(st.phase==='air' && s.time<s.raid.start){assert.equal(c.pin,'!');}else assert.equal(c.pin,undefined);
     if(c.part===25){assert(s.player[2].held);assert(inside(s.player[2].dest,zones[0]));}
     if(c.part===32 && auto)assert(v.paused && st.pauseContact===s.enemies.find(u=>u.group==='flank')?.id);
     if(c.part===52 && s.enemies.find(u=>u.id===st.pauseContact)?.group==='west'){
@@ -132,6 +132,8 @@ let won=0,successful;
 for(let i=1;i<=+(process.env.N??10);i++){
  const result=run(i,i%3!==0,i%2?0:15);
  const {s,st,beats}=result;
+ if(s.result==='lose')console.log('Loss',i,st.phase,st.lost);
+ if(st.phase==='pad' && st.secured===3)assert(s.raid?.ended,'first air raid finished before extraction');
  if(s.result==='win'){
    assert(inside(s.player[2],zones[2]));
    assert.equal(st.secured,3);

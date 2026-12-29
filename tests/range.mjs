@@ -147,12 +147,21 @@ try {
   assert.equal(loadRuns().length,2,'only identical compositions compare');
   console.log('PASS mixed 24-enemy battles, approach, contact, retaliation and run history.');
   assert.equal(new Set(Object.values(scenarios).flatMap(s=>s.waves.flat())).size,Object.keys(targetNames).length);
+  // Keep the combat balance benchmark on its original three fully armed mechs.
+  // These are now fitted in the garage, not supplied by the scenario.
+  const starter=garage.roster;
+  garage.roster=practiceSquad(recipe(['tank']));
+  garage.roster[0].rescued=true;
+  garage.roster[0].armor.t=4;
+  garage.roster[0].rescueDue=9;
+  const armed=JSON.stringify(garage);
   for(const id of scenarioIds){
     const c=missionExercise(id);
-    assert.ok(c.live&&c.trial&&!c.fog);
+    assert.ok(c.live&&!c.trial&&!c.fog);
     const s=checkWaves(c);
     const total=opposition(c).flat().length;
-    assert.equal(s.player.length,id==='radar'?1:3);
+    assert.deepEqual(s.player.map(u=>u.name),garage.roster.map(m=>m.chassis));
+    assert.deepEqual(s.player.map(u=>u.weapons.map(w=>w.itemId)),garage.roster.map(m=>m.loadout.filter(Boolean)));
     selectExercise(c);
     assert.equal(bestScore(id),0);
     assert.equal(finishScore(create(c),c),undefined);
@@ -200,6 +209,8 @@ try {
     }
     assert.ok(cleared>0,id+' must be beatable');
   }
+  assert.equal(JSON.stringify(garage),armed);
+  garage.roster=starter;
   // Play both a live skirmish and all 24 targets to a natural result using only attack orders.
   for(const live of [true,false]){
     const c={course:'range',targets:mix,trial:true,waves:3,live,fog:false};
@@ -248,5 +259,11 @@ try {
   const squad=practiceSquad(exercise());
   squad[0].loadout[0]=null;squad[0].armor.t=0;
   assert.equal(JSON.stringify(garage),saved);
+  garage.roster.forEach(m=>m.loadout.fill(null));
+  for(const id of scenarioIds){
+    const config=missionExercise(id);
+    assert(config.trial);
+    assert(create(config).player.some(u=>u.weapons.length),'a fully unarmed garage can still practice');
+  }
   console.log('PASS detached loadout and armor.');
 }finally {await rm(dir,{recursive:true,force:true});}

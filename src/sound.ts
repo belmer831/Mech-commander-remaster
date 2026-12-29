@@ -1,3 +1,4 @@
+import { PC14 } from './items';
 import { opening } from './launch';
 import { LiftAudio, type LiftPhase } from './liftAudio';
 import { music } from './music';
@@ -128,6 +129,12 @@ class SoundEffects {
   private phases = new Map<string,{source:AudioBufferSourceNode; gain:GainNode; start:number; rate:number; offset:number}>();
   syncPhase(cue:'pc_charge'|'pc_arc', offset:number|undefined, rate:number) {
     const ctx=this.context, clip=this.clips.get(cue)?.[0], master=this.master, old=this.phases.get(cue);
+    // Map both the playback cursor and rate to the recording, including resumes.
+    if(cue==='pc_charge' && clip && offset!==undefined) {
+      const stretch=clip.duration/PC14.charge;
+      offset*=stretch;
+      rate*=stretch;
+    }
     const audible=this.enabled && ctx?.state==='running' && !document.hidden && master && clip &&
       offset!==undefined && offset>=0 && offset<clip.duration && rate>0;
     if(old) {
@@ -149,7 +156,39 @@ class SoundEffects {
     this.phases.set(cue,{source,gain,rate,start,offset});
   }
 
+  private engine?:{source:AudioBufferSourceNode;gain:GainNode;pan:StereoPannerNode;filter:BiquadFilterNode};
+  // A short noise loop through a resonant filter. Position drives both the
+  // pitch sweep and stereo image. Never run a separate wall-clock flyover.
+  flyby(position?:number) {
+    const c=this.context;
+    if(position===undefined||position < -2.5||!c||!this.master||!this.enabled||document.hidden||c.state!=='running'){
+      const e=this.engine;
+      if(e){
+        const now=e.gain.context.currentTime;
+        e.gain.gain.setTargetAtTime(0,now,.016);
+        e.source.stop(now+.07);
+        this.engine=undefined;
+      }
+      return;
+    }
+    if(!this.engine){
+      const source=c.createBufferSource(),filter=c.createBiquadFilter(),gain=c.createGain(),pan=c.createStereoPanner();
+      const buf=c.createBuffer(1,c.sampleRate,c.sampleRate),data=buf.getChannelData(0);
+      let seed=137;
+      for(let i=0;i<data.length;i++){seed=seed*16807%2147483647;data[i]=seed/1073741824-1;}
+      source.buffer=buf;source.loop=true;filter.type='lowpass';filter.Q.value=11;
+      gain.gain.value=0;
+      source.connect(filter).connect(gain).connect(pan).connect(this.master);
+      source.start();this.engine={source,gain,pan,filter};
+    }
+    const {gain,filter,pan}=this.engine,t=c.currentTime,pass=Math.tanh(position*2);
+    filter.frequency.setTargetAtTime(530-210*pass,t,.09);
+    pan.pan.setTargetAtTime(.75*pass,t,.045);
+    gain.gain.setTargetAtTime(.33/(1+3*position*position),t,.06);
+  }
+
   stop(resetLift = true) {
+    this.flyby();
     this.syncPhase('pc_charge',undefined,0);
     this.syncPhase('pc_arc',undefined,0);
     if (resetLift) this.lift.stop(); else this.lift.pause();

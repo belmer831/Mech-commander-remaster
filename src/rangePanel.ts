@@ -33,7 +33,7 @@ const icons = {
 
 
 type Mode='missions'|'practice';
-const squadManifest=(c:Exercise)=>practiceSquad(c).map(m=>{
+const squadManifest=(squad:ReturnType<typeof practiceSquad>)=>squad.map(m=>{
   const weapons=[...new Set(m.loadout)].flatMap(id=>{
     if(!id)return [];
     const n=m.loadout.filter(w=>w===id).length;
@@ -157,9 +157,11 @@ export function openRangePanel(start:()=>void, cancel:()=>void=()=>{}, running=f
       <p>${instructions(c)}</p>
       ${c.mission==='radar'?`<p class="relay-stats">Hub · ${RELAY.hp} HP · ${RELAY.radius}-tile radius<br>2 posts · ${SATELLITE.hp} HP each · ${SATELLITE.radius}-tile radius<br>${Math.round(RELAY.shellLead*100)}% shell lead · ${Math.round(RELAY.missileLead*100)}% missile lead<br>${Math.round(100*(1-RELAY.spread))}% less spread · ${RELAY.beamHit*100}% laser accuracy</p>`:''}`;
     el('.sim-tip').textContent=c.targets.includes('radar') ? 'R1 Relay boosts enemy aim within '+RELAY.radius+' tiles. Overlapping fields do not stack.' : full?'Wave full. Tap − to make room.':'Tap a unit to add it. Tap again for another.';
-    el('.sim-manifest').innerHTML=(scored?'<h3>Training squad <small>Full armor</small></h3>':'')+
-      `<p>${scored?(waves.length>1?'Fixed loadouts. Damage carries between waves.':'Same loadouts for every attempt.'):!canFieldSquad()?'Equip a weapon in the Bay to use your garage.':c.trial?'Temporary mechs with stock weapons.':'Copies of your mechs and equipped weapons.'}</p>
-      ${squadManifest(c)}`;
+    const squadName=c.trial?'Training squad':'My garage';
+    const note=!canFieldSquad()?'Equip a weapon in the Bay to use your garage.':
+      c.trial?'Temporary mechs with stock weapons.':'Your mechs and equipped weapons.';
+    el('.sim-manifest').innerHTML=(scored?`<h3>${squadName} <small>Full armor</small></h3>`:'')+
+      `<p>${note}${waves.length>1?' Damage carries between waves.':''}</p>${squadManifest(squad)}`;
     const n=waves.flat().length;
     const empty=!scored&&count===0;
     const description=waves.length===1?`${count} ${count===1?'enemy':'enemies'} · 1 wave`:
@@ -167,7 +169,7 @@ export function openRangePanel(start:()=>void, cancel:()=>void=()=>{}, running=f
     const radar=c.mission==='radar';
     el('[data-watch]').hidden=!radar;
     el('[data-run]').classList.toggle('sim-cta',!radar);
-    el('footer p').textContent=radar?'Watch to toggle the signals and compare turret hits. Fight to take out the dish and both turrets.':scored?'Bests saved on this device. Garage unchanged.':
+    el('footer p').textContent=radar?'Watch a Warden test the signals. Fight with your squad.':scored?`${squadName} · ${squad.length} ${squad.length===1?'mech':'mechs'} · Garage unchanged`:
       empty?'Choose your enemies. Your garage stays unchanged.':description+' · Garage unchanged';
     el('[data-run]').toggleAttribute('disabled',empty);
     el('[data-run]').textContent=radar?'Fight':empty?'Add an enemy':(running?'Restart':'Start')+(scored?' '+scenarios[mission].name:' practice');
