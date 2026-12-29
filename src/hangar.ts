@@ -23,7 +23,7 @@ import { loadStars, resetTraining, TUT_LIST } from './tutorials';
 import { scenarioIds, selectExercise, fieldTest } from './range';
 import { openRangePanel } from './rangePanel';
 import { resetRuns } from './sandboxReport';
-import { inspectSlot, loadoutStrip, warmLoadout, bindArsenal, applyRefit, chooseWeapon, drawChoices, previewSlots, refitDock, selectSlot, visitDesign, type Refit } from './discovery/refit';
+import { inspectWeapon, loadoutStrip, warmLoadout, bindArsenal, changeWeapon, confirmRefit, drawChoices, switchSlot, refitDock, selectSlot, visitDesign, type Refit } from './discovery/refit';
 import { missionAccess, missionSheet } from './discovery/missions';
 import { buildStation, preloadStation } from './discovery/station';
 import { bayAnchor, bayPlacement, lens, rigScale, standardHeadroom, stationFraming } from './discovery/bay';
@@ -147,12 +147,8 @@ export class Hangar extends Phaser.Scene {
       const i = campaign().roster.findIndex(m => Math.abs(x - this.bayX[BAY_ORDER.indexOf(m.chassis)]) < this.bayW / 2 && y < this.floorY + 20 && y > this.floorY - bayAnchor * this.S - 20);
       if (i >= 0 && (!this.refit || this.refit.i===i)) {
         const m=campaign().roster[i], model=this.modelFor(m.chassis);
-        const slot=model?.weaponAt(x,y,previewSlots(m,this.refit),9/UIS*DPR/this.cameras.main.zoom)??-1;
-        if(slot>=0) { this.inspectMount(i,slot); return; }
-        if (this.refit) return;
-        this.refit=selectSlot(i);
-        if(this.page!==i) { this.goPage(i); return; }
-        this.renderHud();
+        const slot=model?.weaponAt(x,y,m.loadout,9/UIS*DPR/this.cameras.main.zoom)??-1;
+        if (slot>=0 || !this.refit) this.openRefit(i,slot>=0 ? slot : undefined);
       }
     });
     this.scale.on('resize', this.onResize, this);
@@ -293,7 +289,7 @@ export class Hangar extends Phaser.Scene {
     roster.forEach((m,i) => {
       const model = this.modelFor(m.chassis);
       if (model && (!this.tall || (this.page===i && !panning))) {
-        model.hangar(dt, m.armor, previewSlots(m,this.refit));
+        model.hangar(dt, m.armor, m.loadout);
         if (i === this.page && model.bayVisible) bayReady();
       }
     });
@@ -408,8 +404,13 @@ export class Hangar extends Phaser.Scene {
     });
   }
 
-  private inspectMount(i:number,slot:number,trigger?:HTMLButtonElement) {
-    inspectSlot(this.hud,i,slot,this.refit,trigger).catch(()=>this.flash('Weapon details unavailable. Tap to retry.'));
+  private openRefit(i:number,slot?:number) {
+    if (this.refit?.i===i && slot!==undefined) {
+      if (this.refit.slot===slot) return;
+      switchSlot(this.refit,slot);
+    } else this.refit=selectSlot(i,slot);
+    if(this.page!==i) this.goPage(i);
+    else this.renderHud();
   }
 
   // The same camera follows the selected pad into Refit. Size the shot from
@@ -495,20 +496,27 @@ export class Hangar extends Phaser.Scene {
       this.renderHud();
       return;
     }
-    if (a==='inspect-slot') {
-      this.inspectMount(this.refit?.i??this.page,+v,el as HTMLButtonElement);
+    if (a==='hardpoint' || a==='empty-slot' || a==='refit') {
+      this.openRefit(this.page,a==='refit'?undefined:+v);
       return;
     }
-    if (a==='try-on' && this.refit?.choice===v) {
-      this.inspectMount(this.refit.i,this.refit.slot,el as HTMLButtonElement);
+    if (a==='inspect-weapon' && this.refit) {
+      inspectWeapon(this.refit,v,el as HTMLButtonElement);
       return;
     }
-    if (a==='empty-slot') this.refit=selectSlot(this.page,+v);
-    else if (a==='refit') this.refit=selectSlot(this.page);
-    else if (a==='back-bay') this.refit=undefined;
-    else if (a==='hardpoint' && this.refit) this.refit=selectSlot(this.refit.i,+v);
-    else if (a==='try-on' && this.refit) chooseWeapon(this.refit,v);
-    else if ((a==='equip'||a==='remove') && this.refit) applyRefit(this.refit,a);
+    if (a==='back-bay') this.refit=undefined;
+    else if ((a==='fit'||a==='remove') && this.refit) {
+      const id=a==='remove'?null:v;
+      const {i,slot}=this.refit, mech=c.roster[i], previous=mech.loadout[slot];
+      const changed=changeWeapon(this.refit,id);
+      if (changed) {
+        this.modelFor(mech.chassis)?.swapWeapon(slot,previous);
+        sfx.refit(!!id);
+        this.renderHud();
+      } else if (!id || c.roster[this.refit.i].loadout[this.refit.slot]!==id) return;
+      confirmRefit(this.hud,this.refit,changed && !!id);
+      return;
+    }
     else if (a === 'open') this.open = { kind: 'mech', i: +v };
     else if (a === 'close') this.open = null;
     else if (a === 'page') { this.goPage(+v); return; }
@@ -661,6 +669,8 @@ export class Hangar extends Phaser.Scene {
     if(this.open) {
       this.hud.querySelector('.garage-page')?.setAttribute('inert','');
     }
+    // On rotation the old scroll offset can put the installed weapon out of view.
+    if(initial && this.refit) this.refit.scroll=undefined;
     if(this.refit) bindArsenal(this.hud,this.refit);
     if(entering || leaving) {
       this.hud.querySelector<HTMLElement>(entering?'.mounts [aria-pressed=true]':'[data-a=refit]')?.focus({preventScroll:true});

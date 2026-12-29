@@ -12,7 +12,7 @@ export type Cue =
   | 'pc_blast' | 'pc_arc' | 'pc_charge'
   | 'laser' | 'autocannon' | 'sidewinder'
   | 'armor' | 'ricochet' | 'ground' | 'detonation' | 'component' | 'reactor'
-  | 'salvage' | 'select' | 'contact' | 'execute' | 'heat';
+  | 'refit' | 'salvage' | 'select' | 'contact' | 'execute' | 'heat';
 
 const pref = 'mech-sound-effects';
 function preference() {
@@ -20,7 +20,7 @@ function preference() {
 }
 type Voice = { source: AudioBufferSourceNode; priority: number };
 const gap: Partial<Record<Cue, number>> = {
-  contact: 1, heat: 1.2, select: .06, power_on: .5, traverse: .33,
+  contact: 1, heat: 1.2, select: .06, refit: 0, power_on: .5, traverse: .33,
   detonation: .07, armor: .065, ground: .065, sidewinder: .06, reactor: .075,
 };
 
@@ -213,7 +213,20 @@ class SoundEffects {
     gain.gain.setTargetAtTime(.33/(1+3*position*position),t,.06);
   }
 
+  // A second swap takes over the tool sound instead of stacking motors.
+  private tool?: {source:AudioBufferSourceNode; level:GainNode};
+  refit(install:boolean) {
+    if (this.tool) {
+      const {source,level}=this.tool, now=level.context.currentTime;
+      level.gain.setTargetAtTime(0,now,.009);
+      source.stop(now+.04);
+      this.tool=undefined;
+    }
+    if (install) this.play('refit');
+  }
+
   stop(resetLift = true) {
+    this.tool=undefined;
     this.flyby();
     this.syncPhase('pc_charge',undefined,0);
     this.syncPhase('pc_arc',undefined,0);
@@ -256,8 +269,12 @@ class SoundEffects {
       stereo.pan.value = pan;
       level.connect(stereo).connect(this.master);
     } else level.connect(this.master);
+    if (cue==='refit') this.tool={source,level};
     const voice = { source, priority };
-    source.onended = () => { this.voices.delete(voice); source.disconnect(); level.disconnect(); };
+    source.onended = () => {
+      if (this.tool?.source===source) this.tool=undefined;
+      this.voices.delete(voice); source.disconnect(); level.disconnect();
+    };
     if (duration) {
       level.gain.setValueAtTime(gain, now + duration - .008);
       level.gain.linearRampToValueAtTime(0, now + duration);
