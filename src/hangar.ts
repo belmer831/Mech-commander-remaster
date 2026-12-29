@@ -1,5 +1,4 @@
 import { lab, drillFromQuery } from './awareness';
-import { line } from './crossingCopy';
 import { feedback, milestone } from './playtest';
 import { bayReady } from './launch';
 import { coverGame, frames } from './performance';
@@ -489,7 +488,6 @@ export class Hangar extends Phaser.Scene {
       location.assign('?training=crossing');return;
     }
     if (a === 'bay' || a === 'missions' || a === 'research') {
-      this.showReady=false;
       this.refit=undefined;
       this.garageTab = a;
       this.open = null;
@@ -529,13 +527,11 @@ export class Hangar extends Phaser.Scene {
       return;
     }
     else if (a === 'repair') {
-      const [i,l]=v.split(':'),m=c.roster[+i],rescued=m.rescued;
-      if(repair(m,(l||undefined) as Loc|undefined) && rescued && !m.rescued){
-        this.open=null;Hangar.lastPage=+i;this.showReady=true;
-      }
+      const [i,l]=v.split(':');
+      repair(c.roster[+i],(l||undefined) as Loc|undefined);
     }
     else if(a==='replay-crossing'){
-      this.showReady=false;this.garageTab='bay';coverGame(this.game,false);
+      this.garageTab='bay';coverGame(this.game,false);
       missionStore.set('tut1');
       return this.launchWorld();
     }
@@ -572,7 +568,6 @@ export class Hangar extends Phaser.Scene {
       missionStore.linkedTraining = null;
       this.garageTab = 'bay';
       Hangar.lastPage = 0;
-      this.showReady=false;
       this.open = null;
       this.refit = undefined;
       this.msgT = 0;
@@ -608,17 +603,9 @@ export class Hangar extends Phaser.Scene {
   }
 
   // armor state of a roster mech, for the plates, tabs and sheet header
-  private showReady=import.meta.env.MODE==='review' && new URLSearchParams(location.search).get('training')==='crossing' &&
-    new URLSearchParams(location.search).get('beat')==='48';
   private recoveryReview(){
     const q=new URLSearchParams(location.search);
     return q.get('training')==='crossing' && ['47','48'].includes(q.get('beat')??'');
-  }
-  private rescueNotice(m:RosterMech){
-    const {title,body,action}=line(m.rescued?47:48),charge=repairCharge(m);
-    return `<div class="rescue-note"><b>${title}${import.meta.env.MODE==='review' && this.recoveryReview()?' · Preview':''}</b><p>${body}</p>
-      ${m.rescued?'<p>Depot supplies cover '+(repairCost(m)-charge)+' salvage.</p>':''}
-      <button class="go" data-a="${m.rescued?'repair':'replay-crossing'}" data-v="${this.page}">${action}${m.rescued?' · '+(charge?charge+' salvage':'Free'):''}</button></div>`;
   }
   state(m: RosterMech) {
     const mx = maxArmor(m), tot = LOCS.reduce((a, l) => a + mx[l], 0), cur = LOCS.reduce((a, l) => a + m.armor[l], 0), f = cur / tot;
@@ -645,7 +632,7 @@ export class Hangar extends Phaser.Scene {
       <div class="identity"><b>${m.chassis}</b><span>${CHASSIS[m.chassis].cls}${m.chassis==='Warden'?' · P1 Ranger':''}</span>
         <strong class="${st.cls}">${st.percent}% armor</strong></div>
       <div class="meter"><i style="width:${100*st.f}%;background:${st.bar}"></i></div>
-      ${m.rescued || (m.chassis==='Warden' && this.showReady) ? this.rescueNotice(m) : loadoutStrip(m)}
+      ${loadoutStrip(m)}
       <div class="bay-actions">
         <button data-a="refit">${glyph('refit')}Refit</button>
         <button data-a="open" data-v="${this.page}">${glyph('repair')}Repair${damage(m)?`<small>${cost?glyph('salvage')+cost:'Free'}</small>`:''}</button>
@@ -782,7 +769,7 @@ export class Hangar extends Phaser.Scene {
     }
     const m = c.roster[o.i], ch = CHASSIS[m.chassis], hp = HARDPOINTS[m.chassis], mx = maxArmor(m), tons = loadoutTons(m), st = this.state(m), all = repairCost(m);
     const due = repairCharge(m);
-    const allAction = all ? `<button class="fix grow" data-a="repair" data-v="${o.i}" ${due > c.salvage ? 'disabled' : ''}>${m.rescued ? 'Repair Warden' : 'Repair all'} · ${due ? due + ' salvage' : 'Free'}</button>` : '<span class="ok">Fully repaired</span>';
+    const allAction = all ? `<button class="fix grow" data-a="repair" data-v="${o.i}" ${due > c.salvage ? 'disabled' : ''}>Repair all · ${due ? due + ' salvage' : 'Free'}</button>` : '<span class="ok">Fully repaired</span>';
     const rate = all > due ? `${m.rescued ? 'Depot supplies cover' : 'Training crew covers'} ${all - due} salvage`
       : `1 salvage per ${ARMOR_PER_SALVAGE} armor, rounded up per part`;
     const armor = LOCS.map(l => {

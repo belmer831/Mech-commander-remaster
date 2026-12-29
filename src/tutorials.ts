@@ -1309,7 +1309,7 @@ export function showTutReport(r: TutResult, t: TutDef, acts: { again: () => void
     const {title,body,action}=line(46);
     const retry=acts.retry??acts.again;
     const aid = r.win && r.recovery;
-    const repairs = aid ? `<p>The crew at the depot you secured sent spare armor for Warden’s repairs.</p>
+    const repairs = aid ? `<p>The depot crew sent spare armor. Use Repair in the hangar to get Warden ready for deployment.</p>
       <div class="depot-aid"><span>Depot supplies <b>${aid.covered} salvage</b></span>
       <span>Your share <b>${aid.due ? aid.due + ' salvage' : 'Free'}</b></span></div>` : '';
     el.className='arrival';
@@ -1317,7 +1317,7 @@ export function showTutReport(r: TutResult, t: TutDef, acts: { again: () => void
       <h2>${esc(r.win?title:r.lossTitle??'Squad Lost')}</h2></div>
       <p>${esc(r.win?(r.review?body+' (Review only)':r.replay?'Warden made it home. Your hangar has kept its existing loadout and repairs.':body):r.lossHint??'Keep the squad together and try again.')}</p>
       ${repairs}
-      <div class="acts"><button data-a="${r.win?'again':'leave'}">${r.win?'Replay mission':'Back to hangar'}</button>
+      <div class="acts">${r.win?'':'<button data-a="leave">Back to hangar</button>'}
       <button class="go" data-a="${r.win?'leave':'retry'}">${esc(r.win?action!:r.retryLabel??'Retry')}</button></div></div>`;
     on(el,{again:acts.again,leave:acts.leave,retry});
     return true;

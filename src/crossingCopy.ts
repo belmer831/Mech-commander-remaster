@@ -12,7 +12,7 @@ export const opening = {
 export const rescueObjectives = [
   'Reach Warden',
   'Escort Warden to the depot',
-  'Get Warden to extraction',
+  'Destroy the last tank and extract Warden',
 ] as const;
 
 // Uneven peaks and staggered cycles give the two radio calls a speaking cadence.
@@ -66,10 +66,10 @@ const lines: [string, string, string?][] = [
   /* 42 */ ["Across the Bridge","Warden is behind the west wall. The next attack will come from the east.","Tap Plan to plan the next move."],
   /* 43 */ ["The Depot","Move Warden into Zone 2. Kestrel can draw fire at waypoint K while Bastion covers the road from waypoint B.","Set your routes, then tap Execute."],
   /* 44 */ ["Clear Skies","The drones have passed. The extraction pad is just ahead.","Tap Plan to plan the extraction."],
-  /* 45 */ ["On Your Own","Bring Warden into Zone 3. A tank is approaching from the southwest.","Select a mech, then tap its destination."],
+  /* 45 */ ["On Your Own","Destroy the southwest tank and stop Warden on the round landing pad for pickup.","Select a mech, then tap its destination."],
   /* 46 */ ["Warden Rescued","“I thought I was the last one out there. Thanks for coming back.”","Return to hangar"],
-  /* 47 */ ["Back in the Hangar","Fit the spare armor from the depot to get Warden back in the fight.","Repair Warden"],
-  /* 48 */ ["Warden Ready","Warden is ready to deploy. Its weapons and smoke screen are back online.","Replay mission"],
+  /* 47 */ ["Back in the Hangar","The depot crew sent armor for Warden.","Repair"],
+  /* 48 */ ["Warden Ready","Warden is ready to deploy. Its weapons and smoke screen are back online."],
   /* 49 */ ["Standing Still","Wait keeps the patrol route, but Kestrel is an easier target while stationary.","Tap Resume to continue the patrol."],
   /* 50 */ ["Warden Exposed","Warden has left shelter. The road is still under fire."],
   /* 51 */ ["No Escort","Warden is crossing without a scout on the west road."],
@@ -78,7 +78,7 @@ const lines: [string, string, string?][] = [
   /* 54 */ ["Warden in Cover","The wall blocks fire from the west. Kestrel and Bastion can finish the fight."],
   /* 55 */ ["The Depot","A tank is firing from the east. Get Warden behind the depot wall."],
   /* 56 */ ["Warden in Cover","The depot blocks fire from the east. Keep Warden here while you clear the road."],
-  /* 57 */ ["Extraction","The last tank is closing in. Warden only needs to reach Zone 3."],
+  /* 57 */ ["Extraction","The transport needs a clear landing pad. Destroy the southwest tank."],
   /* 58 */ ["Warden Lost","The tank caught Warden alone on the west road. Get Kestrel there first to draw its fire.","Retry escort"],
   /* 59 */ ["Warden Lost","The tank attacks from the east. Draw its fire before Warden leaves the bridge.","Retry depot"],
   /* 60 */ ["Warden Lost","The southwest road leads right to the pad. Try putting a healthy mech between it and Warden.","Retry extraction"],

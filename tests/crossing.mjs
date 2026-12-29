@@ -25,7 +25,15 @@ for(const p of [...Object.values(marks),...t.squad.map(u=>tile(...u.at)),...zone
   assert.equal(field.blocked[Math.floor(p.y)*field.w+Math.floor(p.x)],0);
 }
 for(const [i,z] of zones.entries()){
-  for(let y=z.y;y<z.y+2;y++)for(let x=z.x;x<z.x+3;x++)assert.equal(field.blocked[y*field.w+x],0);
+  if(i===2){
+    assert.equal(z.center.x,field.playerStart.x);
+    assert.equal(z.center.y,field.playerStart.y);
+    assert(!inside(tile(8.5,28),z),'former rectangle must not extract Warden');
+    for(let x=-1.7;x<1.71;x+=.1)for(let y=-1.7;y<1.71;y+=.1){
+      const p={x:z.center.x+x,y:z.center.y+y};
+      if(inside(p,z))assert.equal(field.blocked[Math.floor(p.y)*field.w+Math.floor(p.x)],0,'clear loading circle');
+    }
+  }else for(let y=z.y;y<z.y+2;y++)for(let x=z.x;x<z.x+3;x++)assert.equal(field.blocked[y*field.w+x],0);
   if(i)assert(z.y-zones[i-1].y>=7);
 }
 
@@ -136,6 +144,9 @@ for(let i=1;i<=+(process.env.N??10);i++){
  if(st.phase==='pad' && st.secured===3)assert(s.raid?.ended,'first air raid finished before extraction');
  if(s.result==='win'){
    assert(inside(s.player[2],zones[2]));
+   assert.equal(s.enemies.find(e=>e.group==='rear')?.alive,false);
+   assert(!s.projs.some(p=>p.team==='enemy'));
+   assert(!s.player[2].path.length);
    assert.equal(st.secured,3);
    assert(grade(s,t,st).lesson.ok);
    won++;successful=result;
@@ -158,6 +169,60 @@ assert.equal(restored.secured,2);
 assert.equal(again.player[2].ability,null);
 assert.equal(again.player[2].weapons.length,0);
 assert.equal(again.player[2].beh,null);
+// Play both orders from the actual retry checkpoint. Arrival alone, a live
+// tank, a last shell, and a drone pass must each prevent a premature win.
+function finalLeg(){
+  const sim=new Sim(t.map(),tutSquad(t)),state={};
+  setupTut(sim,t,state);
+  retryFrom(t.id,st);
+  assert(takeCheckpoint(sim,t,state));
+  const w=sim.player[2];
+  sim.orderStop(w);
+  const place=p=>{w.x=w.px=p.x;w.y=w.py=p.y;};
+  const tick=()=>{t.track(sim,state);return sim.result;};
+  const rear=()=>sim.enemies.filter(u=>u.group==='rear');
+  assert.equal(rear().length,0);
+  place(field.playerStart);
+  assert.equal(tick(),null,'an unspawned tank is not a kill');
+  assert.equal(tick(),null,'arrival before the kill');
+  assert.equal(rear().length,1);
+  assert.equal(state.secured,2);
+  const kill=()=>{rear()[0].hp=0;rear()[0].alive=false;};
+  return {sim,w,place,tick,kill,state};
+}
+{
+  const {sim,w,tick,kill,state}=finalLeg();
+  const cue=t.coach(sim,{paused:false,selected:[w]},45,{...state,padPlan:true});
+  assert.match(cue.text,/destroy.*tank/i);
+  kill();
+  sim.projs.push({team:'enemy'});
+  assert.equal(tick(),null,'a shell is in flight');
+  sim.projs.pop();
+  const raid=sim.raid;
+  sim.raid={...raid,ended:undefined};
+  assert.equal(tick(),null,'another raid is in flight');
+  sim.raid=raid;
+  assert.equal(tick(),'win');
+  assert.equal(state.secured,3);
+}
+{
+  const {w,place,tick,kill}=finalLeg();
+  place(tile(8.5,28));
+  kill();
+  assert.equal(tick(),null,'old rectangle no longer counts');
+  place(field.playerStart);
+  w.path=[marks.S];
+  assert.equal(tick(),null,'walking through the pad');
+  w.path=[];w.queue=[{k:'move',...marks.S}];
+  assert.equal(tick(),null,'leaving on a queued order');
+  w.queue=[];
+  assert.equal(tick(),'win');
+}
+{
+  const {w,tick,kill}=finalLeg();
+  kill();w.alive=false;
+  assert.equal(tick(),'lose','a lethal final shot still counts');
+}
 const memory = new Map();
 globalThis.localStorage={getItem:k=>memory.get(k)??null,setItem:(k,v)=>memory.set(k,v),removeItem:k=>memory.delete(k)};
 const c=await load('campaign');
