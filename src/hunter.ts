@@ -154,6 +154,28 @@ export function prepareFragments() {
   partsSurface ??= scratch();
   splitSurface ??= scratch();
 }
+
+// The model loader exposes ready poses only. Check completed requests on
+// slow starts without issuing a second download. The mesh and its paint
+// can finish in either order, and both may have version query strings.
+function modelLoadFailed(key:ModelKey) {
+  const asset=key==='hunter/d1' ? 'warden/03c-p1' : key;
+  const mesh=new URL(asset+'.bin',document.baseURI).href;
+  const paint=new URL((key===RAIDER?'jackal/g2':asset)+'.webp',document.baseURI).href;
+  let geometry:PerformanceResourceTiming|undefined, atlas:PerformanceResourceTiming|undefined;
+  for (const entry of performance.getEntriesByType('resource') as PerformanceResourceTiming[]) {
+    const url=entry.name.split('?')[0];
+    if (url===mesh) geometry=entry;
+    if (url===paint) atlas=entry;
+  }
+  for (const file of [geometry,atlas]) {
+    if (file && (file.responseStatus>=400 || (file.responseStatus===0 && !file.decodedBodySize))) return true;
+  }
+  // Allow time for decompression, image decoding and GPU initialization
+  // after the last response. Never time out a download still in flight.
+  return !!geometry && !!atlas && performance.now()-Math.max(geometry.responseEnd,atlas.responseEnd)>3000;
+}
+
 export class Hunter {
   private contacts?: Phaser.GameObjects.Graphics;
   private readonly reduceMotion?: MediaQueryList;
@@ -169,6 +191,8 @@ export class Hunter {
   private settled = false;
   private culled = false;
   private requested = false;
+  private checkLoadAt?: number;
+  private unavailable=false;
   private lastFace?:number;
   private turn=0;
   private inMotion=false;
@@ -195,6 +219,9 @@ export class Hunter {
   constructor(private scene:Phaser.Scene, private low:Phaser.GameObjects.Image,
     private high:Phaser.GameObjects.Image, private bay:BayPlacement|false=false, private asset:ModelKey='hunter/d1') {
     this.tint = high.tintTopLeft;
+    // A neighbouring bay may be on screen before its first update.
+    this.low.setVisible(false);
+    this.high.setVisible(false);
     if (bay) this.reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
     else preloadHunter(asset);
     // Direct uploads may have newer pixels than Phaser's recovery copy.
@@ -211,10 +238,11 @@ export class Hunter {
   }
   private get light() { return this.asset==='kestrel/k02' || this.asset==='jackal/g2'; }
   private get heavy() { return this.asset===BASTION || this.asset===WARLORD; }
+  get modelReady() { return this.cached && !!this.rig; }
+  get bayVisible() { return this.high.visible; }
+  restoreArmor() { this.visibleTriangles=undefined; this.fractureRanges=[]; this.next=-1; }
   // Extract textured, isolated geometry from the current pose. The selected
   // triangles are also omitted from subsequent wreck draws, not duplicated.
-  get modelReady() { return this.cached && !!this.rig; }
-  restoreArmor() { this.visibleTriangles=undefined; this.fractureRanges=[]; this.next=-1; }
   fracture(pieces: readonly {name:string; ranges:readonly TriangleRange[];split?:4}[]) {
     const rig=this.rig, model=rig?.model;
     if (!rig || !model || !this.cached) return [];
@@ -419,10 +447,22 @@ export class Hunter {
       g.fillStyle(0xfff6c2,1).fillTriangle(px-2,py,px+2,py,px,py+length*.51);
     }
   }
-  private keepPose() {
-    // Brief interruptions can reuse the previous pose at the updated world
-    // position. On a sustained failure let World draw its original sprites.
-    return ++this.failed<=6 && this.cached && this.high.texture===this.texture;
+  private keepPose(drawFailed=false) {
+    // Keep the last good pose across context recovery. Only inspect
+    // resource timing for a missing first pose, at most twice a second.
+    if (!this.cached && !this.unavailable && !drawFailed) {
+      const now=this.scene.time.now;
+      this.checkLoadAt ??= now+500;
+      if (now>=this.checkLoadAt) {
+        this.unavailable=modelLoadFailed(this.asset);
+        this.checkLoadAt=now+500;
+      }
+    }
+    if (drawFailed) this.failed++;
+    const fallback=!this.cached && (this.failed>6 || this.unavailable);
+    this.low.setVisible(fallback);
+    this.high.setVisible(this.cached || fallback);
+    return this.cached;
   }
   private paint(dt:number,pose:(rig:Rig)=>void, baySlots?:(string|null)[], fieldSlots?:(string|null)[],surge=0,charge=-1) {
     this.elapsed+=dt;
@@ -436,7 +476,7 @@ export class Hunter {
         const tex=!this.bay && this.scene.game.renderer.type===Phaser.WEBGL
           ? this.scene.textures.addUint8Array(this.key,new Uint8Array(size*size*4),size,size)
           : this.scene.textures.createCanvas(this.key,size,size);
-        if (!tex) return false;
+        if (!tex) return this.keepPose(true);
         this.texture=tex; tex.setFilter(Phaser.Textures.FilterMode.LINEAR);
       }
       this.rig.reset(); pose(this.rig); this.rig.compose();
@@ -444,7 +484,7 @@ export class Hunter {
         slots: baySlots, tint: this.tint, pilot: this.scene.cache.binary.get(pilotKey),
         time: this.reduceMotion?.matches ? 0 : this.elapsed + (this.light ? 0 : this.heavy ? 4 : 8)
       } : undefined;
-      if (!model.draw(this.rig.world,this.texture,this.radius,this.visibleTriangles,bay,fieldSlots,surge)) return this.keepPose();
+      if (!model.draw(this.rig.world,this.texture,this.radius,this.visibleTriangles,bay,fieldSlots,surge)) return this.keepPose(true);
       this.paintedCharge=-1;
       if(charge>=0) {
         const frame=boreFrame(this.rig.world,model.id.Missile_Bay);
@@ -478,9 +518,14 @@ export class Hunter {
     if (this.high.texture!==this.texture) {
       const bay=this.bay;
       const width = bay ? rigScale * bayFrame : this.low.scaleX * SPR;
-      this.high.setTexture(this.key).setScale(width/this.texture.source[0].width);
+      this.high.setTexture(this.key).setScale(width/this.texture.source[0].width).setVisible(true);
       // The rig has its own collapse pose and damage tint. Keep the pilot upright.
-      if (bay) this.high.setOrigin(.5,bayAnchor/bayFrame).clearTint().setAngle(0);
+      if (bay) {
+        this.high.setOrigin(.5,bayAnchor/bayFrame).clearTint().setAngle(0);
+        if (this.checkLoadAt!==undefined && !this.reduceMotion?.matches) {
+          this.scene.tweens.add({targets:this.high.setAlpha(0),alpha:1,duration:140,ease:'Quad.Out'});
+        }
+      }
     }
     return true;
   }
@@ -640,6 +685,8 @@ export class Hunter {
     if (outside && !this.debris.length && !u.rise && !u.jump) {
       this.elapsed += dt;
       this.culled = true;
+      this.low.setVisible(false);
+      this.high.setVisible(this.modelReady);
       return this.modelReady;
     }
     if (this.culled) { this.next=-1; this.lastFace=face; this.culled=false; }

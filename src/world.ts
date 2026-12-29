@@ -881,6 +881,7 @@ export class World extends Phaser.Scene {
       : u.name === 'Warden' ? new Hunter(this, low, high)
       : u.name === 'Kestrel' ? new Hunter(this, low, high, false, 'kestrel/k02')
       : u.name === 'Bastion' ? new Hunter(this, low, high, false, 'bastion/h1-07a') : undefined;
+    if (hunter) shadow.setVisible(false);
     const tank = u.kind === 'tank' ? new TankView(this,low,high,u.cls==='Heavy') : undefined;
     this.views.push({ u, shadow, low, high, hunter, tank, smokeT: 0 });
   }
@@ -1893,7 +1894,9 @@ export class World extends Phaser.Scene {
       if (u.kind === 'mech') {
         // lost limbs stay visible: charred stumps on the sprite, and a thin smoke trail from a mech that has lost one
         const P = u.parts, legs = P ? (P.ll.hp <= 0 ? 1 : 0) | (P.rl.hp <= 0 ? 2 : 0) : 0, arms = P ? (P.la.hp <= 0 ? 1 : 0) | (P.ra.hp <= 0 ? 2 : 0) : 0;
-        if (!hunter) {
+        // A pending model has no sprite yet. Only animate the two-piece
+        // sprites for unmodelled units or an explicit renderer fallback.
+        if (!hunter && v.high.visible) {
           v.low.setTexture(mechKey(this, 'legs', u.team, fi, u.alive ? legs : 0));
           v.high.setTexture(mechKey(this, 'torso', u.team, ti, u.alive ? arms : 0));
           if (v.hunter) { v.low.setVisible(true); v.high.setScale(v.low.scaleX); }
@@ -1947,7 +1950,7 @@ export class World extends Phaser.Scene {
       }
       // coming up through the hatch: below ground to start with, and hidden by the ground in front of the opening
       if (u.rise || v.pit) lift = this.riseLift(v, s);
-      v.shadow.setVisible(!tank && (!u.rise || u.team === 'enemy') && (!hunter || !u.alive || !!u.jump));
+      v.shadow.setVisible((!v.hunter || v.high.visible) && !tank && (!u.rise || u.team === 'enemy') && (!hunter || !u.alive || !!u.jump));
       if (u.kind === 'mech' && v.shadow.visible) {
         v.shadow.setTexture(footShadow(this,fi)).setPosition(s.x,s.y+1).setScale(this.scaleOf(u));
         v.shadow.setAlpha(Math.max(.18,1-Math.max(0,lift)/110));
@@ -2285,6 +2288,14 @@ export class World extends Phaser.Scene {
       if (cardUnits?.has(u) || (this.sim.map.watchRadar && u.kind==='radar')) continue;
       if (u.team === 'enemy' && ((!u.active && u.hp === u.maxHp) || !this.seen(u))) continue;
       const s = toScreen(u.px + (u.x - u.px) * a, u.py + (u.y - u.py) * a);
+      // Keep the tile identifiable and tappable even on a slow download.
+      // Observe the same visibility rules as the health bar above it.
+      if (v.hunter && !v.high.visible) {
+        const y=s.y-26;
+        tg.fillStyle(0x0c171d,.9).fillCircle(s.x,y,11);
+        tg.lineStyle(2,u.team==='player'?0x8fe388:0xff5a36).strokeCircle(s.x,y,8);
+        tg.fillStyle(0xffffff).fillCircle(s.x,y,3);
+      }
       // Keep the health bar clear of the roof, antenna and launcher at every heading.
       const w = 40, y = s.y - (u.kind === 'mech' || u.kind==='radar' ? this.focusHeight(u) : 58);
       tg.fillStyle(0x000000, 0.6); tg.fillRect(s.x - w / 2 - 1, y - 1, w + 2, 5);
