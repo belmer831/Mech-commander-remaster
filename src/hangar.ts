@@ -1,3 +1,4 @@
+import { lab, drillFromQuery } from './awareness';
 import { line } from './crossingCopy';
 import { feedback, milestone } from './playtest';
 import { bayReady } from './launch';
@@ -57,23 +58,26 @@ export class Hangar extends Phaser.Scene {
     return !(import.meta.env.MODE === 'review' && this.recoveryReview()) && !!saveStore.get();
   }
 
+  private drillLink() {
+    if (simulatorLinkConsumed || missionStore.linkedTraining) return;
+    const drill=drillFromQuery(new URLSearchParams(location.search),import.meta.env.MODE==='ambush');
+    if (drill && (import.meta.env.MODE==='ambush' || !this.resuming())) return drill;
+  }
+
   preload() {
+    if (this.drillLink()) return;
     if (!missionStore.linkedTraining && !this.resuming()) preloadStation(this);
   }
 
   create() {
-    // A simulator link opens setup once, and never interrupts a mission in progress.
+    // On a normal build, saved missions take precedence over simulator links.
     const entry = simulatorLinkConsumed ? null : new URLSearchParams(location.search).get('sim');
     if (!simulatorLinkConsumed && new URLSearchParams(location.search).get('lab')==='pc14') this.garageTab='research';
+    const d=this.drillLink();
     simulatorLinkConsumed = true;
-    // Let the desert assets and tutorial load before the HUD reads the
-    // opening hint. A direct visit can start with an empty texture cache.
-    if (missionStore.linkedTraining || this.resuming()) {
-      const world = this.scene.get('world');
-      world.events.once(Phaser.Scenes.Events.CREATE, () => world.scene.launch('ui'));
-      this.scene.start('world');
-      return;
-    }
+    lab.drill=undefined;
+    if (d) { lab.select(d); this.launchSimulator(); return; }
+    if (missionStore.linkedTraining || this.resuming()) return this.launchWorld();
     const preset = scenarioIds.find(id => id === entry);
     const setup = entry === 'setup' || entry === 'practice' || !!preset;
     if (setup) this.garageTab = 'missions';
@@ -404,9 +408,14 @@ export class Hangar extends Phaser.Scene {
     this.garageTab='bay';
     coverGame(this.game,false);
     missionStore.set('sandbox');
-    // Wait for the range to exist before constructing the combat HUD, including on cold launches.
-    const world=this.scene.get('world');
-    world.events.once(Phaser.Scenes.Events.CREATE,()=>world.scene.launch('ui'));
+    this.launchWorld();
+  }
+
+  private launchWorld() {
+    // The HUD reads sim.map in create(). A cold launch or a saved mission
+    // may still be loading the map's textures when the next frame starts.
+    const world = this.scene.get('world');
+    world.events.once(Phaser.Scenes.Events.CREATE, () => world.scene.launch('ui'));
     this.scene.start('world');
   }
   onClick(e: Event) {
@@ -467,9 +476,7 @@ export class Hangar extends Phaser.Scene {
     else if(a==='replay-crossing'){
       this.showReady=false;this.garageTab='bay';coverGame(this.game,false);
       missionStore.set('tut1');
-      const world=this.scene.get('world');
-      world.events.once(Phaser.Scenes.Events.CREATE,()=>world.scene.launch('ui'));
-      this.scene.start('world');return;
+      return this.launchWorld();
     }
     else if (a === 'patch') { if (patchUp()) this.scene.restart(); return; }
     else if (a === 'unlock-mechs') {
@@ -520,11 +527,7 @@ export class Hangar extends Phaser.Scene {
       this.garageTab='bay';
       coverGame(this.game,false);
       missionStore.set(mission.id);
-      // Match direct links. The HUD reads the world's simulation in create().
-      const world = this.scene.get('world');
-      world.events.once(Phaser.Scenes.Events.CREATE, () => world.scene.launch('ui'));
-      this.scene.start('world');
-      return;
+      return this.launchWorld();
     }
     else if (a === 'sim-setup') { openRangePanel(()=>this.launchSimulator()); return; }
     else if (a === 'sandbox') {
@@ -537,9 +540,7 @@ export class Hangar extends Phaser.Scene {
       this.garageTab='bay';
       coverGame(this.game,false);
       missionStore.set('dustline');
-      const world = this.scene.get('world');
-      world.events.once(Phaser.Scenes.Events.CREATE, () => world.scene.launch('ui'));
-      this.scene.start('world'); return;
+      return this.launchWorld();
     }
     if (a === 'repair') this.scene.restart(); // re-tint repaired mechs
     else this.renderHud();

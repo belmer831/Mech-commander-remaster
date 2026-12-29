@@ -34,6 +34,28 @@ export function patrolReturn(sim: Sim, u: Unit) {
 
 // forecasts stop this far ahead: past that the battle will have moved on anyway
 export const HORIZON = 45;
+// Leave the last salvo visible, then give the return just over a second.
+export const SETTLE=.40, REWIND=.74;
+export const FORECAST_REST = SETTLE+REWIND;
+type Playhead={fcHold:boolean;fcSpan:number;fcClock:number;reduceForecastMotion?:boolean};
+export function rewindProgress({fcClock,fcSpan,fcHold}:Playhead) {
+  if (fcHold || !fcSpan) return 0;
+  return Math.min(1,Math.max(0,(fcClock-fcSpan-SETTLE)/REWIND));
+}
+// Only the plan cursor and route markers rewind. Fire and lock events never
+// replay in reverse. Ease through the idle tail quickly, then settle at zero.
+export function forecastTime(view:Playhead) {
+  const p=rewindProgress(view);
+  if (!p) return Math.min(view.fcClock,view.fcSpan);
+  if (view.reduceForecastMotion) return p<.5?view.fcSpan:0;
+  const remaining=Math.max(0,1-p/.87);
+  return view.fcSpan*remaining*remaining;
+}
+export function forecastOpacity({fcHold,fcSpan,fcClock}:Playhead) {
+  if (fcHold || !fcSpan) return 1;
+  const a=Math.max(0,Math.min(1,fcClock/.14,(fcSpan+SETTLE-fcClock)/.15));
+  return a*a*(3-2*a);
+}
 const SAMPLE = 0.2;
 
 // every living player mech's forecast. Mechs choose their firing spots one after another and leave each other's alone, so

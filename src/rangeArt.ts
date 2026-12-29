@@ -18,23 +18,6 @@ function line(c:C,points:V[],stroke:string,width=1,fill?:string|CanvasGradient) 
   if(fill){ c.closePath();c.fillStyle=fill;c.fill(); }
   c.strokeStyle=stroke;c.lineWidth=width;c.stroke();
 }
-function plate(c:C,x:number,y:number,r:number,color:string) {
-  c.save();c.translate(x,y);c.scale(1,.5);
-  const glow=c.createRadialGradient(0,0,0,0,0,r*1.38);
-  glow.addColorStop(0,color+'45');glow.addColorStop(.76,color+'20');glow.addColorStop(1,color+'00');
-  c.fillStyle=glow;c.fillRect(-r*1.4,-r*1.4,r*2.8,r*2.8);
-  const arc=(rr:number,a:number,b:number,width:number,s:string)=>{
-    c.beginPath();c.arc(0,0,rr,a,b);c.strokeStyle=s;c.lineWidth=width;c.stroke();
-  };
-  arc(r,0,tau,2,color+'99');
-  for(let i=0;i<8;i++) {
-    const a=i*tau/8;
-    arc(r-7,a+.05,a+.7,6,color+(i%2?'ad':'5c'));
-    arc(r+5,a-.022,a+.022,10,color);
-  }
-  for(let i=0;i<48;i++)arc(r-17,i*tau/48,i*tau/48+.016,4,color+'b0');
-  c.restore();
-}
 function floor(c:C,map:GameMap,config:Exercise,mini:boolean) {
   const {min,limit}=rangeBounds(config),far=limit-4,near=min+4;
   const corners:V[]=[[near,min],[far,min],[limit,near],[limit,far],[far,limit],[near,limit],[min,far],[min,near]];
@@ -66,19 +49,6 @@ function floor(c:C,map:GameMap,config:Exercise,mini:boolean) {
   for(let i=20;i<limit;i+=4) for(const swap of [false,true]){
     line(c,swap?[at(i,min),at(i,limit)]:[at(min,i),at(limit,i)],'#50b8df55',1.4);
   }
-  const tar=map.practiceCamp??map.spawns[0],start=map.playerStart;
-  const [tx,ty]=at(tar.x,tar.y),[sx,sy]=at(start.x,start.y);
-  // Physical distance rings, measured in simulation tiles.
-  if(!mini && config.mission!=='radar') for(const d of [3,6,9,12]) {
-    const r=d*Math.SQRT2*32;
-    c.beginPath();c.ellipse(tx,ty,r,r*.5,0,0,tau);c.setLineDash([8,7]);
-    c.strokeStyle='#67c3d783';c.lineWidth=1.5;c.stroke();c.setLineDash([]);
-    for(const s of [-1,1]){
-      const a=Math.PI/2+.34*s,x=tx+r*Math.cos(a),y=ty+r*.5*Math.sin(a);
-      c.fillStyle='#103243';c.fillRect(x-12,y-8,24,16);
-      c.textAlign='center';c.font='600 14px monospace';c.fillStyle='#73bbd2';c.fillText(''+d,x,y+5);
-    }
-  }
   for(let i=0;i<8;i++) {
     const [x,y]=outline[i], [a,b]=outline[(i+1)%8];
     line(c,[[x*.974,y*.974],[a*.974,b*.974]],'#2889a8',6);
@@ -86,18 +56,7 @@ function floor(c:C,map:GameMap,config:Exercise,mini:boolean) {
     line(c,[[x,y],[(x+a)*.5,(y+b)*.5]],'#a1efff',6);
   }
   if(config.mission==='radar') { c.restore(); c.restore(); return; }
-  plate(c,tx,ty,mini?72:60,'#ff8068');
-  plate(c,sx,sy,mini?105:119,'#57d8fc');
   if(!mini) {
-    const id=['range','cover','flank'].indexOf(config.course)+1;
-    for(const side of [-1,1]) {
-      c.save();c.translate(side*172,24);c.transform(.95,side*-.475,side*.79,.5,0,0);
-      c.fillStyle='#70d7f373';c.font='bold 41px S3Head,monospace';c.textAlign='center';
-      c.fillText('SIM  /  0'+id,0,0);
-      c.fillRect(-54,8,108,2);
-      for(let i=0;i<=16;i++)c.fillRect(i*6-48,14,2,i%4?4:9);
-      c.restore();
-    }
     // Recessed projectors around the outer rail.
     for(const [x,y] of outline){
       const a=x*.89,b=y*.89;
@@ -126,7 +85,7 @@ function barrier(c:C,h:1|2) {
 }
 export const rangeWall=(h:number)=>'sim-barrier-'+h;
 export function installRange(scene:Phaser.Scene,map:GameMap,config:Exercise) {
-  const key='sim-surface-'+(map.practiceCamp?'camp-':config.mission==='radar'?'relay-':'')+config.course;
+  const key='sim-surface-'+(map.awareness?'drill-'+map.awareness+'-':map.practiceCamp?'camp-':config.mission==='radar'?'relay-':'')+config.course;
   function texture(k:string,w:number,h:number,paint:(c:C)=>void){
     if(scene.textures.exists(k))return;
     const tex=scene.textures.createCanvas(k,w,h)!;

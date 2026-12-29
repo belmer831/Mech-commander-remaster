@@ -22,6 +22,7 @@ export interface GameMap {
   buildings: Building[]; props: Prop[]; rocks: { x: number; y: number }[];
   playerStart: { x: number; y: number };
   spawns: Spawn[];
+  awareness?: import('./awareness').Drill;
   practiceCamp?: {x:number;y:number}; // Free practice defenders wait here for first contact.
   watchRadar?: boolean;
   rangeWaves?: Spawn[][]; // simulator only, including the opening group

@@ -577,3 +577,129 @@ body #sbx.crossing-brief .go {background:#ffcc70;border-color:#ffcc70;color:#141
 #combat .guns .charging {background:#13313e;border-color:#85efff;color:white}
 #combat .guns .charging i {opacity:1;background:linear-gradient(90deg,#196780,#03b8cf 80%,#c1ffff);box-shadow:0 0 8px #61f7ff}
 #combat .guns .charging b {text-shadow:0 1px 3px #042643,0 0 3px #042643}
+
+/* Experimental range. Reuse the simulator row for the next decision. */
+#combat.tactical .cmds { grid-template-columns:repeat(4,minmax(0,1fr)) }
+#combat.tactical .cmds [data-cmd=mode] { grid-column:span 2 }
+#combat.tactical .preview { gap:3px; font:600 11px ui-monospace,monospace; letter-spacing:.04em }
+#combat.tactical .preview [data-cmd=play] { width:36px; display:grid; place-items:center; padding:0 }
+#combat.tactical .preview [data-cmd=play]::before {
+  content:''; width:4px; height:12px; box-sizing:content-box; margin:0;
+  border:solid currentColor; border-width:0 3px;
+}
+#combat.tactical .preview [data-cmd=play].held::before {
+  width:0; height:0; margin-left:2px; border:solid transparent; border-width:7px 0 7px 11px; border-left-color:currentColor;
+}
+#combat.tactical .preview [data-cmd=compare] {
+  display:flex; min-width:0; gap:6px; padding:0; align-items:center;
+  font:inherit; text-transform:none; letter-spacing:inherit;
+}
+#combat.tactical .preview [data-cmd=compare]::after {
+  content:''; width:5px; height:5px; flex:none;
+  border:solid currentColor; border-width:0 1.5px 1.5px 0; transform:translateY(-2px) rotate(45deg);
+}
+#combat.tactical.comparing .preview [data-cmd=compare]::after { transform:translateY(1px) rotate(225deg) }
+/* Review tools temporarily use the header and ability rows. Opening them
+   never reframes the map or moves the scrub target under a finger. */
+#combat .compare-bar { display:none }
+#combat.tactical.plan.comparing :is(header,.skills,.readout) { visibility:hidden }
+#combat.tactical.plan.comparing .compare-bar {
+  position:absolute; display:grid; z-index:4; pointer-events:auto;
+  top:0; left:0; right:0; gap:4px; padding:calc(4px + var(--safe-top)) 7px 5px;
+  background:#10191efc; box-shadow:0 3px 10px #06101c55; border-bottom:1px solid var(--edge);
+}
+#combat .compare-bar>div { display:flex; width:100%; max-width:590px; gap:4px; margin:auto; align-items:center }
+#combat .compare-bar button { flex:1; min-height:37px; color:#c6d8dd; font-size:12px; font-weight:650 }
+#combat .trace-options button { display:grid; justify-items:center; align-content:center; gap:3px; min-height:46px }
+#combat .trace-options svg { stroke:var(--blue); fill:none; stroke-width:1.75; stroke-linejoin:round }
+#combat .compare-bar button[aria-pressed=true] { color:#bcf7ff; border-color:#66e5fc; background:#173d49 }
+#combat .compare-bar button[aria-pressed=true] svg { stroke:#77f1ff }
+#combat .tick-options span { text-transform:uppercase; color:var(--muted); letter-spacing:.09em; font-size:10px; margin:0 4px }
+#combat .tick-options [data-cmd=rewind] { flex:1.6; margin-left:6px; color:var(--gold); display:flex; justify-content:center; align-items:center; gap:5px }
+#combat .tick-options [data-cmd=rewind]::before {
+  content:''; height:10px; width:13px; background:currentColor;
+  clip-path:polygon(0 50%,49% 0,49% 48%,100% 0,100% 100%,49% 52%,49% 100%);
+}
+#combat .tick-options [data-cmd=compare-done] { flex:1.25; background:#a6d9b2; border-color:#a6d9b2; color:#111c18 }
+@media(max-width:355px) {
+  #combat .compare-bar button { font-size:11px }
+  #combat .tick-options [data-cmd=rewind] { margin-left:1px; gap:3px }
+  #combat .tick-options span { margin-inline:1px }
+  #combat.tactical .preview [data-cmd=compare] { gap:4px }
+}
+#combat.tactical .track .salvo {
+  width:3px; height:5px; bottom:0; background:#79edff;
+  border-radius:1px 1px 0 0; box-shadow:0 0 3px #10191e; transform:translateX(-50%);
+}
+#combat.tactical .track .opportunity { bottom:7px; box-shadow:0 0 2px #091a1f }
+/* Reuse the Planning tab for replay status. Traces stay on the frame,
+   leaving the center clear as the callsigns retrace their routes. */
+#combat .rewind {
+  position:absolute; pointer-events:none; overflow:hidden;
+  inset:var(--header) 0 auto; height:calc(var(--tray-top) - var(--header));
+  box-shadow:inset 0 0 0 3px #ffb647,inset 0 0 32px #ff982a63;
+}
+#combat .rewind i {
+  position:absolute; inset:0; transform:translateX(var(--scan-x));
+  background:linear-gradient(90deg,#ffd3836b 0 1px,#ffae401f 1px,transparent 16%),
+    linear-gradient(90deg,transparent 4%,#ffbe5333 4% calc(4% + 1px),transparent calc(4% + 1px));
+}
+#combat .rewind i::before,#combat .rewind i::after {
+  content:''; position:absolute; left:0; height:5px; width:48%;
+  background:linear-gradient(90deg,#fffbea,#ffb445 30%,transparent);
+}
+#combat .rewind i::before { top:0 }
+#combat .rewind i::after { bottom:0 }
+#combat.tactical.plan.comparing .rewind { top:calc(97px + var(--safe-top)); height:calc(var(--tray-top) - 97px - var(--safe-top)) }
+#combat.tactical .paused-flag .return-label,
+#combat.tactical.rewinding .paused-flag span:first-child { display:none }
+#combat.tactical.plan.rewinding .paused-flag .return-label {
+  display:flex; color:#172125; background:#ffc45c; animation:none;
+}
+#combat.tactical.plan.rewinding .paused-flag .return-label::before { background:#ffc45c }
+#combat.tactical.plan.rewinding .paused-flag .return-label::after {
+  display:block; width:17px; height:13px; border:0; background:currentColor;
+  clip-path:polygon(0 50%,49% 0,49% 48%,100% 0,100% 100%,49% 52%,49% 100%);
+}
+#combat.tactical.rewinding .track>i { background:#ffdf8b; box-shadow:0 0 5px #ffb549 }
+#combat.tactical.rewinding .track>i::before {
+  content:''; position:absolute; width:19px; height:100%; left:0;
+  background:linear-gradient(90deg,#ffc65e77,transparent);
+}
+#combat.tactical.rewinding .track { overflow:hidden }
+@media(prefers-reduced-motion:reduce) { #combat .rewind i { display:none } }
+#combat.tactical .intel-detail .choices:first-child { display:grid; grid-template-columns:1fr 1fr }
+@media(max-width:355px) { #combat.tactical .preview { font-size:10px; letter-spacing:0 } }
+#combat.tactical .quiet { color:#ffda86; border-color:#c8904d; background:#352b22 }
+#combat.tactical.plan .paused-flag span::after { display:none }
+#combat.tactical .targeted { color:#ff9882 }
+#combat.tactical header [data-cmd=sim-reset] { width:56px; color:#d1dfe2; font-size:13px }
+@media(max-width:385px) { #combat.tactical header b { display:none } }
+#combat .track .incoming { top:0; background:#ff8066; width:4px; height:8px; transform:none }
+#combat .track .opportunity { background:#63ffd4; bottom:0 }
+#combat .intel-detail { grid-column:1/-1; font-size:13px; line-height:1.45; color:#cdddde }
+#combat .intel-detail h4 { margin:12px 0 6px; color:#9be2f5 }
+#combat .intel-detail .choices { display:flex; gap:4px }
+#combat .intel-detail .choices button { flex:1; padding:6px 3px; text-align:center; justify-content:center; font-size:12px }
+#combat .intel-detail [aria-pressed=true] { color:#88ffd1; background:#123b35; border-color:#328976 }
+#combat .intel-detail .score-line { display:flex; flex-wrap:wrap; justify-content:space-between; padding:5px 0; border-bottom:1px solid #394951 }
+#combat .intel-detail .score-line small { font-size:11px; align-self:center }
+@media(min-width:650px) {
+  #combat.tactical footer { max-width:610px; margin:auto; border-radius:10px 10px 0 0 }
+  #combat.tactical header { padding-inline: max(16px, calc(50% - 295px)) }
+}
+#combat.tactical section { max-width:520px; margin:0 auto; border-radius:0 0 10px 10px }
+#combat.tactical .intel-detail { display:block; width:100%; padding:10px 6px 0; border:none }
+#combat.tactical .intel-detail div { min-height:0; border:0; padding:0 }
+#combat.tactical .intel-detail .score-line { padding:4px 0; gap:2px 8px; border-bottom:1px solid var(--edge) }
+#combat.tactical .intel-detail .choices { margin:6px 0; padding:3px; border-radius:6px; background:#091317 }
+#combat.tactical .intel-detail .choices button { min-height:39px; border-radius:5px; border:0 }
+#combat.tactical .intel-detail .choices button[aria-pressed=true] { background:#1b433e; color:#9ff5da }
+#combat.tactical .intel-detail p { margin:8px 0; color:#bdcfd3; font-weight:500 }
+#combat.tactical .track b { padding-left:10px }
+#combat.tactical .identity small { font-size:9px; letter-spacing:0 }
+#combat.tactical.plan article { grid-template-columns:clamp(120px,35vw,158px) 1fr }
+#combat.tactical .identity small { white-space:nowrap; font-size:clamp(8px,2.12vw,10px) }
+#combat.tactical article .identity small.targeted { color:#ffa28d }
+#combat.tactical .track .incoming { width:6px; border-radius:0 0 2px 2px }
+#combat.tactical .track .opportunity { bottom:2px }

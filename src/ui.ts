@@ -1,3 +1,4 @@
+import { lab } from './awareness';
 import { feedback, milestone } from './playtest';
 import { rangeText } from './items';
 import { EVADE_HOLD_MS } from './evade';
@@ -157,6 +158,7 @@ export class UI extends Phaser.Scene {
     if (this.world.mission === 'sandbox') this.texts.hint.setText(instructions(exercise()));
     this.hintT = this.scale.height > this.scale.width && this.world.mission === 'dustline' ? 0 : 9; this.mode = 'move';
     if(this.world.mission==='sandbox') this.hintT=this.scale.height>this.scale.width && window.innerHeight<640?0:5;
+    if (this.world.sim.map.awareness) this.hintT=0;
     if (this.world.tut) { this.texts.hint.setText(this.world.tut.hint); this.hintT = this.world.briefing ? 0 : 14; }
     if (this.world.resumed) { this.hintT = 0; this.toast('Mission resumed where you left off'); }
     t('feedback', 12).setOrigin(0.5);
@@ -222,7 +224,7 @@ export class UI extends Phaser.Scene {
     this.portrait = undefined;
     this.cardHold = null; this.scrub = false; this.downBtn = null; this.clearAim();
     // Guided steps use the HTML coach for Continue and other required actions.
-    if (this.H > this.W || this.world.sim.map.watchRadar || this.world.mission === 'tut0' || this.world.mission === 'tut1') {
+    if (this.world.sim.map.awareness || this.H > this.W || this.world.sim.map.watchRadar || this.world.mission === 'tut0' || this.world.mission === 'tut1') {
       for (const t of Object.values(this.texts)) t.setVisible(false);
       this.portrait = new Portrait(this);
     }
@@ -414,10 +416,16 @@ export class UI extends Phaser.Scene {
     const vented = mechs.filter(u => w.sim.ventHeat(u));
     if (vented.length) { this.clearAim(); this.mode = 'move'; this.toast(`${vented.length > 1 ? 'Squad' : vented[0].name}: emergency vent. Resuming automatically.`); }
   }
-  allHeld() { const sel = this.world.live(); return sel.length > 0 && sel.every(u => u.held); }
+  allHeld() { const sel = this.world.live(); return sel.length > 0 && sel.every(u => this.world.sim.map.awareness ? u.holdFire : u.held); }
   cmd(c: Cmd) {
     const w = this.world;
     if (c === 'stop') { w.stopSelected(); this.clearAim(); this.mode = 'move'; return; }
+    if (c==='pause' && w.sim.map.awareness) {
+      const on=!this.allHeld();
+      for (const u of w.live()) u.holdFire=on;
+      this.mode='move';
+      return;
+    }
     // pause / resume the selected mechs: held ones keep their route and orders and wait where they stand, not shooting
     if (c === 'pause') { const sel = w.live(); const on = !this.allHeld(); for (const u of sel) w.sim.setHeld(u, on); this.mode = 'move'; if (sel.length) this.toast(on ? `${sel.length > 1 ? 'Squad' : sel[0].name} waiting, guns quiet. Tap Resume to carry on.` : `${sel.length > 1 ? 'Squad' : sel[0].name} resumed`); return; }
     this.mode = this.mode === c ? 'move' : c;
@@ -452,7 +460,7 @@ export class UI extends Phaser.Scene {
     if(this.world.mission!=='sandbox')return;
     const w=this.world, was=w.paused;
     w.paused=true;
-    openRangePanel(()=>this.restart(),()=>{if(!document.hidden)w.paused=was;},!w.sim.result,'current');
+    openRangePanel(()=>{lab.drill=undefined;this.restart();},()=>{if(!document.hidden)w.paused=was;},!w.sim.result,'current');
   }
   toHangar() {
     coverGame(this.game,false);

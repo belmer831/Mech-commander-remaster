@@ -1,3 +1,8 @@
+import { lab, drills, type Drill } from './awareness';
+import { reason, targetOf } from './intent';
+import { lockAt } from './intentOverlay';
+import { forecastTime, rewindProgress, SETTLE } from './forecast';
+import { shotStyles, shotTicks, tickModes, type ShotStyle } from './forecastFire';
 import { zones } from './crossing';
 import { raidCountdown } from './airRaid';
 import { radioWave, rescueObjectives } from './crossingCopy';
@@ -46,6 +51,25 @@ const progress = (o: Objective) => o.done ? 'Complete' : !o.active ? 'Locked'
 const pct = (f: number) => Math.round(100 * Math.max(0, Math.min(1, f))) + '%';
 const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2,'0')}`;
 const button = (id: string, title: string, label = title) => `<button data-cmd="${id}" aria-label="${title}">${label}</button>`;
+const shotGlyphs:Record<ShotStyle,string>={
+  A:'M1 4h5m4 0h4m12 0h5M1 12h5m4 0h4m12 0h5M13 3l5 5-5 5m6-10 5 5-5 5',
+  B:'M3 6v4m5-5v6m5-8v10m5-12v14m5-10v6m5-5v4',
+  C:'M1 8h5m2 0h3m2 0 6-5 7 5-7 5zm15 0h3',
+  D:'M1 2 31 8 1 14M10 3l8 1.6M10 13l8-1.6',
+};
+function comparisonBar() {
+  const options=(Object.keys(shotStyles) as ShotStyle[]).map(key=>{
+    const label=key+' '+shotStyles[key];
+    const icon=`<svg width="32" height="16" viewBox="0 0 32 16" aria-hidden="true"><path d="${shotGlyphs[key]}"/></svg>`;
+    return button('trace-'+key,label,icon+`<span>${label}</span>`);
+  });
+  return `<div class="compare-bar" role="group" aria-label="Forecast display">
+    <div class="trace-options" role="group" aria-label="Shot style">${options.join('')}</div>
+    <div class="tick-options"><span>Ticks</span>
+      ${tickModes.map(mode=>button('ticks-'+mode,mode+' shot ticks',mode)).join('')}
+      ${button('rewind','Preview rewind','Rewind')}${button('compare-done','Close comparison','Done')}
+    </div></div>`;
+}
 const attribute = (el:Element, key:string, value:string) => {
   if (el.getAttribute(key) !== value) el.setAttribute(key,value);
 };
@@ -77,6 +101,8 @@ export class Portrait {
     const root = this.root;
     root.id = 'combat';
     const practice=this.w.mission==='sandbox';
+    const tactical=!!this.w.sim.map.awareness;
+    root.classList.toggle('tactical',tactical);
     root.classList.toggle('sim-hud',practice);
     const watching=this.w.sim.map.watchRadar;
     root.classList.toggle('watching',!!watching);
@@ -84,26 +110,27 @@ export class Portrait {
     root.classList.toggle('crossing',this.w.mission==='tut1');
     const review = reviewBuild && ['tut0','tut1'].includes(this.w.mission);
     root.classList.toggle('review', review);
-    root.innerHTML = `<header>
+    root.innerHTML = `${tactical?'<div class="rewind" hidden aria-hidden="true"><i></i></div>'+comparisonBar():''}<header>
       ${button('goals','Objectives','<b></b><span><strong></strong><small></small></span><i></i>')}
       ${review ? button('previous','Previous tutorial step','« Prev') + button('step','Next tutorial step','Next »') + button('resumeReview','Resume gameplay','Play') : ''}
+      ${tactical?button('sim-reset','Reset drill','Reset'):''}
       ${button('slow','Game speed','1×')}${button('menu','More commands','•••')}
     </header><div class="skills abilities"></div><div class="readout"></div>
     <div class="skills targeting">${button('fire','Force fire at a building or the ground',`<span>${icon('fire')}</span>`)}</div>
     <footer>
       <div class="battle-status">
         <div class="alerts" role="status"></div>
-        <div class="paused-flag" role="status"><span>Paused</span></div>
+        <div class="paused-flag" role="status"><span>${tactical?'Planning':'Paused'}</span>${tactical?'<span class="return-label" aria-hidden="true">Rewind</span>':''}</div>
       </div>
       ${watching?`<div class="signals" role="group" aria-label="Toggle signal">${stations.map((s,i)=>button('signal-'+s.id,['Left post','Hub','Right post'][i],['Left post','Hub','Right post'][i]+'<b></b>')).join('')}</div>`:''}
-      ${practice?`<div class="drill" role="group" aria-label="Simulator">
+      ${practice&&!tactical?`<div class="drill" role="group" aria-label="Simulator">
         ${watching?button('sim-fight','Fight on this map','Fight'):button('sim-set','Simulator setup','Setup')}${button('sim-reset','Reset drill','Reset')}${button('sim-exit','Exit simulator','Exit simulator')}
       </div>`:''}
       <div class="squadbar"><b>SQUAD</b>
-        <div class="preview">${button('play','Play or hold forecast')}<span></span></div>
+        <div class="preview">${button('play','Play or hold forecast')}${tactical?button('compare','Compare shot styles and timeline ticks','<span></span>'):'<span></span>'}</div>
         ${button('sys','Systems')}${button('allbtn','Select all')}</div>
       <div class="squad"></div>
-      <div class="cmds">${button('beh','AI behavior','AI Behavior')}${button('stop','Stop')}${button('pause','Wait')}
+      <div class="cmds">${tactical?'':button('beh','AI behavior','AI Behavior')}${button('stop','Stop')}${button('pause','Wait')}
         ${button('mode','Execute orders and start time','EXECUTE')}</div>
     </footer>${button('cancelFire','Cancel force fire','Tap a building or the ground <b>×</b>')}
     <div class="unit-focus" hidden>${unitFrame()}
@@ -112,6 +139,7 @@ export class Portrait {
     </div><div class="coach" hidden></div><div class="notice"></div><div class="shade" hidden>
       <svg class="card-link" aria-hidden="true"><path/><path/><circle r="4"/></svg><section><div class="heading"><strong></strong>${button('close','Close','×')}</div><main></main></section></div>`;
     document.body.appendChild(root);
+    if (tactical) this.updateStudy();
     this.focusMark = this.find('.unit-focus');
     this.observer = new ResizeObserver(() => this.measure());
     this.observer.observe(this.find('footer'));
@@ -137,7 +165,7 @@ export class Portrait {
     // Prevent the compatibility click from hitting the canvas or a newly opened sheet.
     root.addEventListener('touchstart', e => {
       e.stopPropagation();
-      if ((e.target as Element).closest('header,footer,.skills,[data-cmd=cancelFire],.unit-focus button,[data-cmd=coachnext]') && e.cancelable) e.preventDefault();
+      if ((e.target as Element).closest('header,footer,.skills,.compare-bar,[data-cmd=cancelFire],.unit-focus button,[data-cmd=coachnext]') && e.cancelable) e.preventDefault();
     }, { passive:false });
     for (const ev of ['touchmove','mousedown','wheel']) root.addEventListener(ev, e => e.stopPropagation(), { passive:true });
   }
@@ -191,8 +219,17 @@ export class Portrait {
     dot.setAttribute('cx',String(tipX));
     dot.setAttribute('cy',String(tipY));
   }
+  private updateStudy() {
+    this.root.classList.toggle('comparing',lab.comparing && !this.panel);
+    attribute(this.control('compare'),'aria-expanded',String(lab.comparing && !this.panel));
+    for (const key of Object.keys(shotStyles))
+      attribute(this.control('trace-'+key),'aria-pressed',String(key===lab.shotStyle));
+    for (const mode of tickModes)
+      attribute(this.control('ticks-'+mode),'aria-pressed',String(mode===lab.tickMode));
+  }
   private open(panel: string) {
     this.panel = panel;
+    if (this.w.sim.map.awareness) this.updateStudy();
     this.ui.dbgOpen = panel === 'menu';
     this.find('.shade').hidden = !panel;
     this.find('.shade').classList.toggle('bottom', panel === 'systems');
@@ -206,6 +243,33 @@ export class Portrait {
   private action(id: string) {
     const ui = this.ui, w = this.w;
     if (w.sim.result || w.briefing) return;
+    if (w.sim.map.awareness && w.paused) {
+      if (id==='compare' || id==='compare-done') {
+        lab.comparing=id==='compare' && !lab.comparing;
+        if (lab.comparing) ui.clearAim();
+        this.updateStudy();
+        return;
+      }
+      if (id==='rewind') {
+        if (w.fcSpan) {
+          w.fcHold=false;
+          w.fcClock=w.fcSpan+SETTLE;
+        }
+        return;
+      }
+      if (id.startsWith('trace-')) {
+        const key=id.slice(6);
+        if (Object.hasOwnProperty.call(shotStyles,key)) lab.shotStyle=key as ShotStyle;
+        this.updateStudy();
+        return;
+      }
+      if (id.startsWith('ticks-')) {
+        const mode=tickModes.find(m=>m===id.slice(6));
+        if (mode) lab.tickMode=mode;
+        this.updateStudy();
+        return;
+      }
+    }
     if (id==='feedback') { this.open(''); feedback(ui.game); return; }
     // Inspecting a unit never advances a held review, changes orders or pauses play.
     if (id.startsWith('card') && ui.sysUnit() === w.sim.player[+id.slice(4)]) {
@@ -256,6 +320,16 @@ export class Portrait {
     }
     this.inspect = '';
     if (id.startsWith('vent-')) { const u = w.sim.player[+id.slice(5)]; if (u) ui.emergencyVent([u]); return; }
+    if((id==='intel'||id==='goals') && w.sim.map.awareness && !w.paused) w.setPaused(true);
+    if(id==='intel') return this.open('goals');
+    if(id.startsWith('drill-')) {
+      lab.select(id.slice(6) as Drill);
+      this.open(''); ui.restart(); return;
+    }
+    if(id.startsWith('pressure-')) {
+      lab.cap=w.sim.pressureCap=Number(id.slice(9));
+      this.sheet(); return;
+    }
     if (id === 'menu' || id === 'goals') return this.open(this.panel === id ? '' : id);
     if (id === 'sys') return this.open('systems');
     if (id.startsWith('sysgun-')) {
@@ -283,7 +357,11 @@ export class Portrait {
     }
     if (id === 'music') { music.setEnabled(!music.enabled); return; }
     if (id === 'mode') { w.togglePause(); ui.hintT = 0; return; }
-    if (id === 'play') { w.fcHold = !w.fcHold; return; }
+    if (id === 'play') {
+      if (w.sim.map.awareness && !w.fcHold) w.fcClock=forecastTime(w);
+      w.fcHold = !w.fcHold;
+      return;
+    }
     if (id === 'allbtn') ui.clearAim();
     if (id === 'hint') { ui.showHint(); return; }
     if(id.startsWith('zone-')){
@@ -318,6 +396,17 @@ export class Portrait {
     const touch = e.pointerType === 'touch' && !el.closest('.shade');
     if (!track && !card && !ping && !unit && !gun && !touch) return;
     const rect = el.getBoundingClientRect(), picked = new Set<number>();
+    // A tap near a cyan tick selects the instant the barrels fire. Dragging
+    // anywhere on the track still gives continuous control of the playhead.
+    let fireTime:number|undefined;
+    if (track && w.outlook && w.fcSpan && e.clientY>=rect.bottom-15) {
+      let nearest=6;
+      for (const salvo of shotTicks(w.outlook,Number(el.dataset.actor),lab.tickMode)) {
+        const x=rect.left+el.clientLeft+el.clientWidth*salvo.t/w.fcSpan;
+        const gap=Math.abs(e.clientX-x);
+        if (gap<nearest) { fireTime=salvo.t; nearest=gap; }
+      }
+    }
     // Alerts redraw when heat crosses full or another mech's countdown changes.
     // Keep a touch bound to the original mech if its Vent is still available.
     const active = () => {
@@ -357,7 +446,8 @@ export class Portrait {
       if (track) {
         if (!w.fcSpan) return;
         w.fcHold = true;
-        w.fcClock = w.fcSpan * Math.min(1, Math.max(0, (p.clientX - rect.left) / rect.width));
+        if (Math.abs(p.clientX-e.clientX)>4) fireTime=undefined;
+        w.fcClock = fireTime ?? w.fcSpan * Math.min(1, Math.max(0, (p.clientX - rect.left) / rect.width));
         return;
       }
       if (Math.hypot(p.clientX-e.clientX,p.clientY-e.clientY) > 9) moved = true;
@@ -433,6 +523,7 @@ export class Portrait {
   private weaponState(u: Unit, wp: Weapon, target: ReturnType<Portrait['currentTarget']>) {
     if (wp.off) return { blocked:false, label:'Offline' };
     if (wp.rest) return { blocked:false, label:limits.rest };
+    if (u.holdFire) return {blocked:true,label:'Fire held'};
     const status = target ? this.w.sim.shotStatus(u,wp,target) : 'ok';
     if (status !== 'ok' && status !== 'off') return { blocked:true, label:limits[status] };
     if (wp.charge) return {blocked:false,label:'Charging '+(PC14.charge*(1-chargeFraction(wp,this.w.sim.tick))).toFixed(1)+'s'};
@@ -457,7 +548,32 @@ export class Portrait {
           '<p>Cover zones</p>'+zones.map(({name},i)=>button('zone-'+i,name,'<b>'+(w.tst.secured>i?'✓':i+1)+'</b><span>'+name+'</span>')).join('')+
           (reviewBuild?'<a class="crossing-notes" href="https://chatgpt.com/space/page_909d1d14dfa8819185a1e9d8a494c7e9" target="_blank" rel="noopener">Edit tutorial and leave notes</a>':'');
       }
-      if(w.mission==='sandbox')body+='<p>'+instructions(exercise())+'</p>';
+      if(sim.map.awareness) {
+        title='Targeting & ambush';
+        const rows=sim.enemies.filter(e=>e.alive && sim.playerSees.has(e)).map(e=>{
+          const t=targetOf(sim,e);
+          const scores=[...sim.enemySees].filter(u=>u.alive).map(f=>{
+            const damage=sim.pressure(e,f),lock=f===e.target?1.5:0;
+            return `<div class="score-line"><strong>${f.name} · ${sim.targetScore(e,f).toFixed(1)}</strong>
+              <small>${sim.dist(e,f).toFixed(1)} distance + ${(6*f.hp/f.maxHp).toFixed(1)} armor${lock?' − 1.5 focus':''}${damage?' − '+damage.toFixed(1)+' damage':''}</small></div>`;
+          }).join('');
+          return `<h4>${e.name} → ${t?t.name+' · '+reason(sim,e,t):'Searching'}</h4>${scores}`;
+        }).join('');
+        const predicted=w.paused?w.outlook?.shifts.filter(a=>a.t>0).map(a=>
+          `<div>~${a.t.toFixed(1)}s · ${sim.units.find(u=>u.id===a.enemy)?.name} → ${sim.units.find(u=>u.id===a.target)?.name??'Lost contact'} · ${a.why}</div>`).join(''):'';
+        body=`<div class="intel-detail"><div class="choices">${(Object.keys(drills) as Drill[]).map(d=>button('drill-'+d,drills[d])).join('')}</div>
+          <p>KST (Kestrel) and BST (Bastion) follow your routes. Red arrows show enemy targets. Enemies stay at their observed positions.</p>
+          <p>Tap Forecast to compare shot styles. Tap a cyan tick to inspect a salvo. Key marks first shots, ambushes, target changes and fire resuming after three seconds. All and Off change the ticks alone.</p>
+          <h4>At the start of the plan</h4>
+          ${rows||'<p>No enemy in sight.</p>'}
+          ${predicted?'<h4>Projected changes</h4>'+predicted:''}
+          <p>The lowest score draws fire. Every 20 damage you deal to that enemy in the last 3 seconds lowers your score by one.</p>
+          <h4>Damage bonus limit</h4>
+          <div class="choices">${[3,5,Infinity].map(n=>button('pressure-'+n,n===Infinity?'Uncapped':String(n))).join('')}</div>
+          <p>Enemies see ahead and two tiles behind them. The red arrow and squad lock count follow the preview. Red ticks mark incoming locks. A mint diamond marks an ambush opportunity.</p>
+          <p>An undetected rear attack deals ×2.5 damage on your first direct-fire salvo. Firing reveals you, even on a miss. Stay out of sight for five seconds to regain surprise.</p>
+          <p>Hold Fire keeps your mech moving. Stop clears its route. Drag a time track to inspect the forecast.</p></div>`;
+      } else if(w.mission==='sandbox')body+='<p>'+instructions(exercise())+'</p>';
     } else if (this.panel === 'damage') {
       const u=ui.sysUnit();
       if (!u) return this.open('');
@@ -465,7 +581,10 @@ export class Portrait {
       body=this.damageReport(u);
     } else if (this.panel === 'menu') {
       title = w.mission==='sandbox' ? 'Simulator controls' : 'Mission controls';
-      body = button('feedback','Submit feedback') + button('move','Move') + button('attackmove','Attack-move')
+      body = sim.map.awareness ? button('intel','Drills and targeting')
+        +button('attackmove','Attack-move')+button('sfx',sfx.enabled?'Mute sound effects':'Enable sound effects')
+        +button('sim-set','Standard simulator')+button('sim-exit','Exit simulator')
+        : button('feedback','Submit feedback') + button('move','Move') + button('attackmove','Attack-move')
         + button('hint','Mission hint') + button('fps',ui.fpsOn?'Hide frame rate':'Show frame rate')
         + button('sfx',sfx.enabled ? 'Mute sound effects' : 'Enable sound effects')
         + (['tut0','tut1'].includes(w.mission) ? button('music',music.enabled ? 'Mute music' : 'Enable music') : '')
@@ -488,6 +607,10 @@ export class Portrait {
     }
     setText(this.find('.heading strong'),title);
     setHTML(this.find('section main'),body);
+    if (sim.map.awareness && this.panel==='goals') {
+      for(const b of Array.from(this.root.querySelectorAll<HTMLElement>('.choices button')))
+        attribute(b,'aria-pressed',String(b.dataset.cmd==='drill-'+lab.drill||b.dataset.cmd==='pressure-'+sim.pressureCap));
+    }
   }
 
   private damageReport(u: Unit) {
@@ -522,8 +645,9 @@ export class Portrait {
     this.root.classList.toggle('plan', plan);
     // Keep one stable touch target. Its label and symbol always describe the next tap.
     const mode = this.control('mode');
-    setText(mode, plan ? 'EXECUTE' : 'PAUSE');
-    mode.setAttribute('aria-label', plan ? 'Execute orders and start time' : 'Pause battle to plan orders');
+    setText(mode, plan ? 'EXECUTE' : sim.map.awareness ? 'PLAN' : 'PAUSE');
+    mode.setAttribute('aria-label', plan ? 'Execute orders and start time' :
+      sim.map.awareness ? 'Plan orders and pause battle' : 'Pause battle to plan orders');
     mode.setAttribute('aria-keyshortcuts', 'Space');
     const squad = this.find('.squad');
     squad.innerHTML = sim.player.map((u,i) => {
@@ -533,7 +657,7 @@ export class Portrait {
       return `<article>${button('card'+i, u.name, `<div class="identity"><span class="part-icon">${svg}</span><span>${u.name}<small></small></span><b></b></div>
         <div class="armor"><i></i></div><div class="heat" data-point="heat-${i}"><i></i></div>${unitFrame()}`)}
         ${plan?'':`<div class="guns">${guns}<div class="cooling"><i></i><b></b></div></div>`}
-        ${plan?'<div class="track"><div></div><i></i></div>':''}</article>`;
+        ${plan?`<div class="track" data-actor="${u.id}"><div></div><i></i></div>`:''}</article>`;
     }).join('');
     this.find('.abilities').innerHTML = sim.player.map((u,i)=>u.ability ? button('ab'+i, u.name+' '+ABILITY[u.ability].name,
       `<span>${icon(u.ability)}<small></small>${u.ability==='jump'?`<svg class="jet-loop" aria-hidden="true" viewBox="0 0 40 40"><rect x="2" y="2" width="36" height="36" rx="9" pathLength="100"/><rect x="2" y="2" width="36" height="36" rx="9" pathLength="100"/></svg>`:''}</span>`) : '').join('')
@@ -580,7 +704,11 @@ export class Portrait {
       unarmed ? 'Unarmed' : off && w.paused ? 'Wpn down' : '';
     const rested = w.paused ? u.weapons.filter(wp=>wp.rest && !wp.off) : [];
     const sub = card.querySelector('small')!;
-    setText(sub, warning || (rested.length===1 ? `${rested[0].short} off` : rested.length ? `${rested.length} guns off` : '') || (w.sim.sticking(u) && w.sim.atPost(u) ? 'In cover' : u.cls));
+    const incoming=w.sim.map.awareness?w.sim.enemies.filter(e=>lockAt(w,e)===u).length:0;
+    const status=w.sim.map.awareness?(u.holdFire?'Fire held':w.sim.enemySees.has(u)?'Spotted':w.sim.remembered(u)?'Tracked':'Undetected'):'';
+    sub.classList.toggle('targeted',incoming>0);
+    const locks=incoming ? incoming+' lock'+(incoming>1?'s':'')+(u.holdFire?' · held':'') : '';
+    setText(sub, warning || locks || status || (rested.length===1 ? `${rested[0].short} off` : rested.length ? `${rested.length} guns off` : '') || (w.sim.sticking(u) && w.sim.atPost(u) ? 'In cover' : u.cls));
     sub.classList.toggle('alert', !!warning && u.alive);
     setText(card.querySelector('b')!, pct(frac));
     card.style.setProperty('--hp',health(frac));
@@ -618,11 +746,17 @@ export class Portrait {
     }
     // Idle and destroyed mechs still own a lane. Forecast omits stationary units, so join by identity.
     const f = w.fc.find(f=>f.u===u), span = w.fcSpan || 1;
-    const label = !u.alive ? 'Offline' : u.shutdown > 0 ? `${u.ventFrom === undefined ? 'Shut down' : 'Venting'} · ${u.shutdown.toFixed(1)}s` : u.held ? 'Wait' : u.fire ? 'Force fire' : !f ? 'Idle' :
+    const nextLock=w.outlook?.shifts.find(a=>a.target===u.id&&a.t>0);
+    const label = !u.alive ? 'Offline' : u.shutdown > 0 ? `${u.ventFrom === undefined ? 'Shut down' : 'Venting'} · ${u.shutdown.toFixed(1)}s` : u.held ? 'Wait' : u.fire ? 'Force fire' : !f ? u.holdFire?'Fire held':nextLock?'Targeted · '+nextLock.t.toFixed(1)+'s':'Idle' :
       (f.segs.some(s=>s.arc) ? 'Jump' : u.order==='attack'?'Attack':'Move') + ' · ' + f.end.toFixed(1)+'s';
+    const opening=w.outlook?.openings.find(a=>a.actor===u.id);
+    const intel=(opening?`<i class="opportunity" style="left:${pct(opening.t/span)}"></i>`:'')+
+      (w.outlook?.shifts.filter(a=>a.t>0&&a.target===u.id).map(a=>`<i class="incoming" style="left:${pct(a.t/span)}"></i>`).join('')??'');
     const marks = f?.marks.filter(m=>m.k!=='end').map(m=>`<i class="${m.k}" style="left:${pct(m.t/span)}"></i>`).join('') ?? '';
+    const salvos=shotTicks(w.outlook,u.id,lab.tickMode).map(s=>
+      `<i class="salvo" style="left:${(100*s.t/span).toFixed(2)}%" title="Fire at +${s.t.toFixed(2)}s"></i>`).join('');
     setHTML(row.querySelector<HTMLElement>('.track div')!,
-      `<span style="width:${pct((f?.end??0)/span)}"></span><b>${label}</b>${marks}`);
+      `<span style="width:${pct((f?.end??0)/span)}"></span><b>${opening?(opening.held?'Ambush held':'Ambush ×2.5')+' · '+opening.t.toFixed(1)+'s':label}</b>${marks}${intel}${salvos}`);
   }
 
   frame(now: number, dt: number, prompt: string) {
@@ -630,6 +764,16 @@ export class Portrait {
     ui.hintT -= dt; ui.toastT -= dt;
     this.root.toggleAttribute('hidden', !!sim.result || w.briefing);
     if (this.root.hidden) return;
+    const rewind=sim.map.awareness && w.paused ? rewindProgress(w) : 0;
+    if (sim.map.awareness) {
+      const wipe=this.find('.rewind');
+      wipe.toggleAttribute('hidden', !rewind);
+      this.root.classList.toggle('rewinding',!!rewind);
+      if (rewind) {
+        wipe.style.setProperty('--scan-x',(100*forecastTime(w)/w.fcSpan).toFixed(2)+'%');
+        wipe.style.opacity=String(Math.min(1,rewind*9,(1-rewind)*9));
+      }
+    }
     const key = String(w.paused) + sim.player.map(u=>u.id).join(',');
     if (key !== this.shapeKey) { this.cancel?.(); this.shapeKey = key; this.roster(); }
     else if (now-this.lastPaint < 33 && !this.cancel) return;
@@ -641,8 +785,9 @@ export class Portrait {
     if(w.mission==='sandbox') {
       const c=exercise();
       setText(header.querySelector('b')!,'SIM');
-      setText(header.querySelector('strong')!, rangeHeading(c));
-      setText(header.querySelector('small')!,rangeReadout(sim,c,clock(sim.time)));
+      if (sim.map.awareness) attribute(header,'aria-label','Drills and targeting');
+      setText(header.querySelector('strong')!,sim.map.awareness?drills[sim.map.awareness]:rangeHeading(c));
+      setText(header.querySelector('small')!,sim.map.awareness?clock(sim.time)+'  ·  Drills & targeting':rangeReadout(sim,c,clock(sim.time)));
       if(sim.map.watchRadar) {
         const hub=sim.enemies.find(s=>s.network);
         for(const s of sim.enemies) if(s.kind==='radar') {
@@ -677,10 +822,14 @@ export class Portrait {
       speed.setAttribute('aria-label', `Game speed ${w.speed}×. Change to ${w.nextSpeed}×`);
     }
     const wait = this.control('pause');
-    setText(wait, ui.allHeld() ? 'Resume' : 'Wait');
+    if (sim.map.awareness) {
+      const held=ui.allHeld();
+      setText(wait,held?'Open Fire':'Hold Fire');
+      wait.classList.toggle('quiet',held);
+    } else setText(wait, ui.allHeld() ? 'Resume' : 'Wait');
     attribute(wait, 'aria-label', wait.textContent!);
     this.control('sys').toggleAttribute('hidden', !ui.sysUnit());
-    this.control('beh').toggleAttribute('disabled',!ui.btn('beh').show());
+    if (!sim.map.awareness) this.control('beh').toggleAttribute('disabled',!ui.btn('beh').show());
     this.control('allbtn').classList.toggle('active',sim.player.every(u=>!u.alive||w.selected.includes(u)));
     sim.player.forEach((u,i)=>{
       this.card(u,i);
@@ -720,12 +869,20 @@ export class Portrait {
     ping.classList.toggle('cool',!sim.canPing());
     setText(ping.querySelector('small')!,!pg.left?'0':pg.cd>0?Math.ceil(pg.cd)+'s':'●'.repeat(pg.left));
     if (w.paused) {
-      const span = w.fcSpan, time = Math.min(w.fcClock,span);
-      this.find('.squad').style.setProperty('--clock',pct(time/(span||1)));
-      this.control('play').toggleAttribute('hidden', !span);
-      this.control('play').classList.toggle('held',w.fcHold);
-      setText(this.control('play'),w.fcHold?'Preview':'Hold preview');
-      setText(this.find('.preview span'),span ? `${time.toFixed(1)} / ${span.toFixed(1)} s` : armed ? 'Force fire' : w.coach?.text ? 'Orders' : 'Tap the map to plan a route');
+      const span = w.fcSpan, time = sim.map.awareness ? forecastTime(w) : Math.min(w.fcClock,span);
+      this.find('.squad').style.setProperty('--clock',sim.map.awareness
+        ? (100*time/(span||1)).toFixed(2)+'%' : pct(time/(span||1)));
+      const play=this.control('play');
+      play.toggleAttribute('hidden', !span);
+      play.classList.toggle('held',w.fcHold);
+      if (sim.map.awareness) {
+        setText(play,'');
+        attribute(play,'aria-label',w.fcHold?'Play forecast':'Pause forecast');
+        setText(this.find('.preview span'),span ? `FORECAST +${time.toFixed(1)}s` : 'FORECAST');
+      } else {
+        setText(play,w.fcHold?'Preview':'Hold preview');
+        setText(this.find('.preview span'),span ? `${time.toFixed(1)} / ${span.toFixed(1)} s` : armed ? 'Force fire' : w.coach?.text ? 'Orders' : 'Tap the map to plan a route');
+      }
     }
     setText(this.find('.readout'),ui.fpsOn?Math.round(ui.game.loop.actualFps)+' fps':'');
     const c = w.coach, coach = this.find('.coach');
