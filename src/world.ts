@@ -17,7 +17,7 @@ import { stageSwitchReview, reviewBuild, beginReview, nextPrompt, leaveReviewSte
 import { music } from './music';
 import { sfx } from './sound';
 import { BattleSound } from './battleSound';
-import { observeContacts, tacticalPausePref } from './tacticalPause';
+import { observeContacts, saveTacticalPause, tacticalPausePref } from './tacticalPause';
 import { guard } from './guard';
 import Phaser from 'phaser';
 import { drawDischarge } from './particleFX';
@@ -213,6 +213,7 @@ export class World extends Phaser.Scene {
     this.reviewHeld = false;
     this.g = 'none'; this.groundTouch = undefined; this.hoverTile = null;
     this.mission = missionStore.get();
+    this.tacticalPause = tacticalPausePref();
     this.recovery=undefined;
     this.tut = isTut(this.mission) ? TUTS[this.mission] : null; this.tst = {}; this.tres = null; this.coach = null;
     const practice=this.mission==='sandbox';
@@ -1159,6 +1160,16 @@ export class World extends Phaser.Scene {
   }
   centerOnSel() { const u = this.live()[0]; if (!u) return; const s = toScreen(u.x, u.y); this.cameras.main.pan(s.x, this.focusY(s.y), 250, 'Sine.easeOut'); }
 
+  tacticalPause = true;
+  get supportsTacticalPause() {
+    return this.mission !== 'sandbox' && !this.sim.map.reveal &&
+      (!this.tut || this.mission === 'tut0' || this.mission === 'tut1');
+  }
+  toggleTacticalPause() {
+    this.tacticalPause = !this.tacticalPause;
+    saveTacticalPause(this.tacticalPause);
+  }
+
   // ---------- loop ----------
   // A review hold stops only the simulation clock, preserving the real Plan/Execute state.
   reviewHeld = false;
@@ -1166,16 +1177,20 @@ export class World extends Phaser.Scene {
     this.sim.step();
     if (!skipping) for (const u of this.sim.units) if (u.team === 'player' && u.kind === 'mech') this.audio.move(u);
     if (this.tut?.track && !this.sim.result) this.tut.track(this.sim, this.tst);
-    // Signal first sightings across missions. Both guided missions honor the tactical pause preference.
+    // Keep contact history and alerts current even when automatic pausing is off.
     const enemy = this.mission!=='sandbox' && !this.sim.result && !this.sim.map.reveal ? observeContacts(this.sim) : null;
     if (skipping) this.sim.events.length = 0;
     else {
       if (enemy) sfx.play('contact');
       this.handleEvents();
     }
-    if (!enemy || !['tut0','tut1'].includes(this.mission) || !tacticalPausePref()) return false;
-    this.tst.pauseContact = enemy.id;
-    if (enemy === this.sim.enemies[0]) this.tst.turretPaused = true;
+    if (!enemy || !this.supportsTacticalPause || !this.tacticalPause) return false;
+    if (this.tut) {
+      this.tst.pauseContact = enemy.id;
+      if (this.mission === 'tut0' && enemy === this.sim.enemies[0]) this.tst.turretPaused = true;
+    } else {
+      this.ui.toast(`Tactical pause · ${enemy.name} spotted`);
+    }
     this.setPaused(true);
     return true;
   }
@@ -1615,18 +1630,23 @@ export class World extends Phaser.Scene {
   rewardUntil = 0;
   private salvageReward(x: number, y: number, value: number) {
     this.rewardUntil = this.fxNow + 1200;
-    const label = this.add.text(x, y, `+${value}`, {
-      fontFamily: 'system-ui, sans-serif', fontStyle: 'bold', fontSize: '23px',
-      stroke: '#102023', strokeThickness: 5, color: '#9bffce',
-    }).setOrigin(.5).setDepth(250001).setResolution(RES);
+    // Canvas takes its source resolution at construction, unlike WebGL.
+    const label = this.add.text(x, y, `+${value} scrap`, {
+      fontFamily: 'system-ui, sans-serif', fontStyle: 'bold', fontSize: '18px',
+      stroke: '#102023', strokeThickness: 4, color: '#9bffce', resolution: RES,
+    }).setOrigin(.5).setDepth(250001);
+    // Reserve the full pop width so the label stays still at the screen edges.
+    const pop = .1, inset = label.width * (1 + pop) / 2 + 6;
     const place = (t: number) => {
       const scale = this.zoom * UIS, origin = this.toWorldPx(0, 0);
       const top = this.ui.portrait?.coachBottom() ?? 0;
       const lift = Math.min(1, t / .73);
       const room = (y - origin.y) * scale - top - 17;
       const dy = Math.min(35, room * .55) + (1 - (1-lift)**2) * 30;
-      label.setScale((1 + .15 * Math.sin(Math.PI * Math.min(1, t * 5))) / scale);
-      label.y = y - Math.max(12, Math.min(room, dy)) / scale;
+      label.setScale((1 + pop * Math.sin(Math.PI * Math.min(1, t * 5))) / scale);
+      const px = (x - origin.x) * scale, width = this.cameras.main.width / RES;
+      label.x = px >= 0 && px <= width ? origin.x + Phaser.Math.Clamp(px, inset, width - inset) / scale : x;
+      label.y = y - (y >= origin.y ? Math.min(room, Math.max(12, dy)) : 12) / scale;
       label.setAlpha(Math.min(1, (1 - t) * 3.5));
     };
     place(0);

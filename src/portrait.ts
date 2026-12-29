@@ -270,6 +270,7 @@ export class Portrait {
         return;
       }
     }
+    if (id==='tactical') { w.toggleTacticalPause(); this.sheet(); return; }
     if (id==='feedback') { this.open(''); feedback(ui.game); return; }
     // Inspecting a unit never advances a held review, changes orders or pauses play.
     if (id.startsWith('card') && ui.sysUnit() === w.sim.player[+id.slice(4)]) {
@@ -584,7 +585,9 @@ export class Portrait {
       body = sim.map.awareness ? button('intel','Drills and targeting')
         +button('attackmove','Attack-move')+button('sfx',sfx.enabled?'Mute sound effects':'Enable sound effects')
         +button('sim-set','Standard simulator')+button('sim-exit','Exit simulator')
-        : button('feedback','Submit feedback') + button('move','Move') + button('attackmove','Attack-move')
+        : button('feedback','Submit feedback')
+        + (w.supportsTacticalPause ? `<button data-cmd="tactical" aria-label="Tactical pause" aria-pressed="${w.tacticalPause}">Tactical pause<b class="switch${w.tacticalPause?' on':''}">${w.tacticalPause?'ON':'OFF'}</b></button>` : '')
+        + button('move','Move') + button('attackmove','Attack-move')
         + button('beh','AI behavior','AI Behavior') + button('hint','Mission hint') + button('fps',ui.fpsOn?'Hide frame rate':'Show frame rate')
         + button('sfx',sfx.enabled ? 'Mute sound effects' : 'Enable sound effects')
         + (['tut0','tut1'].includes(w.mission) ? button('music',music.enabled ? 'Mute music' : 'Enable music') : '')

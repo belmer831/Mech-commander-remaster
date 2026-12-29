@@ -6,6 +6,7 @@ import { warmDesert } from './desertArt';
 import { buildLabel, updates } from './updates';
 import { music } from './music';
 import { sfx } from './sound';
+import { saveTacticalPause, tacticalPausePref } from './tacticalPause';
 import './discovery/garage.css';
 // The hangar frames the squad above the deck. In portrait, swipe sideways between bays.
 // Phaser draws the space; the menus (repair, refit, research, deploy) are an HTML layer on top, which suits lists and touch.
@@ -513,6 +514,7 @@ export class Hangar extends Phaser.Scene {
     else if (a === 'performance') frames.toggle();
     else if (a === 'sfx') sfx.setEnabled(v === 'on');
     else if (a === 'music') music.setEnabled(v === 'on');
+    else if (a === 'tactical') saveTacticalPause(v === 'on');
     else if (a === 'settings') { this.refit=undefined; this.open = { kind: 'settings' }; }
     else if (a === 'uisize') { try { localStorage.setItem('mech-ui-size', v); } catch { /* storage blocked */ } window.dispatchEvent(new Event('resize')); this.scene.restart(); return; }
     else if (a === 'repair') {
@@ -743,13 +745,18 @@ export class Hangar extends Phaser.Scene {
     const returnBar = `<footer class="sheet-return">${back}</footer>`;
     if (o.kind === 'settings') {
       const allOwned = c.roster.length === BAY_ORDER.length;
+      const toggle = (key: string, enabled: boolean) => `<div class="seg">${['On','Off'].map((label,i) => {
+        const active = enabled === (i === 0);
+        return `<button class="${active ? 'on' : ''}" aria-pressed="${active}" data-a="${key}" data-v="${label.toLowerCase()}">${label}</button>`;
+      }).join('')}</div>`;
       const cur = uiSizePref(), names = ['Small', 'Standard', 'Large'];
       const sizes = UI_SIZES.map((v, k) => `<button class="${Math.abs(v - cur) < 0.01 ? 'on' : ''}" data-a="uisize" data-v="${v}">${names[k]}</button>`).join('');
       return `<div class="sheet"><div class="hd"><h2>Settings</h2></div>
         <aside aria-live="polite"></aside>
         <button class="sm" style="width:100%;min-height:46px;color:#ffcf77" data-a="feedback">Submit feedback</button>
-        <h3>Sound effects</h3><div class="seg">${['On','Off'].map((label,i) => `<button class="${sfx.enabled === (i === 0) ? 'on' : ''}" aria-pressed="${sfx.enabled === (i === 0)}" data-a="sfx" data-v="${label.toLowerCase()}">${label}</button>`).join('')}</div>
-        <h3>Music</h3><div class="seg">${['On','Off'].map((label,i) => `<button class="${music.enabled === (i === 0) ? 'on' : ''}" aria-pressed="${music.enabled === (i === 0)}" data-a="music" data-v="${label.toLowerCase()}">${label}</button>`).join('')}</div>
+        <h3>Sound effects</h3>${toggle('sfx',sfx.enabled)}
+        <h3>Music</h3>${toggle('music',music.enabled)}
+        <h3>Tactical pause</h3><div class="dim" style="margin-bottom:8px">Switch to Plan when your squad spots a new enemy outside combat.</div>${toggle('tactical',tacticalPausePref())}
         <h3>Interface size</h3><div class="dim" style="margin-bottom:8px">Scales buttons, panels and text, and how much of the battlefield fits on screen. It already adapts to your screen; this nudges it.</div><div class="seg">${sizes}</div>
         <h3>Practice</h3><button class="sm" style="min-height:44px;color:#8defff;width:100%" data-a="sim-setup">Combat simulator</button>
         <h3>Debug</h3><button class="sm" data-a="performance" aria-pressed="${frames.enabled}">${frames.enabled?'Hide':'Show'} performance</button>
