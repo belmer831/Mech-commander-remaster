@@ -222,12 +222,14 @@ export function inspect(origin:InspectFrom, trigger?:HTMLButtonElement, onAction
       `${complete ? (isNew ? 'Research complete' : 'Unlocked technology') : short ? 'Needs salvage' : projectLabels.ready}
        <span class="s3-hint">${complete ? '' : available+' available'}</span>`;
     const unsupported = lab && complete && !fitOptions(id).length;
-    const action = complete ? (unsupported ? 'No compatible hardpoint' : 'View in Bay') : active ? 'Choose mission' : short
+    const action = complete ? (unsupported ? 'No compatible hardpoint' : 'View in Bay') : short
       ? 'Insufficient salvage' : 'Start research · '+cost+' salvage';
     const description = twin ? (complete ? 'Fit one drum cannon on each arm to cover Bastion’s missile blind spot.'
       : 'Adapt the S3’s drum feed so Bastion can hit enemies too close for its missiles.') : item.blurb;
     primary.disabled = !bay && (short || unsupported);
-    primary.innerHTML = bay ? glyph('down') + 'Back to ' + parentView
+    if (previous) previous.hidden = active;
+    primary.classList.toggle('return-only', bay || active);
+    primary.innerHTML = bay || active ? glyph('down') + 'Back to ' + (bay ? parentView : garageLabels.research)
       : complete && !unsupported ? glyph('bay') + action : action + (primary.disabled ? '' : icon('next'));
     get('.details').innerHTML = `
       <div class="eyebrow project-state" data-stage="${short ? 'short' : stage}">${header}</div>
@@ -332,8 +334,9 @@ export function inspect(origin:InspectFrom, trigger?:HTMLButtonElement, onAction
         renderProject();
         return;
       }
-      if (stage !== 'complete' && stage !== 'active') return;
-      afterClose = stage === 'complete' ? 'bay' : 'missions';
+      if (stage === 'active') return goBack();
+      if (stage !== 'complete') return;
+      afterClose = 'bay';
       dialog.close();
     };
   } else {

@@ -700,7 +700,7 @@ export class Hangar extends Phaser.Scene {
     const c = campaign(), o = this.open!;
     const parent = garageLabels[this.garageTab];
     const back = `<button class="garage-back" data-a="close" aria-label="Back to ${parent}">${glyph('down')}Back to ${parent}</button>`;
-    const returnBar = (action='')=>`<footer class="sheet-return">${action}${back}</footer>`;
+    const returnBar = `<footer class="sheet-return">${back}</footer>`;
     if (o.kind === 'settings') {
       const allOwned = c.roster.length === BAY_ORDER.length;
       const cur = uiSizePref(), names = ['Small', 'Standard', 'Large'];
@@ -714,11 +714,11 @@ export class Hangar extends Phaser.Scene {
         <h3>Practice</h3><button class="sm" style="min-height:44px;color:#8defff;width:100%" data-a="sim-setup">Combat simulator</button>
         <h3>Debug</h3><button class="sm" data-a="performance" aria-pressed="${frames.enabled}">${frames.enabled?'Hide':'Show'} performance</button>
         <button class="sm" data-a="unlock-mechs" ${allOwned ? 'disabled' : ''}>${allOwned ? 'All mechs unlocked' : 'Unlock all mechs'}</button>
-        <h3>Campaign</h3><button class="sm" data-a="reset">Start a new campaign</button>${returnBar()}</div>`;
+        <h3>Campaign</h3><button class="sm" data-a="reset">Start a new campaign</button>${returnBar}</div>`;
     }
     const m = c.roster[o.i], ch = CHASSIS[m.chassis], hp = HARDPOINTS[m.chassis], mx = maxArmor(m), tons = loadoutTons(m), st = this.state(m), all = repairCost(m);
     const due = repairCharge(m);
-    const allAction = all ? `<button class="fix grow" data-a="repair" data-v="${o.i}" ${due > c.salvage ? 'disabled' : ''}>${m.rescued ? 'Repair Warden' : 'Repair all'} · ${due ? due + ' salvage' : 'Free'}</button>` : '<span class="ok">Fully repaired</span>';
+    const allAction = all ? `<button class="fix repair-all" data-a="repair" data-v="${o.i}" ${due > c.salvage ? 'disabled' : ''}>${m.rescued ? 'Repair Warden' : 'Repair all'} · ${due ? due + ' salvage' : 'Free'}</button>` : '<span class="ok">Fully repaired</span>';
     const rate = all > due ? `${m.rescued ? 'Depot supplies cover' : 'Training crew covers'} ${all - due} salvage`
       : `1 salvage per ${ARMOR_PER_SALVAGE} armor, rounded up per part`;
     const armor = LOCS.map(l => {
@@ -730,20 +730,40 @@ export class Hangar extends Phaser.Scene {
     const ws = m.loadout.map(id => id ? ITEMS[id] : null).filter(Boolean) as Item[];
     const dps = ws.reduce((a, i) => a + i.dmg * i.shots / i.cd, 0) * 10, heat = ws.reduce((a, i) => a + i.heat / i.cd, 0) * 10, share = coolShare(m.armor.t / mx.t), cool = Math.round(ch.sink * share * OVERHEAT.passive * 10);
     const rng = ws.length ? `${Math.min(...ws.map(i => i.range))}–${Math.max(...ws.map(i => i.range))}` : '-';
-    return `<div class="sheet"><div class="hd"><h2>Repair ${m.chassis}</h2><span class="dim">${ch.cls} · speed ${ch.speed}</span><span class="chip ${st.cls}" style="margin-left:0">${st.label}</span></div>
-      ${wrecked(m) ? '<div class="bad" style="margin:6px 0">Wrecked: repair the torso before this mech can deploy.</div>' : ''}
-      <div class="cols service"><div>
-        <h3>Loadout</h3>
-        <div class="stats"><div class="stat"><span class="dim">Damage / 10s</span><b>${Math.round(dps)}</b></div><div class="stat"><span class="dim">Range</span><b>${rng}</b></div><div class="stat"><span class="dim">Heat / 10s</span><b class="${heat > cool ? 'bad' : ''}">${Math.round(heat)}<span class="dim"> / ${cool} cool</span></b></div></div>${share < 0.995 && !wrecked(m) ? `<div class="bad" style="margin:6px 0">Torso damage: cooling at ${Math.round(share * 100)}%. Repair the torso to restore it.</div>` : ''}
-        <div class="line"><span>Tonnage</span><div class="meter"><i style="width:${Math.min(100, tons / hp.tons * 100)}%;background:${tons > hp.tons ? '#ff5a36' : '#7fdcff'}"></i></div><span class="dim">${tons} / ${hp.tons} tons</span></div>
-      </div><div>
-        <h3>Armor</h3>${armor}
-        <div class="dim" style="margin-top:6px">${c.salvage} salvage available · ${rate}</div>
-        ${due > c.salvage ? `<div class="warn">${due - c.salvage} more salvage needed for all repairs</div>` : ''}
-        <h3>Behavior</h3>
-        <div class="row"><span><b>${profileLabel(m.beh ?? defaultBehavior(m.chassis))}</b><br><span class="dim">${PRESETS.find(p => p.name === presetName(m.beh ?? defaultBehavior(m.chassis)))?.desc ?? 'Your own mix of settings'}</span></span><button class="sm" style="margin-left:auto" data-a="beh" data-v="${o.i}">Change</button></div>
-      </div></div>
-      ${returnBar(allAction)}
+    const behavior = m.beh ?? defaultBehavior(m.chassis);
+    return `<div class="sheet repair-sheet">
+      <div class="hd"><h2>Repair ${m.chassis}</h2><span class="chip ${st.cls}">${st.label}</span></div>
+      <div class="service">
+        <section class="armor">
+          <div class="repair-heading">
+            <div><h3>Armor</h3><span class="dim">${c.salvage} salvage available</span></div>
+            ${allAction}
+          </div>
+          ${armor}
+          <div class="repair-notes">
+            <div class="dim">${rate}</div>
+            ${due > c.salvage ? `<div class="warn">${due - c.salvage} more salvage needed for all repairs</div>` : ''}
+            ${wrecked(m) ? '<div class="bad">Repair the torso to deploy this mech.</div>' : share < 0.995 ? `<div class="bad">Cooling at ${Math.round(share * 100)}%. Repair the torso to restore it.</div>` : ''}
+          </div>
+        </section>
+        <section>
+          <div class="row">
+            <div><h3>Behavior</h3> <b>${profileLabel(behavior)}</b>
+              <div class="dim">${PRESETS.find(p => p.name === presetName(behavior))?.desc ?? 'Your own mix of settings'}</div>
+            </div>
+            <button class="sm" data-a="beh" data-v="${o.i}">Change</button>
+          </div>
+        </section>
+        <section>
+          <div class="loadout-heading"><h3>Loadout</h3><div class="meter"><i style="width:${Math.min(100, tons / hp.tons * 100)}%;background:${tons > hp.tons ? '#ff5a36' : '#7fdcff'}"></i></div><span class="dim">${tons} / ${hp.tons} tons</span></div>
+          <div class="stats">
+            <div class="stat"><span class="dim">Damage / 10s</span><b>${Math.round(dps)}</b></div>
+            <div class="stat"><span class="dim">Range</span><b>${rng}</b></div>
+            <div class="stat"><span class="dim">Heat / 10s</span><b class="${heat > cool ? 'bad' : ''}">${Math.round(heat)}<span class="dim"> / ${cool} cool</span></b></div>
+          </div>
+        </section>
+      </div>
+      ${returnBar}
     </div>`;
   }
 }

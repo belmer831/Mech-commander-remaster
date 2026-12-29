@@ -267,14 +267,54 @@ body #hud.s3-garage .s3-bay .bay-actions small svg {width:16px;height:16px}
 body #hud .dock button:enabled:active {filter:brightness(.87)}
 body #hud .dock button:focus-visible {outline:2px solid #fff6df;outline-offset:-4px}
 
-body #hud .cols.service {display:flex;flex-direction:column-reverse;gap:9px}
-body #hud .service .line {min-height:43px}
+/* Size the repair controls against the space left below the garage bar. */
+body #hud .repair-sheet {container:repair / size}
+body #hud .service {display:grid;gap:clamp(10px,3cqh,24px);padding-bottom:10px}
+body #hud .service h3 {display:inline-block;margin:0 6px 0 0}
+body #hud .repair-heading,body #hud .loadout-heading {display:flex;align-items:center;gap:10px}
+body #hud .repair-heading {justify-content:space-between;min-height:48px;margin-bottom:4px}
+body #hud .repair-heading .dim {display:block}
+body #hud .repair-heading .ok {font:700 19px/1 S3Head,sans-serif}
+body #hud .service .line {min-height:clamp(44px,7cqh,58px);padding:1px 0;border-color:#293940}
 body #hud .service button.fix {font-size:14px;border-color:#579486;background:#163737;color:#a0f6df}
-body #hud .service button.fix.grow {font:700 20px S3Head,sans-serif;min-height:49px;text-transform:uppercase;color:#0c2a2d;background:linear-gradient(#92e6db,#57c4bf)}
-body #hud .service .line button.fix {display:flex;align-items:center;justify-content:center;gap:6px}
+body #hud .service button.repair-all {
+  min-height:46px;padding:0 14px;font:700 20px/1.05 S3Head,sans-serif;border:0;border-radius:5px;
+  text-transform:uppercase;color:#0c2a2d;background:linear-gradient(#92e6db,#57c4bf);
+}
+body #hud .service .line button.fix {display:flex;align-items:center;justify-content:center;gap:6px;min-height:40px}
 body #hud .service .fix svg {height:16px;width:16px}
-body #hud .service .row {flex-wrap:nowrap}
-body #hud .service .row>span {min-width:0}
+body #hud .repair-notes {margin-top:6px;line-height:1.35}
+body #hud .service .row {justify-content:space-between;flex-wrap:nowrap}
+body #hud .service .row button {min-height:40px}
+body #hud .loadout-heading {margin-bottom:6px}
+body #hud .loadout-heading .meter {flex:1}
+body #hud .service .stat {background:#1b2a31;border-radius:5px;padding:6px 8px}
+@container repair (max-width:350px) {
+  body #hud .service button.repair-all {font-size:17px;padding-inline:8px}
+  body #hud .service .dim {font-size:12px}
+  body #hud .service .stats {gap:4px}
+  body #hud .service .stat {padding:4px}
+}
+@container repair (max-height:660px) {
+  body #hud .service {gap:10px;padding-bottom:4px}
+  body #hud .service .line {min-height:44px}
+  body #hud .service .stat {padding-block:3px}
+  body #hud .service .dim,body #hud .repair-notes {font-size:12px}
+}
+/* On short phones the dimmed garage bar duplicates the repair balance. */
+@media(max-height:640px) {
+  body #hud.s3-garage .sheet.repair-sheet {top:var(--safe-top,0px)}
+  body #hud.s3-garage .repair-sheet .sheet-return {padding-block:4px max(4px,var(--control-bottom))}
+}
+@container repair (max-width:320px) {
+  body #hud .service button.repair-all {font-size:16px;padding-inline:5px;white-space:nowrap}
+  body #hud .repair-heading {gap:4px}
+  body #hud .service .stat .dim {font-size:11px}
+}
+@container repair (min-width:660px) {
+  body #hud .service {grid-template-columns:1.2fr 1fr;align-content:start;grid-template-rows:auto 1fr;gap:20px}
+  body #hud .service .armor {grid-row:span 2}
+}
 @media(max-height:690px),(max-width:365px) {
   body #hud.s3-garage .s3-bay {padding:8px 11px 10px;gap:7px}
   body #hud .s3-bay .identity b {font-size:22px}
@@ -313,26 +353,17 @@ body #hud.s3-garage .sheet-return {
   box-shadow:0 -7px 13px #11151add;border-top:1px solid #394b55;
 }
 body #hud.s3-garage .sheet-return .garage-back {margin-left:auto;min-width:80px}
-body #hud.s3-garage .sheet-return .fix.grow {
-  min-height:47px;flex:1;font:700 20px/1.05 S3Head,sans-serif;border:0;border-radius:5px;
-  text-transform:uppercase;color:#0c2a2d;background:linear-gradient(#92e6db,#57c4bf);
-}
-body #hud.s3-garage .sheet-return .ok {font:700 18px/1.1 S3Head,sans-serif}
 body #hud.s3-garage .sheet:has(.sheet-return) .hd h2 {text-transform:uppercase;font:700 24px/1 S3Head,sans-serif;color:#fff6df}
 body #hud.s3-garage .sheet:has(.sheet-return) .hd .dim {display:none}
 body #hud.s3-garage .sheet:has(.sheet-return) .hd .chip {margin-left:auto!important}
-body #hud.s3-garage .sheet .service {padding-bottom:16px}
 @media(max-height:690px),(max-width:365px){
   body #hud.s3-garage .dock.s3-bay {gap:5px;padding-block:7px 8px}
   body #hud.s3-garage .bay-loadout button {padding:3px 4px 4px}
   body #hud.s3-garage .bay-loadout canvas,body #hud.s3-garage .bay-loadout .vacant {height:23px}
   body #hud .bay-loadout small {font-size:11px}
   body #hud .bay-loadout b {font-size:14px}
-  body #hud.s3-garage .sheet-return .fix.grow {padding-inline:5px;font-size:17px}
-  body #hud.s3-garage .sheet .service .line {min-height:39px}
 }
 
-body #hud.s3-garage .sheet-return .fix.grow {white-space:nowrap;padding-inline:4px}
 body #beh .return-behavior {display:flex;justify-content:flex-end;position:sticky;bottom:0;background:#11151a;padding:8px 0 0}
 body #beh .return-behavior button.done {min-height:44px;min-width:92px;font:700 18px/1 S3Head,sans-serif;text-transform:uppercase}
 
