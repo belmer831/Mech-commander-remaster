@@ -42,7 +42,7 @@ export function changeWeapon(edit:Refit, id:string|null) {
 }
 
 // The notice belongs to this render. A new tap or mount replaces it immediately.
-export function confirmRefit(hud:HTMLElement, edit:Refit) {
+export function confirmRefit(hud:HTMLElement, edit:Refit, installed:boolean) {
   const dock=hud.querySelector<HTMLElement>('.s3-refit')!;
   const mech=campaign().roster[edit.i], id=mech.loadout[edit.slot];
   const loc=LOC_NAME[HARDPOINTS[mech.chassis].slots[edit.slot].loc];
@@ -52,6 +52,14 @@ export function confirmRefit(hud:HTMLElement, edit:Refit) {
   notice.innerHTML=`${glyph('check')}${id ? ITEMS[id].name+' equipped' : 'Weapon removed'} <small>${loc}</small>`;
   dock.querySelector('.fit-confirmation')?.remove();
   dock.querySelector('.arsenal')!.append(notice);
+  if (installed) {
+    const stamp=document.createElement('span');
+    stamp.className='fit-stamp';
+    stamp.setAttribute('aria-hidden','true');
+    stamp.innerHTML=glyph('check');
+    dock.querySelector('.mounts [aria-pressed=true]')!.append(stamp);
+    window.setTimeout(()=>stamp.remove(),1350);
+  }
   window.setTimeout(()=>notice.remove(),2100);
 }
 

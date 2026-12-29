@@ -397,6 +397,7 @@ body #hud .s3-refit h2 svg {width:24px;height:24px;color:var(--gold)}
 body #hud .s3-refit header span {font-weight:700;font-variant-numeric:tabular-nums;gap:5px}
 body #hud .s3-refit header span.bad {color:#ff9275}
 body #hud.s3-garage .mounts button[aria-pressed=true] {
+  position:relative;
   border-color:var(--gold);box-shadow:inset 0 -2px var(--gold);background:linear-gradient(150deg,#493a27,#2b2926);color:#fff1ce;
 }
 body #hud .mounts [aria-pressed=true] small svg {color:var(--gold);stroke-width:3}
@@ -415,13 +416,33 @@ body #hud .s3-refit .fit-confirmation svg {width:17px;height:17px;stroke-width:3
 body #hud .s3-refit .fit-confirmation small {
   margin-left:auto;font:700 11px/1 S3Body,sans-serif;text-transform:uppercase;letter-spacing:.04em;
 }
+/* Close the two clamps on the selected mount, then reveal the new gun. */
+body #hud .s3-refit .fit-stamp {
+  position:absolute;inset:0;display:flex;align-items:center;justify-content:center;gap:5px;
+  background:linear-gradient(145deg,#174c48,#092825);border-radius:4px;
+  box-shadow:inset 0 0 0 2px #91fbd5;pointer-events:none;
+}
+body #hud .s3-refit .fit-stamp svg {
+  width:34px;height:34px;padding:5px;border-radius:50%;color:#102928;background:#91fbd5;stroke-width:3.5;
+}
+body #hud .s3-refit .fit-stamp::before,body #hud .s3-refit .fit-stamp::after {
+  content:'';width:7px;height:28px;border:2px solid #91fbd5;border-right:0;--travel:-12px;
+}
+body #hud .s3-refit .fit-stamp::after {border-right:2px solid #91fbd5;border-left:0;--travel:12px}
 @media (prefers-reduced-motion:no-preference) {
-  body #hud .s3-refit:has(.fit-confirmation) .mounts [aria-pressed=true],
-  body #hud .s3-refit:has(.fit-confirmation) .weapon-row:has([aria-pressed=true]) {
-    animation:refit-confirm .7s ease-out;
+  body #hud .s3-refit .fit-stamp {animation:refit-reveal 1.35s ease-out forwards}
+  body #hud .s3-refit .fit-stamp::before,body #hud .s3-refit .fit-stamp::after {
+    animation:refit-clamp .62s ease-out;
   }
+  body #hud .s3-refit .fit-stamp svg {animation:refit-lock .78s ease-out}
+  body #hud .s3-refit:has(.fit-stamp) .weapon-row:has([aria-pressed=true]) {
+    animation:refit-confirm 1.15s ease-out;
+  }
+  @keyframes refit-clamp {from {transform:translateX(var(--travel))} 80% {transform:translateX(calc(var(--travel) * .55))}}
+  @keyframes refit-lock {from {opacity:0;transform:scale(.6)} 45% {opacity:1;transform:scale(.95)} 82% {transform:scale(1.14)}}
+  @keyframes refit-reveal {0%,78% {opacity:1} to {opacity:0}}
   @keyframes refit-confirm {
-    0%,20% {border-color:#adffdb;box-shadow:inset 0 0 0 2px #80edc9,inset 0 0 28px #4edbaa75}
+    0%,55% {border-color:#adffdb;box-shadow:inset 0 0 0 2px #80edc9,inset 0 0 28px #4edbaa75}
   }
 }
 body #hud .s3-refit .scroll-cue {gap:3px;color:var(--gold);font-size:11px}
@@ -462,6 +483,10 @@ body #hud .s3-refit .weapons b {font:700 19px/1.08 S3Head,sans-serif}
 body #hud .s3-refit .weapons small {display:block;font-size:12px;color:#c0d2d9;margin-top:4px}
 body #hud .s3-refit .weapons .mass {text-align:right;font-size:14px;font-weight:700}
 body #hud .s3-refit .weapons .mass small {display:flex;align-items:center;gap:2px;color:var(--mint);font-size:11px}
+body #hud .s3-refit .weapons [aria-pressed=true] .mass small {
+  padding:3px 4px;border-radius:3px;background:#91fbd5;color:#0f2b27;
+  font:700 12px/1 S3Head,sans-serif;text-transform:uppercase;letter-spacing:.03em;
+}
 body #hud .s3-refit .weapons .mass .bad {color:#ff9e83}
 body #hud .s3-refit .mass svg {width:13px;height:13px;stroke-width:3}
 body #hud .s3-refit footer {border-top:1px solid #42545e;padding-top:11px}
