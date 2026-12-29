@@ -28,7 +28,7 @@ import { resetRuns } from './sandboxReport';
 import { inspectSlot, loadoutStrip, bindArsenal, applyRefit, chooseWeapon, drawChoices, previewSlots, refitDock, selectSlot, visitDesign, type Refit } from './discovery/refit';
 import { missionAccess, missionSheet } from './discovery/missions';
 import { buildStation, preloadStation } from './discovery/station';
-import { bayAnchor, bayPlacement, lens, rigScale, standardHeadroom } from './discovery/bay';
+import { bayAnchor, bayPlacement, lens, rigScale, standardHeadroom, stationFraming } from './discovery/bay';
 import { garageLabels, glyph } from './discovery/details';
 import { garageResources, garageTabs, type GarageTab, labCompletionPending, labSheet, renderLab } from './discovery/lab';
 
@@ -225,10 +225,10 @@ export class Hangar extends Phaser.Scene {
   }
 
   private fitStation(height: number) {
-    const fit = Math.max(.01, Math.min(this.bayW / lens.width, height / (lens.bottom - lens.top)));
-    this.S = rigScale * fit;
-    this.station.fit(fit);
-    return fit;
+    const { scale, extension } = stationFraming(this.bayW, height, this.tall && !this.refit);
+    this.S = rigScale * scale;
+    this.station.fit(scale, extension);
+    return scale;
   }
 
   private warmAt = 0;

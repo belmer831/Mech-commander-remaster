@@ -15,6 +15,24 @@ export const lens = {
 const inverse = 1 / lens.distance;
 export const bayLens = new Float32Array([1, 0, inverse, lens.eyeHeight]);
 export const rigScale = lens.pixelsPerUnit / 12.5;
+
+// The inside edges of the front uprights are 348 px from centre. First
+// trade some ceiling for a closer view. Keep room for the whole idle sweep
+// and the deck, even when the HUD and safe areas take up most of the phone.
+export function stationFraming(width: number, height: number, portrait: boolean) {
+  if (!portrait) {
+    const scale = Math.max(.01, Math.min(width / lens.width, height / (lens.bottom - lens.top)));
+    return { scale, extension: 0 };
+  }
+  // Leave just 14 reference pixels of each post visible on a tall phone.
+  // If the PC-14 and the deck constrain the height, extend the beam so
+  // the posts land at the same screen positions without stretching a rig.
+  const post = 348, halfWidth = post + 14;
+  const scale = Math.max(.01, Math.min(width / (2 * halfWidth), height / 860));
+  const extra = post * (width / (2 * halfWidth * scale) - 1);
+  return { scale, extension: Math.round(Math.min(184, Math.max(0, extra))) };
+}
+
 // Crop transparent margins before choosing the offscreen target. The chassis
 // still occupies exactly the same world coordinates as its contact shadows.
 // Add headroom for the elevated PC-14 without moving the deck or changing

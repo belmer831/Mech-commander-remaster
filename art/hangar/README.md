@@ -8,7 +8,9 @@ Blender and the game read `src/discovery/bayCamera.json`. The camera faces strai
 
 The shared pullback in `src/discovery/bay.ts` places the mechs, pilots and their shadows about 25.91 units from the camera. Each world unit there spans 74.5 reference pixels. Derive the distance and floor position from that scale so the lens, horizon and architecture stay fixed. Keep the bay numbers anchored to the original deck.
 
-The garage measures the space between the status bar and the dock, including safe areas. It fits the central 780 pixels and rows 90 through 1060 inside that opening. Each bay scales as a unit. Shorter screens reveal the side walls. Keep crop origins in `src/discovery/station.ts` aligned with the render script.
+The garage measures the space between the status bar and the dock, including safe areas. The full framing fits the central 780 pixels and rows 90 through 1060. In portrait, `stationFraming` can crop some ceiling to fit a 724 × 860 window. The mechs, pilot and shadows keep one uniform scale. When height limits that scale, the side walls and uprights move out together to put the inner edges near 2% and 98% of the screen. Each side can move up to 184 reference pixels. Tall phones reach this width through uniform scaling alone. Even if a phone has no safe-area insets, the narrower frame still applies.
+
+The room and portal use the same three horizontal sections in `src/discovery/station.ts`. Only the middle 320 pixels expand. Keep the angled braces, booth, lights and equipment in the outer sections when changing the art. Preserve the 20-pixel room overscan for parallax.
 
 ## Chassis scale
 
@@ -40,4 +42,4 @@ The pilot exporter packs rigid parts and five joint transforms sampled at 12 Hz.
 
 ## Checking a change
 
-Check a fresh roster in landscape for one pilot beside Kestrel and two empty bays. In portrait with the full roster unlocked, swipe between bays and check the upper braces, boot contact and bay numbers with the HUD visible. At 390 × 844 without safe-area insets, the horizon sits near y = 430. Check Bastion with its starting launcher and again with both guns fitted through a full five-second idle. Check that both muzzles clear the doorway, the rack clears the lintel, and the pilot remains at the same height as in the other bays. Inspect a weapon, open Refit and return to the bay. With reduced motion enabled the pilot, hoist and parallax should stay still.
+Check a fresh roster in landscape for one pilot beside Kestrel and two empty bays. In portrait with the full roster unlocked, swipe between bays and check the upper braces, boot contact and bay numbers with the HUD visible. At 390 × 844 with 59 px above and 34 px below, expect an opening of about 375 px, with 7–8 px of each post visible. At 375 × 667 with 20 px above, expect about 360 px. Check Bastion with its starting launcher and again with both guns fitted through a full five-second idle. Check that both muzzles clear the doorway, the rack clears the lintel, and the pilot remains at the same height as in the other bays. Inspect a weapon, open Refit and return to the bay. With reduced motion enabled the pilot, hoist and parallax should stay still.
