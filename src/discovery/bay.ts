@@ -24,11 +24,11 @@ export function stationFraming(width: number, height: number, portrait: boolean)
     const scale = Math.max(.01, Math.min(width / lens.width, height / (lens.bottom - lens.top)));
     return { scale, extension: 0 };
   }
-  // Keep the squad at the same scale on every handset. Adjust only the
-  // room span, leaving 3% of the screen for each upright. Tall phones
-  // need a slightly shorter beam to bring the posts back into view.
+  // Keep the squad scale independent of the uprights. Each post takes
+  // 3% of the screen plus 18 px at a reference width of 390 px.
   const scale = Math.max(.01, Math.min(width / 724, height / 860));
-  const extension = Math.round(.47 * width / scale - 348);
+  const postInset = .03 + 18 / 390;
+  const extension = Math.round((.5 - postInset) * width / scale - 348);
   return { scale, extension: Math.min(184, extension) };
 }
 
