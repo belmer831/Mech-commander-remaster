@@ -87,11 +87,13 @@
   border-bottom:2px solid currentColor; filter:drop-shadow(0 -2px 3px #10191e80);
 }
 #combat.plan .paused-flag span {
-  display:flex; align-items:center; gap:9px; justify-content:center;
+  display:none; align-items:center; gap:9px; justify-content:center;
   background:currentColor; padding:2px 2px 0; clip-path:polygon(0 100%,16px 0,calc(100% - 16px) 0,100% 100%);
   font:800 14px/1 system-ui,sans-serif; letter-spacing:.13em; text-transform:uppercase;
   width:154px; height:34px; position:relative; isolation:isolate;
 }
+#combat.plan:not(.rewinding) .paused-flag span:first-child { display:flex }
+#combat.plan.rewinding .paused-flag .return-label { display:flex }
 #combat.plan .paused-flag span::before {
   content:''; position:absolute; z-index:-1; inset:2px 3px 0; background:#111c20;
   clip-path:polygon(0 100%,15px 0,calc(100% - 15px) 0,100% 100%);
@@ -327,8 +329,9 @@ body #sbx.arrival .acts .go{flex:2}
 }
 #combat .coach:has(.coach-description) [data-cmd=coachnext]:active{background:#f1bb43}
 #combat.pause-lesson footer [data-cmd=mode]{opacity:.46}
-#combat.plan.pause-lesson .paused-flag span{background:#ffd25d;color:#121c21}
-#combat.plan.pause-lesson .paused-flag span:before{background:#ffd25d}
+/* Canal reuses the input lock for squad radio, without teaching Tactical Pause. */
+#combat.plan.pause-lesson:not(.crossing) .paused-flag span:first-child{background:#ffd25d;color:#121c21}
+#combat.plan.pause-lesson:not(.crossing) .paused-flag span:first-child:before{background:#ffd25d}
 
 /* The standard map marker supplies the visuals. Retain a generous touch target. */
 #combat .unit-focus button,#combat .cover-focus .unit-frame{display:none}
@@ -651,10 +654,8 @@ body #sbx.crossing-brief .go {background:#ffcc70;border-color:#ffcc70;color:#141
 #combat .rewind i::before { top:0 }
 #combat .rewind i::after { bottom:0 }
 #combat.tactical.plan.comparing .rewind { top:calc(97px + var(--safe-top)); height:calc(var(--tray-top) - 97px - var(--safe-top)) }
-#combat .paused-flag .return-label,
-#combat.rewinding .paused-flag span:first-child { display:none }
 #combat.plan.rewinding .paused-flag .return-label {
-  display:flex; color:#172125; background:#ffc45c; animation:none;
+  color:#172125; background:#ffc45c; animation:none;
 }
 #combat.plan.rewinding .paused-flag .return-label::before { background:#ffc45c }
 #combat.plan.rewinding .paused-flag .return-label::after {
