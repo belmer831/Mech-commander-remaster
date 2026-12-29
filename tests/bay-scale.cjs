@@ -16,11 +16,11 @@ const assert = require('node:assert/strict');
   for (const [width, height] of [[390,378], [390,471], [375,334], [393,477], [412,480], [360,518], [430,466], [360,464], [390,305], [320,260]]) {
     const { scale, extension } = stationFraming(width, height, true);
     const inset = width / 2 - (348 + extension) * scale;
-    assert(Math.abs(inset - 29.7 * width / 390) <= scale / 2 + .001, 'portrait post inset at ' + width + '×' + height);
+    assert(Math.abs(inset - 24 * width / 390) <= scale / 2 + .001, 'portrait post inset at ' + width + '×' + height);
     assert.equal(scale, Math.min(width / 724, height / 860), 'frame adjustment changed mech scale');
   }
   assert.deepEqual(stationFraming(390, 378, false), {scale: 378 / 970, extension: 0}, 'wide or refit crop changed');
-  assert.deepEqual(stationFraming(360, 518, true), {scale: 360 / 724, extension: -41}, 'tall phone must pull the uprights inward');
+  assert.deepEqual(stationFraming(360, 518, true), {scale: 360 / 724, extension: -31}, 'tall phone must pull the uprights inward');
   assert.equal(stationFraming(768, 420, true).extension, 184, 'excessive beam extension');
   const classes = Object.fromEntries(Object.entries(CHASSIS).map(([name, c]) => [name, c.cls]));
   const browser = await chromium.launch({ executablePath: process.env.CHROME, args: ['--enable-unsafe-swiftshader'] });
@@ -59,7 +59,7 @@ const assert = require('node:assert/strict');
     }, classes);
     assert.equal(lineup.length, 3);
     for (const { chassis, opening, combat, axes, pixels, hoist, width } of lineup) {
-      assert(Math.abs(opening - 331) <= 2, chassis + ' has the wrong frame width');
+      assert.equal(Math.round((390 - opening) / 2), 24, chassis + ' has the wrong post inset');
       assert(Math.abs(width * 12.5 / bayFrame - 74.5) < .01, chassis + ' lost the shared pullback');
       assert(axes.every(a => Math.abs(a - combat) < .001), chassis + ' has a different scale in combat');
       assert(Math.abs(pixels - lineup[0].pixels) < 1, chassis + ' is reframed in the bay');

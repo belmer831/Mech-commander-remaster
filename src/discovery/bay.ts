@@ -24,10 +24,10 @@ export function stationFraming(width: number, height: number, portrait: boolean)
     const scale = Math.max(.01, Math.min(width / lens.width, height / (lens.bottom - lens.top)));
     return { scale, extension: 0 };
   }
-  // Keep the squad scale independent of the uprights. Each post takes
-  // 3% of the screen plus 18 px at a reference width of 390 px.
+  // Keep the squad scale independent of the uprights. Aim for 24 px of
+  // each post at 390 px wide and scale the inset with the screen width.
   const scale = Math.max(.01, Math.min(width / 724, height / 860));
-  const postInset = .03 + 18 / 390;
+  const postInset = 24 / 390;
   const extension = Math.round((.5 - postInset) * width / scale - 348);
   return { scale, extension: Math.min(184, extension) };
 }
