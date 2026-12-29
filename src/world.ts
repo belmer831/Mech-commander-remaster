@@ -15,6 +15,9 @@ import { BattleSound } from './battleSound';
 import { observeContacts, tacticalPausePref } from './tacticalPause';
 import { guard } from './guard';
 import Phaser from 'phaser';
+import { drawDischarge } from './particleFX';
+import { ParticleFields } from './pc14Fields';
+import { PC14 } from './items';
 import { PunchFX, type Punch } from './punch';
 import { MissileFX } from './missiles';
 import { EvadeFX } from './evadeFX';
@@ -40,7 +43,7 @@ import { POST_TEXTURE, RadarField, RELAY_BASE, RELAY_TEXTURE, dishFrame, signalB
 import { exercise, makeRange, practiceSquad } from './range';
 import { installRange, rangeWall } from './rangeArt';
 import { MISSIONS, type MissionId, type Building, type Prop } from './map';
-import { Sim, DT, Unit, ABILITY, LANDING_RADIUS, SMOKE, REAR_ARC, PING, PING_COL, RISE, coolShare } from './sim';
+import { Sim, DT, chargeFraction, Unit, ABILITY, LANDING_RADIUS, SMOKE, REAR_ARC, PING, PING_COL, RISE, coolShare } from './sim';
 import type { UI } from './ui';
 import { recordRun } from './sandboxReport';
 import { announceSentry } from './discovery/field';
@@ -127,7 +130,7 @@ const MOVE_PX = 10;
 
 interface Bld { img: Phaser.GameObjects.Image; b: Building; x: number; y: number; top: number; base: number; bx: number; l: number; r: number }
 interface PropV { p: Prop; img: Phaser.GameObjects.Image; down: boolean }
-interface View { reactor?: CombatReactor; wreckMasked?: boolean; hunter?: Hunter; tank?: TankView; jets?: Phaser.GameObjects.Graphics; u: Unit; shadow: Phaser.GameObjects.Image; low: Phaser.GameObjects.Image; high: Phaser.GameObjects.Image; smokeT: number; recoilAt?: number; dieAt?: number; pit?: Phaser.GameObjects.Graphics }
+interface View { overloadLabel?: Phaser.GameObjects.Text; reactor?: CombatReactor; wreckMasked?: boolean; hunter?: Hunter; tank?: TankView; jets?: Phaser.GameObjects.Graphics; u: Unit; shadow: Phaser.GameObjects.Image; low: Phaser.GameObjects.Image; high: Phaser.GameObjects.Image; smokeT: number; recoilAt?: number; dieAt?: number; pit?: Phaser.GameObjects.Graphics }
 type Gesture = 'none' | 'pending' | 'pan' | 'pinch' | 'path' | 'place' | 'aim';
 
 // seconds a freshly destroyed limb smokes heavily before settling to a thin wisp
@@ -150,6 +153,7 @@ export class World extends Phaser.Scene {
   private readonly reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
   missiles!: MissileFX;
   punch!: PunchFX;
+  private fields!: ParticleFields;
   autocannon!: AutocannonFX;
   evadeFX!: EvadeFX;
   crateViews = new Map<number, Phaser.GameObjects.Image>();
@@ -162,7 +166,7 @@ export class World extends Phaser.Scene {
   private guides = new GroundGuides();
   private coverGuide = new CoverGuide();
   paid = false; hoverTile: { x: number; y: number } | null = null; fc: Forecast[] = []; fcKey = ''; fcClock = 0; fcHold = false; fcSpan = 0; fcTxt: Phaser.GameObjects.Text[] = []; private coverOverlay!: CoverOverlay; hover: Unit | null = null; hoverT = 0; resumed = false; saveT = 5; acc = 0; speed = 1; fxNow = 0; slow = 1; slowT = 0; finale = false; paused = false; alpha = 0; zoom = 1;
-  selected: Unit[] = []; beams: { punch?: Punch; source?: View; arm: number; x1: number; y1: number; x2: number; y2: number; t: number; c: number }[] = [];
+  selected: Unit[] = []; beams: { pc?: {time:number; height:number}; punch?: Punch; source?: View; arm: number; x1: number; y1: number; x2: number; y2: number; t: number; c: number }[] = [];
   markers: { x: number; y: number; t: number; c: number }[] = [];
   // gesture state
   g: Gesture = 'none'; downAt = { x: 0, y: 0 }; downT = 0; startScroll = { x: 0, y: 0 };
@@ -293,6 +297,7 @@ export class World extends Phaser.Scene {
     this.fog = this.make.graphics({}, false); this.fogRT = this.add.renderTexture(0, 0, Math.ceil(MAP_PX_W / 2), Math.ceil(MAP_PX_H / 2)).setOrigin(0).setScale(2).setDepth(-40); this.fog.setScale(0.5); this.fogV = -1;
     this.missiles = new MissileFX(this, sim.scars);
     this.punch = new PunchFX(this);
+    this.fields = new ParticleFields(this);
     this.autocannon = new AutocannonFX(this);
     this.evadeFX = new EvadeFX(this);
     this.fx = this.add.graphics().setDepth(1e5);
@@ -307,6 +312,13 @@ export class World extends Phaser.Scene {
       for (const v of this.views) { v.reactor?.destroy(); v.reactor = undefined; }
     });
     this.selected = this.tut?.coach || map.watchRadar ? [] : this.sim.player.slice();
+    if (practice && exercise().fieldTest) {
+      const heavy=sim.player.find(u=>u.weapons.some(w=>w.itemId==='pc14'));
+      if (heavy && sim.enemies[0]) {
+        this.selected=[heavy];
+        sim.orderAttack(heavy,sim.enemies[0]);
+      }
+    }
 
     // camera
     const cam = this.cameras.main;
@@ -1234,7 +1246,7 @@ export class World extends Phaser.Scene {
   handleEvents() {
     const LOC_NAME: Record<Loc, string> = { la: 'left arm', ra: 'right arm', t: 'torso', ll: 'left leg', rl: 'right leg' };
     let firing: View | undefined, arm = 0;
-    let punch: Punch | undefined;
+    let punch: Punch | undefined, pcHeight=0;
     for (const ev of this.sim.events) {
       this.audio.event(ev);
       if(ev.e==='intercept'){
@@ -1254,9 +1266,14 @@ export class World extends Phaser.Scene {
         const u = ev.u;
         this.coverGuide.fired(this.sim,u,ev.target,ev.w.kind === 'missile');
         firing = this.views.find(v => v.u === u);
-        arm = ev.w.loc === 'ra' ? 1 : 0;
+        arm = ev.w.itemId===PC14.id ? 2 : ev.w.loc === 'ra' ? 1 : 0;
         firing?.hunter?.fire(ev.w.kind, arm);
         punch = undefined;
+        if (ev.w.itemId===PC14.id) {
+          const t=ev.target;
+          pcHeight=t?.kind==='mech'?49*this.scaleOf(t):t?.kind==='tank'?18:26;
+          continue;
+        }
         if (firing && u.kind === 'turret' && ev.w.kind === 'ballistic' && this.textures.exists(DRUM_TURRET)) {
           // Use the same quantized direction and retracted tip as the first visible recoil frame.
           firing.recoilAt = this.fxNow;
@@ -1283,8 +1300,10 @@ export class World extends Phaser.Scene {
         this.flash(s.x, s.y, 0x9fe8ff, 0.5);
       } else if (ev.e === 'beam') {
         if (punch) punch.hit = ev.hit;
-        this.beams.push({ punch, arm, source: firing?.hunter ? firing : undefined, x1: ev.x1, y1: ev.y1, x2: ev.x2, y2: ev.y2, t: 0.14, c: ev.team === 'player' ? 0x7fdcff : 0xff6a50 });
-        if (!punch && ev.hit) { const s = toScreen(ev.x2, ev.y2); this.sparks(s.x, s.y - 16, 0x9fe8ff, 4); }
+        const pc=ev.particle ? {time:this.sim.time,height:ev.armor ? pcHeight : 0} : undefined;
+        this.beams.push({ pc, punch, arm, source: firing?.hunter ? firing : undefined, x1: ev.x1, y1: ev.y1, x2: ev.x2, y2: ev.y2, t: 0.14, c: ev.team === 'player' ? 0x7fdcff : 0xff6a50 });
+        if (pc && !matchMedia('(prefers-reduced-motion: reduce)').matches) this.cameras.main.shake(165,.004);
+        if (!pc && !punch && ev.hit) { const s = toScreen(ev.x2, ev.y2); this.sparks(s.x, s.y - 16, 0x9fe8ff, 4); }
       } else if (ev.e === 'launch' && ev.projectile.kind === 'ballistic') {
         this.views.find(v=>v.u.id===ev.projectile.src)?.tank?.fire(ev.projectile,this.sim.time);
       } else if (ev.e === 'impact') {
@@ -2123,11 +2142,56 @@ export class World extends Phaser.Scene {
 
     // beams
     const fx = this.fx; fx.clear();
+    const tick=this.sim.tick+a;
+    let charging:number|undefined, shorting:number|undefined;
+    for (const v of this.views) {
+      const u=v.u;
+      const visible=u.alive && v.high.visible && (u.team!=='enemy' || this.seen(u));
+      if(v.overloadLabel && (!visible || !u.overloadUntil)) {
+        v.overloadLabel.destroy();
+        v.overloadLabel=undefined;
+      }
+      if(!visible)continue;
+      if(u.overloadUntil) {
+        const left=Math.max(0,(u.overloadUntil-tick)*DT);
+        // Don't lay an opaque caption over the first flash of the beam.
+        // Plan always shows the exact timer, even on the frame of impact.
+        shorting=PC14.overload-left;
+        const label=v.overloadLabel ??= this.add.text(0,0,'',{
+          fontFamily:'"Chakra Petch", system-ui, sans-serif',fontSize:'12px',fontStyle:'bold',
+          backgroundColor:'#072230',color:'#92f8ff',padding:{x:5,y:2},resolution:RES
+        }).setOrigin(.5,0).setDepth(250001);
+        const k=1/this.zoom;
+        label.setText('SYSTEM OVERLOAD  '+(Math.ceil(left*10)/10).toFixed(1)+'s')
+          .setAlpha(this.paused?1:Phaser.Math.Clamp((shorting-.21)/.11,0,1))
+          .setScale(k).setPosition(v.high.x,v.high.y+this.scaleOf(u)*19+4*k);
+        this.fields.overload(v.high.x,v.high.y,this.scaleOf(u),u.id,shorting,v.hunter?.contactsForOverload());
+      }
+      if(u.name!=='Bastion')continue;
+      const gun=u.weapons.find(w=>w.charge);
+      if(gun?.charge) {
+        charging=(tick-gun.charge.start)*DT;
+        if(!v.hunter?.placeCharge()) {
+          const heading=dirIndex(lerpAng(u.ptorso,u.torso,a))*Math.PI*2/DIRS;
+          this.fields.spriteCharge(v.high,heading,chargeFraction(gun,tick));
+        }
+      }
+    }
+    this.fields.finish();
+    const rate=this.paused || this.reviewHeld || this.briefing ? 0 : this.speed*BASE_SPEED*this.slow;
+    sfx.syncPhase('pc_charge',charging,rate);
+    sfx.syncPhase('pc_arc',shorting,rate);
     this.punch.begin();
     for (const b of this.beams) {
       const mount = b.source?.high.visible ? b.source.hunter?.muzzle('energy', b.arm) : undefined;
       const s1 = toScreen(b.x1, b.y1), s2 = toScreen(b.x2, b.y2);
       if (mount && b.source) { s1.x = b.source.high.x + mount.x; s1.y = b.source.high.y + mount.y + 44; }
+      if (b.pc) {
+        const age=Math.max(0,this.sim.time+a*DT-b.pc.time);
+        b.t=.61-age;
+        if (b.t>0) drawDischarge(fx,s1.x,s1.y-(mount ? 44 : 74),s2.x,s2.y-b.pc.height,age);
+        continue;
+      }
       if (b.punch) {
         // The muzzle follows the rig. Sparks stay where the hit occurred.
         const age = (this.fxNow - b.punch.start) / 1000;

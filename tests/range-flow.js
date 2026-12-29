@@ -92,6 +92,7 @@ export async function checkSimulator(log) {
   check(snapshot()===garage&&initial.roster.length===1,'no free repairs or training mechs added to garage');
   act('settings');press('.sheet:not(.garage-page) [data-a=sim-setup]');
   press('[data-mode=practice]');
+  check(el('[data-option=trial][data-value=false]').getAttribute('aria-pressed')==='true','new visit defaults to the garage after a training squad drill');
   press('[data-option=course][data-value=cover]');press('[data-toggle=fog]');
   press('[data-clear]');types.forEach(add);add('Jackal');add('tank');
   press('[data-option=waves][data-value="3"]');
@@ -117,9 +118,10 @@ export async function checkSimulator(log) {
   check(el('[data-mode=missions]').getAttribute('aria-pressed')==='true'&&document.querySelectorAll('[data-mission]').length===4 && el('[data-mission=radar]'),'four scored missions in garage');
   press('[data-mission=last]');
   check(el('.sim-brief').innerText.includes('Raider')&&el('.sim-brief').innerText.includes('Warlord'),'visible wave manifest');
+  check(el('.sim-manifest').innerText.includes('Kestrel')&&!el('.sim-manifest').innerText.includes('Bastion'),'Last Stand lists only owned mechs');
   press('[data-run]');w=await awaitRange();
   const battle=w.sim;
-  check(battle.player.length===3&&battle.enemies.length===3&&battle.objectives[0].need===7,'Last Stand full deployment');
+  check(battle.player.length===1&&battle.player[0].name==='Kestrel'&&battle.enemies.length===3&&battle.objectives[0].need===7,'Last Stand uses the starter garage');
   const destroyWave=()=>{
     for(const u of battle.enemies)if(u.alive)battle.kill(u);
     battle.step();battle.events.length=0;
@@ -151,10 +153,16 @@ export async function checkSimulator(log) {
   check(localStorage.getItem('mech-sandbox-runs-best-v1-last')===best&&snapshot()===garage,'weaker result cannot overwrite record');
   act('leave');
   await until(()=>el('#hud .garage-tabs'),'garage after mission');
+  // Bring a full squad from the garage for the live fight. The starter Bastion has only an LRM.
+  act('settings');act('unlock-mechs');
+  await until(()=>el('[data-a=unlock-mechs]:disabled'),'all chassis in garage');
+  act('close');
+  const fullGarage=snapshot();
   // Step a complete combat encounter to the natural outcome, leaving its report visible for phone QA.
   act('missions');act('sim-setup');press('[data-mission=sentry]');press('[data-run]');
   w=await awaitRange();
   const match=w.sim;
+  check(match.player.length===3&&match.player[2].weapons.map(g=>g.itemId).join()==='lrm','newly owned Bastion retains its empty arms and LRM');
   let focus;
   for(let k=0;k<4000&&!match.over;k++){
     const target=match.enemies.find(u=>u.alive);
@@ -167,7 +175,7 @@ export async function checkSimulator(log) {
   w.setPaused(false);w.settle();await result();
   check(match.result==='win'&&match.shots.enemy>0&&match.shots.player>0,'Sentry Line live combat');
   check(Number(localStorage.getItem('mech-sandbox-runs-best-v1-sentry'))>3000&&
-    localStorage.getItem('mech-sandbox-runs-best-v1-last')===best&&snapshot()===garage,'separate personal bests, garage unchanged');
+    localStorage.getItem('mech-sandbox-runs-best-v1-last')===best&&snapshot()===fullGarage,'separate personal bests, garage unchanged');
   check(!localStorage.getItem('mc_errors'),'no runtime errors');
   log('ALL CHECKS PASSED');
 }

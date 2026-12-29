@@ -7,6 +7,7 @@ export interface RosterMech { rescued?:boolean; rescueDue?:number; chassis: 'War
 export interface Campaign {
   v: 1; salvage: number; missions: number; wins: number;
   roster: RosterMech[]; researched: string[];
+  experimentalWeapons?: boolean;
   s3Banked?: boolean;
   crossingBanked?:boolean;
   projects?: Record<string, number>;
@@ -83,7 +84,14 @@ export function resetCampaign() {
   cur = fresh();
 }
 
-export const unlocked = (id: string) => ITEMS[id].research === 0 || campaign().researched.includes(id)
+// Explicit debug opt-in. No research slots, mission flags or currency are consumed.
+export function enableExperimentals() {
+  const c=campaign();
+  c.experimentalWeapons=true;
+  addMechs(c, ['Bastion']);
+  saveCampaign();
+}
+export const unlocked = (id: string) => ITEMS[id].experimental ? !!campaign().experimentalWeapons : ITEMS[id].research === 0 || campaign().researched.includes(id)
   || (id === 'lrm' && campaign().roster.some(m => m.chassis === 'Bastion'));
 export function damage(m: RosterMech) { const mx = maxArmor(m); return LOCS.reduce((a, l) => a + (mx[l] - m.armor[l]), 0); }
 // Bill each part separately so repairing them one by one has the same total.

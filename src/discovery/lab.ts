@@ -61,8 +61,19 @@ function record(id:string) {
   </button>`;
 }
 
+function experimentalCard() {
+  const enabled=unlocked('pc14'), fitted=mountsFor('pc14').length>0;
+  return `<button type="button" class="pc-program" data-design="pc14">
+    <span class="pc-tag">${glyph('bolt')}Experimental weapons</span>
+    <b>${ITEMS.pc14.name}</b>
+    <span class="pc-install">Bastion · Torso · 14 t</span>
+    <strong>${enabled ? (fitted?'Equipped':'Unlocked') : 'Inspect prototype'} ${glyph('next')}</strong>
+    <canvas width="360" height="280" aria-hidden="true"></canvas>
+  </button>`;
+}
+
 export function labSheet() {
-  const ids = ['drum',...Object.keys(ITEMS).filter(id=>id!=='drum')];
+  const ids = ['drum',...Object.keys(ITEMS).filter(id=>id!=='drum' && !ITEMS[id].experimental)];
   const active = activeIds(), ready=ids.filter(id=>projectStage(id)==='ready');
   const fresh=pendingIds(), owned=ids.filter(id=>unlocked(id) && !fresh.includes(id));
   const {prerequisite} = twinDrumCannons;
@@ -76,7 +87,7 @@ export function labSheet() {
     <p>Unlock once. Fit unlimited copies for free in the Bay.</p>
     ${owned.map(record).join('')}</section>`;
   return `<div class="sheet garage-page s3-lab">
-    <div class="hd"><h2>${garageLabels.research}</h2></div>${prompt}${ongoing}
+    <div class="hd"><h2>${garageLabels.research}</h2></div>${experimentalCard()}${prompt}${ongoing}
     ${fresh.length ? unlockedSection+projects : projects+unlockedSection}
   </div>`;
 }
@@ -111,6 +122,6 @@ export const renderLab = (hud:HTMLElement, onAction:(a:LabAction,design:string)=
     const source=card.querySelector<HTMLCanvasElement>('.s3-cause canvas');
     if(source) renderSource(source).catch(()=>{source.hidden=true;});
     const thumb=card.querySelector('canvas')!;
-    renderDesign(thumb,id,!unlocked(id)||pendingIds().includes(id)).catch(()=>{thumb.hidden=true;});
+    renderDesign(thumb,id,!ITEMS[id].experimental && (!unlocked(id)||pendingIds().includes(id))).catch(()=>{thumb.hidden=true;});
   }
 };

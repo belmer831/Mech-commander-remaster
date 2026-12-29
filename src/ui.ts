@@ -11,7 +11,7 @@ import { showMissionReport, showReport, hideReport } from './sandboxReport';
 import { showDebrief } from './debrief';
 import { showTutReport, nextTraining, retryFrom } from './tutorials';
 import { showBreakdown, unitIcon } from './damageReport';
-import { OVERHEAT } from './sim';
+import { OVERHEAT, chargeFraction } from './sim';
 import { exercise, instructions } from './range';
 import { rangeHeading, rangeReadout } from './rangeScore';
 import { openRangePanel } from './rangePanel';
@@ -469,6 +469,15 @@ export class UI extends Phaser.Scene {
       saveStore.clear();
     }
     coverGame(this.game,false); hideReport();
+    if(this.world.mission==='sandbox'){
+      // Switching drills may preload new assets. Build the HUD from the new
+      // squad and mode only after the simulation exists, as on garage entry.
+      const world=this.world;
+      this.scene.stop();
+      world.events.once(Phaser.Scenes.Events.CREATE,()=>world.scene.launch('ui'));
+      world.scene.restart();
+      return;
+    }
     this.world.scene.restart(); this.scene.restart();
   }
 
@@ -609,7 +618,7 @@ export class UI extends Phaser.Scene {
         const x = tx + j * (ww + 3), y = yb + 12;
         if (wp.off) { offBar(g, x, y, ww, 5); return; }
         if (wp.rest) { g.lineStyle(1, 0x7d878f, 0.8); g.strokeRect(x, y, ww, 5); return; }
-        const rf = Math.max(0, Math.min(1, 1 - wp.t / wp.cd)), ready = rf >= 1;
+        const rf = Math.max(0, Math.min(1, wp.charge ? chargeFraction(wp,sim.tick) : 1 - wp.t / wp.cd)), ready = rf >= 1;
         g.fillStyle(0x000000, 0.6); g.fillRect(x, y, ww, 5);
         g.fillStyle(KC[wp.kind], ready ? 1 : 0.45); g.fillRect(x, y, ww * rf, 5);
       });
@@ -731,11 +740,11 @@ export class UI extends Phaser.Scene {
           T[`sysN${j}`].setVisible(true).setPosition(px + 20, y + 1).setText(wp.name).setColor(wp.off ? '#7d878f' : '#eef1f4');
           T[`sysR${j}`].setVisible(true).setPosition(px + 112, y + 2).setText(`rng ${rangeText(wp)}  ·  ${wp.shots > 1 ? wp.shots + '×' : ''}${wp.dmg} dmg`);
           // reload bar
-          const rx = px + pw - 148, rf = wp.off ? 0 : Math.max(0, Math.min(1, 1 - wp.t / wp.cd));
+          const rx = px + pw - 148, rf = wp.off ? 0 : Math.max(0, Math.min(1, wp.charge ? chargeFraction(wp,sim.tick) : 1 - wp.t / wp.cd));
           if (wp.off) offBar(g, rx, y + 5, 40, 8);
           else { g.fillStyle(0x000000, 0.6); g.fillRect(rx, y + 7, 40, 4); g.fillStyle(rf >= 1 ? KC[wp.kind] : 0x5a646e); g.fillRect(rx, y + 7, 40 * rf, 4); }
           const st = wp.off ? 'off' : tgt ? this.world.sim.weaponStatus(u, wp, tgt) : null;
-          const [txt, col] = wp.off ? ['OFFLINE', '#ff7a5a'] : wp.rest ? ['Switched off', '#9aa3ab'] : st === 'far' ? ['Out of range', '#9aa3ab'] : st === 'near' ? ['Too close', '#9aa3ab'] : st === 'blocked' ? ['No line of fire', '#ffc24a'] : wp.t > 0 ? [`Reload ${wp.t.toFixed(1)}s`, '#b6bfc8'] : st === 'ok' ? ['Firing', '#8fe388'] : ['Ready', '#8fe388'];
+          const [txt, col] = wp.off ? ['OFFLINE', '#ff7a5a'] : wp.rest ? ['Switched off', '#9aa3ab'] : st === 'far' ? ['Out of range', '#9aa3ab'] : st === 'near' ? ['Too close', '#9aa3ab'] : st === 'blocked' ? ['No line of fire', '#ffc24a'] : wp.charge ? ['Charging', '#85f0fb'] : wp.t > 0 ? [`Reload ${wp.t.toFixed(1)}s`, '#b6bfc8'] : st === 'ok' ? ['Firing', '#8fe388'] : ['Ready', '#8fe388'];
           T[`sysS${j}`].setVisible(true).setPosition(px + pw - 10, y + 2).setText(txt).setColor(col);
         });
         const mx = u.parts ? Object.values(u.parts).reduce((a, p) => a + p.max, 0) : 0, cur = u.parts ? Object.values(u.parts).reduce((a, p) => a + Math.max(0, p.hp), 0) : 0;

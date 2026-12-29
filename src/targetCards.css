@@ -22,3 +22,6 @@
 .target-card.assisted header::before {content:'';flex:0 0 15px;height:15px;
   background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 18'%3E%3Ccircle cx='9' cy='9' r='9' fill='%23ffbf46'/%3E%3Ccircle cx='5.5' cy='12.5' r='1.6' fill='%2321190e'/%3E%3Cpath d='M5.5 7.9a4.6 4.6 0 0 1 4.6 4.6M5.5 4a8.5 8.5 0 0 1 8.5 8.5' fill='none' stroke='%2321190e' stroke-width='1.8'/%3E%3C/svg%3E") center/contain no-repeat}
 .target-card.assisted strong {margin-right:auto}
+
+.target-card.overload {border-color:#88ebff;box-shadow:0 0 12px #00bbf66b}
+.target-card.overload footer {color:#88ebff;font:700 11px/18px system-ui,sans-serif;justify-content:center}

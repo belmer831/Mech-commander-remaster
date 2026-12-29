@@ -6,11 +6,13 @@ import { angDiff } from './iso';
 import { avoided, evade, slide, type Slip } from './evade';
 import type { GameMap, Building, Site, Spawn } from './map';
 import { findPath, nearestFree, clearLine, isBlocked, isHot, crossesFire, nearestTile, FIRE_COST } from './path';
-import { ITEMS, HARDPOINTS } from './items';
+import { ITEMS, HARDPOINTS, PC14, fits } from './items';
 import type { RosterMech } from './campaign';
 import { defaultBehavior, normBeh, type Behavior, type Range } from './behavior';
 
 export const TICK = 20, DT = 1 / TICK;
+export const chargeFraction = (w:Weapon, tick:number) =>
+  w.charge ? Math.max(0, Math.min(1, (tick-w.charge.start)*DT / PC14.charge)) : 0;
 const TRAVERSE_RATIO = 2; // mobile weapons traverse twice as fast as the chassis
 export type Team = 'player' | 'enemy';
 export type Kind = 'radar' | 'mech' | 'turret' | 'tank';
@@ -71,7 +73,10 @@ export interface CoverInfo { x: number; y: number; h: number; parts: Loc[]; lvl:
 export const MISSILE_COVER = 0.25;
 // min: closest it can hit (0 = point blank)
 // arc: radians either side of where the torso points that the weapon can be brought to bear (Math.PI = all round)
-export interface Weapon { short?: string; name: string; kind: WKind; range: number; min: number; arc: number; cd: number; t: number; rate?: number; dmg: number; shots: number; heat: number; loc: Loc; off: boolean; rest?: boolean } // rate: how fast this reload fills (see RELOAD)
+export interface Weapon {
+  itemId?: string;
+  charge?: { start: number; target?: number; x: number; y: number };
+  short?: string; name: string; kind: WKind; range: number; min: number; arc: number; cd: number; t: number; rate?: number; dmg: number; shots: number; heat: number; loc: Loc; off: boolean; rest?: boolean } // rate: how fast this reload fills (see RELOAD)
 export interface Part { hp: number; max: number }
 // the after action report's record: damage added up per second, attacker, target and how it landed, and every unit lost
 export type HitHow = 'behind' | 'cover' | 'open' | 'jump' | 'blast' | 'fire' | 'air';
@@ -109,6 +114,7 @@ export interface Unit {
   guard?: number; // training: no part of it can drop below this share of its armor
   approach?: { x: number; y: number }; // scripted tank approach before normal pursuit
   noWreck?: boolean; hunts?: boolean; // leaves no salvage
+  overloadUntil?: number; // absolute simulation tick, independent of heat shutdown
   held?: boolean; // held: told to wait by the player: keeps its orders but neither walks nor shoots until resumed
   hot?: boolean; // heat warning on (see OVERHEAT)
   down?: number; // how long the current shutdown lasts in all
@@ -183,7 +189,7 @@ export type Ev =
   | { e: 'avoided'; u: Unit; projectile: Proj; boosted: boolean }
   | { e: 'fire'; u: Unit; w: Weapon; target: Unit | null }
   | { e: 'launch'; projectile: Proj }
-  | { e: 'beam'; armor: boolean; x1: number; y1: number; x2: number; y2: number; hit: boolean; team: Team }
+  | { e: 'beam'; particle?: boolean; armor: boolean; x1: number; y1: number; x2: number; y2: number; hit: boolean; team: Team }
   | { e: 'impact'; x: number; y: number; hit: boolean; kind: WKind; projectile: Proj; target?: Unit; obstacleHeight: number }
   | { e: 'death'; u: Unit }
   | { e: 'wake'; u: Unit }
@@ -220,7 +226,7 @@ const reloadRate = () => 1 + (Math.random() * 2 - 1) * RELOAD.vary;
 const W = (name: string, kind: WKind, range: number, cd: number, dmg: number, shots = 1, heat = 0, loc: Loc = 't', arc = Math.PI): Weapon =>
   ({ name, kind, range, min: 0, arc, cd, t: Math.random() * cd * 0.5, rate: reloadRate(), dmg, shots, heat, loc, off: false });
 // a weapon from the catalog, firing arc and all
-const IW = (id: string, loc: Loc): Weapon => { const I = ITEMS[id]; return { ...W(I.name, I.kind, I.range, I.cd, I.dmg, I.shots, I.heat, loc, I.arc * Math.PI / 180), min: I.min, short: I.short }; };
+const IW = (id: string, loc: Loc): Weapon => { const I = ITEMS[id]; return { ...W(I.name, I.kind, I.range, I.cd, I.dmg, I.shots, I.heat, loc, I.arc * Math.PI / 180), min: I.min, short: I.short, itemId:id, ...(id===PC14.id ? {t:0,rate:1} : {}) }; };
 const AC = (loc: Loc) => IW('ac', loc);
 const LAS = (loc: Loc) => IW('las', loc);
 const SRM = (n = 4) => IW(n > 4 ? 'srm6' : 'srm4', 't');
@@ -300,7 +306,7 @@ export class Sim {
   private equip(u: Unit, r: RosterMech) {
     u.beh = normBeh({ ...(r.beh ?? defaultBehavior(r.chassis)) });
     u.weapons = HARDPOINTS[r.chassis].slots.flatMap((sl, k) => {
-      const id = r.loadout[k]; if (!id) return [];
+      const id = r.loadout[k]; if (!id || (id===PC14.id && !fits(sl,ITEMS[id]))) return [];
       return [IW(id, sl.loc)];
     });
     for (const l of LOCS) { u.parts![l].hp = Math.max(0, Math.min(u.parts![l].max, r.armor[l])); if (u.parts![l].hp <= 0) for (const w of u.weapons) if (w.loc === l) w.off = true; }
@@ -676,6 +682,7 @@ export class Sim {
     const status = this.weaponStatus(u, w, t);
     if (status !== 'ok') return status;
     if (u.jump) return 'jump';
+    if (u.overloadUntil) return 'overload';
     if (u.shutdown > 0) return 'heat';
     if (u.held) return 'wait';
     const brg = Math.atan2(t.y - u.y, t.x - u.x);
@@ -687,22 +694,23 @@ export class Sim {
   // they were on (so it doesn't walk up to an enemy it has nothing to fire at); they still don't shoot.
   guns(u: Unit) { const ws = u.weapons.filter(w => !w.off), on = ws.filter(w => !w.rest); return on.length ? on : ws; }
   // the player switches one weapon off or on; it stays that way through every order until switched back
-  setRest(w: Weapon, on: boolean) { w.rest = on; }
+  setRest(w: Weapon, on: boolean) { w.rest = on; if (on) w.charge=undefined; }
   // has it a working weapon, but every one of them switched off?
   silent(u: Unit) { const ws = u.weapons.filter(w => !w.off); return ws.length > 0 && ws.every(w => w.rest); }
   // cooling capacity (relative torso health)
   cooling(u: Unit) { return u.sink * (u.parts ? coolShare(u.parts.t.hp / u.parts.t.max) : 1); }
   // how long a shutdown lasts it: longer with a damaged torso
   downTime(u: Unit) { return OVERHEAT.secs * u.sink / this.cooling(u); }
-  canVent(u: Unit) { return u.team === 'player' && u.alive && u.active && !!u.parts && !u.rise && !u.jump && !u.slip && u.shutdown <= 0 && (u.ventCD ?? 0) <= 0 && u.heat >= OVERHEAT.warn && u.heat < OVERHEAT.shutdown; }
+  canVent(u: Unit) { return !u.overloadUntil && u.team === 'player' && u.alive && u.active && !!u.parts && !u.rise && !u.jump && !u.slip && u.shutdown <= 0 && (u.ventCD ?? 0) <= 0 && u.heat >= OVERHEAT.warn && u.heat < OVERHEAT.shutdown; }
   ventHeat(u: Unit) {
     if (!this.canVent(u)) return false;
     u.ventFrom = u.heat; u.ventCD = OVERHEAT.ventCD;
+    for(const w of u.weapons) w.charge=undefined;
     u.shutdown = u.down = OVERHEAT.ventSecs * u.sink / Math.max(0.01, this.cooling(u));
     u.moving = false; u.over = 0; u.hot = true;
     this.events.push({ e: 'vent', u }); return true;
   }
-  canUse(u: Unit) { return !!u.ability && u.alive && u.abT <= 0 && !u.jump && u.shutdown <= 0; }
+  canUse(u: Unit) { return !u.overloadUntil && !!u.ability && u.alive && u.abT <= 0 && !u.jump && u.shutdown <= 0; }
   canEvade(u: Unit) {
     return !!u.evadeArmed && u.ability === 'jump' && this.canUse(u) && u.active && !u.rise && !u.held &&
       u.heat + JET_HEAT < OVERHEAT.shutdown && !u.queue?.some(q => q.k === 'ability') && !this.result;
@@ -792,8 +800,18 @@ export class Sim {
   pipState(pp: Pip) { const age = this.time - pp.t; return age <= 0.2 ? { live: true, fade: 0 } : { live: false, fade: Math.min(1, age / (PING.live + PING.fade)) }; }
   // a player's Stop also keeps the mech from picking a fight on its own for a few seconds
   // pause one mech where it stands (keeps its orders) or let it carry on
-  setHeld(u: Unit, on: boolean) { u.held = on; if (on) u.moving = false; }
-  orderStop(u: Unit) { if(this.raid)delete this.raid.locks[u.id]; if (!this.atPost(u)) u.post = null; u.walkBack = undefined; u.held = false; u.loop = null; u.queue = []; u.order = 'idle'; u.path = []; u.wps = []; u.dest = null; u.ask = undefined; u.jam = undefined; u.pace = 0; u.target = null; u.aim = null; u.fire = null; u.fp = null; u.fpId = 0; u.watch = null; u.moving = false; u.auto = false; u.mv = ''; if (u.beh) u.holdT = 4; }
+  setHeld(u: Unit, on: boolean) {
+    u.held = on;
+    if (on) {
+      u.moving = false;
+      for (const w of u.weapons) w.charge=undefined;
+    }
+  }
+  orderStop(u: Unit) {
+    if(this.raid)delete this.raid.locks[u.id];
+    for(const w of u.weapons) w.charge=undefined;
+    if (!this.atPost(u)) u.post = null; u.walkBack = undefined; u.held = false; u.loop = null; u.queue = []; u.order = 'idle'; u.path = []; u.wps = []; u.dest = null; u.ask = undefined; u.jam = undefined; u.pace = 0; u.target = null; u.aim = null; u.fire = null; u.fp = null; u.fpId = 0; u.watch = null; u.moving = false; u.auto = false; u.mv = ''; if (u.beh) u.holdT = 4;
+  }
 
   // ---- tick ----
   step() {
@@ -808,7 +826,10 @@ export class Sim {
     this.pings = this.pings.filter(pg => pg.t < PING.live);
     if (this.pings.length || this.pips.size) this.scanPings();
     if(this.raid)advanceRaid(this);
-    for (const u of this.units) { u.px = u.x; u.py = u.y; u.pface = u.face; u.ptorso = u.torso; }
+    for (const u of this.units) {
+      if (u.overloadUntil && this.tick>=u.overloadUntil) u.overloadUntil=undefined;
+      u.px = u.x; u.py = u.y; u.pface = u.face; u.ptorso = u.torso;
+    }
     for (const p of this.projs) { p.px = p.x; p.py = p.y; p.pz = p.z; }
     for (const u of this.units) if (u.rise && (u.rise -= DT) <= 0) { u.rise = undefined; this.events.push({ e: 'risen', u }); this.updateVision(); }
     if (this.tick % 4 === 0) { for (const u of this.player) if (u.alive) this.unjam(u); this.spread(); }
@@ -831,6 +852,7 @@ export class Sim {
   }
 
   think(u: Unit) {
+    if (u.overloadUntil) return;
     if (u.kind==='radar') return; // stationary support, no lock or attack orders
     const foes = this.units.filter(o => o.alive && !o.rise && o.team !== u.team);
     if (u.team === 'enemy') {
@@ -953,23 +975,45 @@ export class Sim {
     // fire
     this.reload(u, u.over > 0 ? 2 : 1);
     for (const w of u.weapons) {
-      if (!tgt || w.t > 0 || this.shotStatus(u, w, tgt) !== 'ok') continue;
+      if (!tgt || w.t > 0 || this.shotStatus(u, w, tgt) !== 'ok') {
+        if (w.charge) w.charge=undefined;
+        continue;
+      }
+      // A drone has a negative ID, distinct from the ground target an air
+      // lock can temporarily supersede. Only fixed fire orders track x/y.
+      if (w.itemId===PC14.id) {
+        const target=air ?? aim, c=w.charge;
+        if (target && !target.alive) { w.charge=undefined; continue; }
+        if (!c || c.target!==target?.id || (!target && (c.x!==tgt.x || c.y!==tgt.y))) {
+          w.charge={start:this.tick,target:target?.id,x:tgt.x,y:tgt.y};
+          continue;
+        }
+        if (this.tick-c.start < PC14.charge*TICK) continue;
+        w.charge=undefined;
+      }
       if(air) shootAir(this,u,w,air);
       else {
         if (aim && aim.id !== u.fpId) this.engage(u, aim);
         this.fire(u, w, tgt.x, tgt.y, aim);
       }
       // the part of a tick it ran over counts toward the next reload, so whole ticks don't slow the average down
-      w.t = w.cd + Math.max(w.t, -DT); w.rate = reloadRate();
+      if (w.itemId===PC14.id) { w.t=w.cd; w.rate=1; }
+      else { w.t = w.cd + Math.max(w.t, -DT); w.rate = reloadRate(); }
       for (const o of u.weapons) if (o !== w && o.name === w.name && o.t <= 0) o.t = RELOAD.gap[0] + Math.random() * (RELOAD.gap[1] - RELOAD.gap[0]);
       if (u.parts) { u.heat += w.heat * (u.over > 0 ? 0.5 : 1); if (this.checkHeat(u)) break; }
     }
   }
   // one tick of reloading, `k` times as fast as usual
-  reload(u: Unit, k = 1) { for (const w of u.weapons) w.t -= DT * k * (w.rate ?? 1); }
+  reload(u: Unit, k = 1) {
+    for (const w of u.weapons) {
+      w.t -= DT * k * (w.rate ?? 1);
+      if (w.itemId===PC14.id && w.t<1e-8) w.t=0;
+    }
+  }
   // heat warning and shutdown; true if the mech has just shut down
   checkHeat(u: Unit) {
     if (u.heat >= OVERHEAT.shutdown) {
+      for(const w of u.weapons) w.charge=undefined;
       u.heat = OVERHEAT.full; u.ventFrom = undefined; u.shutdown = u.down = this.downTime(u); u.over = 0; u.hot = true; u.moving = false;
       this.events.push({ e: 'shutdown', u }); return true;
     }
@@ -1531,11 +1575,11 @@ export class Sim {
       const free = (x: number, y: number) => !this.map.blocked[Math.floor(y) * this.map.w + Math.floor(x)];
       // Keep a settled mech on its pad while a squadmate walks onto an
       // adjacent pad. Pushing it across that destination triggers a replan.
-      const ha = this.anchored(a) || this.onAdjacentPad(a, b);
-      const hb = this.anchored(b) || this.onAdjacentPad(b, a);
+      const ha = !!a.overloadUntil || this.anchored(a) || this.onAdjacentPad(a, b);
+      const hb = !!b.overloadUntil || this.anchored(b) || this.onAdjacentPad(b, a);
       const ka = ha && !hb ? 0 : hb && !ha ? 2 * k : k, kb = hb && !ha ? 0 : ha && !hb ? 2 * k : k;
-      if (ka && free(a.x - dx * ka, a.y - dy * ka) && this.stepClear(a,a.x-dx*ka,a.y-dy*ka)) { a.x -= dx * ka; a.y -= dy * ka; }
-      if (kb && free(b.x + dx * kb, b.y + dy * kb) && this.stepClear(b,b.x+dx*kb,b.y+dy*kb)) { b.x += dx * kb; b.y += dy * kb; }
+      if (!a.overloadUntil && ka && free(a.x - dx * ka, a.y - dy * ka) && this.stepClear(a,a.x-dx*ka,a.y-dy*ka)) { a.x -= dx * ka; a.y -= dy * ka; }
+      if (!b.overloadUntil && kb && free(b.x + dx * kb, b.y + dy * kb) && this.stepClear(b,b.x+dx*kb,b.y+dy*kb)) { b.x += dx * kb; b.y += dy * kb; }
       // a mech walking into one that holds its spot slides round it, on the side it is already leaning to, rather than jam against it
       if (ha !== hb) {
         const m = ha ? b : a, o = ha ? a : b, g = m.path[0]; if (!g) continue;
@@ -1710,13 +1754,22 @@ export class Sim {
       // A hit on a part the cover hides still strikes the cover.
       const cov = unit ? this.coverInfo(unit, u.x, u.y) : null;
       const loc = this.rollLoc(), blocked = !!cov && cov.parts.includes(loc);
-      const hit = Math.random() < (assisted ? RELAY.beamHit : .9) && !blocked;
+      const particle=w.itemId===PC14.id;
+      const hit = (particle || Math.random() < (assisted ? RELAY.beamHit : .9)) && !blocked;
       let ex = hit ? t.x : t.x + (Math.random() - 0.5) * 1.6, ey = hit ? t.y : t.y + (Math.random() - 0.5) * 1.6;
       if (blocked) { ex = cov!.x + 0.5; ey = cov!.y + 0.5; }
-      this.events.push({ e: 'beam', armor: hit && !!unit, x1: u.x, y1: u.y, x2: ex, y2: ey, hit, team: u.team });
+      this.events.push({ e: 'beam', particle, armor: hit && !!unit, x1: u.x, y1: u.y, x2: ex, y2: ey, hit, team: u.team });
       this.shots[u.team]++; if (hit && unit) this.hits[u.team]++;
       if (assisted) { this.radarFire.shots++; if(hit)this.radarFire.hits++; }
-      if (hit && unit) { this.hurt(unit, w.dmg, u.x, u.y, u.team, loc, u); this.struck(unit, u); }
+      if (hit && unit) {
+        this.hurt(unit, w.dmg, u.x, u.y, u.team, loc, u);
+        this.struck(unit, u);
+        if (particle && unit.alive && unit.kind==='mech' && !this.result) {
+          unit.overloadUntil=this.tick+PC14.overload*TICK;
+          unit.moving=false;
+          for (const gun of unit.weapons) gun.charge=undefined;
+        }
+      }
       else this.hitBuilding(ex, ey, w.dmg, u.team);
       return;
     }
@@ -1910,6 +1963,8 @@ export class Sim {
     if (u.hp <= 0) this.kill(u);
   }
   kill(u: Unit) {
+    u.overloadUntil=undefined;
+    for(const w of u.weapons) w.charge=undefined;
     u.gone = this.teamSees(u.team === 'player' ? 'enemy' : 'player', u);
     u.hp = 0; u.alive = false; u.slip = undefined; u.path = []; u.moving = false; u.jump = null; this.events.push({ e: 'death', u });
     this.losses.push({ s: this.time, name: u.name, team: u.team });

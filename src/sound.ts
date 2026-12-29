@@ -1,3 +1,4 @@
+import { PC14 } from './items';
 import { opening } from './launch';
 import { LiftAudio, type LiftPhase } from './liftAudio';
 import { music } from './music';
@@ -7,6 +8,7 @@ export type Cue =
   | 'power_on' | 'bastion_online' | 'traverse' | 'vent' | 'shutdown'
   | 'kestrel_step' | 'warden_step' | 'bastion_step'
   | 'jump_jets' | 'landing' | 'smoke' | 'overcharge'
+  | 'pc_blast' | 'pc_arc' | 'pc_charge'
   | 'laser' | 'autocannon' | 'sidewinder'
   | 'armor' | 'ricochet' | 'ground' | 'detonation' | 'component' | 'reactor'
   | 'salvage' | 'select' | 'contact' | 'execute' | 'heat';
@@ -122,6 +124,38 @@ class SoundEffects {
     this.lift.sync(phase, paused || !this.enabled, this.clips.get('bastion_lift')?.[0], this.master);
   }
 
+  // Bastion has one prototype socket. Follow the actual simulation cursor
+  // instead of allowing the audio clock to complete a cancelled/paused charge.
+  private phases = new Map<string,{source:AudioBufferSourceNode; gain:GainNode; start:number; rate:number; offset:number}>();
+  syncPhase(cue:'pc_charge'|'pc_arc', offset:number|undefined, rate:number) {
+    const ctx=this.context, clip=this.clips.get(cue)?.[0], master=this.master, old=this.phases.get(cue);
+    // Map both the playback cursor and rate to the recording, including resumes.
+    if(cue==='pc_charge' && clip && offset!==undefined) {
+      const stretch=clip.duration/PC14.charge;
+      offset*=stretch;
+      rate*=stretch;
+    }
+    const audible=this.enabled && ctx?.state==='running' && !document.hidden && master && clip &&
+      offset!==undefined && offset>=0 && offset<clip.duration && rate>0;
+    if(old) {
+      const time=old.gain.context.currentTime;
+      if(audible && old.rate===rate && Math.abs(offset!-old.offset-(time-old.start)*rate)<.10)return;
+      old.gain.gain.cancelScheduledValues(time);
+      old.gain.gain.setTargetAtTime(0,time,.009);
+      old.source.stop(time+.043);
+      this.phases.delete(cue);
+    }
+    if(!audible || !ctx || !clip || !master || offset===undefined) return;
+    const start=ctx.currentTime, source=ctx.createBufferSource(), gain=ctx.createGain();
+    source.buffer=clip; source.playbackRate.value=rate;
+    gain.gain.setValueAtTime(0,start);
+    gain.gain.linearRampToValueAtTime(cue==='pc_charge'?.52:.76,start+.02);
+    source.connect(gain).connect(master);
+    source.onended=()=>{source.disconnect();gain.disconnect();};
+    source.start(start,offset);
+    this.phases.set(cue,{source,gain,rate,start,offset});
+  }
+
   private engine?:{source:AudioBufferSourceNode;gain:GainNode;pan:StereoPannerNode;filter:BiquadFilterNode};
   // A short noise loop through a resonant filter. Position drives both the
   // pitch sweep and stereo image. Never run a separate wall-clock flyover.
@@ -155,6 +189,8 @@ class SoundEffects {
 
   stop(resetLift = true) {
     this.flyby();
+    this.syncPhase('pc_charge',undefined,0);
+    this.syncPhase('pc_arc',undefined,0);
     if (resetLift) this.lift.stop(); else this.lift.pause();
     this.activation = false;
     this.firstTap = undefined;
@@ -172,7 +208,7 @@ class SoundEffects {
     }
     const now = ctx.currentTime;
     if (now - (this.last.get(cue) ?? -Infinity) < (gap[cue] ?? .035)) return;
-    const priority = cue === 'bastion_online' ? 4
+    const priority = cue === 'bastion_online' || cue === 'pc_blast' ? 4
       : cue === 'salvage' || cue === 'power_on' || cue === 'reactor' || cue === 'contact' || cue === 'heat' || cue === 'shutdown' ? 3
       : cue.endsWith('_step') || cue === 'traverse' ? 0 : gain < .45 ? 1 : 2;
     // Reserve room for alerts, direct fire and a dying reactor in a busy fight.

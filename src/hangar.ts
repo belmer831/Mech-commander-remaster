@@ -16,18 +16,18 @@ import { DPR, UIS, UI_SIZES, uiSizePref, saveStore, missionStore } from './world
 import { CHASSIS, LOCS, coolShare, OVERHEAT, type Loc } from './sim';
 import { ITEMS, HARDPOINTS, LOC_NAME, type Item } from './items';
 import {
-  BAY_ORDER, campaign, restoreFirstContact, saveCampaign, resetCampaign, unlockMechs, serviceArms, PATCH_FRACTION, repair, patchUp, needsPatch, ARMOR_PER_SALVAGE, repairCost, repairCharge, wrecked, maxArmor, loadoutTons, damage, type RosterMech,
+  BAY_ORDER, enableExperimentals, campaign, restoreFirstContact, saveCampaign, resetCampaign, unlockMechs, serviceArms, PATCH_FRACTION, repair, patchUp, needsPatch, ARMOR_PER_SALVAGE, repairCost, repairCharge, wrecked, maxArmor, loadoutTons, damage, type RosterMech,
 } from './campaign';
 import { defaultBehavior, presetName, profileLabel, PRESETS } from './behavior';
 import { openBehavior, closeBehavior } from './behaviorPanel';
 import { loadStars, resetTraining, TUT_LIST } from './tutorials';
-import { scenarioIds, selectExercise } from './range';
+import { scenarioIds, selectExercise, fieldTest } from './range';
 import { openRangePanel } from './rangePanel';
 import { resetRuns } from './sandboxReport';
 import { inspectSlot, loadoutStrip, bindArsenal, applyRefit, chooseWeapon, drawChoices, previewSlots, refitDock, selectSlot, visitDesign, type Refit } from './discovery/refit';
 import { missionAccess, missionSheet } from './discovery/missions';
 import { buildStation, preloadStation } from './discovery/station';
-import { bayAnchor, bayPlacement, lens, rigScale } from './discovery/bay';
+import { bayAnchor, bayPlacement, lens, rigScale, standardHeadroom } from './discovery/bay';
 import { garageLabels, glyph } from './discovery/details';
 import { garageResources, garageTabs, type GarageTab, labCompletionPending, labSheet, renderLab } from './discovery/lab';
 
@@ -64,17 +64,16 @@ export class Hangar extends Phaser.Scene {
   create() {
     // A simulator link opens setup once, and never interrupts a mission in progress.
     const entry = simulatorLinkConsumed ? null : new URLSearchParams(location.search).get('sim');
+    if (!simulatorLinkConsumed && new URLSearchParams(location.search).get('lab')==='pc14') this.garageTab='research';
     simulatorLinkConsumed = true;
     // Let the desert assets and tutorial load before the HUD reads the
     // opening hint. A direct visit can start with an empty texture cache.
-    if (missionStore.linkedTraining) {
+    if (missionStore.linkedTraining || this.resuming()) {
       const world = this.scene.get('world');
       world.events.once(Phaser.Scenes.Events.CREATE, () => world.scene.launch('ui'));
       this.scene.start('world');
       return;
     }
-    // a mission interrupted mid-fight picks straight back up
-    if (this.resuming()) { this.scene.start('world'); this.scene.launch('ui'); return; }
     const preset = scenarioIds.find(id => id === entry);
     const setup = entry === 'setup' || entry === 'practice' || !!preset;
     if (setup) this.garageTab = 'missions';
@@ -378,7 +377,7 @@ export class Hangar extends Phaser.Scene {
       // and the full idle sweep of the two longest guns on Bastion.
       const bay=BAY_ORDER.indexOf(campaign().roster[this.refit.i].chassis);
       if (immediate) this.fitStation(room);
-      const head=bayAnchor*this.S;
+      const head=(campaign().experimentalWeapons && BAY_ORDER[bay]==='Bastion' ? bayAnchor : standardHeadroom)*this.S;
       const deck=(lens.bottom-lens.deck)*this.S/rigScale;
       const zoom=Math.min(this.tall?1.18:2.25,room/(head+deck),width/(104*this.S));
       const foot=top+(room+(head-deck)*zoom)/2;
@@ -528,13 +527,19 @@ export class Hangar extends Phaser.Scene {
       return;
     }
     else if (a === 'sim-setup') { openRangePanel(()=>this.launchSimulator()); return; }
-    else if (a === 'sandbox') { selectExercise(); this.launchSimulator(); return; }
+    else if (a === 'sandbox') {
+      selectExercise(fieldTest());
+      this.launchSimulator();
+      return;
+    }
     else if (a === 'deploy') {
       if (missionAccess().locked) { this.renderHud(); return; }
       this.garageTab='bay';
       coverGame(this.game,false);
       missionStore.set('dustline');
-      this.scene.start('world'); this.scene.launch('ui'); return;
+      const world = this.scene.get('world');
+      world.events.once(Phaser.Scenes.Events.CREATE, () => world.scene.launch('ui'));
+      this.scene.start('world'); return;
     }
     if (a === 'repair') this.scene.restart(); // re-tint repaired mechs
     else this.renderHud();
@@ -626,6 +631,17 @@ export class Hangar extends Phaser.Scene {
     }
     if (!this.open && !this.refit && tab==='research') renderLab(this.hud, (action,design) => {
       if (!this.hud?.isConnected || this.garageTab !== 'research') return;
+      if (action==='unlock') {
+        const count=campaign().roster.length;
+        coverGame(this.game,false);
+        enableExperimentals();
+        this.garageTab='bay';
+        this.refit=visitDesign(design,this.page);
+        Hangar.lastPage=this.refit?.i ?? this.page;
+        if (campaign().roster.length!==count) this.scene.restart();
+        else this.goPage(Hangar.lastPage);
+        return;
+      }
       this.garageTab = action === 'refresh' ? 'research' : action;
       if (action === 'bay') {
         this.refit=visitDesign(design,this.page);

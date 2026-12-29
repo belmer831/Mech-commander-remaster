@@ -6,10 +6,10 @@ import { buildLabel, updates } from './updates';
 import { reviewBuild, nextPrompt, previousPrompt, recordPrompt, leaveReviewStep } from './reviewSteps';
 import { music } from './music';
 import { sfx } from './sound';
-import { rangeText } from './items';
+import { rangeText, PC14 } from './items';
 import { EVADE_HOLD_MS } from './evade';
 import type { UI } from './ui';
-import { ABILITY, PING, OVERHEAT, type Unit, type Weapon, type Objective, type Loc } from './sim';
+import { ABILITY, PING, OVERHEAT, chargeFraction, type Unit, type Weapon, type Objective, type Loc } from './sim';
 import { BASE_SPEED, RES, UIS } from './world';
 import { powered } from './radar';
 import { rangeName, exercise, instructions, missionExercise, selectExercise } from './range';
@@ -31,7 +31,7 @@ const shape: Record<Loc, string> = {
   t: 'M9 1h12v15H9z', la: 'M2 5h5v16H2z', ra: 'M23 5h5v16h-5z',
   ll: 'M9 19h5v14H9z', rl: 'M16 19h5v14h-5z',
 };
-const limits = { blocked: 'Blocked', far: 'Out of range', near: 'Too close', heat: 'Shut down', arc: 'Out of arc', aim: 'Aiming', jump: 'Jumping', wait: 'Waiting', rest: 'Switched off' };
+const limits = { overload:'Overloaded', blocked: 'Blocked', far: 'Out of range', near: 'Too close', heat: 'Shut down', arc: 'Out of arc', aim: 'Aiming', jump: 'Jumping', wait: 'Waiting', rest: 'Switched off' };
 const symbols = {
   blocked: '<circle cx="12" cy="12" r="9.25" stroke-width="3"/><path d="M5.5 5.5l13 13" stroke-width="3"/>',
   fire: '<circle cx="12" cy="12" r="7.5"/><path d="M12 1v6m0 10v6M1 12h6m10 0h6"/><circle cx="12" cy="12" r="1" fill="currentColor"/>',
@@ -435,6 +435,7 @@ export class Portrait {
     if (wp.rest) return { blocked:false, label:limits.rest };
     const status = target ? this.w.sim.shotStatus(u,wp,target) : 'ok';
     if (status !== 'ok' && status !== 'off') return { blocked:true, label:limits[status] };
+    if (wp.charge) return {blocked:false,label:'Charging '+(PC14.charge*(1-chargeFraction(wp,this.w.sim.tick))).toFixed(1)+'s'};
     const seconds = wp.t / (u.over > 0 && !u.jump && u.shutdown <= 0 ? 2 : 1);
     return { blocked:false, label:wp.t>0 ? 'Reload ' + seconds.toFixed(1) + 's' : 'Ready' };
   }
@@ -605,11 +606,13 @@ export class Portrait {
         el.classList.toggle('off',wp.off);
         el.classList.toggle('rest',!!wp.rest && !wp.off);
         el.classList.toggle('blocked',state.blocked);
+        el.classList.toggle('charging',!!wp.charge);
+        if (wp.itemId===PC14.id) setText(el.querySelector('b')!,wp.charge && !expanded ? '⚡ '+Math.floor(100*chargeFraction(wp,w.sim.tick))+'%' : 'PC-14');
         el.classList.toggle('inspect',expanded);
         attribute(el, 'aria-label', u.name+' '+wp.name+' · '+state.label);
         attribute(el, 'aria-pressed', String(!wp.off && !wp.rest));
         setText(el.querySelector('em')!,expanded ? state.label : '');
-        el.querySelector('i')!.style.width = wp.off || wp.rest || state.blocked ? '0%' : pct(1 - wp.t / wp.cd);
+        el.querySelector('i')!.style.width = wp.off || wp.rest || state.blocked ? '0%' : pct(wp.charge ? chargeFraction(wp,w.sim.tick+w.alpha) : 1 - wp.t / wp.cd);
       });
       return;
     }

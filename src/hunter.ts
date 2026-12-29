@@ -1,15 +1,19 @@
+import { PC14 } from './items';
+import { boreFrame, chargeSize } from './pc14Charge';
+import { overloadLight, type Contacts } from './pc14Fields';
 import { SLIDE_TIME } from './evade';
 import { posePixels } from './poseUpload';
 import { type BayPlacement, drawContacts, bayFrame, bayAnchor, bayPixels, rigScale } from './discovery/bay';
 import { pilotKey } from './discovery/pilot';
 import Phaser from 'phaser';
 import { SPR } from './art';
-import { DT, type Unit, type Loc, type WKind, type Sim } from './sim';
+import { DT, chargeFraction, type Unit, type Loc, type WKind, type Sim } from './sim';
 import { angDiff } from './iso';
 import { preloadHunter, RAIDER, renderer, type HunterRenderer, type ModelKey, type TriangleRange } from './hunterRenderer';
 
 const PI = Math.PI;
 const BASTION = 'bastion/h1-07a';
+const pcMount=[null,null,PC14.id];
 const WARLORD = 'warlord/w1';
 const clamp = (x:number) => Math.max(0, Math.min(1,x));
 let serial=0;
@@ -108,6 +112,7 @@ export class Rig {
       return this.socket(kind==='missile' ? id['Cell'+((slot??0)%4)] : id.R_Muzzle,1);
     }
     if (id.Missile_Bay!==undefined) {
+      if (kind==='energy' && slot===2) return this.socket(id.Missile_Bay,1.18,0,PC14.lift,PC14.forward+PC14.muzzle);
       if(kind==='missile') {
         const ports=id.Cell4===undefined ? 4 : 6;
         return this.socket(id['Cell'+((slot??0)%ports)],1.18);
@@ -155,6 +160,8 @@ export class Hunter {
   private readonly tint: number;
   private rig?:Rig;
   private texture?: Phaser.Textures.Texture;
+  private intake?:{image:Phaser.GameObjects.Image; texture:Phaser.Textures.CanvasTexture; x:number; y:number};
+  private paintedCharge=-1;
   private failed=0;
   private key='hunter-d1-'+(++serial);
   private elapsed=0;
@@ -195,6 +202,7 @@ export class Hunter {
     scene.game.canvas.addEventListener('webglcontextrestored',repaint);
     scene.events.once('shutdown',()=>scene.game.canvas.removeEventListener('webglcontextrestored',repaint));
     scene.events.once('shutdown',()=>{
+      if(this.intake)scene.textures.remove(this.intake.texture.key);
       if(this.texture && scene.textures.exists(this.key)) scene.textures.remove(this.key);
       for(const d of this.debris) this.scene.textures.remove(d.texture.key);
       this.debris=[];
@@ -281,12 +289,33 @@ export class Hunter {
     return true;
   }
   muzzle(kind:WKind,slot?:number) { return this.cached && renderer(this.asset)===this.rig?.model ? this.rig?.muzzle(kind,slot) : undefined; }
+  // World applies movement and lift after sampling the rig. Move the field
+  // with the final sprite and keep foreground mechs and scenery above both.
+  placeCharge() {
+    const field=this.intake;
+    if(!field || this.paintedCharge<0 || this.high.texture!==this.texture)return false;
+    field.image.setPosition(this.high.x+field.x,this.high.y+field.y)
+      .setDepth(this.high.depth+.01).setVisible(true);
+    return true;
+  }
+  contactsForOverload():[Contacts,Contacts]|undefined {
+    const rig=this.rig;
+    if(!this.cached || !rig || this.high.texture!==this.texture)return;
+    const id=rig.model.id;
+    const at=(bone:string)=>rig.socket(id[bone],1);
+    const core=rig.socket(id.Torso_Yaw,1,0,.50);
+    const side=(s:'R'|'L')=>({
+      core,shoulder:at(s+'_Shoulder'),opposite:at((s==='L'?'R':'L')+'_Shoulder'),
+      knee:at(s+'_Knee'),foot:at(s+'_Ankle')
+    });
+    return [side('R'),side('L')];
+  }
   // The roof can sit well above the original sprite hit radius.
   covers(x:number,y:number) {
     return this.cached && this.high.texture===this.texture && poseCovers(this.high,x,y);
   }
   fire(kind:WKind,arm=0) {
-    if(kind!=='missile')this.armShot[arm]=this.elapsed;
+    if(kind!=='missile' && arm!==2)this.armShot[arm]=this.elapsed;
     this.shot[kind]=this.elapsed;
     // A new target can be acquired and fired upon within the same sim tick.
     if (kind==='missile') this.rack=1;
@@ -395,12 +424,12 @@ export class Hunter {
     // position. On a sustained failure let World draw its original sprites.
     return ++this.failed<=6 && this.cached && this.high.texture===this.texture;
   }
-  private paint(dt:number,pose:(rig:Rig)=>void, baySlots?:(string|null)[]) {
+  private paint(dt:number,pose:(rig:Rig)=>void, baySlots?:(string|null)[], fieldSlots?:(string|null)[],surge=0,charge=-1) {
     this.elapsed+=dt;
     const model=renderer(this.asset);
     if (!model) return this.keepPose();
     if (this.rig?.model!==model) { this.rig=new Rig(model); this.next=-1; }
-    if (this.elapsed>=this.next) {
+    if (this.elapsed>=this.next || (charge>=0 && (this.paintedCharge<0 || Math.abs(charge-this.paintedCharge)>=1/60))) {
       if (!this.texture) {
         const size=this.bay
           ? bayPixels(rigScale * this.low.parentContainer.scaleX,this.scene.cameras.main.zoom) : 256;
@@ -415,7 +444,23 @@ export class Hunter {
         slots: baySlots, tint: this.tint, pilot: this.scene.cache.binary.get(pilotKey),
         time: this.reduceMotion?.matches ? 0 : this.elapsed + (this.light ? 0 : this.heavy ? 4 : 8)
       } : undefined;
-      if (!model.draw(this.rig.world,this.texture,this.radius,this.visibleTriangles,bay)) return this.keepPose();
+      if (!model.draw(this.rig.world,this.texture,this.radius,this.visibleTriangles,bay,fieldSlots,surge)) return this.keepPose();
+      this.paintedCharge=-1;
+      if(charge>=0) {
+        const frame=boreFrame(this.rig.world,model.id.Missile_Bay);
+        if(!this.intake) {
+          const size=this.texture.source[0].width;
+          const texture=this.scene.textures.createCanvas('pc14-field-'+this.key,size,size)!;
+          texture.setFilter(Phaser.Textures.FilterMode.LINEAR);
+          const image=this.scene.add.image(0,0,texture.key).setScale(chargeSize/size).setVisible(false);
+          this.intake={image,texture,x:0,y:0};
+        }
+        if(model.drawCharge(this.rig.world,frame,charge,this.intake.texture)) {
+          this.paintedCharge=charge;
+          this.intake.x=frame.origin.x;
+          this.intake.y=frame.origin.y;
+        }
+      }
       if (baySlots && !this.contacts) {
         this.contacts=this.scene.add.graphics().setDepth(-1.5).setPosition(this.low.x,this.low.y).setScale(rigScale);
         drawContacts(this.contacts,this.asset,this.rig.world,model.id,!!bay?.pilot);
@@ -560,7 +605,13 @@ export class Hunter {
     // The bay lives under the turret. Losing either gun leaves it intact.
     if(heavy) {
       const rack=u.weapons.find(w=>w.kind==='missile');
-      if(!rack)rig.hide(id.Missile_Bay);
+      if(u.weapons.some(w=>w.itemId===PC14.id)) {
+        // The rack joint carries the fitted weapon. Its default launcher and
+        // caps are masked in the draw pass, leaving the live socket intact.
+        if(!u.alive && this.fractureRanges.length)rig.hide(id.Missile_Bay);
+        const age=now-this.shot.energy;
+        if(age<.32) rig.pitch(id.Missile_Bay,-.082*Math.sin(Math.PI*age/.32));
+      } else if(!rack)rig.hide(id.Missile_Bay);
       else if(u.alive && now-this.shot.missile<1.12) {
         const t=now-this.shot.missile;
         // Keep the ports on the face. Retract only caps for actual launches.
@@ -585,6 +636,7 @@ export class Hunter {
     }
   }
   battle(sim:Sim,u:Unit,dt:number,face:number,torso:number,deathAge:number,screenScale:number,alpha=1,outside=false) {
+    this.intake?.image.setVisible(false);
     if (outside && !this.debris.length && !u.rise && !u.jump) {
       this.elapsed += dt;
       this.culled = true;
@@ -621,7 +673,11 @@ export class Hunter {
       if(this.airborne!==!!u.jump || (!u.alive&&deathAge<1.4)) this.next=-1;
       this.airborne=!!u.jump;
       const flight=u.jump?jumpPhase(u.jump,alpha):0;
-      const ready=this.paint(dt,rig=>this.articulatedPose(rig,u,face,torso,deathAge,delta,distance,flight));
+      const fitted=this.asset===BASTION && u.weapons.find(w=>w.itemId===PC14.id);
+      const charge=fitted && fitted.charge && u.alive ? chargeFraction(fitted,sim.tick+alpha) : -1;
+      const surge=u.overloadUntil ? overloadLight(PC14.overload-(u.overloadUntil-sim.tick-alpha)*DT) : 0;
+      const ready=this.paint(dt,rig=>this.articulatedPose(rig,u,face,torso,deathAge,delta,distance,flight),
+        undefined, fitted && (u.alive || !this.fractureRanges.length) ? pcMount : undefined,surge,charge);
       if(this.debris.length)this.drawDebris();
       return ready;
     }
