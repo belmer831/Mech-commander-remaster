@@ -20,14 +20,17 @@ export const rigScale = lens.pixelsPerUnit / 12.5;
 // trade some ceiling for a closer view. Keep room for the whole idle sweep
 // and the deck, even when the HUD and safe areas take up most of the phone.
 export function stationFraming(width: number, height: number, portrait: boolean) {
-  const full = Math.max(.01, Math.min(width / lens.width, height / (lens.bottom - lens.top)));
-  if (!portrait) return { scale: full, extension: 0 };
-  const scale = Math.max(full, Math.min(width / 800, height / 860));
-  // On shorter screens the height limit kicks in first. Extend each side
-  // of the lintel instead of enlarging the squad again. Limit the span on
-  // near-square screens where the room would otherwise look too shallow.
-  const extension = Math.round(Math.min(140, Math.max(0, .435 * width / scale - 348)));
-  return { scale, extension };
+  if (!portrait) {
+    const scale = Math.max(.01, Math.min(width / lens.width, height / (lens.bottom - lens.top)));
+    return { scale, extension: 0 };
+  }
+  // Leave just 14 reference pixels of each post visible on a tall phone.
+  // If the PC-14 and the deck constrain the height, extend the beam so
+  // the posts land at the same screen positions without stretching a rig.
+  const post = 348, halfWidth = post + 14;
+  const scale = Math.max(.01, Math.min(width / (2 * halfWidth), height / 860));
+  const extra = post * (width / (2 * halfWidth * scale) - 1);
+  return { scale, extension: Math.round(Math.min(184, Math.max(0, extra))) };
 }
 
 // Crop transparent margins before choosing the offscreen target. The chassis

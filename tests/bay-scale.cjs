@@ -13,15 +13,15 @@ const assert = require('node:assert/strict');
   assert(Math.abs(horizon(lens) - horizon(room)) < .001, 'pilot and room horizons differ');
   // Test the space actually left between the header and the dock, with
   // and without safe areas. Even a short screen must keep the whole mech.
-  for (const [width, height] of [[390,378], [375,334], [430,466], [360,464], [390,305], [320,260]]) {
+  for (const [width, height] of [[390,378], [390,471], [375,334], [393,477], [412,480], [360,518], [430,466], [360,464], [390,305], [320,260]]) {
     const { scale, extension } = stationFraming(width, height, true);
     const opening = 2 * (348 + extension) * scale / width;
-    assert(opening >= .865 && opening <= .895, 'portrait opening at ' + width + '×' + height);
+    assert(opening >= .959 && opening <= .965, 'portrait opening at ' + width + '×' + height);
     assert(860 * scale <= height + .001, 'top of heavy cropped');
   }
   assert.deepEqual(stationFraming(390, 378, false), {scale: 378 / 970, extension: 0}, 'wide or refit crop changed');
-  assert.deepEqual(stationFraming(360, 518, true), {scale: 360 / 780, extension: 0}, 'tall bay changed');
-  assert.equal(stationFraming(768, 420, true).extension, 140, 'excessive beam extension');
+  assert.deepEqual(stationFraming(360, 518, true), {scale: 360 / 724, extension: 0}, 'tall phone lost the thinner frame');
+  assert.equal(stationFraming(768, 420, true).extension, 184, 'excessive beam extension');
   const classes = Object.fromEntries(Object.entries(CHASSIS).map(([name, c]) => [name, c.cls]));
   const browser = await chromium.launch({ executablePath: process.env.CHROME, args: ['--enable-unsafe-swiftshader'] });
   try {
@@ -52,14 +52,14 @@ const assert = require('node:assert/strict');
         const hoist = image.parentContainer.list.some(o => o.texture?.key === 'mesa-hoist');
         const pad = image.parentContainer;
         const posts = pad.list.filter(o => o.visible && o.texture?.key?.endsWith('-portal'));
-        const opening = posts.length === 3
-          ? (696 + posts[2].x - posts[1].x) * pad.scaleX * h.cameras.main.zoom : 0;
+        const span = posts.length === 3 ? posts[2].x - posts[1].x : 0;
+        const opening = (696 + span) * pad.scaleX * h.cameras.main.zoom;
         return { chassis, opening, combat: world.scaleOf({ kind: 'mech', cls }), axes, pixels, hoist, width: image.displayWidth };
       });
     }, classes);
     assert.equal(lineup.length, 3);
     for (const { chassis, opening, combat, axes, pixels, hoist, width } of lineup) {
-      assert(Math.abs(opening - 339) <= 2, chassis + ' did not widen the doorway');
+      assert(Math.abs(opening - 375) <= 2, chassis + ' did not widen the doorway');
       assert(Math.abs(width * 12.5 / bayFrame - 74.5) < .01, chassis + ' lost the shared pullback');
       assert(axes.every(a => Math.abs(a - combat) < .001), chassis + ' has a different scale in combat');
       assert(Math.abs(pixels - lineup[0].pixels) < 1, chassis + ' is reframed in the bay');
