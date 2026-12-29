@@ -10,6 +10,12 @@ Each orange 03 plate wraps over the gun guide and returns under the carriage. Th
 
 The leg thickness multiplier is 1.10 on both axes across each link. Apply it before the knee cant. Keep the link lengths, hydraulic stroke, joint centers and shoe dimensions fixed.
 
+## Underside and empty weapon mounts
+
+The fixed shutters, guides and lower shoes in `underside.py` attach to the shoulders. Removing a gun exposes the shutter. Removing the shoulder takes the assembly with it. The cooling vanes turn with the hull, while the bearing lands and hydraulic connections stay on the pelvis. The build appends these triangles after both legs to preserve the original destruction ranges in `tools/vfx/split_bastion.py`.
+
+`occlusion.py` bakes the permanent hull and axle separately, with the weapons removed. Their vertex UVs sample eight shading ramps in the unused brass tile. Keep the mesh and paint revision in `src/hunterRenderer.ts` in sync. The animation exporter checks the enlarged shoulder against the ground during arm loss.
+
 ## Build
 
 Run from the repository root with Blender 4.3.2, Python with NumPy and SciPy, and ImageMagick with WebP support. Each build writes the two game files in public/bastion. The editable scene, GLB and source atlas stay in the review directory.

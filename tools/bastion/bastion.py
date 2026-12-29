@@ -207,6 +207,13 @@ for side,s in [('L',-1),('R',1)]:
                     (4.042,.176,.049,rod),(4.069,.13,.014,dark)]:
         pin(ac,'Muzzle brake',(x,y,4.909),r,l,m,1)
 
+# Author in hull space before the lift. Append the triangles last so the
+# original combat fracture ranges still address exactly the same parts.
+trim_start=len(pieces)
+run(folder/'underside.py')
+trim=pieces[trim_start:]
+del pieces[trim_start:]
+
 # Lift the complete upper assembly without scaling the turret or feet.
 # Upper body meshes are already expressed in their own joint frames.
 ankle=V((0,.018,.377))
@@ -334,6 +341,8 @@ for side,s in [('L',-1),('R',1)]:
         rest[joint]=a+cant@(rest[joint]-a)
         objs[joint].location=cant@objs[joint].location
 
+pieces.extend(trim)
+run(folder/'occlusion.py')
 bpy.context.view_layer.update()
 print('PARTS',len(pieces),len(names),flush=True)
 run(shared/'studio.py')

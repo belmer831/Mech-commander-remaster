@@ -408,8 +408,8 @@ surface.addEventListener('webglcontextlost',e=>{
 surface.addEventListener('webglcontextrestored',()=>wanted.forEach(key=>preloadHunter(key)));
 async function load(key:ModelKey, version:number) {
   const image = new Image();
-  // Fetch the revised windshield palette and its mesh as the same revision.
-  const revision=key==='bastion/h1-07a'?'?v=4':'';
+  // The Bastion hull uses baked shading ramps in the matching atlas.
+  const revision=key==='bastion/h1-07a'?'?v=5':'';
   // Keep the medium chassis key shared with the bay. Version both files
   // together so returning players cannot mix D1 geometry with Ranger paint.
   const asset=key==='hunter/d1'?'warden/03c-p1':key;
