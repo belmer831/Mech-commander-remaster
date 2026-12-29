@@ -90,7 +90,7 @@ const {chromium} = require('playwright');
         await page.getByRole('button',{name:'Repair all · 17 salvage'}).tap();
         await page.getByText('Fully repaired',{exact:true}).waitFor();
         assert.equal(await page.evaluate(()=>__camp().salvage),salvage-17);
-        await tap('close');
+        await page.tap('.repair-sheet button[data-a=close]');
         await page.waitForSelector('.s3-bay');
         assert.equal(await page.locator('.rescue-note').count(),0);
         assert.equal(await page.locator('.garage-bar .cr').first().textContent(),'3 / 3');
