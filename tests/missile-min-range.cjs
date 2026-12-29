@@ -51,11 +51,14 @@ const { chromium } = require('playwright');
 
     // the range display, on a phone
     await require('./training-progress.cjs')(p);
+    // The campaign now unlocks Bastion with only an LRM. This fixture
+    // exercises the full three-weapon card before switching to the LRM.
+    await p.evaluate(()=>{window.__camp().roster.find(m=>m.chassis==='Bastion').loadout=['ac','ac','srm6'];});
     await p.tap('[data-a=missions]'); await p.tap('[data-a=deploy]'); await p.waitForSelector('#combat.plan');
     for (const [name, load] of [['stock', null], ['lrm', 'lrm']]) {
       await p.evaluate(load => {
         const W = game.scene.getScene('world'), s = W.sim, u = s.player[2]; W.speed = 0; s.vis.fill(1); s.explored.fill(1);
-        if (load) { const w = u.weapons[2]; Object.assign(w, { name: 'Long-range missiles', short: 'LRM', range: 13, min: 4, arc: 15 * Math.PI / 180 }); u.weapons[0].off = u.weapons[1].off = true; u.face = u.pface = u.torso = u.ptorso = 0.35; }
+        if (load) { const w = u.weapons[2]; Object.assign(w, { name: 'Long-range missiles', short: 'LRM', range: 15, min: 4, arc: 15 * Math.PI / 180 }); u.weapons[0].off = u.weapons[1].off = true; u.face = u.pface = u.torso = u.ptorso = 0.35; }
         const e = s.enemies[0]; e.x = e.px = u.x + 1.6; e.y = e.py = u.y - 1.1; s.playerSees.add(e); u.target = e; u.order = 'attack';
       }, load);
       await p.tap('[data-cmd=card2]');

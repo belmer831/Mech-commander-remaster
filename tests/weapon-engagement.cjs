@@ -12,6 +12,8 @@ const assert = require('node:assert/strict');
     const cmd = id=>p.tap('[data-cmd="'+id+'"]');
     const gun = id=>p.locator('[data-cmd=gun-'+id+']');
     await require('./training-progress.cjs')(p);
+    // Equip the three weapons exercised by the card checks.
+    await p.evaluate(()=>{window.__camp().roster.find(m=>m.chassis==='Bastion').loadout=['ac','ac','srm6'];});
     await p.tap('[data-a=missions]'); await p.tap('[data-a=deploy]');
     await p.waitForSelector('#combat.plan .track');
     assert.equal(await p.locator('.guns').count(),0);
@@ -26,7 +28,7 @@ const assert = require('node:assert/strict');
         s.orderFire(u,u.x+(i===2?8:5),u.y);
       }
       const enemy=s.enemies[0];enemy.x=enemy.px=15.5;enemy.y=enemy.py=a.y;
-      s.orderAttack(a,enemy);
+      s.updateVision(); s.orderAttack(a,enemy);
       s.map.height[10*s.map.w+13]=3;
       s.damage(b,b.parts.la.hp,'la');
     });
@@ -86,7 +88,7 @@ const assert = require('node:assert/strict');
       const s=game.scene.getScene('world').sim,u=s.player[0];
       u.torso=u.face=0;s.orderAttack(u,s.enemies[0]);s.enemies[0].x=23;
       // Held cover can leave a distant order in place while aiming at a nearer enemy.
-      const other=s.enemies[1];other.x=13.5;other.y=u.y;u.aim=other;
+      const other=s.enemies[1];other.x=13.5;other.y=u.y;s.updateVision();u.aim=other;
     });
     await label('0-1','Reload 1.1s');
     await p.evaluate(()=>{
