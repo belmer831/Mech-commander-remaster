@@ -258,7 +258,9 @@ function finale(s: Sim, st: TutState) {
   // If the yard is empty, sweep fixed checkpoints instead of waiting at
   // the entry or using a hidden player's position as a destination.
   for (const e of up) if (!s.enemySees.size && e.investigating==null && !e.path.length && !e.approach && e.speed) {
-    const sweep=[L(...FIRST.hatch),L(14.5,5.5),L(6.5,11.5)];
+    // Include the southern approach. Kestrel can still be there after
+    // the flank, beyond the sight of a patrol confined to the hatch.
+    const sweep=[L(...FIRST.hatch),L(...FIRST.a),L(12.5,24.5),L(14.5,5.5),L(6.5,11.5)];
     const p=sweep[e.patrolI++ % sweep.length];
     s.orderMove(e,p.x,p.y);
   }
@@ -276,7 +278,10 @@ function finale(s: Sim, st: TutState) {
       const entry = L(6.5, 11.5);
       e.path = s.movePath(e, e.x, e.y, entry.x, entry.y);
     }
-    if (s.lof(e, e.x, e.y, e.target)) standOff(e, e.target);
+    // Disarmed walkers can close on a visible scout. Only stop short
+    // of a missile-only defender, which cannot fire at point-blank range.
+    if (!s.guns(e).length && e.target.weapons.some(w=>!w.off && w.min===0)) e.engage=1.5;
+    else if (s.lof(e, e.x, e.y, e.target)) standOff(e, e.target);
   }
   // the objective is kept here and not by the sim, which would call it done when the tanks are dead
   if (!W.done) {
