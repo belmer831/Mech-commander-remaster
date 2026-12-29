@@ -6,11 +6,22 @@ const assert = require('node:assert/strict');
 (async () => {
   const { runnerImport } = await import('vite');
   const { CHASSIS } = (await runnerImport('./src/sim.ts', { configFile: false })).module;
-  const { lens, bayFrame } = (await runnerImport('./src/discovery/bay.ts', { configFile: false })).module;
+  const { lens, bayFrame, stationFraming } = (await runnerImport('./src/discovery/bay.ts', { configFile: false })).module;
   const room = require('../src/discovery/bayCamera.json');
   const horizon = c => c.deck - c.eyeHeight * c.pixelsPerUnit;
   assert(Math.abs(lens.distance * lens.pixelsPerUnit - room.distance * room.pixelsPerUnit) < .001, 'room focal length changed');
   assert(Math.abs(horizon(lens) - horizon(room)) < .001, 'pilot and room horizons differ');
+  // Test the space actually left between the header and the dock, with
+  // and without safe areas. Even a short screen must keep the whole mech.
+  for (const [width, height] of [[390,378], [375,334], [430,466], [360,464], [390,305], [320,260]]) {
+    const { scale, extension } = stationFraming(width, height, true);
+    const opening = 2 * (348 + extension) * scale / width;
+    assert(opening >= .865 && opening <= .895, 'portrait opening at ' + width + '×' + height);
+    assert(860 * scale <= height + .001, 'top of heavy cropped');
+  }
+  assert.deepEqual(stationFraming(390, 378, false), {scale: 378 / 970, extension: 0}, 'wide or refit crop changed');
+  assert.deepEqual(stationFraming(360, 518, true), {scale: 360 / 780, extension: 0}, 'tall bay changed');
+  assert.equal(stationFraming(768, 420, true).extension, 140, 'excessive beam extension');
   const classes = Object.fromEntries(Object.entries(CHASSIS).map(([name, c]) => [name, c.cls]));
   const browser = await chromium.launch({ executablePath: process.env.CHROME, args: ['--enable-unsafe-swiftshader'] });
   try {
@@ -22,6 +33,14 @@ const assert = require('node:assert/strict');
       return [h.hunter, h.kestrel, h.bastion].every(m => m?.modelReady);
     }, null, { timeout: 90000 });
 
+    // Exercise the actual cropped sprites with a notched phone's insets.
+    await p.addStyleTag({content: ':root{--safe-top:59px!important;--safe-bottom:34px!important;--control-bottom:34px!important}'});
+    await p.evaluate(async () => {
+      await document.fonts.ready;
+      const h = window.game.scene.keys.hangar;
+      h.alignPad(true);
+      h.station.update(0);
+    });
     const lineup = await p.evaluate(classes => {
       const { hangar: h, world } = window.game.scene.keys;
       return __camp().roster.map(({chassis}, i) => {
@@ -31,11 +50,16 @@ const assert = require('node:assert/strict');
         const axes = [0, 4, 8].map(offset => Math.hypot(...model.rig.world.slice(offset, offset + 3)));
         const pixels = image.displayWidth * image.parentContainer.scaleX * h.cameras.main.zoom;
         const hoist = image.parentContainer.list.some(o => o.texture?.key === 'mesa-hoist');
-        return { chassis, combat: world.scaleOf({ kind: 'mech', cls }), axes, pixels, hoist, width: image.displayWidth };
+        const pad = image.parentContainer;
+        const posts = pad.list.filter(o => o.visible && o.texture?.key?.endsWith('-portal'));
+        const opening = posts.length === 3
+          ? (696 + posts[2].x - posts[1].x) * pad.scaleX * h.cameras.main.zoom : 0;
+        return { chassis, opening, combat: world.scaleOf({ kind: 'mech', cls }), axes, pixels, hoist, width: image.displayWidth };
       });
     }, classes);
     assert.equal(lineup.length, 3);
-    for (const { chassis, combat, axes, pixels, hoist, width } of lineup) {
+    for (const { chassis, opening, combat, axes, pixels, hoist, width } of lineup) {
+      assert(Math.abs(opening - 339) <= 2, chassis + ' did not widen the doorway');
       assert(Math.abs(width * 12.5 / bayFrame - 74.5) < .01, chassis + ' lost the shared pullback');
       assert(axes.every(a => Math.abs(a - combat) < .001), chassis + ' has a different scale in combat');
       assert(Math.abs(pixels - lineup[0].pixels) < 1, chassis + ' is reframed in the bay');

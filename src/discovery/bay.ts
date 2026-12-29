@@ -15,6 +15,21 @@ export const lens = {
 const inverse = 1 / lens.distance;
 export const bayLens = new Float32Array([1, 0, inverse, lens.eyeHeight]);
 export const rigScale = lens.pixelsPerUnit / 12.5;
+
+// The inside edges of the front uprights are 348 px from centre. First
+// trade some ceiling for a closer view. Keep room for the whole idle sweep
+// and the deck, even when the HUD and safe areas take up most of the phone.
+export function stationFraming(width: number, height: number, portrait: boolean) {
+  const full = Math.max(.01, Math.min(width / lens.width, height / (lens.bottom - lens.top)));
+  if (!portrait) return { scale: full, extension: 0 };
+  const scale = Math.max(full, Math.min(width / 800, height / 860));
+  // On shorter screens the height limit kicks in first. Extend each side
+  // of the lintel instead of enlarging the squad again. Limit the span on
+  // near-square screens where the room would otherwise look too shallow.
+  const extension = Math.round(Math.min(140, Math.max(0, .435 * width / scale - 348)));
+  return { scale, extension };
+}
+
 // Crop transparent margins before choosing the offscreen target. The chassis
 // still occupies exactly the same world coordinates as its contact shadows.
 // Add headroom for the elevated PC-14 without moving the deck or changing
