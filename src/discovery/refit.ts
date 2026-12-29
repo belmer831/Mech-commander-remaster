@@ -1,4 +1,4 @@
-import { inspect, renderDesign } from './index';
+import { inspect, renderDesign, designThumbnail } from './index';
 import { campaign, loadoutTons, saveCampaign, type RosterMech } from '../campaign';
 import { fits, HARDPOINTS, ITEMS, LOC_NAME, PC14 } from '../items';
 import { glyph, sizeName, typeName } from './details';
@@ -47,6 +47,13 @@ export function applyRefit(edit:Refit, action:'equip'|'remove') {
   return true;
 }
 
+const iconWidth=180, iconHeight=66;
+export function warmLoadout(mech:RosterMech) {
+  for (const id of new Set(mech.loadout)) {
+    if (id) void designThumbnail(id,false,true,iconWidth,iconHeight).catch(()=>{ /* retry on display */ });
+  }
+}
+
 export function loadoutStrip(mech:RosterMech) {
   const cards=displaySlots(mech).map(({slot,index:i})=>{
     const id=mech.loadout[i], w=id ? ITEMS[id] : undefined;
@@ -54,7 +61,7 @@ export function loadoutStrip(mech:RosterMech) {
     return `<button data-a="${w?'inspect-slot':'empty-slot'}" data-v="${i}" ${w?'data-weapon="'+w.id+'"':''}
       aria-label="${w?'Inspect '+w.name:'Refit empty mount'} on ${loc.toLowerCase()}${offline?', offline':''}">
       <small class="${offline?'bad':'s3-'+(w?.type??slot.type)}">${loc}${glyph(w?'info':'plus')}</small>
-      ${w?'<canvas width="180" height="66" aria-hidden="true"></canvas>':'<span class="vacant"></span>'}
+      ${w?`<canvas width="${iconWidth}" height="${iconHeight}" aria-hidden="true"></canvas>`:'<span class="vacant"></span>'}
       <b data-short="${offline?'Offline':w?.short??'Empty'}">${w?w.name:'Empty'}${offline?' · Offline':''}</b>
     </button>`;
   });

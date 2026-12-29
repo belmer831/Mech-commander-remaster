@@ -88,6 +88,13 @@ export function buildStation(scene: Phaser.Scene, centres: number[], bayWidth: n
     const centre = camera.scrollX + camera.width / (2 * camera.zoom);
     if (!motion.matches) elapsed += dt;
     for (const [i, bay] of bays.entries()) {
+      // Phaser containers submit their children even when the whole pad is
+      // offscreen. Include a small seam allowance for the cropped returns.
+      if (portrait) {
+        const visible=Math.abs(centre-bay.centre) < (bayWidth+camera.width/camera.zoom)/2+2;
+        bay.pad.setVisible(visible);
+        if (!visible) continue;
+      }
       // Look past the near portal when swiping. Only crop the side returns.
       const shift = portrait && !motion.matches
         ? Math.round(18 * Phaser.Math.Clamp((centre - bay.centre) / bayWidth, -1, 1)) : 0;
