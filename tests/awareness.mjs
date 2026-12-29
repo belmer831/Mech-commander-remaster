@@ -500,7 +500,8 @@ for(const d of ['maneuver','ambush','rescue','crossfire']) {
   const s=new Sim(makeRange({...recipe('ambush'),fog:false}));
   s.updateVision();
   assert.equal(s.map.awareness,undefined);
-  assert.ok(s.teamSees('player',s.enemies[0]));
+  assert.ok(s.vis.every(v=>v===1));
+  assert.ok(!s.teamSees('player',s.enemies[0]),'Revealing the terrain must not grant distant contacts');
   s.setHeld(s.player[0],true);assert.ok(s.player[0].held);
 }
 {

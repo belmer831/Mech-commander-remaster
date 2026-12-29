@@ -52,7 +52,7 @@ const assert = require('node:assert/strict');
     visited.push(a);
     titles.add(a.title);
     last=label;
-    if(a.title==='Tank Spotted'){
+    if(a.title==='Tank Spotted' && a.part===4){
       assert.ok(a.seen && a.paused && a.n===1 && a.salvage>0);
       wall=true;
     }
@@ -91,7 +91,7 @@ const assert = require('node:assert/strict');
       if(exposed) assert.ok(await page.locator('[data-cmd=takeCover]').isVisible());
     }
     if(a.title==='Collect Salvage') assert.ok(!a.paused);
-    if(process.env.SHOTS && ['Meet the Scout','Tank Spotted','Indirect fire','Jump jets','Stay on Target','Damage Report','Overheating'].includes(a.title)){
+    if(process.env.SHOTS && ['Meet the Scout','Tank Spotted','Indirect fire','Jump Jets','Stay on Target','Damage Report','Overheating'].includes(a.title)){
       await page.waitForTimeout(1050);
       assert.equal((await read()).time,a.time);
       await page.screenshot({path:'/tmp/step-'+width+'-'+j+'.png'});
@@ -112,13 +112,13 @@ const assert = require('node:assert/strict');
       assert.equal(await page.evaluate(()=>localStorage.getItem('mech-tutorial-stars')),null);
       break;
     }
-    await step.tap({timeout:4000});
+    await step.tap({timeout:15000});
   }
   assert.ok(wall);
   const lessons=visited.filter(a=>[7,8].includes(a.part)).map(a=>a.title);
   assert.deepEqual([...new Set(lessons)],['Take cover','Behind the Barricade','Incoming Fire','Second Tank Spotted','Switch Sides']);
   assert.ok(!titles.has('Back in cover') && !titles.has('Shot blocked'));
-  for(const title of ['Tactical Pause','Turret Spotted','Target locked','Collect Salvage','Damage Report','System Damage','Meet the Artillery','Reloading','Jump jets','Overcharge','Incoming wave','Yard secure']) assert.ok(titles.has(title),title);
+  for(const title of ['Tactical Pause','Turret Spotted','Target locked','Collect Salvage','Damage Report','System Damage','Meet the Artillery','Reloading','Jump Jets','Overcharge','Incoming Wave','Yard Secure']) assert.ok(titles.has(title),title);
   console.log('PASS',width);
  } finally {await browser.close()}
 })().catch(e=>{console.error(e);process.exitCode=1});

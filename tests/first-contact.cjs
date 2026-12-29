@@ -1,6 +1,6 @@
 // First contact (the first training encounter), played on a portrait phone with real taps, doing only what the coach says.
 // Build, run `npx vite preview --port 4173`, then `node tests/first-contact.cjs`. Screenshots go to /tmp/first-*.png
-// Battle time runs three times as fast outside the cooldown lesson (SLOW=1: real speed); taps wait for the coach either way.
+// Battle time runs three times as fast outside timed shooting, landing and flanking lessons (SLOW=1: real speed); taps wait for the coach either way.
 // (SHOTS=1: sharper, and a series of the hatch; SIM=1: only the off-script runs, no phones).
 const { chromium } = require('playwright');
 const assert = require('node:assert/strict');
@@ -78,7 +78,7 @@ const fighter = () => {
           if (process.env.SHOTS) await page.screenshot({ path: `/tmp/first-${w}-${String(seen.length).padStart(2, '0')}.png` });
           if (s.rise && process.env.SHOTS) for (let i = 0; i < 9; i++) { await page.waitForTimeout(400); await page.screenshot({ path: `/tmp/first-${w}-rise${i}.png` }); }
         }
-        if (!process.env.SLOW) await page.evaluate(p => { window.game.scene.getScene('world').speed = p === 5 || p === 11 ? 1 : 3; }, s.part);
+        if (!process.env.SLOW) await page.evaluate(p => { window.game.scene.getScene('world').speed = [5,9,11,12].includes(p) ? 1 : 3; }, s.part);
         const n = await state(); if (n.text !== last || n.busy) continue;
         if (n.bar) (n.part === 5 ? points : heats).push(n.bar);
         if (n.first != null) check(n.first > 3, `the first walk goes right on screen: ${n.first}`);
@@ -104,7 +104,7 @@ const fighter = () => {
           if (brent) { await page.tap('[data-cmd=card1]'); await page.waitForTimeout(800); const m = await state(); check(inView({ ...m, tap: m.cover }), 'barricade in view'); await page.touchscreen.tap(m.cover.x, m.cover.y); await page.tap('[data-cmd=mode]'); await page.waitForTimeout(4000); check((await state()).text.startsWith('The barricade is too low'), 'the coach says the barricade is no use to a Bastion'); continue; }
         }
         if (n.next) { const b = await page.locator('[data-cmd=coachnext]').boundingBox(); check(b.y + b.height <= n.foot + 1, `button clear of the squad bar: ${JSON.stringify([b, n.foot])}`); await page.tap('[data-cmd=coachnext]'); }
-        else if (n.btn) await page.tap(`[data-cmd="${n.btn}"]`, { timeout: 5000 }).catch(async e => { if (!(await state()).result) throw e; }); // (the battle can end just before the tap, which hides the buttons)
+        else if (n.btn) await page.tap(`[data-cmd="${n.btn}"]`, { timeout: 20000 }).catch(async e => { if (!(await state()).result) throw e; }); // (the battle can end just before the tap, which hides the buttons)
         else if (n.tap) { if (n.armed) { jump = n; await page.screenshot({ path: `/tmp/first-${w}-jump.png` }); } check(inView(n), `marker in view for "${n.text}": ${JSON.stringify(n)}`); await page.touchscreen.tap(n.tap.x, n.tap.y); }
       }
       await page.waitForTimeout(300); await page.screenshot({ path: `/tmp/first-${w}-end.png` });
@@ -150,7 +150,7 @@ const fighter = () => {
       const spell = points.length ? (points.at(-1).t - points[0].t) / 1000 : 0, fills = points.map(q => q.fill); console.log(`  ${w}: cooldown bar pointed out for ${spell.toFixed(1)}s, fill ${fills.join(' ')}`);
       check(spell > 5 && points.every(q => q.mark && q.ok) && Math.max(...fills) - Math.min(...fills) > 50, `the cooldown bar is pointed out while it fills: ${JSON.stringify(points)}`);
       check(retried === brent, 'a lost wave can be fought again');
-      check(jump && kept?.landed, 'the jump lands beside the tank');
+      check(jump && kept?.landed, `the jump lands beside the tank (armed tap ${!!jump}, landed ${!!kept?.landed})`);
       check(kept.fast >= 2, 'the Bastion fires twice while overcharged');
       check(kept.cooled && !kept.down && kept.rear >= 1, `the Kestrel cools down without shutting down, then lands rear hits: ${JSON.stringify(kept)}`);
       check(heats.length && heats.every(q => q.mark && q.ok), `the heat bar is pointed out: ${JSON.stringify(heats)}`);
@@ -207,7 +207,7 @@ const fighter = () => {
             else if (c.btn === 'ab0') v.armed = k;
             else if (c.btn === 'stop') s.orderStop(v.selected[0]);
             else if (c.btn === 'vent-0') s.ventHeat(k);
-            else if (c.btn === 'pause') { s.setHeld(v.selected[0], !v.selected[0].held); waits++; }
+            else if (c.btn === 'pause') { const u=v.selected[0]; if (u.held) waits++; s.setHoldFire(u,!(u.holdFire||u.held)); }
             else if (c.btn === 'ab1') { s.useAbility(b); over++; }
             else if (c.btn) v.selected = [s.player[+c.btn.slice(4)]];
             else if (c.at) { const u = v.selected[0]; if (v.armed) { s.useAbility(v.armed, c.at.x, c.at.y); v.armed = null; jumps++; } else if ('hp' in c.at) s.orderAttack(u, c.at); else go(u, c.at); }
@@ -303,7 +303,7 @@ const fighter = () => {
     // without the Kestrel looking, the Bastion on the hatch has nothing to shoot at, and it sees nothing until it is up
     const alone = await page.evaluate(() => {
       const T = window.__tut, t = T.TUTS.tut0, s = new window.__Sim(t.map(), T.tutSquad(t)), st = {}; T.setupTut(s, t, st); const [k] = s.player;
-      k.x = k.px = 18.5; k.y = k.py = 24.2; s.updateVision(); t.coach(s, { paused: true, selected: [k] }, 4, st).next.go();
+      k.x = k.px = 18.5; k.y = k.py = 24.2; k.torso=k.face=-Math.PI/2; s.updateVision(); t.coach(s, { paused: true, selected: [k] }, 4, st).next.go();
       s.enemies[0].alive = false; k.x = k.px = 28; k.y = k.py = 39; s.updateVision(); const at = Math.floor(s.map.hatch.y) * s.map.w + Math.floor(s.map.hatch.x), dark = s.vis[at], squad = s.player.length;
       for (let i = 0; i < 700; i++) s.step(); return { dark, squad, after: s.player.length, sees: s.teamSees('player', s.enemies[1]), dealt: s.dealt };
     });

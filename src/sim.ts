@@ -1,5 +1,5 @@
 // Fixed-tick simulation. No Phaser here, so it stays deterministic and easy to snapshot later.
-import { advanceRaid, airDistance, intercept, landingSite, shootAir, type Raid, type SwitchDrone } from './airRaid';
+import { advanceRaid, airDistance, airSpotted, intercept, landingSite, shootAir, type Raid, type SwitchDrone } from './airRaid';
 import { recordHit, recordPositions, type BattleRecord } from './debrief/record';
 import { RELAY, leadOffset, linked, station, supplies } from './radar';
 import { angDiff } from './iso';
@@ -132,6 +132,7 @@ export interface Unit {
   post?: { x: number; y: number } | null; flankBy?: number; flankT?: number; lostT?: number;
   // the enemy that last hit it, and when (the cover shield shows cover against that attacker first)
   holdFire?: boolean;
+  searchId?: number; // reacquire a designated contact only if it becomes visible again
   // What the opposing team remembers about this unit, never a live target reference.
   contact?: { x:number; y:number; time:number };
   flashUntil?: number;
@@ -139,8 +140,8 @@ export interface Unit {
   volley?: { target:number; until:number; weapons:number[] };
   pressure?: { at:number; attacker:number; amount:number }[];
   hitBy?: number; hitT?: number;
-  // lock-on maps, enemies only: the id of the unit it is locked on to, how long it has had no shot at it, and when each unit last hit it
-  lock?: number; noShot?: number; hitAt?: Record<number, number>;
+  // Current enemy lock. Cleared as soon as the contact drops.
+  lock?: number;
   // the short walk out of burning ground it is on (it is that walk only while path is still this one)
   flee?: { x: number; y: number }[] | null;
   target: Unit | null; aim: Unit | null; fire: { x: number; y: number; b: Building | null } | null; repath: number; moving: boolean; stride: number;
@@ -168,9 +169,6 @@ export const FACE_RELEASE = 10;
 export const OUTRO_S = 2.6;
 // how long the ground hatch takes: the doors open, the lift comes up, the mech steps clear of the lock
 export const RISE = { open: 1.4, lift: 3.4, lock: 0.7, get secs() { return this.open + this.lift + this.lock; } };
-// lock-on (Brent, 2026-12-23): an enemy stays on one target whoever comes closer. Only after this many seconds without a shot
-// at it does it turn on another unit, and only on one that has hit it within the same time. There is no warning, by design.
-export const LOCK_S = 3;
 export const LANDING_RADIUS = 1.4;
 export const AMBUSH = 2.5, CONTACT_MEMORY = 5;
 export const REAR = 1.75, REAR_ARC = Math.PI * 2 / 3;
@@ -212,7 +210,7 @@ export type Ev =
   | { e: 'cooling'; u: Unit } // torso armor has just dropped below half
   | { e: 'restart'; u: Unit } // running again after a shutdown
   | { e: 'ability'; u: Unit; a: Ability; x: number; y: number }
-  | { e: 'land'; u: Unit }
+  | { e: 'land'; u: Unit; hits: number[] }
   | { e: 'obj'; o: Objective }
   | { e: 'salvage'; u: Unit; v: number; x: number; y: number; sourceId?: number }
   | { e: 'reinforce'; x: number; y: number }
@@ -406,8 +404,7 @@ export class Sim {
   // Previews use the same visibility rules as targeting. Physical steps always check every ground unit.
   private opposing(u: Unit) {
     return this.units.filter(o => o.alive && o.team !== u.team && !o.jump && !o.rise &&
-      (this.map.awareness ? this.teamSees(u.team,o) :
-        u.team !== 'player' || this.map.reveal || this.teamSees(u.team, o) || this.dist(u, o) < 2));
+      this.teamSees(u.team,o));
   }
   private occupied(u: Unit, x: number, y: number, foes: Unit[]) {
     return foes.some(o => Math.hypot(o.x - x, o.y - y) < u.radius + o.radius - 1e-6);
@@ -501,6 +498,7 @@ export class Sim {
 
   // ---- orders ----
   orderMove(u: Unit, x: number, y: number, via: { x: number; y: number }[] = []) {
+    u.searchId=undefined;
     const pts = [...via, { x, y }];
     let path: { x: number; y: number }[] = [], cx = u.x, cy = u.y;
     const stops: Unit['path'] = [];
@@ -657,7 +655,7 @@ export class Sim {
       if (s.askN) { u.askN = s.askN; this.spread(); } // it keeps its place in line from when it was planned
       return true;
     }
-    if (s.k === 'attack') { if (s.t.alive) this.orderAttack(u, s.t); return true; }
+    if (s.k === 'attack') { if (s.t.alive && this.teamSees(u.team,s.t)) this.orderAttack(u, s.t); return true; }
     if (!this.canUse(u)) return false;
     this.useAbility(u, s.x, s.y); return true;
   }
@@ -667,9 +665,10 @@ export class Sim {
     if (q.length && this.runStep(u, q[0])) q.shift();
   }
   // auto: the mech picked this fight itself. A player's order on something it can't shoot from its cover calls it out of there.
-  orderAttack(u: Unit, t: Unit, auto = false) { if(this.raid&&!auto)delete this.raid.locks[u.id]; if (!auto && u.post && !this.canShoot(u, t)) u.post = null; u.lostT = 0; u.held = false; u.loop = null; this.engage(u, t); u.pace = 0; u.order = 'attack'; u.target = t; u.fire = null; u.repath = 0; u.dest = null; u.auto = auto; u.mv = ''; }
+  orderAttack(u: Unit, t: Unit, auto = false) { u.searchId=undefined; if(this.raid&&!auto)delete this.raid.locks[u.id]; if (!auto && u.post && !this.canShoot(u, t)) u.post = null; u.lostT = 0; u.held = false; u.loop = null; this.engage(u, t); u.pace = 0; u.order = 'attack'; u.target = t; u.fire = null; u.repath = 0; u.dest = null; u.auto = auto; u.mv = ''; }
   // force fire: shoot a building or a patch of ground until told otherwise
   orderFire(u: Unit, x: number, y: number) {
+    u.searchId=undefined;
     const b = this.buildingAt(Math.floor(x), Math.floor(y));
     u.fire = b ? { x: b.x + b.w / 2, y: b.y + b.d / 2, b } : { x, y, b: null };
     if (this.dist(u, u.fire) > u.engage || !this.los(u.x, u.y, u.fire.x, u.fire.y, 2, this.size(u))) u.post = null; // has to walk to it
@@ -687,12 +686,11 @@ export class Sim {
     const d = 'drops' in t ? airDistance(u,t) : this.dist(u, t);
     if (d > w.range) return 'far';
     if (d < w.min) return 'near';
-    if ('drops' in t) return w.kind==='missile'||!t.alive||!t.entered?'blocked':'ok';
+    if ('drops' in t) return w.kind==='missile'||!t.alive||!t.entered||!airSpotted(this,t)?'blocked':'ok';
     if ('b' in t) {
       // Force fire at coordinates needs no spotter. Direct shots still need a clear path.
       if (w.kind !== 'missile' && !this.los(u.x, u.y, t.x, t.y, 2, this.size(u))) return 'blocked';
-    } else if (this.map.awareness && !this.teamSees(u.team,t)) return 'blocked';
-    else if (w.kind === 'missile' ? !this.teamSees(u.team, t) : !this.lof(u, u.x, u.y, t)) return 'blocked';
+    } else if (!this.teamSees(u.team,t) || (w.kind !== 'missile' && !this.lof(u, u.x, u.y, t))) return 'blocked';
     return 'ok';
   }
   // Shared by the firing loop and the HUD. Reload is shown separately by the fill.
@@ -818,8 +816,12 @@ export class Sim {
   }
   // is this pip from a scan still running (bright, follows its enemy) or a last-known marker (0..1 how far it has faded)?
   pipState(pp: Pip) { const age = this.time - pp.t; return age <= 0.2 ? { live: true, fade: 0 } : { live: false, fade: Math.min(1, age / (PING.live + PING.fade)) }; }
-  // a player's Stop also keeps the mech from picking a fight on its own for a few seconds
-  // pause one mech where it stands (keeps its orders) or let it carry on
+  // Hold Fire leaves movement and queued steps intact. A scripted wait also stops movement.
+  setHoldFire(u: Unit, on: boolean) {
+    if (u.held) this.setHeld(u,false); // resume a pre-upgrade save
+    u.holdFire=on;
+    if (on) for (const w of u.weapons) w.charge=undefined;
+  }
   setHeld(u: Unit, on: boolean) {
     u.held = on;
     if (on) {
@@ -828,20 +830,21 @@ export class Sim {
     }
   }
   orderStop(u: Unit) {
+    u.searchId=undefined;
     if(this.raid)delete this.raid.locks[u.id];
     for(const w of u.weapons) w.charge=undefined;
     if (!this.atPost(u)) u.post = null; u.walkBack = undefined; u.held = false; u.loop = null; u.queue = []; u.order = 'idle'; u.path = []; u.wps = []; u.dest = null; u.ask = undefined; u.jam = undefined; u.pace = 0; u.target = null; u.aim = null; u.fire = null; u.fp = null; u.fpId = 0; u.watch = null; u.moving = false; u.auto = false; u.mv = ''; if (u.beh) u.holdT = 4;
   }
 
   // ---- tick ----
-  step() {
+  step(paintFog=true) {
     if (this.result && this.outro <= 0) return;
     if (this.result) this.outro -= DT;
     this.time += DT;
     for (const sm of this.smokes) sm.t -= DT;
     if (this.smokes.some(sm => sm.t <= 0)) { this.smokes = this.smokes.filter(sm => sm.t > 0); this.updateVision(); }
-    if (this.tick++ % 4 === 0) this.updateVision();
-    else if (this.map.awareness) this.updateVision(false);
+    // Sample contacts every combat tick. Only redraw the terrain fog at 5 Hz.
+    this.updateVision(this.tick++ % 4 === 0 && paintFog);
     this.ping.cd = Math.max(0, this.ping.cd - DT);
     for (const pg of this.pings) pg.t += DT;
     this.pings = this.pings.filter(pg => pg.t < PING.live);
@@ -876,10 +879,26 @@ export class Sim {
     if (u.overloadUntil) return;
     if (u.kind==='radar') return; // stationary support, no lock or attack orders
     const foes = this.units.filter(o => o.alive && !o.rise && o.team !== u.team &&
-      (!this.map.awareness || this.teamSees(u.team,o)));
-    if (this.map.awareness && u.target && !foes.includes(u.target)) {
+      this.teamSees(u.team,o));
+    if (u.searchId && u.order==='move') {
+      const found=foes.find(f=>f.id===u.searchId);
+      if (found && !u.held) this.orderAttack(u,found);
+    } else u.searchId=undefined;
+    if (u.lock && !foes.some(f=>f.id===u.lock)) u.lock=undefined;
+    if (u.aim && !foes.includes(u.aim)) u.aim=null;
+    if (u.target && !foes.includes(u.target)) {
       // Contact broke. A pointed attack must never keep following the hidden unit.
+      const lost=u.target;
+      const search = u.team==='player' && u.target.alive && !u.auto && u.order==='attack' && u.fpId===u.target.id ? u.fp : null;
       u.target = u.aim = null;
+      if (search) {
+        // Investigate from a legal firing position on this side of cover.
+        // The only enemy data needed is its size and the last known point.
+        const spot=this.firingSpot(u,u,lost,search,Math.min(this.sight(u)-.5,u.beh?this.standoff(u):u.engage),false);
+        const goal=spot ?? search;
+        this.orderMove(u,goal.x,goal.y);
+        u.searchId=lost.id;
+      }
       if (u.order === 'attack') { u.path=[]; u.order='idle'; u.auto=false; }
     }
     if (u.team === 'enemy') {
@@ -904,8 +923,10 @@ export class Sim {
         u.jump = null;
         const pad = this.jumpPad(u, { x: j.sx, y: j.sy }, j.tx, j.ty, true);
         if (pad.ok) { u.x = pad.x; u.y = pad.y; }
-        this.settle(u); this.events.push({ e: 'land', u });
-        for (const f of this.units) if (f.alive && f.team !== u.team && Math.hypot(f.x - u.x, f.y - u.y) < LANDING_RADIUS) { this.tally(f, 12, u.team, u, 'jump'); this.damage(f, 12); }
+        this.settle(u);
+        const hits:number[]=[];
+        this.events.push({ e: 'land', u, hits });
+        for (const f of this.units) if (f.alive && f.team !== u.team && Math.hypot(f.x - u.x, f.y - u.y) < LANDING_RADIUS) { hits.push(f.id); this.tally(f, 12, u.team, u, 'jump'); this.damage(f, 12); }
       }
       return;
     }
@@ -926,11 +947,11 @@ export class Sim {
     if (u.fire?.b && !u.fire.b.alive) { u.fire = null; if (u.order === 'attack') u.order = 'idle'; }
     // a held mech keeps its route and queued steps but stands still with its guns quiet, cooling, until resumed
     if (u.queue?.length && !this.busy(u) && !u.held) this.nextStep(u);
-    if (this.map.awareness && u.target && !this.teamSees(u.team,u.target)) {
+    if (u.target && !this.teamSees(u.team,u.target)) {
       u.target=null; u.order='idle'; u.path=[];
     }
     const flee = this.dodgeFire(u);
-    if (u.beh && u.team === 'player' && !u.held && !flee && !this.map.awareness) this.playerAI(u, foes);
+    if (u.beh && u.team === 'player' && !u.held && !u.holdFire && !flee && !this.map.awareness) this.playerAI(u, foes);
     const spot = u.fire;
     const eng = this.updateFacing(u);
     // pick what to shoot: ordered target first, then the enemy it is already engaging while that one is in reach, else nearest in reach
@@ -1025,7 +1046,7 @@ export class Sim {
         if (this.tick-c.start < PC14.charge*TICK) continue;
         w.charge=undefined;
       }
-      if(air) shootAir(this,u,w,air);
+      if(air) { this.discharge(u,w,null); shootAir(this,u,w,air); }
       else {
         if (aim && aim.id !== u.fpId) this.engage(u, aim);
         this.fire(u, w, tgt.x, tgt.y, aim);
@@ -1064,34 +1085,30 @@ export class Sim {
   // the unit engages an enemy: its facing point jumps to it and follows it while it is in sight
   engage(u: Unit, e: Unit) { u.fpId = e.id; u.fp = { x: e.x, y: e.y }; }
   // keep the facing point on the engaged enemy while it is in sight; otherwise it stays where that enemy was last seen,
-  // until the unit is FACE_RELEASE tiles away from it or its side knows the enemy is destroyed. Returns the engaged enemy if it is alive.
+  // until memory expires, it moves FACE_RELEASE tiles away or the squad sees the wreck.
   updateFacing(u: Unit) {
     if (!u.fpId && !u.fp) return null;
     const e = u.fpId ? this.units.find(o => o.id === u.fpId) : undefined;
     if (e && !e.alive) {
       // killed out of sight: the side finds out when it next has eyes on the wreck
-      if (!e.gone && this.units.some(o => o.alive && o.team === u.team && this.dist(o, e) <= this.sight(o) && this.los(o.x, o.y, e.x, e.y, this.eye(o)))) e.gone = true;
+      if (!e.gone && this.units.some(o => o.alive && o.team === u.team && this.observes(o,e))) e.gone = true;
       if (e.gone) { u.fp = null; u.fpId = 0; return null; }
     }
     const live = e && e.alive ? e : null;
     if (live && u.fp && this.teamSees(u.team, live)) { u.fp.x = live.x; u.fp.y = live.y; return live; }
     if (u.fp && this.dist(u, u.fp) > FACE_RELEASE) { u.fp = null; u.fpId = 0; return null; }
-    if (this.map.awareness) {
-      if (u.investigating==null && (!live || !this.remembered(live))) { u.fp=null; u.fpId=0; }
-      return null;
-    }
-    return live;
+    if (u.fpId && u.investigating==null && (!e || !this.remembered(e))) { u.fp=null; u.fpId=0; }
+    return null;
   }
   // hit by an enemy it isn't facing while its own target is out of reach: it turns toward the attacker
   struck(u: Unit, src: Unit) {
     if (u.alive && src.alive && src.team !== u.team) {
       u.hitBy = src.id; u.hitT = this.time;
-      if (this.map.lockOn && u.team === 'enemy') { (u.hitAt ??= {})[src.id] = this.time; if (u.lock) return; } // being hit never turns it by itself
       // hit in its cover from a side that isn't covered: against this attacker it counts as being in the open
       if (this.atPost(u) && !this.flanker(u) && !this.coverInfo(u, src.x, src.y)?.lvl) { u.flankBy = src.id; u.flankT = this.time; }
     }
     if (!u.alive || !src.alive || src.team === u.team || src.id === u.fpId) return;
-    if (this.map.awareness && !this.teamSees(u.team,src)) return;
+    if (!this.teamSees(u.team,src)) return;
     const cur = u.target ?? (u.fpId ? this.units.find(o => o.id === u.fpId && o.alive) : null);
     if (cur && this.dist(u, cur) <= u.maxRange + 0.01 && this.canTarget(u, cur)) return;
     this.engage(u, src);
@@ -1403,7 +1420,7 @@ export class Sim {
       for (const e of th) {
         margin = Math.min(margin, Math.hypot(cx - e.x, cy - e.y) - (e.reach + 1.5));
         if (safe && this.covers(e, cx, cy, 1.5)) safe = false;
-        if (!seen && Math.hypot(cx - e.x, cy - e.y) < this.sight(e.u) + 1 && this.los(e.x, e.y, cx, cy, this.eye(e.u))) seen = true;
+        if (!seen && this.enemyCanSee(e.u,{x:cx,y:cy})) seen = true;
       }
       if (isHot(this.map, x, y)) continue;
       if (margin > am) { am = margin; alt = i; }
@@ -1506,12 +1523,10 @@ export class Sim {
   eye(u: Unit) { return u.kind === 'mech' ? 3 : 2; }
   sight(u: Unit) { return u.kind==='radar' ? 0 : u.cls === 'Light' ? 10 : u.kind === 'tank' ? 7 : 8.5; }
   teamSees(team: Team, f: Unit) {
-    if (this.map.awareness) return (team==='player' ? this.playerSees : this.enemySees).has(f);
-    if (team === 'player') return this.vis[Math.floor(f.y) * this.map.w + Math.floor(f.x)] === 1 || this.playerSees.has(f);
-    return this.enemySees.has(f);
+    return (team==='player' ? this.playerSees : this.enemySees).has(f);
   }
   canTarget(u: Unit, f: Unit, strict = false) {
-    if (this.map.awareness && !this.teamSees(u.team,f)) return false;
+    if (!this.teamSees(u.team,f)) return false;
     if (this.guns(u).some(w => w.kind !== 'missile') && this.lof(u, u.x, u.y, f)) return true;
     return !strict && this.guns(u).some(w => w.kind === 'missile' && this.dist(u, f) >= w.min) && this.teamSees(u.team, f);
   }
@@ -1574,7 +1589,7 @@ export class Sim {
     return u.kind!=='mech' || dx*dx+dy*dy<=4 || dx*Math.cos(u.torso)+dy*Math.sin(u.torso)>=-1e-8;
   }
   observes(u:Unit,p:{x:number;y:number}) {
-    return this.dist(u,p)<=this.sight(u) && this.sensorArc(u,p.x,p.y) && this.los(u.x,u.y,p.x,p.y,this.eye(u));
+    return u.alive && !u.rise && u.kind!=='radar' && this.dist(u,p)<=this.sight(u) && this.sensorArc(u,p.x,p.y) && this.los(u.x,u.y,p.x,p.y,this.eye(u));
   }
   remembered(u:Unit) { return !!u.contact && this.time-u.contact.time < CONTACT_MEMORY-1e-8; }
   unseen(u:Unit) {
@@ -1585,7 +1600,7 @@ export class Sim {
     u.contact={x:u.x,y:u.y,time:this.time};
   }
   canAmbush(u:Unit,t:Unit) {
-    return !!this.map.awareness && u.alive && t.alive && t.team!==u.team && this.teamSees(u.team,t)
+    return u.alive && t.alive && t.team!==u.team && this.teamSees(u.team,t)
       && this.fromRear(t,u.x,u.y) && this.unseen(u)
       && !this.units.some(o=>o.team!==u.team && o.alive && !o.rise && this.observes(o,u));
   }
@@ -1612,56 +1627,55 @@ export class Sim {
     return Math.min(this.pressureCap,sum/20);
   }
   targetScore(u:Unit,f:Unit) {
-    return this.dist(u,f)+6*f.hp/f.maxHp-(f===u.target?1.5:0)-(this.map.awareness?this.pressure(u,f):0);
+    return this.dist(u,f)+6*f.hp/f.maxHp-(f===u.target?1.5:0)-this.pressure(u,f);
   }
   // Shared by real enemy spotting and the visible-observers-only plan preview.
   enemyCanSee(e: Unit, p: {x:number;y:number}) {
-    if (e.kind==='radar') return false;
-    if (this.map.awareness) return this.observes(e,p);
-    return this.dist(e,p) <= this.sight(e)+1 && this.los(e.x,e.y,p.x,p.y,this.eye(e));
+    return this.observes(e,p);
   }
   updateVision(tiles=true) {
     const { w, h } = this.map, vis = this.vis;
-    // a map with reveal set (the sandbox) has no fog: the squad sees the whole field
+    // Revealing the terrain never grants a target lock through walls or behind a mech.
     if (tiles) vis.fill(this.map.reveal ? 1 : 0);
-    if (this.map.reveal) this.explored.fill(1);
-    if (tiles) for (const u of this.player) {
+    if (tiles && this.map.reveal) this.explored.fill(1);
+    const players=this.player, enemies=this.enemies;
+    if (tiles) for (const u of players) {
       if (!u.alive || this.map.reveal) continue;
       const r = this.sight(u), x0 = Math.max(0, Math.floor(u.x - r)), x1 = Math.min(w - 1, Math.floor(u.x + r));
       const y0 = Math.max(0, Math.floor(u.y - r)), y1 = Math.min(h - 1, Math.floor(u.y + r));
       for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
         if (vis[y * w + x] || Math.hypot(x + 0.5 - u.x, y + 0.5 - u.y) > r) continue;
-        if (this.map.awareness && !this.sensorArc(u,x+.5,y+.5)) continue;
+        if (!this.sensorArc(u,x+.5,y+.5)) continue;
         if (this.los(u.x, u.y, x + 0.5, y + 0.5, this.eye(u))) { vis[y * w + x] = 1; this.explored[y * w + x] = 1; }
       }
     }
     this.enemySees.clear(); this.playerSees.clear();
-    for (const e of this.enemies) {
+    for (const e of enemies) {
       if (!e.alive) continue;
-      if (this.map.awareness) {
-        for (const p of this.player) if (p.alive) {
-          if (this.observes(p,e)) this.playerSees.add(e);
-          if (this.observes(e,p)) this.enemySees.add(p);
+      for (const p of players) if (p.alive) {
+        if (this.observes(p,e)) {
+          this.playerSees.add(e);
+          // Keep the contacted tile in sync between terrain refreshes.
+          const i=Math.floor(e.y)*w+Math.floor(e.x);
+          vis[i]=this.explored[i]=1;
         }
-        continue;
+        if (this.observes(e,p)) this.enemySees.add(p);
       }
-      // the fog is per tile; an enemy peeking round a corner counts as seen if a mech has a direct line to it
-      for (const p of this.player) if (p.alive && this.dist(e, p) <= this.sight(p) && this.los(p.x, p.y, e.x, e.y, this.eye(p))) { this.playerSees.add(e); break; }
-      for (const p of this.player) if (p.alive && this.enemyCanSee(e,p)) this.enemySees.add(p);
     }
-    if (this.map.awareness) for (const u of this.units) {
-      if (!u.alive) continue;
+    for (const u of this.units) {
+      if (!u.alive || u.rise) continue;
       const seen=this.teamSees(u.team==='player'?'enemy':'player',u);
-      if (seen || ((u.flashUntil??-1)>this.time && this.units.some(o=>o.alive && o.team!==u.team &&
+      if (seen || ((u.flashUntil??-1)>this.time && this.units.some(o=>o.alive && !o.rise && o.kind!=='radar' && o.team!==u.team &&
         this.dist(o,u)<=this.sight(o) && this.los(o.x,o.y,u.x,u.y,this.eye(o))))) this.markContact(u);
       else if (!this.remembered(u)) u.contact=undefined;
     }
     // remember where enemies were seen; forget a remembered spot once the squad can see it is empty
-    for (const e of this.enemies) {
+    for (const e of enemies) {
       if (!e.alive) { this.known.delete(e.id); continue; }
       const k = this.known.get(e.id);
       if (e.x >= 0 && e.y >= 0 && this.teamSees('player',e)) this.known.set(e.id, { u: e, x: e.x, y: e.y, t: this.time });
-      else if (this.map.awareness && !this.remembered(e)) this.known.delete(e.id);
+      // Scouted emplacements stay on the route hazard map. This gives no live sight or firing lock.
+      else if (e.kind!=='turret' && !this.remembered(e)) this.known.delete(e.id);
       else if (k && e.speed > 0 && vis[Math.floor(k.y) * w + Math.floor(k.x)]) this.known.delete(e.id);
     }
     this.visVersion++;
@@ -1772,8 +1786,28 @@ export class Sim {
 
   enemyAI(u: Unit, foes: Unit[]) {
     const near = foes.reduce<Unit | null>((b, f) => (!b || this.dist(u, f) < this.dist(u, b) ? f : b), null);
+    if (u.kind==='mech' && !u.active) {
+      if (u.patrol.length && !u.path.length) {
+        const wp = u.patrol[u.patrolI % u.patrol.length]; u.patrolI++;
+        u.path = this.movePath(u, u.x, u.y, wp.x + (u.id % 2) * 0.8, wp.y + (u.id % 2) * 0.8); u.order = 'move';
+      }
+      if (u.path.length) this.walk(u);
+      if (foes.some(f=>this.dist(u,f)<9 && this.observes(u,f))) this.alertLance(u.group);
+      if (!u.active) this.turnTorso(u,this.travelHeading(u));
+      return;
+    }
+    if (u.active && u.kind==='tank') {
+      if (u.approach) {
+        if (this.dist(u,u.approach) < .15) { u.path = []; u.order = 'idle'; }
+        else if (!u.path.length || (u.repath -= DT) <= 0) {
+          u.path = this.movePath(u,u.x,u.y,u.approach.x,u.approach.y);
+          u.repath = 1.5; u.order = 'move';
+        }
+        return;
+      }
+    }
     if (!near) {
-      if (this.map.awareness && u.active) {
+      if (u.active) {
         const last=this.player.filter(f=>f.alive && this.remembered(f))
           .sort((a,b)=>b.contact!.time-a.contact!.time)[0]?.contact;
         if (last && last.time!==u.investigating) {
@@ -1786,32 +1820,26 @@ export class Sim {
       }
       return;
     }
-    if (this.map.awareness) u.investigating=undefined;
+    u.investigating=undefined;
     const d = this.dist(u, near);
-    if (u.kind === 'mech') { this.lanceAI(u, foes, near, d); return; }
+    if (u.kind === 'mech') { this.lanceAI(u, foes, near); return; }
     if (!u.active) {
       const wake = u.kind === 'turret' ? d < 9 && this.los(u.x, u.y, near.x, near.y, this.eye(u)) : d < 11 || this.enemies.some(e => e.group === u.group && e.kind === 'turret' && !e.alive);
       if (wake) { u.active = true; this.events.push({ e: 'wake', u }); }
       return;
     }
-    if (this.map.lockOn) { const t = this.lockTarget(u, foes, near); if (u.target !== t) this.orderAttack(u, t); return; }
+    const t = this.lockTarget(u,foes,near);
+    if (this.map.lockOn) { if (u.target !== t) this.orderAttack(u, t); return; }
+    if (u.target!==t) { u.target=t; this.engage(u,t); }
     if (u.kind === 'tank') {
-      if (u.approach) {
-        if (this.dist(u,u.approach) < .15) { u.path = []; u.order = 'idle'; }
-        else if (!u.path.length || (u.repath -= DT) <= 0) {
-          u.path = this.movePath(u,u.x,u.y,u.approach.x,u.approach.y);
-          u.repath = 1.5; u.order = 'move';
-        }
-        return;
-      }
       if (u.flee && u.path === u.flee && u.path.length) return; // driving out of a fire
-      if (d > 5 || (u.hunts && !this.lof(u, u.x, u.y, near))) { if ((u.repath -= DT) <= 0) { u.path = this.movePath(u, u.x, u.y, near.x, near.y); u.repath = 1.5; u.order = 'move'; } }
+      if (this.dist(u,t) > 5 || (u.hunts && !this.lof(u, u.x, u.y, t))) { if ((u.repath -= DT) <= 0) { u.path = this.movePath(u, u.x, u.y, t.x, t.y); u.repath = 1.5; u.order = 'move'; } }
       else { u.path = []; u.order = 'idle'; }
     }
   }
 
   // enemy mechs: patrol until contact, then focus the weakest player mech in reach, pull back once when badly hurt
-  lanceAI(u: Unit, foes: Unit[], near: Unit, d: number) {
+  lanceAI(u: Unit, foes: Unit[], near: Unit) {
     // A disarmed training target must not chase a missile-only squad forever
     // inside its minimum range. It still has to be destroyed to clear the wave.
     if (this.map.rangeWaves && u.weapons.every(w => w.off)) {
@@ -1819,18 +1847,6 @@ export class Sim {
       u.lock = undefined;
       return;
     }
-    if (!u.active) {
-      if (u.patrol.length && !u.path.length) {
-        const wp = u.patrol[u.patrolI % u.patrol.length]; u.patrolI++;
-        u.path = this.movePath(u, u.x, u.y, wp.x + (u.id % 2) * 0.8, wp.y + (u.id % 2) * 0.8); u.order = 'move';
-      }
-      if (u.path.length) this.walk(u);
-      if (d < 9 && this.los(u.x, u.y, near.x, near.y, this.eye(u))) this.alertLance(u.group);
-      // An alerted patrol will already turn toward its target in think() this tick.
-      if (!u.active) this.turnTorso(u, this.travelHeading(u));
-      return;
-    }
-    const lock = this.map.lockOn ? this.lockTarget(u, foes, near) : null;
     if (u.retreatT > 0) { u.retreatT -= DT; return; }
     if (!u.retreated && u.hp / u.maxHp < 0.3) {
       u.retreated = true; u.retreatT = 5;
@@ -1838,27 +1854,18 @@ export class Sim {
       u.target = null; u.path = this.movePath(u, u.x, u.y, u.x + ax * k, u.y + ay * k); u.order = 'move';
       return;
     }
-    if (lock) { if (u.target !== lock) this.orderAttack(u, lock); return; }
-    // focus fire on the nearest badly hurt player mech, else the nearest
-    let pick: Unit | null = null;
-    // score: close and already damaged targets first, sticking with the current one unless another is clearly better
-    const score = (f: Unit) => this.targetScore(u,f);
-    for (const f of foes) if (this.dist(u, f) < u.maxRange + 3 && this.enemySees.has(f) && (!pick || score(f) < score(pick))) pick = f;
-    pick = pick ?? near;
-    if (u.target !== pick) this.orderAttack(u, pick);
+    const pick=this.lockTarget(u,foes,near);
+    if (u.target!==pick) this.orderAttack(u,pick);
   }
-  // the target an enemy is locked on to. It starts with the nearest one it sees, and keeps it until that one is destroyed, or
-  // until it has had no shot at it (out of reach, out of sight or blocked) for LOCK_S while somebody else is hitting it
+  // Only contacts are eligible. A recent attacker can pull a lock even when
+  // the current target is still in range. Fall back to the nearest contact.
   lockTarget(u: Unit, foes: Unit[], near: Unit): Unit {
-    const at = (f: Unit) => u.hitAt?.[f.id] ?? -99;
-    const hitter = (not?: Unit) => foes.filter(f => f !== not && this.time - at(f) < LOCK_S).sort((a, b) => at(b) - at(a))[0];
-    const cur = foes.find(f => f.id === u.lock); let t = cur;
-    if (cur) {
-      u.noShot = this.canShoot(u, cur) ? 0 : (u.noShot ?? 0) + DT;
-      if (u.noShot >= LOCK_S) t = hitter(cur) ?? cur;
-    } else t = foes.filter(f => this.enemySees.has(f)).sort((a, b) => this.dist(u, a) - this.dist(u, b))[0] ?? hitter() ?? near;
-    if (t !== cur) { u.lock = t!.id; u.noShot = 0; this.engage(u, t!); }
-    return t!;
+    let pick:Unit|undefined;
+    for (const f of foes) if (this.enemySees.has(f) && this.dist(u,f)<u.maxRange+3 &&
+      (!pick || this.targetScore(u,f)<this.targetScore(u,pick))) pick=f;
+    pick ??= near;
+    u.lock=pick.id;
+    return pick;
   }
   // contact with one unit wakes its whole group (turrets wake on their own sight)
   alertLance(group: string) {
@@ -1866,7 +1873,7 @@ export class Sim {
   }
 
   fire(u: Unit, w: Weapon, txx: number, tyy: number, unit: Unit | null) {
-    const ambush=!!this.map.awareness && this.discharge(u,w,unit);
+    const ambush=this.discharge(u,w,unit);
     this.events.push({ e: 'fire', u, w, target: unit });
     const t = { x: txx, y: tyy };
     const d = this.dist(u, t);
@@ -2045,7 +2052,7 @@ export class Sim {
     this.tally(u, n, from, src, rear ? 'behind' : this.coverInfo(u, sx, sy)?.lvl ? 'cover' : 'open'); if (rear && from === 'player' && u.team === 'enemy') this.rearDealt += n;
     this.onHurt?.(u, n, sx, sy, from);
     this.damage(u, n, loc);
-    if (this.map.awareness && src && src.team!==u.team && before>u.hp) {
+    if (src && src.team!==u.team && before>u.hp) {
       u.pressure=(u.pressure??[]).filter(h=>this.time-h.at<3);
       u.pressure.push({attacker:src.id,at:this.time,amount:before-u.hp});
     }
@@ -2063,7 +2070,13 @@ export class Sim {
   }
   damage(u: Unit, n: number, at?: Loc) {
     if (!u.alive || this.result) return;
-    if (this.map.practiceCamp && u.team==='enemy' && n>0) this.rangeEngaged=true;
+    if (this.map.practiceCamp && u.team==='enemy' && n>0 && !this.rangeEngaged) {
+      this.rangeEngaged=true;
+      // An alarm sends defenders toward the range entrance, never a hidden unit.
+      const gate=this.map.playerStart;
+      for (const e of this.enemies) if (e.alive && e.speed && !this.map.passive && !this.enemySees.size)
+        this.orderMove(e,gate.x,gate.y);
+    }
     if (!u.active) { u.active = true; this.events.push({ e: 'wake', u }); if (u.team === 'enemy') this.alertLance(u.group); }
     if (u.parts) {
       // hits land on a random location (torso 25%, each arm 20%, each leg 17.5%, so arms and their weapons can go before the mech dies);
@@ -2173,7 +2186,7 @@ export class Sim {
     for (const p of [{ x: o.x + 13, y: o.y - 6 }]) {
       const f = nearestFree(this.map, p.x, p.y); if (!f) continue;
       const u = this.spawn({ type: 'Jackal', x: f.x + 0.5, y: f.y + 0.5, group: 'drop' });
-      u.active = true; this.events.push({ e: 'reinforce', x: u.x, y: u.y });
+      u.active = true; this.orderMove(u,o.x,o.y); this.events.push({ e: 'reinforce', x: u.x, y: u.y });
     }
   }
 
@@ -2326,7 +2339,20 @@ export class Sim {
     }
     this.explored.fill(0); for (const i of d.explored) this.explored[i] = 1;
     d.objectives.forEach(([prog, done, active]: number[], i: number) => Object.assign(this.objectives[i], { prog, done: !!done, active: !!active }));
+    // Recompute sight from saved bearings. Discard old omnidirectional locks
+    // before the first paused frame, including queued attacks on hidden units.
+    this.known.clear();
     this.updateVision();
+    for (const u of this.units) {
+      if (u.target && !this.teamSees(u.team,u.target)) {
+        if (u.order==='attack') { u.order='idle'; u.path=[]; u.auto=false; }
+        u.target=null;
+      }
+      if (u.aim && !this.teamSees(u.team,u.aim)) u.aim=null;
+      if (u.lock && !this.enemySees.has(byId.get(u.lock)!)) u.lock=undefined;
+      if (u.fpId && !this.teamSees(u.team,byId.get(u.fpId)!)) this.updateFacing(u);
+      u.queue=u.queue?.filter(q=>q.k!=='attack'||this.teamSees(u.team,q.t));
+    }
     return true;
   }
   freeSpot(x: number, y: number) { return nearestFree(this.map, x, y); }

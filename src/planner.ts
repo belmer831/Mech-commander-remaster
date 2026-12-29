@@ -5,8 +5,8 @@ import type { Sim } from './sim';
 type Result = { outlook?:Outlook; revision: number; plans: (Omit<Forecast,'u'> & { id: number })[] };
 type Job = { sim: Sim; apply: (plans: Forecast[], outlook?:Outlook) => void };
 
-// Only attack previews need the expensive firing-position search. Keep normal
-// movement synchronous. At most one search runs and one newer edit waits.
+// With no contacts, movement stays synchronous. Combat forecasts and attack
+// searches share one worker, with at most one newer edit waiting.
 export class Planner {
   private worker?: Worker;
   private failed = false;
@@ -34,19 +34,18 @@ export class Planner {
 
   request(sim:Sim, apply:Job['apply']) {
     this.cancel();
-    const attack = !!sim.map.awareness || sim.player.some(u=>u.order==='attack'||u.queue?.some(q=>q.k==='attack'));
+    const attack = sim.playerSees.size>0 || sim.player.some(u=>u.order==='attack'||u.queue?.some(q=>q.k==='attack'));
     if (attack) this.warm();
     if (!attack || !this.worker) { this.local({sim,apply}); return; }
     this.latest = {sim, apply};
     if (this.timer === undefined) this.send(this.latest);
   }
   private local({sim,apply}:Job) {
-    apply(forecastAll(sim),sim.map.awareness ? project(fromPlan(structuredClone(copyForPlan(sim)))) : undefined);
+    apply(forecastAll(sim),sim.playerSees.size ? project(fromPlan(structuredClone(copyForPlan(sim)))) : undefined);
   }
   private send(job:Job) {
     // Never send callbacks, the battle log or cosmetic effects across threads.
     const sim = copyForPlan(job.sim);
-    if (!sim.map.awareness) sim.projs=[];
     try {
       this.worker!.postMessage({revision:this.revision,sim});
       this.timer = window.setTimeout(()=>this.fallback(), 1200);

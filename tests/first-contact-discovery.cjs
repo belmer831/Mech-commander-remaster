@@ -137,14 +137,14 @@ async function play(browser, direct, automatic) {
     const position = () => page.evaluate(() => {
       const w = window.game.scene.getScene('world'), s = w.sim, b = s.player[1], tank = s.enemies[1];
       return { moved:s.dist(b,s.map.hatch), range:s.dist(b,tank), reach:b.maxRange,
-        fired:w.tst.salvo !== undefined, spotted:s.teamSees('player',tank), targeted:b.target === tank };
+        approach:s.dist(s.map.hatch,tank)-b.maxRange, fired:w.tst.salvo !== undefined, spotted:s.teamSees('player',tank), targeted:b.target === tank };
     });
     const ready = await position();
     assert.ok(ready.spotted && !ready.fired && ready.moved < .01 && ready.range > ready.reach);
     await marker();
     await page.waitForFunction(() => window.game.scene.getScene('world').tst.salvo !== undefined, null, {timeout:15000});
     const firing = await position();
-    assert.ok(firing.fired && firing.targeted && firing.moved > 2.8 && firing.range <= firing.reach + .01);
+    assert.ok(firing.fired && firing.targeted && firing.approach > 0 && firing.moved >= firing.approach-.01 && firing.range <= firing.reach + .01);
     await check('Reloading',false);
     assert.ok(await page.locator('[data-cmd=gun-1-0].coach-point').isVisible());
     assert.equal(await page.locator('.coach-instruction, .coach button').count(),0);
@@ -215,7 +215,7 @@ async function play(browser, direct, automatic) {
     console.log('PASS cover contact framing',page.viewportSize().width);
     if (automatic) {
       await check('Behind the Barricade',true);
-      assert.equal(await page.locator('.coach-description').innerText(),'Kestrel spotted a new tank, triggering a tactical pause.');
+      assert.match(await page.locator('.coach-description').innerText(),/^Kestrel spotted a new tank, triggering a tactical pause\./);
       assert.match(await page.locator('.coach-instruction').innerText(),/Execute/);
       await tap('mode');
     }

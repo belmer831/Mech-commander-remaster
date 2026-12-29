@@ -223,6 +223,9 @@ try{
     ex.s.step();
     assert.equal(observeContacts(ex.s),null);
   }
+  // The returning flight comes from the west. It first crosses the rear blind spot.
+  assert(!airContact(ex.s));
+  for (const observer of ex.s.player) observer.torso=Math.PI;
   assert(airContact(ex.s));
   assert.equal(ex.s.events.filter(e=>e.e==='air'&&e.cue==='crash').length,1);
   draw();assert(!timerVisible);

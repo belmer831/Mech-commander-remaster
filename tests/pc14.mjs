@@ -197,6 +197,10 @@ try {
     for(const u of sim.player) if(u!==b)sim.setHeld(u,true);
     const raid=sim.raid=beginRun(sim,b.x-4.8,b.x+25,b.y-4,0);
     const drone=raid.drones[0];
+    // The returning flight starts beyond Bastion's own sight. Kestrel
+    // supplies the contact while Bastion turns from the ground target.
+    const scout=sim.player.find(u=>u.name==='Kestrel');
+    Object.assign(scout,{x:b.x-3,y:b.y-2,face:Math.PI,torso:Math.PI});
     raid.locks[b.id]=drone.id;
     b.face=b.torso=Math.atan2(drone.y-b.y,drone.x-b.x);
     sim.step();

@@ -35,13 +35,26 @@ const assert = require('node:assert/strict');
     };
     // tap the target for real, with the camera on it
     const tapTarget = async i => {
+      // Give the squad a real spotter for each long-range order. Revealing
+      // the terrain no longer lets the player tap a hidden unit.
+      await page.evaluate(i=>{
+        const s=W.sim;
+        const spot=s.player.find((_,index)=>index!==i);
+        if(spot) Object.assign(spot,{x:E.x+1.5,px:E.x+1.5,y:E.y,py:E.y,torso:Math.PI,holdFire:true});
+        s.updateVision();
+      },i);
       await page.tap(`[data-cmd=card${i}]`);
       const at = await page.evaluate(async () => {
         const c = W.cameras.main, v = W.views.find(q => q.u === E).low; c.centerOn(v.x, v.y + 60); await new Promise(r => setTimeout(r, 150));
         const box = document.querySelector('canvas').getBoundingClientRect(), k = box.width / c.width, o = W.toWorldPx(0, 0);
         return { x: (v.x - o.x) * c.zoom * k + box.left, y: (v.y - 20 - o.y) * c.zoom * k + box.top };
       });
-      await page.touchscreen.tap(at.x, at.y); await page.waitForTimeout(400);
+      await page.touchscreen.tap(at.x, at.y);
+      await page.waitForFunction(i=>{
+        const u=W.sim.player[i];
+        return (u.target===E || u.queue?.some(s=>s.t===E)) && W.outlook;
+      },i);
+      await page.waitForTimeout(150);
     };
     const state = i => page.evaluate(i => { const u = W.sim.player[i], q = u.queue?.findIndex(s => s.k === 'attack') ?? -1; return { order: u.order, target: u.target === E, x: u.x, y: u.y, end: W.attackEnd(u, q) ?? null, path: u.path.length, q, red: window.lines.filter(l => l.col === 0xff5a36), dashes: window.lines.filter(l => [0x7d878f, 0xffc24a].includes(l.col)).length }; }, i);
     // run the battle until the mech has stood still for 3 seconds, and say where that is
@@ -52,6 +65,7 @@ const assert = require('node:assert/strict');
       // far out of reach: tap shows the walk, the order itself is untouched by the preview, and the spot is the real one
       await open(); await page.evaluate(i => W.sim.player.forEach((u, k) => k === i ? place(20, u) : (u.x = u.px = u.y = u.py = 2.5 + k)), i);
       await tapTarget(i);
+      await page.waitForFunction(i=>W.attackEnd(W.sim.player[i],-1),i);
       const a = await state(i);
       assert.equal(a.red.length,4,'active attack has one circular reticle');
       assert(a.order === 'attack' && a.target, 'the tap is an attack order'); assert(a.end, 'the walk is shown'); assert.equal(a.path, 0, 'the preview leaves the mech alone');
@@ -62,6 +76,7 @@ const assert = require('node:assert/strict');
     // the same with the attack queued behind a walk, and no red line anywhere
     await open(); await page.evaluate(() => { W.sim.player.forEach((u, k) => { if (k) u.x = u.px = u.y = u.py = 2.5 + k; }); place(20); const u = W.sim.player[0]; W.sim.plan(u, { k: 'move', x: u.x + 2, y: u.y + 1 }); W.planned.add(u); });
     await tapTarget(0);
+    await page.waitForFunction(()=>W.attackEnd(W.sim.player[0],0));
     const q = await state(0);
     assert.equal(q.q, 0, 'the attack is queued'); assert(q.end, 'the queued walk is shown');
     assert.equal(q.red.length, 4, `only the reticle's four ticks are red, got ${q.red.length}`); assert.equal(q.dashes, 0, 'no weapon status line to the target either');
@@ -76,6 +91,12 @@ const assert = require('node:assert/strict');
     console.log('PASS  Target in reach: no walk shown, none made');
     // the whole squad on one target: a spot each, and each one true
     await open(); await page.evaluate(() => { W.sim.player.forEach((u, k) => { place(20, u); u.x = u.px = u.x + (k === 1 ? 2 : 0); u.y = u.py = u.y + (k === 2 ? 2 : 0); }); });
+    await page.evaluate(()=>{
+      const s=W.sim,u=s.player[1];
+      // For this group order, Kestrel is the spotter at the edge of its sight.
+      place(9.8,u);
+      u.torso=Math.atan2(E.y-u.y,E.x-u.x); s.updateVision();
+    });
     await page.tap('[data-cmd=allbtn]'); await page.waitForTimeout(100);
     const g = await page.evaluate(async () => { W.sim.player.forEach(u => { W.sim.orderAttack(u, E); W.planned.add(u); }); const t = performance.now(); W.fcT = 0; await new Promise(r => setTimeout(r, 500)); return W.sim.player.map((u, i) => W.attackEnd(u, -1) ?? { x: u.x, y: u.y }); });
     assert.equal((await state(0)).red.length,4,'squad shares one reticle');

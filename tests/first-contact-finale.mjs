@@ -88,7 +88,7 @@ function guided(variant) {
         if (variant !== 'early') { assert.ok(s.ventHeat(k)); vented = true; }
       } else if (c.btn === 'pause') {
         const u = v.selected[0];
-        s.setHeld(u,!u.held); waited ||= u.held;
+        s.setHoldFire(u,!u.holdFire); waited ||= u.held;
       } else if (c.btn?.startsWith('gun-')) k.weapons.forEach(w => s.setRest(w,false));
       else if (c.groundMark === 'jump') {
         assert.equal(v.armed,k);
@@ -96,7 +96,8 @@ function guided(variant) {
         assert.ok(pad.ok && s.dist(pad,st.tank) < LANDING_RADIUS);
         assert.ok(s.useAbility(k,pad.x,pad.y)); jumped = true; v.armed = null;
       } else if (c.groundMark === 'move') {
-        if (part === 12) assert.ok(s.fromRear(st.boss,c.at.x,c.at.y));
+        if (part === 12 && c.title === 'Break Contact') assert.ok(k.holdFire && s.dist(st.boss,c.at)>s.sight(st.boss));
+        else if (part === 12) assert.ok(s.fromRear(st.boss,c.at.x,c.at.y));
         s.orderMove(k,c.at.x,c.at.y);
       } else if (c.at) s.orderAttack(v.selected[0],c.at);
     }

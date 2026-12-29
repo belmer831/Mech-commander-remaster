@@ -52,7 +52,7 @@ const { chromium } = require('playwright');
       for (const [i, [mode, where, x, y, off]] of list.entries()) {
         const p = await ctx.newPage(), t0 = Date.now(); p.on('pageerror', e => errs.push(e.message));
         await p.goto(process.env.URL || 'http://localhost:4173/'); await p.tap('[data-a=missions]'); await p.tap('[data-a="training"]'); await p.tap('#sbx [data-a="go"]'); await p.waitForSelector('#combat .coach:not([hidden])');
-        await p.evaluate(([x, y]) => { const W = window.game.scene.getScene('world'), s = W.sim, k = s.player[0], st = W.tst; k.x = k.px = 18.5; k.y = k.py = 24.2; s.updateVision(); s.enemies[0].alive = false; s.enemies[0].hp = 0; st.checked = true; W.tut.coach(s, { paused: true, selected: [k] }, 4, st).next.go(); s.units.at(-1).rise = 0.01; s.step(); s.events.length = 0; const b = s.player[1]; b.x = b.px = x; b.y = b.py = y; s.updateVision(); if (y > 30) W.tut = { ...W.tut, coach: undefined }; }, [x, y]);
+        await p.evaluate(([x, y]) => { const W = window.game.scene.getScene('world'), s = W.sim, k = s.player[0], st = W.tst; k.x = k.px = 18.5; k.y = k.py = 24.2; k.face=k.torso=Math.atan2(s.enemies[1].y-k.y,s.enemies[1].x-k.x); s.updateVision(); s.enemies[0].alive = false; s.enemies[0].hp = 0; st.checked = true; W.tut.coach(s, { paused: true, selected: [k] }, 4, st).next.go(); s.units.at(-1).rise = 0.01; s.step(); s.events.length = 0; const b = s.player[1]; b.x = b.px = x; b.y = b.py = y; s.updateVision(); if (y > 30) W.tut = { ...W.tut, coach: undefined }; }, [x, y]);
         if (mode === 'execute') await p.tap('[data-cmd=mode]');
         await p.tap('[data-cmd=card1]');
         // wait for the coach to point at the tank and the camera to settle on it
@@ -69,8 +69,8 @@ const { chromium } = require('playwright');
         const hit = await p.evaluate(() => { const W = window.game.scene.getScene('world'), b = W.sim.player[1], e = W.sim.enemies[1]; return b.target === e || !!b.queue?.some(q => q.t === e); });
         await p.screenshot({ path: `/tmp/route-${mode}-${n}${i}.png` });
         // run the battle on from there, faster than real time
-        const q = await p.evaluate(([x, y]) => { const W = window.game.scene.getScene('world'), s = W.sim, b = s.player[1]; W.paused = true; let top = 99, far = 0; for (let i = 0; i < 300 && !s.dealt; i++) { s.step(); for (const w of b.path) top = Math.min(top, w.y); far = Math.max(far, Math.hypot(b.x - x, b.y - y)); } return { top, far, dealt: s.dealt }; }, [x, y]);
-        rec(`First contact, ${mode}, Bastion ${where}: tapping the tank`, hit && q.dealt > 0 && (y === 26.5 ? q.far < 0.1 : q.far > 2.8 && q.top > 23), `${hit ? 'attack order' : 'NOT an attack order'}, moved ${q.far.toFixed(1)} tiles, route reached y = ${q.top === 99 ? 'none' : q.top.toFixed(1)} (wall at 23, lift at 29), dealt ${Math.round(q.dealt)}`);
+        const q = await p.evaluate(([x, y]) => { const W = window.game.scene.getScene('world'), s = W.sim, b = s.player[1]; W.paused = true; const approach=s.dist({x,y},s.enemies[1])-b.maxRange; let top = 99, far = 0; for (let i = 0; i < 300 && !s.dealt; i++) { s.step(); for (const w of b.path) top = Math.min(top, w.y); far = Math.max(far, Math.hypot(b.x - x, b.y - y)); } return { top, far, approach, dealt: s.dealt, inRange:s.dist(b,s.enemies[1])<=b.maxRange+.01 }; }, [x, y]);
+        rec(`First contact, ${mode}, Bastion ${where}: tapping the tank`, hit && q.dealt > 0 && (y === 26.5 ? q.far < 0.1 : q.approach>0 && q.far>=q.approach-.01 && q.inRange && q.top > 23), `${hit ? 'attack order' : 'NOT an attack order'}, moved ${q.far.toFixed(1)} tiles, route reached y = ${q.top === 99 ? 'none' : q.top.toFixed(1)} (wall at 23, lift at 29), dealt ${Math.round(q.dealt)}`);
         if (process.env.TIMES) console.log('  ', Date.now() - t0, 'ms'); await p.close();
       }
     }));

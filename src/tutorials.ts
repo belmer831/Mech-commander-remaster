@@ -9,7 +9,7 @@ import { MW, MH } from './iso';
 import { rng, T, type GameMap, type Building, type Spawn, type Site } from './map';
 import { makeSandbox } from './map';
 import { approachSpawn, desertIsland, FIRST_CONTACT_INLETS } from './desertLayout';
-import { ABILITY, CHASSIS, DT, LANDING_RADIUS, LOCS, OVERCHARGE_SECONDS, REAR, type Sim, type Loc, type Unit } from './sim';
+import { ABILITY, CHASSIS, DT, LANDING_RADIUS, LOCS, OVERCHARGE_SECONDS, AMBUSH, REAR, type Sim, type Loc, type Unit } from './sim';
 import { BASTION_START, HARDPOINTS } from './items';
 import { defaultBehavior } from './behavior';
 import type { RosterMech } from './campaign';
@@ -135,13 +135,32 @@ const covered = (s: Sim, u: Unit, e: Unit) => !u.path.length && (s.coverInfo(u, 
 // Use the same firing line, rear arc and movement rules as combat. Keep the
 // marker stable while Kestrel walks, unless the Warlord turns or blocks it.
 type Spot = { x: number; y: number };
+// A straight line to the rear passes right by the Warlord's sensors. Send
+// the scout around the outside, on the side nearest her current position.
+function wideApproach(s: Sim, k: Unit, anchor: Unit, enemy: Unit) {
+  const bearing = Math.atan2(anchor.y-enemy.y,anchor.x-enemy.x);
+  const radius = s.sight(enemy)+1.4;
+  const options:Spot[]=[];
+  for(const side of [-1,1]) for(const angle of [1.42,1.56,1.26,1.75]) {
+    const a=bearing+side*angle;
+    const x=Math.floor(enemy.x+radius*Math.cos(a)), y=Math.floor(enemy.y+radius*Math.sin(a));
+    if(x>=0 && x<s.map.w && y>=0 && y<s.map.h && !s.map.blocked[y*s.map.w+x])
+      options.push({x:x+.5,y:y+.5});
+  }
+  return options.sort((a,b)=>dist(k,a)-dist(k,b)).find(p=>{
+    const path=s.movePath(k,k.x,k.y,p.x,p.y);
+    return path.length && dist(path[path.length-1],p)<.5;
+  });
+}
+
 function flankSpot(s: Sim, k: Unit, enemy: Unit, previous?: Spot) {
   const clear = (p: Spot) => s.fromRear(enemy,p.x,p.y) && dist(p,enemy) <= k.maxRange &&
     s.lof(k,p.x,p.y,enemy) && s.player.every(u => u === k || dist(u,p) >= .9);
   if (previous && clear(previous)) return previous;
-  const ideal = { x: enemy.x - Math.cos(enemy.torso)*3, y: enemy.y - Math.sin(enemy.torso)*3 };
+  const radius=k.maxRange-.25;
+  const ideal = { x: enemy.x - Math.cos(enemy.torso)*radius, y: enemy.y - Math.sin(enemy.torso)*radius };
   const spots: Spot[] = [];
-  for (let dx=-4; dx<=4; dx++) for (let dy=-4; dy<=4; dy++) {
+  for (let dx=-6; dx<=6; dx++) for (let dy=-6; dy<=6; dy++) {
     const x=Math.floor(enemy.x)+dx, y=Math.floor(enemy.y)+dy;
     const p={x:x+.5,y:y+.5};
     if (!s.map.blocked[y*s.map.w+x] && dist(p,enemy)>1.2 && clear(p)) spots.push(p);
@@ -168,16 +187,18 @@ function landingSpot(s: Sim, k: Unit, tank: Unit) {
 }
 // an enemy mech that has lost its gun walks right up to its target. The ones here stop 5 tiles short, or they would end up at the
 // Bastion's feet, where its missiles can't touch them (and neither could a Raider with only missiles left touch it)
-// Only the scripted Raider and Warlord fixate on Bastion. If it occupies a
-// chokepoint, route to a firing tile when the normal pursuit finds no path.
-function pursueBastion(s: Sim, enemy: Unit, b: Unit) {
-  enemy.retreatT = 9;
-  if (enemy.target !== b) s.orderAttack(enemy, b);
-  if (!enemy.path.length && enemy.repath >= 1 && dist(enemy, b) > enemy.engage) {
-    const spot = s.firingSpot(enemy, enemy, b, b, enemy.engage);
-    if (spot) enemy.path = s.movePath(enemy, enemy.x, enemy.y, spot.x, spot.y);
+// Send reinforcements to the hatch, a fixed objective. Once they have a
+// contact, ordinary threat selection decides which mech to engage.
+function advanceToHatch(s: Sim, enemy: Unit) {
+  if (enemy.target && s.teamSees('enemy',enemy.target)) {
+    if (s.lof(enemy,enemy.x,enemy.y,enemy.target)) standOff(enemy,enemy.target);
+    return;
   }
-  if (s.lof(enemy,enemy.x,enemy.y,b)) standOff(enemy, b);
+  const hatch=L(...FIRST.hatch);
+  if (!s.enemySees.size && enemy.investigating==null && !enemy.path.length && dist(enemy,hatch)>1.5 && (enemy.repath-=DT)<=0) {
+    s.orderMove(enemy,hatch.x,hatch.y);
+    enemy.repath=1;
+  }
 }
 function standOff(e: Unit, b: Unit) {
   if (dist(e,b) >= 5) return;
@@ -221,7 +242,10 @@ function finale(s: Sim, st: TutState) {
   }
   const add = (type: Spawn['type'], i: number, o: Partial<Unit>, k: number, tough?: number) => {
     const u = s.spawn({ type, ...L(...entry('west-wave',i)), group: 'wave', tough });
-    Object.assign(u, { active: true, hunts: true, ...o }); for (const w of u.weapons) w.dmg = Math.max(1, Math.round(w.dmg * k));
+    Object.assign(u, { active: true, hunts: true, ...o });
+    const entryPoint=L(6.5,11.5);
+    s.orderMove(u,entryPoint.x,entryPoint.y);
+    for (const w of u.weapons) w.dmg = Math.max(1, Math.round(w.dmg * k));
   };
   if (!st.t0) {
     if (!st.ready) return;
@@ -231,6 +255,13 @@ function finale(s: Sim, st: TutState) {
     st.t0 = s.time;
   }
   const up = grp(s, 'wave').filter(e => e.alive);
+  // If the yard is empty, sweep fixed checkpoints instead of waiting at
+  // the entry or using a hidden player's position as a destination.
+  for (const e of up) if (!s.enemySees.size && e.investigating==null && !e.path.length && !e.approach && e.speed) {
+    const sweep=[L(...FIRST.hatch),L(14.5,5.5),L(6.5,11.5)];
+    const p=sweep[e.patrolI++ % sweep.length];
+    s.orderMove(e,p.x,p.y);
+  }
   // A squad parked against the wall can leave the gate tanks without a
   // route to the nearest mech. Get stalled arrivals through the entrance.
   for (const e of up) if (e.kind === 'tank' && s.time - st.t0 > 4) {
@@ -392,7 +423,7 @@ export const TUTS: Record<TutId, TutDef> = {
       }
       const t: Unit = st.tank;
       for (const ev of s.events) {
-        if (ev.e === 'land' && ev.u === k && t.alive && dist(k,t) < LANDING_RADIUS) st.landed = true;
+        if (ev.e === 'land' && ev.u === k && ev.hits.includes(t.id)) st.landed = true;
         if (ev.e === 'fire' && ev.u === t && ev.target === b) st.shelling = true;
       }
       if (t.alive) {
@@ -420,7 +451,7 @@ export const TUTS: Record<TutId, TutDef> = {
       const m: Unit = st.mech;
       if (m.alive) {
         defense.prog=1; defense.x=m.x; defense.y=m.y;
-        pursueBastion(s,m,b);
+        advanceToHatch(s,m);
         if (s.teamSees('player',m)) st.met = true;
         if (st.met && b.over > 0) st.charged = true;
         for (const ev of s.events) {
@@ -439,7 +470,7 @@ export const TUTS: Record<TutId, TutDef> = {
         // A little more armor keeps the heat lesson in play when Bastion's
         // longer-range missiles start landing earlier in this encounter.
         const w: Unit = st.boss = s.spawn({ type: 'Warlord', ...(from.find(p => s.player.every(u => dist(u, p) > s.sight(u) + 0.5)) ?? from[0]), group: 'boss', tough: 1.05 });
-        Object.assign(w, { speed: 0, active: true }); for (const g of w.weapons) g.dmg = Math.ceil(g.dmg * 0.2);
+        Object.assign(w, { speed: 0, active: true, retreated: true }); for (const g of w.weapons) g.dmg = Math.ceil(g.dmg * 0.2);
         w.torso = w.ptorso = w.face = w.pface = Math.atan2(b.y - w.y, b.x - w.x);
         k.sink = CHASSIS.Kestrel.sink; // heat counts from here on
       }
@@ -447,19 +478,20 @@ export const TUTS: Record<TutId, TutDef> = {
       // Credit the shooter even when the first rear hit is the killing blow.
       for (const ev of s.events) {
         if (ev.e === 'rear' && ev.u === w && ev.src === k) {
+          st.ambushed ||= ev.ambush;
           st.rear = (st.rear ?? 0) + 1;
           st.rearT ??= s.time;
         }
       }
       if (!w.alive) {
+        if (st.flankHold && k.holdFire) s.setHoldFire(k,false);
         st.over = (st.over ?? 0) + DT;
         if (st.over > 2.5 && !k.jump) { st.prep = true; finale(s, st); }
         return;
       }
       st.lull3 = (st.lull3 ?? 0) + DT;
       if (st.lull3 > 1.5) {
-        // it is after the Bastion and nobody else (its own AI would turn on whoever is nearest), so its back stays open
-        w.speed = CHASSIS.Warlord.speed; pursueBastion(s,w,b);
+        w.speed = CHASSIS.Warlord.speed; advanceToHatch(s,w);
       }
       if (s.teamSees('player',w)) st.brawl = true;
       for (const ev of s.events) {
@@ -517,7 +549,7 @@ export const TUTS: Record<TutId, TutDef> = {
         if (p !== u && own(u)) return v.paused ? { ...execute('Tap Execute to try your plan.'), at: p } : { text: '' };
         if (p !== u && !asked.includes(p) && !(asked.length && !('hp' in p) && dist(asked[asked.length - 1], p) < 0.1)) asked.push(p);
         if (p !== u && !('hp' in p) && u.path.length && bound(u, p)) return execute();
-        if (!v.paused && part < 2) return { text: 'Tap Pause to give orders.', btn: 'mode' };
+        if (!v.paused && part < 2) return { text: 'Tap Plan to give orders.', btn: 'mode' };
         return only(u) ? { text, at: p } : { text: `Tap ${u.name} to select it.`, at: u, btn: 'card' + s.player.indexOf(u) };
       };
       const observe = (key: string, text: string, point?: string, duration = 4) => {
@@ -631,7 +663,7 @@ export const TUTS: Record<TutId, TutDef> = {
       const resume = (u: Unit) => {
         if (!only(u)) return select(u, 'Orders on Hold', `${u.name} is waiting.`);
         return C('Orders on Hold',{description: `${u.name} is waiting. Its weapons are idle.`,
-          text:'Tap Resume to rejoin the fight.',btn:'pause'});
+          text:'Tap Open Fire to rejoin the fight.',btn:'pause'});
       };
       // Paused orders queue behind the current route. A patrol never
       // finishes, so let the player clear it before queuing a guided order.
@@ -641,7 +673,7 @@ export const TUTS: Record<TutId, TutDef> = {
         if (!only(actor)) return select(actor,'Patrol Active',reason);
         return C('Patrol Active',{ description:reason, text:'Tap Stop to clear the patrol.', btn:'stop' });
       }
-      if ((part === 7 || part === 8) && k.held) return resume(k);
+      if ((part === 7 || part === 8) && (k.held || k.holdFire)) return resume(k);
       if (part === 7) {
         const spot = shelter(s,one!), spotted = s.contactHistory.seen.includes(one!.id);
         // First sighting triggers one pan, even if the cover prompt hasn't changed or auto-pause is off.
@@ -667,8 +699,8 @@ export const TUTS: Record<TutId, TutDef> = {
           ...now, shield: k, coverCue: body ? cue : undefined,
           ...(v.paused ? { description: body, ...execute() } : { combatTip: true, text: body })
         });
-        const arc = observe('covered', discovery ||
-          'The green arc shows which side of Kestrel is protected. This barricade shields its legs and torso.',undefined,5);
+        const arc = observe('covered', (discovery ? discovery+' ' : '') +
+          'The green arc shows which side of Kestrel’s legs and torso the barricade protects.',undefined,5);
         if (arc.text) return explain('Behind the Barricade',arc.text,'arc');
         const shot = st.coverShot;
         // Wait for a visible shot aimed at the scout, whether or not it hits.
@@ -688,7 +720,7 @@ export const TUTS: Record<TutId, TutDef> = {
           const move = order(k,spot,'Tap the gold ring to move Kestrel to the other side of the barricade.');
           const shot = st.coverShot;
           const exposed = shot?.id === two.id && s.time - shot.time <= 1.15 && !s.coverInfo(k,two.x,two.y)?.lvl;
-          return C(exposed ? 'Switch Sides' : 'Second Tank Spotted', { ...now, ...move, ...(move.at === spot && !move.btn && move.text ? {
+          return C(exposed && !v.paused ? 'Switch Sides' : 'Second Tank Spotted', { ...now, ...move, ...(move.at === spot && !move.btn && move.text ? {
             frameTarget: true, coverMark: true, coverCue: exposed ? shot : undefined,
             description: exposed ? 'The red arrow means Kestrel has no cover against the second tank.' : 'A second tank is approaching from Kestrel’s unprotected side.'
           } : {}) });
@@ -747,7 +779,7 @@ export const TUTS: Record<TutId, TutDef> = {
       if (part === 10) {
         if (!b || !mech || !s.teamSees('player',mech)) return proceed('Defend Bastion');
         const now = { step:'mech', look:midway(b,mech), frameWith:mech };
-        if (b.held) return resume(b);
+        if (b.held || b.holdFire) return resume(b);
         if (queued(b)) return proceed('Overcharge','Tap Execute to activate Overcharge.');
         if (b.fire || b.loop) return attack(b,mech,'Raider Spotted','Bastion can bring its missiles to bear.');
         if (!s.canShoot(b,mech)) {
@@ -768,7 +800,7 @@ export const TUTS: Record<TutId, TutDef> = {
         return C('Engage the Raider',{...now,text:''});
       }
       if (boss && st.rearT !== undefined && s.time - st.rearT < 4 && !v.paused && !k.hot)
-        return C('Rear Hit',{ rear: true, combatTip: true, text: `Shots from behind deal ${REAR}× damage.` });
+        return C(st.ambushed?'Ambush':'Rear Hit',{ rear: true, combatTip: true, text: st.ambushed?`An undetected rear salvo deals ${AMBUSH}× damage.`:`Shots from behind deal ${REAR}× damage.` });
       if (!boss || !boss.alive) return proceed('Regroup');
       const heat = { point:'heat-0' };
       if (k.shutdown > 0) return C(k.ventFrom === undefined ? 'Heat Shutdown' : 'Venting Coolant',{
@@ -787,7 +819,7 @@ export const TUTS: Record<TutId, TutDef> = {
         if (needsCooling) return C('Heat Warning',{step:'hot',look:k,
           description:'A full bar means shutdown is close. Vent briefly stops Kestrel and clears all heat.',
           text:'Tap Vent on Kestrel’s alert.',btn:'vent-0'});
-        if (k.held) return resume(k);
+        if (k.held || k.holdFire) return resume(k);
         if (!attacks(k,boss)) return attack(k,boss,'Warlord Spotted','Bring Kestrel’s lasers into the fight.');
         if (v.paused) return proceed('Engage the Warlord','Tap Execute to attack.');
         if (!st.lasers) return C('Closing In',{text:''});
@@ -795,7 +827,26 @@ export const TUTS: Record<TutId, TutDef> = {
           ...observe('heat','Each laser shot adds heat. Watch the orange bar on Kestrel’s card.','heat-0',6) });
       }
       const now = {step:'flank',rear:true,look:midway(k,boss)};
-      if (k.jump || queued(k) || (k.path.length && !k.loop && k.dest && s.fromRear(boss,k.dest.x,k.dest.y))) {
+      // Let the actual targeting score shift toward Bastion before flanking.
+      if (!st.rear && !k.holdFire && boss.target===k && !s.fromRear(boss,k.x,k.y) && b?.alive && !b.holdFire && s.canShoot(b,boss)) {
+        if (!only(k)) return select(k,'Draw Fire','Let Bastion draw the Warlord’s fire.');
+        st.flankHold=true; st.wideDone=false; st.wide=undefined;
+        return C('Draw Fire',{...now,description:'Firing draws attention. Let Bastion take over while Kestrel moves.',text:'Tap Hold Fire.',btn:'pause'});
+      }
+      if (k.holdFire && st.flankHold && b?.alive && !b.holdFire && !st.wideDone) {
+        st.wide ??= wideApproach(s,k,b,boss);
+        if (st.wide && !there(k,st.wide)) {
+          if (bound(k,st.wide)) return proceed('Break Contact','Tap Execute to move wide.');
+          return move(st.wide,'Break Contact','Move wide so Bastion can draw fire.',
+            'Tap the gold ring to break contact.');
+        }
+        st.wideDone=true;
+      }
+      // Wait for the scout to settle behind the target. Opening fire as
+      // she clips the edge of the arc can turn it before the next barrel.
+      if (k.holdFire && ((!k.path.length && s.fromRear(boss,k.x,k.y)) ||
+          !b?.alive || b.holdFire || !s.canShoot(b,boss))) return resume(k);
+      if (k.jump || queued(k) || (k.path.length && !k.loop && k.dest && ((st.back && dist(k.dest,st.back)<.8) || s.fromRear(boss,k.dest.x,k.dest.y)))) {
         if (k.held && !k.jump) return resume(k);
         return C('Flank the Warlord',{...now,...execute('Tap Execute to flank the Warlord.')});
       }
@@ -887,7 +938,7 @@ export const TUTS: Record<TutId, TutDef> = {
     track(s, st) {
       const f = grp(s, 'flank')[0];
       if (f && !f.active && (s.time > 40 || grp(s, 'push').every(e => !e.alive))) {
-        f.active = true; s.events.push({ e: 'reinforce', x: f.x, y: f.y }); st.flankT = s.time;
+        f.active = true; s.orderMove(f,L(13,16).x,L(13,16).y); s.events.push({ e: 'reinforce', x: f.x, y: f.y }); st.flankT = s.time;
       }
       // holding for two minutes counts as a win
       if (s.time >= 120 && s.player.some(u => u.alive)) s.finish('win');
@@ -937,10 +988,10 @@ export const TUTS: Record<TutId, TutDef> = {
     steps: [
       'The Warlord faces west. Its rear arc is the orange outline behind it.',
       'The Warden is the anvil: attack from the front, from cover, so the Warlord turns to face it.',
-      'The Kestrel is the hammer: send it round a side lane in Plan, and use Wait behind a building until the Warlord is locked on the Warden.',
-      `Resume and hit its back for ${REAR}x damage. If the Warlord turns on the Kestrel, the Warden gets its back instead.`,
+      'Use Hold Fire and send Kestrel around a side lane. Stay more than two tiles behind the Warlord and out of sight for five seconds.',
+      `Tap Open Fire from behind. An undetected opening salvo deals ${AMBUSH}× damage. Other rear hits deal ${REAR}×.`,
     ],
-    hint: `One mech draws the Warlord's fire from the front while the other gets behind it.\nHits from inside the orange arc behind it do ${REAR}x damage.`,
+    hint: `One mech draws the Warlord's fire from the front while the other gets behind it.\nThe orange arc marks its rear. An undetected direct-fire salvo deals ${AMBUSH}× damage. Firing reveals you.`,
     squad: [{ c: 'Warden', at: [5.5, 14.5] }, { c: 'Kestrel', at: [5.5, 12.5] }],
     map: () => {
       const m = makeSandbox();

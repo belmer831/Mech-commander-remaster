@@ -110,7 +110,7 @@ export class Portrait {
     root.classList.toggle('crossing',this.w.mission==='tut1');
     const review = reviewBuild && ['tut0','tut1'].includes(this.w.mission);
     root.classList.toggle('review', review);
-    root.innerHTML = `${tactical?'<div class="rewind" hidden aria-hidden="true"><i></i></div>'+comparisonBar():''}<header>
+    root.innerHTML = `<div class="rewind" hidden aria-hidden="true"><i></i></div>${tactical?comparisonBar():''}<header>
       ${button('goals','Objectives','<b></b><span><strong></strong><small></small></span><i></i>')}
       ${review ? button('previous','Previous tutorial step','« Prev') + button('step','Next tutorial step','Next »') + button('resumeReview','Resume gameplay','Play') : ''}
       ${tactical?button('sim-reset','Reset drill','Reset'):''}
@@ -120,7 +120,7 @@ export class Portrait {
     <footer>
       <div class="battle-status">
         <div class="alerts" role="status"></div>
-        <div class="paused-flag" role="status"><span>${tactical?'Planning':'Paused'}</span>${tactical?'<span class="return-label" aria-hidden="true">Rewind</span>':''}</div>
+        <div class="paused-flag" role="status"><span>${tactical?'Planning':'Paused'}</span><span class="return-label" aria-hidden="true">Rewind</span></div>
       </div>
       ${watching?`<div class="signals" role="group" aria-label="Toggle signal">${stations.map((s,i)=>button('signal-'+s.id,['Left post','Hub','Right post'][i],['Left post','Hub','Right post'][i]+'<b></b>')).join('')}</div>`:''}
       ${practice&&!tactical?`<div class="drill" role="group" aria-label="Simulator">
@@ -130,7 +130,7 @@ export class Portrait {
         <div class="preview">${button('play','Play or hold forecast')}${tactical?button('compare','Compare shot styles and timeline ticks','<span></span>'):'<span></span>'}</div>
         ${button('sys','Systems')}${button('allbtn','Select all')}</div>
       <div class="squad"></div>
-      <div class="cmds">${tactical?'':button('beh','AI behavior','AI Behavior')}${button('stop','Stop')}${button('pause','Wait')}
+      <div class="cmds">${button('stop','Stop')}${button('pause','Hold Fire')}
         ${button('mode','Execute orders and start time','EXECUTE')}</div>
     </footer>${button('cancelFire','Cancel force fire','Tap a building or the ground <b>×</b>')}
     <div class="unit-focus" hidden>${unitFrame()}
@@ -358,7 +358,7 @@ export class Portrait {
     if (id === 'music') { music.setEnabled(!music.enabled); return; }
     if (id === 'mode') { w.togglePause(); ui.hintT = 0; return; }
     if (id === 'play') {
-      if (w.sim.map.awareness && !w.fcHold) w.fcClock=forecastTime(w);
+      if (!w.fcHold) w.fcClock=forecastTime(w);
       w.fcHold = !w.fcHold;
       return;
     }
@@ -401,7 +401,7 @@ export class Portrait {
     let fireTime:number|undefined;
     if (track && w.outlook && w.fcSpan && e.clientY>=rect.bottom-15) {
       let nearest=6;
-      for (const salvo of shotTicks(w.outlook,Number(el.dataset.actor),lab.tickMode)) {
+      for (const salvo of shotTicks(w.outlook,Number(el.dataset.actor),w.sim.map.awareness?lab.tickMode:'Key')) {
         const x=rect.left+el.clientLeft+el.clientWidth*salvo.t/w.fcSpan;
         const gap=Math.abs(e.clientX-x);
         if (gap<nearest) { fireTime=salvo.t; nearest=gap; }
@@ -585,7 +585,7 @@ export class Portrait {
         +button('attackmove','Attack-move')+button('sfx',sfx.enabled?'Mute sound effects':'Enable sound effects')
         +button('sim-set','Standard simulator')+button('sim-exit','Exit simulator')
         : button('feedback','Submit feedback') + button('move','Move') + button('attackmove','Attack-move')
-        + button('hint','Mission hint') + button('fps',ui.fpsOn?'Hide frame rate':'Show frame rate')
+        + button('beh','AI behavior','AI Behavior') + button('hint','Mission hint') + button('fps',ui.fpsOn?'Hide frame rate':'Show frame rate')
         + button('sfx',sfx.enabled ? 'Mute sound effects' : 'Enable sound effects')
         + (['tut0','tut1'].includes(w.mission) ? button('music',music.enabled ? 'Mute music' : 'Enable music') : '')
         + button('err','Last error') + (w.mission==='sandbox' ? button('sim-set','Simulator setup')+button('sim-reset','Restart simulation')+button('sim-exit','Exit simulator') : button('restart','Restart mission') + button('retreat','Retreat to hangar'))
@@ -645,9 +645,9 @@ export class Portrait {
     this.root.classList.toggle('plan', plan);
     // Keep one stable touch target. Its label and symbol always describe the next tap.
     const mode = this.control('mode');
-    setText(mode, plan ? 'EXECUTE' : sim.map.awareness ? 'PLAN' : 'PAUSE');
+    setText(mode, plan ? 'EXECUTE' : 'PLAN');
     mode.setAttribute('aria-label', plan ? 'Execute orders and start time' :
-      sim.map.awareness ? 'Plan orders and pause battle' : 'Pause battle to plan orders');
+      'Plan orders and pause battle');
     mode.setAttribute('aria-keyshortcuts', 'Space');
     const squad = this.find('.squad');
     squad.innerHTML = sim.player.map((u,i) => {
@@ -704,11 +704,11 @@ export class Portrait {
       unarmed ? 'Unarmed' : off && w.paused ? 'Wpn down' : '';
     const rested = w.paused ? u.weapons.filter(wp=>wp.rest && !wp.off) : [];
     const sub = card.querySelector('small')!;
-    const incoming=w.sim.map.awareness?w.sim.enemies.filter(e=>lockAt(w,e)===u).length:0;
-    const status=w.sim.map.awareness?(u.holdFire?'Fire held':w.sim.enemySees.has(u)?'Spotted':w.sim.remembered(u)?'Tracked':'Undetected'):'';
+    const incoming=w.sim.enemies.filter(e=>lockAt(w,e)===u).length;
+    const status=u.holdFire?'Fire held':w.sim.enemySees.has(u)?'Spotted':w.sim.remembered(u)?'Tracked':'Unseen';
     sub.classList.toggle('targeted',incoming>0);
-    const locks=incoming ? incoming+' lock'+(incoming>1?'s':'')+(u.holdFire?' · held':'') : '';
-    setText(sub, warning || locks || status || (rested.length===1 ? `${rested[0].short} off` : rested.length ? `${rested.length} guns off` : '') || (w.sim.sticking(u) && w.sim.atPost(u) ? 'In cover' : u.cls));
+    const locks=incoming ? incoming+' lock'+(incoming>1?'s':'') : '';
+    setText(sub, warning || locks || (rested.length===1 ? `${rested[0].short} off` : rested.length ? `${rested.length} guns off` : '') || (w.sim.sticking(u) && w.sim.atPost(u) ? 'In cover' : status));
     sub.classList.toggle('alert', !!warning && u.alive);
     setText(card.querySelector('b')!, pct(frac));
     card.style.setProperty('--hp',health(frac));
@@ -753,7 +753,7 @@ export class Portrait {
     const intel=(opening?`<i class="opportunity" style="left:${pct(opening.t/span)}"></i>`:'')+
       (w.outlook?.shifts.filter(a=>a.t>0&&a.target===u.id).map(a=>`<i class="incoming" style="left:${pct(a.t/span)}"></i>`).join('')??'');
     const marks = f?.marks.filter(m=>m.k!=='end').map(m=>`<i class="${m.k}" style="left:${pct(m.t/span)}"></i>`).join('') ?? '';
-    const salvos=shotTicks(w.outlook,u.id,lab.tickMode).map(s=>
+    const salvos=shotTicks(w.outlook,u.id,w.sim.map.awareness?lab.tickMode:'Key').map(s=>
       `<i class="salvo" style="left:${(100*s.t/span).toFixed(2)}%" title="Fire at +${s.t.toFixed(2)}s"></i>`).join('');
     setHTML(row.querySelector<HTMLElement>('.track div')!,
       `<span style="width:${pct((f?.end??0)/span)}"></span><b>${opening?(opening.held?'Ambush held':'Ambush ×2.5')+' · '+opening.t.toFixed(1)+'s':label}</b>${marks}${intel}${salvos}`);
@@ -764,15 +764,13 @@ export class Portrait {
     ui.hintT -= dt; ui.toastT -= dt;
     this.root.toggleAttribute('hidden', !!sim.result || w.briefing);
     if (this.root.hidden) return;
-    const rewind=sim.map.awareness && w.paused ? rewindProgress(w) : 0;
-    if (sim.map.awareness) {
-      const wipe=this.find('.rewind');
-      wipe.toggleAttribute('hidden', !rewind);
-      this.root.classList.toggle('rewinding',!!rewind);
-      if (rewind) {
-        wipe.style.setProperty('--scan-x',(100*forecastTime(w)/w.fcSpan).toFixed(2)+'%');
-        wipe.style.opacity=String(Math.min(1,rewind*9,(1-rewind)*9));
-      }
+    const rewind=w.paused ? rewindProgress(w) : 0;
+    const wipe=this.find('.rewind');
+    wipe.toggleAttribute('hidden', !rewind);
+    this.root.classList.toggle('rewinding',!!rewind);
+    if (rewind) {
+      wipe.style.setProperty('--scan-x',(100*forecastTime(w)/w.fcSpan).toFixed(2)+'%');
+      wipe.style.opacity=String(Math.min(1,rewind*9,(1-rewind)*9));
     }
     const key = String(w.paused) + sim.player.map(u=>u.id).join(',');
     if (key !== this.shapeKey) { this.cancel?.(); this.shapeKey = key; this.roster(); }
@@ -822,14 +820,12 @@ export class Portrait {
       speed.setAttribute('aria-label', `Game speed ${w.speed}×. Change to ${w.nextSpeed}×`);
     }
     const wait = this.control('pause');
-    if (sim.map.awareness) {
-      const held=ui.allHeld();
-      setText(wait,held?'Open Fire':'Hold Fire');
-      wait.classList.toggle('quiet',held);
-    } else setText(wait, ui.allHeld() ? 'Resume' : 'Wait');
+    const held=ui.allHeld();
+    setText(wait,ui.waitingOnRoute() ? (held?'Resume':'Wait') : (held?'Open Fire':'Hold Fire'));
+    wait.classList.toggle('quiet',held);
     attribute(wait, 'aria-label', wait.textContent!);
     this.control('sys').toggleAttribute('hidden', !ui.sysUnit());
-    if (!sim.map.awareness) this.control('beh').toggleAttribute('disabled',!ui.btn('beh').show());
+    if (this.panel==='menu' && !sim.map.awareness) this.root.querySelector('[data-cmd=beh]')?.toggleAttribute('disabled',!ui.btn('beh').show());
     this.control('allbtn').classList.toggle('active',sim.player.every(u=>!u.alive||w.selected.includes(u)));
     sim.player.forEach((u,i)=>{
       this.card(u,i);
@@ -854,7 +850,8 @@ export class Portrait {
       if (u.shutdown>0) return `<div class="${u.ventFrom === undefined ? 'down' : 'venting'}"><strong>${u.name} ${u.ventFrom === undefined ? 'shut down' : 'venting'}</strong><span>Back in ${Math.ceil(u.shutdown)}s</span></div>`;
       const ready = ui.ventAllowed() && sim.canVent(u);
       const full = u.heat >= OVERHEAT.full;
-      const status = ready ? (full ? 'Vent now to avoid shutdown' : 'Vent to clear heat')
+      const status = ready ? (full ? 'Vent now to avoid shutdown'
+        : this.cool(u)<100 ? `Cooling ${this.cool(u)}%` : 'Vent to clear heat')
         : (u.ventCD ?? 0)>0 ? `Valve recharge · ${Math.ceil(u.ventCD!)}s`
         : u.jump ? 'Airborne' : u.heat < OVERHEAT.warn ? 'Cooling' : 'Shutdown risk';
       return `<div class="${ready ? 'vent-ready' : ''}${full ? ' critical' : ''}"><strong>${u.name} ${full ? '· Heat full' : 'overheating'}</strong><span>${status}</span>${ready ? button('vent-'+sim.player.indexOf(u), 'Emergency coolant flush for '+u.name, 'VENT') : ''}</div>`;
@@ -869,9 +866,8 @@ export class Portrait {
     ping.classList.toggle('cool',!sim.canPing());
     setText(ping.querySelector('small')!,!pg.left?'0':pg.cd>0?Math.ceil(pg.cd)+'s':'●'.repeat(pg.left));
     if (w.paused) {
-      const span = w.fcSpan, time = sim.map.awareness ? forecastTime(w) : Math.min(w.fcClock,span);
-      this.find('.squad').style.setProperty('--clock',sim.map.awareness
-        ? (100*time/(span||1)).toFixed(2)+'%' : pct(time/(span||1)));
+      const span=w.fcSpan, time=forecastTime(w);
+      this.find('.squad').style.setProperty('--clock',(100*time/(span||1)).toFixed(2)+'%');
       const play=this.control('play');
       play.toggleAttribute('hidden', !span);
       play.classList.toggle('held',w.fcHold);

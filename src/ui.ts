@@ -1,3 +1,5 @@
+import { forecastTime } from './forecast';
+import { shotTicks } from './forecastFire';
 import { lab } from './awareness';
 import { feedback, milestone } from './playtest';
 import { rangeText } from './items';
@@ -251,7 +253,7 @@ export class UI extends Phaser.Scene {
       { id: 'err', x: r - 150, y: top + 168, w: 150, h: 36, on: () => this.showLastError(), show: () => !end() && this.dbgOpen },
       // Plan timeline across the top (placed each frame): drag along it to scrub the ghost forecast, tap its left button
       // to let it play on its own again
-      { id: 'tl', x: 0, y: 0, w: 0, h: 0, on: () => { this.world.fcHold = !this.world.fcHold; }, show: () => !end() && !!this.world.paused },
+      { id: 'tl', x: 0, y: 0, w: 0, h: 0, on: () => { if (!this.world.fcHold) this.world.fcClock=forecastTime(this.world); this.world.fcHold = !this.world.fcHold; }, show: () => !end() && !!this.world.paused },
       // mech systems readout (one mech selected) and behavior sheet: icon buttons at the end of the row
       { id: 'sys', x: 0, y: 0, w: 0, h: 0, on: () => { this.sysOpen = !this.sysOpen; }, show: () => !end() && this.sysUnit() !== null },
       // the open readout itself: tap it to close
@@ -307,7 +309,7 @@ export class UI extends Phaser.Scene {
     if (!q.show()) { q.w = 0; this.scrub = false; return undefined; }
     const narrow = this.W < 600, x = narrow ? 14 + SAFE.l : xw, y = narrow ? yn : 14 + SAFE.t;
     const right = narrow ? this.W - 14 - SAFE.r : this.btn('slow').x - 10, ww = Math.max(180, right - x);
-    const fc = w.fc.slice(0, 3), span = w.fcSpan, lanes = Math.max(1, fc.length), h = Math.max(44, 8 + lanes * 13 + 14);
+    const units = w.sim.player.slice(0,3), span = w.fcSpan, lanes = Math.max(1, units.length), h = Math.max(44, 8 + lanes * 13 + 14);
     Object.assign(q, { x, y, w: ww, h });
     const t0 = x + 88, t1 = x + ww - 14; this.tl = { x, y, w: ww, h, t0, t1 };
     panel(x, y, ww, h, 0.9);
@@ -323,13 +325,14 @@ export class UI extends Phaser.Scene {
       T.tlE.setVisible(true).setPosition(x + ww / 2, bc).setText('PLAN  ·  Tap the map to give orders, then tap EXECUTE.');
       return y + h + 6;
     }
-    const tc = Math.min(w.fcClock, span), px = t0 + (t1 - t0) * tc / span, sel = w.live();
+    const tc = forecastTime(w), px = t0 + (t1 - t0) * tc / span, sel = w.live();
     const tx = (t: number) => t0 + (t1 - t0) * Math.min(1, t / span);
     // second ticks: every 5s (10s on long plans)
     const step = span > 40 ? 10 : 5, ay = y + 8 + lanes * 13;
     g.fillStyle(0x4a525a, 1);
     for (let t = step; t < span; t += step) g.fillRect(tx(t) - 0.5, ay - 2, 1, 4);
-    fc.forEach((f, i) => {
+    units.forEach((u,i) => {
+      const f=w.fc.find(f=>f.u===u) ?? {u,end:0,marks:[]};
       const ly = y + 8 + i * 13, mine = sel.includes(f.u), al = mine ? 1 : 0.6;
       T[`tlN${i}`].setVisible(true).setPosition(x + 40, ly + 4).setText(f.u.name.slice(0, 7)).setColor(mine ? '#e9ecef' : '#8f99a3');
       g.fillStyle(0x23292f, 1); g.fillRect(t0, ly + 1, t1 - t0, 6);
@@ -345,6 +348,15 @@ export class UI extends Phaser.Scene {
           g.fillStyle(0x0f1215, 1); g.fillTriangle(wx - 6, wy, wx, wy - 6, wx + 6, wy); g.fillTriangle(wx - 6, wy, wx, wy + 6, wx + 6, wy);
           g.fillStyle(0x8fe388, al); g.fillTriangle(wx - 4.5, wy, wx, wy - 4.5, wx + 4.5, wy); g.fillTriangle(wx - 4.5, wy, wx, wy + 4.5, wx + 4.5, wy);
         }
+      }
+      for (const a of shotTicks(w.outlook,u.id,'Key')) {
+        g.fillStyle(0x74edff,al); g.fillRect(tx(a.t)-1,ly+5,2,5);
+      }
+      for (const a of w.outlook?.shifts ?? []) if (a.target===u.id && a.t>0) {
+        g.fillStyle(0xff514b,al); g.fillRect(tx(a.t)-1,ly-1,2,10);
+      }
+      for (const a of w.outlook?.openings ?? []) if (a.actor===u.id) {
+        g.fillStyle(0xffc24a,al); g.fillCircle(tx(a.t),ly+4,3);
       }
     });
     const near = (a: number) => Math.abs(px - a) < 30;
@@ -416,18 +428,26 @@ export class UI extends Phaser.Scene {
     const vented = mechs.filter(u => w.sim.ventHeat(u));
     if (vented.length) { this.clearAim(); this.mode = 'move'; this.toast(`${vented.length > 1 ? 'Squad' : vented[0].name}: emergency vent. Resuming automatically.`); }
   }
-  allHeld() { const sel = this.world.live(); return sel.length > 0 && sel.every(u => this.world.sim.map.awareness ? u.holdFire : u.held); }
+  // The unarmed evacuee in Crossing can wait on its route. It has no guns to hold.
+  waitingOnRoute() {
+    const sel=this.world.live();
+    return this.world.mission==='tut1' && sel.length===1 && !sel[0].weapons.length;
+  }
+  allHeld() { const sel = this.world.live(); return this.waitingOnRoute() ? !!sel[0].held :
+    sel.some(u=>u.weapons.length) && sel.every(u => !u.weapons.length || u.holdFire || u.held); }
   cmd(c: Cmd) {
     const w = this.world;
     if (c === 'stop') { w.stopSelected(); this.clearAim(); this.mode = 'move'; return; }
-    if (c==='pause' && w.sim.map.awareness) {
+    if (c==='pause') {
       const on=!this.allHeld();
-      for (const u of w.live()) u.holdFire=on;
+      const wait=this.waitingOnRoute();
+      for (const u of w.live()) {
+        if (wait) w.sim.setHeld(u,on);
+        else if (u.weapons.length) w.sim.setHoldFire(u,on);
+      }
       this.mode='move';
       return;
     }
-    // pause / resume the selected mechs: held ones keep their route and orders and wait where they stand, not shooting
-    if (c === 'pause') { const sel = w.live(); const on = !this.allHeld(); for (const u of sel) w.sim.setHeld(u, on); this.mode = 'move'; if (sel.length) this.toast(on ? `${sel.length > 1 ? 'Squad' : sel[0].name} waiting, guns quiet. Tap Resume to carry on.` : `${sel.length > 1 ? 'Squad' : sel[0].name} resumed`); return; }
     this.mode = this.mode === c ? 'move' : c;
   }
   // behavior sheet for the squad, opened on the selected mech; the game pauses while it is up
@@ -607,7 +627,7 @@ export class UI extends Phaser.Scene {
       T[`cn${i}`].setPosition(tx, cb.y + 3).setText(u.name).setAlpha(u.alive ? 1 : 0.5);
       // a lost weapon replaces the class line: "AC OFF" (what used to sit in the weapon strip)
       const offW = u.weapons.filter(wp => wp.off || wp.rest).map(wp => `${wp.short ?? SH[wp.name] ?? wp.name.slice(0, 3)} OFF`).join(' ');
-      T[`cc${i}`].setPosition(tx, cb.y + 17).setText(!u.alive ? 'Destroyed' : u.shutdown > 0 ? `${u.ventFrom === undefined ? 'Shutdown' : 'Vent'} ${Math.ceil(u.shutdown)}s` : u.heat >= OVERHEAT.full ? 'HEAT FULL' : u.hot ? 'Overheating' : u.held ? 'Waiting' : offW || (w.sim.sticking(u) && w.sim.atPost(u) ? 'In cover' : u.cls)).setColor(!u.alive ? '#ff5a36' : u.held ? '#ffc24a' : offW ? '#ff7a5a' : '#9ba5af');
+      T[`cc${i}`].setPosition(tx, cb.y + 17).setText(!u.alive ? 'Destroyed' : u.shutdown > 0 ? `${u.ventFrom === undefined ? 'Shutdown' : 'Vent'} ${Math.ceil(u.shutdown)}s` : u.heat >= OVERHEAT.full ? 'HEAT FULL' : u.hot ? 'Overheating' : u.held ? 'Waiting' : u.holdFire ? 'Fire held' : offW || (w.sim.sticking(u) && w.sim.atPost(u) ? 'In cover' : u.cls)).setColor(!u.alive ? '#ff5a36' : u.held ? '#ffc24a' : offW ? '#ff7a5a' : '#9ba5af');
       if (u.parts) {
         const dx = cb.x + 6, dy = cb.y + (cb.h - 35 * k) / 2;
         const box: Record<string, number[]> = { la: [0, 3, 6, 14], t: [7, 0, 10, 18], ra: [18, 3, 6, 14], ll: [6, 19, 5, 16], rl: [13, 19, 5, 16] };
@@ -653,7 +673,7 @@ export class UI extends Phaser.Scene {
     for (const c of CMDS) {
       const b = this.btn(c); if (!b.show()) continue;
       if (c === 'pause') {
-        // shows Resume (amber, play triangle) while every selected mech is held
+        // Show Open Fire when all selected mechs are holding fire.
         const res = this.allHeld();
         g.fillStyle(res ? 0x2a2312 : 0x15181b, 0.88); g.fillRoundedRect(b.x, b.y, b.w, b.h, 10);
         g.lineStyle(res ? 2 : 1, res ? 0xffc24a : 0x3a424b); g.strokeRoundedRect(b.x, b.y, b.w, b.h, 10);
