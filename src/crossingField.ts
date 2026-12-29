@@ -71,7 +71,7 @@ export class CrossingField {
       this.labels[count++].setVisible(true).setScale(1).setText(name).setPosition(x,y).setColor('#'+color.toString(16).padStart(6,'0'));
     };
     if(c && !w.sim.result){
-      if(warden)for(const [i,z] of zones.entries()){
+      if(warden && st.phase!=='rescue' && st.phase!=='fight')for(const [i,z] of zones.entries()){
         if(w.sim.raid&&!w.sim.raid.ended && i>=1)continue;
         const here=inside(warden,z)&&(!warden.path.length||i===2);
         const done=st.secured>i||here,active=st.secured===i;

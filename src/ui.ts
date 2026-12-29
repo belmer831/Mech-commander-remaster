@@ -428,23 +428,16 @@ export class UI extends Phaser.Scene {
     const vented = mechs.filter(u => w.sim.ventHeat(u));
     if (vented.length) { this.clearAim(); this.mode = 'move'; this.toast(`${vented.length > 1 ? 'Squad' : vented[0].name}: emergency vent. Resuming automatically.`); }
   }
-  // The unarmed evacuee in Crossing can wait on its route. It has no guns to hold.
-  waitingOnRoute() {
+  allHeld() {
     const sel=this.world.live();
-    return this.world.mission==='tut1' && sel.length===1 && !sel[0].weapons.length;
+    return sel.some(u=>u.weapons.length) && sel.every(u=>!u.weapons.length || u.holdFire || u.held);
   }
-  allHeld() { const sel = this.world.live(); return this.waitingOnRoute() ? !!sel[0].held :
-    sel.some(u=>u.weapons.length) && sel.every(u => !u.weapons.length || u.holdFire || u.held); }
   cmd(c: Cmd) {
     const w = this.world;
     if (c === 'stop') { w.stopSelected(); this.clearAim(); this.mode = 'move'; return; }
     if (c==='pause') {
       const on=!this.allHeld();
-      const wait=this.waitingOnRoute();
-      for (const u of w.live()) {
-        if (wait) w.sim.setHeld(u,on);
-        else if (u.weapons.length) w.sim.setHoldFire(u,on);
-      }
+      for (const u of w.live()) if (u.weapons.length) w.sim.setHoldFire(u,on);
       this.mode='move';
       return;
     }
