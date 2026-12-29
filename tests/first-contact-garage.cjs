@@ -80,6 +80,15 @@ const assert = require('node:assert/strict');
     await tap('back-bay'); await steady();
     assert.deepEqual(await tray(),kestrel);
     await tap('open');
+    const repairs = page.locator('.repair-sheet');
+    assert.ok(await repairs.evaluate(sheet => {
+      const last = [...sheet.querySelectorAll('.armor .line')].at(-1).getBoundingClientRect();
+      const total = sheet.querySelector('.repair-all').getBoundingClientRect();
+      return sheet.scrollHeight === sheet.clientHeight && total.top >= last.bottom &&
+        Math.abs(total.right - last.right) < 1;
+    }));
+    assert.doesNotMatch(await repairs.innerText(), /behavior|rounded up per part/i);
+    assert.match(await repairs.innerText(), /cooling at \d+%/i);
     assert.equal(await page.locator('[data-a=repair][data-v="1:t"]').getAttribute('aria-label'),'Repair Torso for 7 salvage');
     await tap('close');
     await page.reload(); await bay();
@@ -101,6 +110,19 @@ const assert = require('node:assert/strict');
     await page.goto(url+'?training=first-contact');
     assert.equal((await play(250)).banked,'Previously');
     assert.deepEqual(await camp(),repaired);
+    await tap('research');
+    const heavy = page.locator('[data-design=hac]');
+    const controls = page.locator('dialog.s3 .controls');
+    await heavy.tap();
+    await controls.getByRole('button',{name:/start research/i}).tap();
+    for (const revisit of [false,true]) {
+      if (revisit) await heavy.tap();
+      assert.equal(await controls.locator('button:visible').count(),1);
+      await controls.getByRole('button',{name:/back to lab/i}).tap();
+      await page.waitForSelector('.s3-lab [data-design=hac][data-stage=active]');
+    }
+    assert.equal((await camp()).salvage,240);
+    assert.equal((await camp()).projects.hac,1);
     // An older untouched starter gets the correct rack without invented
     // salvage or armor. A custom loadout must survive the same migration.
     const loadOld = async loadout => {
@@ -113,7 +135,8 @@ const assert = require('node:assert/strict');
       await page.goto(url); await bay();
       return camp();
     };
-    assert.deepEqual(await loadOld(['ac','ac','srm6']),{...repaired,salvage:10});
+    const researching = await camp();
+    assert.deepEqual(await loadOld(['ac','ac','srm6']),{...researching,salvage:10});
     const custom = [null,'lac','srm4'];
     assert.deepEqual((await loadOld(custom)).roster[1].loadout,custom);
     await tap('settings'); await tap('reset'); await tap('reset'); await bay();

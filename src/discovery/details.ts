@@ -49,7 +49,7 @@ export function weaponSpecs(item:Item) {
   </dl>`;
 }
 
-export type LabAction = 'refresh' | 'missions' | 'bay' | 'unlock';
+export type LabAction = 'refresh' | 'bay' | 'unlock';
 export const dots = '<i class="s3-dots" aria-hidden="true"><i></i><i></i><i></i></i>';
 export function progressHeading(id: string) {
   const remaining = campaign().projects![id], total = duration(id);
