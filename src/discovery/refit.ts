@@ -4,9 +4,7 @@ import { fits, HARDPOINTS, ITEMS, LOC_NAME, PC14 } from '../items';
 import { glyph, sizeName, typeName } from './details';
 import { availableFor, equip, fitOptions } from './project';
 
-// Each change is saved immediately. Undo lasts for this visit to the mech.
-type Change = { slot:number; before:string|null; after:string|null };
-export type Refit = { i:number; slot:number; history:Change[]; suggested?:string; scroll?:number };
+export type Refit = { i:number; slot:number; suggested?:string; scroll?:number };
 // A mech faces the player. Its right arm is on the left of the screen.
 // Preserve stored slot numbers, including Kestrel's left-first loadout.
 function displaySlots(m:RosterMech) {
@@ -17,7 +15,7 @@ function displaySlots(m:RosterMech) {
 export function selectSlot(i:number, slot?:number):Refit {
   const mech=campaign().roster[i];
   const k=slot??displaySlots(mech)[0].index;
-  return { i, slot:k, history:[] };
+  return { i, slot:k };
 }
 export function visitDesign(id:string, current:number):Refit|undefined {
   const options = fitOptions(id);
@@ -39,20 +37,22 @@ export function changeWeapon(edit:Refit, id:string|null) {
     mech.loadout[slot]=null;
     saveCampaign();
   } else if (!equip(id,i,slot)) return false;
-  edit.history.push({slot,before,after:id});
   edit.suggested=undefined;
   return true;
 }
 
-export function undoRefit(edit:Refit) {
-  const change=edit.history[edit.history.length-1], mech=campaign().roster[edit.i];
-  if (!change || mech.loadout[change.slot]!==change.after) return false;
-  // Reverse the exact last change, even when the removed part was offline.
-  mech.loadout[change.slot]=change.before;
-  saveCampaign();
-  edit.history.pop();
-  switchSlot(edit,change.slot);
-  return true;
+// The notice belongs to this render. A new tap or mount replaces it immediately.
+export function confirmRefit(hud:HTMLElement, edit:Refit) {
+  const dock=hud.querySelector<HTMLElement>('.s3-refit')!;
+  const mech=campaign().roster[edit.i], id=mech.loadout[edit.slot];
+  const loc=LOC_NAME[HARDPOINTS[mech.chassis].slots[edit.slot].loc];
+  const notice=document.createElement('div');
+  notice.className='fit-confirmation';
+  notice.setAttribute('role','status');
+  notice.innerHTML=`${glyph('check')}${id ? ITEMS[id].name+' equipped' : 'Weapon removed'} <small>${loc}</small>`;
+  dock.querySelector('.fit-confirmation')?.remove();
+  dock.querySelector('.arsenal')!.append(notice);
+  window.setTimeout(()=>notice.remove(),2100);
 }
 
 const iconWidth=180, iconHeight=66;
@@ -97,7 +97,6 @@ export function refitDock(edit:Refit) {
       <button data-a="inspect-weapon" data-v="${w.id}" aria-label="Inspect ${w.name}">${glyph('info')}</button>
     </div>`;
   }).join('');
-  const undo=edit.history[edit.history.length-1];
   return `<section class="dock s3-refit" aria-label="Refit ${mech.chassis}">
     <header><h2>${glyph('refit')}Refit ${mech.chassis}</h2>
       <span aria-live="polite" class="${tons>hp.tons?'bad':''}">${glyph('weight')}${tons} / ${hp.tons} tons</span>
@@ -112,7 +111,6 @@ export function refitDock(edit:Refit) {
     </div>
     <footer>
       <button data-a="remove" ${installed?'':'disabled'}>Unequip</button>
-      <button data-a="undo-fit" ${undo?`aria-label="Undo change to ${LOC_NAME[hp.slots[undo.slot].loc].toLowerCase()}"`:'disabled'}>${glyph('undo')}Undo</button>
       <button class="garage-back" data-a="back-bay">${glyph('down')}Back to Bay</button>
     </footer>
   </section>`;

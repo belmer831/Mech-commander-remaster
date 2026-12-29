@@ -23,7 +23,7 @@ import { loadStars, resetTraining, TUT_LIST } from './tutorials';
 import { scenarioIds, selectExercise, fieldTest } from './range';
 import { openRangePanel } from './rangePanel';
 import { resetRuns } from './sandboxReport';
-import { inspectWeapon, loadoutStrip, warmLoadout, bindArsenal, changeWeapon, undoRefit, drawChoices, switchSlot, refitDock, selectSlot, visitDesign, type Refit } from './discovery/refit';
+import { inspectWeapon, loadoutStrip, warmLoadout, bindArsenal, changeWeapon, confirmRefit, drawChoices, switchSlot, refitDock, selectSlot, visitDesign, type Refit } from './discovery/refit';
 import { missionAccess, missionSheet } from './discovery/missions';
 import { buildStation, preloadStation } from './discovery/station';
 import { bayAnchor, bayPlacement, lens, rigScale, standardHeadroom, stationFraming } from './discovery/bay';
@@ -506,10 +506,11 @@ export class Hangar extends Phaser.Scene {
     }
     if (a==='back-bay') this.refit=undefined;
     else if ((a==='fit'||a==='remove') && this.refit) {
-      if (!changeWeapon(this.refit,a==='remove'?null:v)) return;
-    }
-    else if (a==='undo-fit' && this.refit) {
-      if (!undoRefit(this.refit)) return;
+      const id=a==='remove'?null:v;
+      if (changeWeapon(this.refit,id)) this.renderHud();
+      else if (!id || c.roster[this.refit.i].loadout[this.refit.slot]!==id) return;
+      confirmRefit(this.hud,this.refit);
+      return;
     }
     else if (a === 'open') this.open = { kind: 'mech', i: +v };
     else if (a === 'close') this.open = null;

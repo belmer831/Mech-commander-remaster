@@ -401,9 +401,28 @@ body #hud.s3-garage .mounts button[aria-pressed=true] {
 }
 body #hud .mounts [aria-pressed=true] small svg {color:var(--gold);stroke-width:3}
 body #hud .s3-refit .fit-hint {margin-left:auto;font-weight:600;text-transform:none;letter-spacing:0;color:var(--mint)}
-body #hud .s3-refit .arsenal {min-height:0;display:grid;grid-template-rows:auto minmax(0,1fr);gap:8px}
+body #hud .s3-refit .arsenal {position:relative;min-height:0;display:grid;grid-template-rows:auto minmax(0,1fr);gap:8px}
 body #hud .s3-refit .arsenal-title {
   height:18px;color:#b6cbd3;font:700 12px/1 S3Body,sans-serif;text-transform:uppercase;letter-spacing:.07em;
+}
+body #hud .s3-refit .arsenal:has(.fit-confirmation) .arsenal-title {visibility:hidden}
+body #hud .s3-refit .fit-confirmation {
+  position:absolute;inset:-3px 0 auto;display:flex;align-items:center;gap:6px;height:24px;
+  border-radius:4px;padding:0 7px;background:#1f4944;color:#adffdb;
+  font:700 18px/1 S3Head,sans-serif;white-space:nowrap;pointer-events:none;
+}
+body #hud .s3-refit .fit-confirmation svg {width:17px;height:17px;stroke-width:3}
+body #hud .s3-refit .fit-confirmation small {
+  margin-left:auto;font:700 11px/1 S3Body,sans-serif;text-transform:uppercase;letter-spacing:.04em;
+}
+@media (prefers-reduced-motion:no-preference) {
+  body #hud .s3-refit:has(.fit-confirmation) .mounts [aria-pressed=true],
+  body #hud .s3-refit:has(.fit-confirmation) .weapon-row:has([aria-pressed=true]) {
+    animation:refit-confirm .7s ease-out;
+  }
+  @keyframes refit-confirm {
+    0%,20% {border-color:#adffdb;box-shadow:inset 0 0 0 2px #80edc9,inset 0 0 28px #4edbaa75}
+  }
 }
 body #hud .s3-refit .scroll-cue {gap:3px;color:var(--gold);font-size:11px}
 body #hud .s3-refit .scroll-cue[hidden] {display:none}
@@ -449,10 +468,9 @@ body #hud .s3-refit footer {border-top:1px solid #42545e;padding-top:11px}
 body #hud.s3-garage .s3-refit footer button {
   min-height:48px;padding:0 8px;gap:5px;font-size:19px;white-space:nowrap;
 }
-body #hud.s3-garage .s3-refit footer :is([data-a=undo-fit],[data-a=remove]) {
+body #hud.s3-garage .s3-refit footer [data-a=remove] {
   background:#20343e;color:#d6e5e9;clip-path:none;border-radius:5px;box-shadow:none;border:1px solid #49616d;
 }
-body #hud.s3-garage .s3-refit footer [data-a=undo-fit] svg {width:18px;height:18px}
 body #hud.s3-garage .s3-refit footer .garage-back {margin-left:auto;font-size:18px;color:#ffce81}
 @media(max-height:705px),(max-width:365px) {
   body #hud.s3-garage .dock.s3-refit {
@@ -460,6 +478,7 @@ body #hud.s3-garage .s3-refit footer .garage-back {margin-left:auto;font-size:18
     --pad:10px;--row:60px;gap:7px;padding-block:9px max(8px,var(--control-bottom));
   }
   body #hud .s3-refit h2 {font-size:21px}
+  body #hud .s3-refit .fit-confirmation {font-size:16px;gap:4px;padding-inline:4px}
   body #hud .s3-refit .mounts button {min-height:44px}
   body #hud .s3-refit .mounts small {font-size:11px}
   body #hud .s3-refit .weapons [data-a=fit] {gap:5px;padding-inline:5px;grid-template-columns:19% minmax(0,1fr) auto}

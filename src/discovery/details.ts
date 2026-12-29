@@ -8,7 +8,6 @@ export const weaponGlyph = { B: 'cannon', E: 'bolt', M: 'rocket' } as const;
 export const typeName = { B: 'Ballistic', E: 'Energy', M: 'Missile' };
 export const sizeName = ['', 'Small', 'Medium', 'Large', 'Superheavy'];
 const paths = {
-  undo: 'M9 5l-6 6 6 6M3 11h11a6 6 0 0 1 6 6v2',
   info: 'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0M12 11v5m0-9v.4',
   down: 'M5 9l7 7 7-7',
   plus: 'M5 12h14M12 5v14',
