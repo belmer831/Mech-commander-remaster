@@ -10,6 +10,7 @@ export interface Campaign {
   experimentalWeapons?: boolean;
   s3Banked?: boolean;
   crossingBanked?:boolean;
+  yardBanked?:boolean;
   projects?: Record<string, number>;
   reveals?: string[];
   last: null | { result: 'win' | 'lose' | 'retreat'; salvage: number };
@@ -220,6 +221,16 @@ export function finishMission(result: 'win' | 'lose' | 'retreat', salvage: numbe
   c.roster.forEach((m, i) => { if (armor[i]) m.armor = { ...armor[i] }; });
   c.last = { result, salvage };
   saveCampaign();
+}
+
+// Only collected salvage leaves the yard, once on the first clear.
+export function finishYard(salvage:number){
+  const c=campaign();
+  if(c.yardBanked)return null;
+  c.yardBanked=true;
+  c.salvage+=salvage;
+  saveCampaign();
+  return salvage;
 }
 
 // Roster ownership and field readiness are separate. A rescued Warden

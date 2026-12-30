@@ -14,6 +14,8 @@ module.exports = async function trainingProgress(page, wins = 10) {
   if (wins === 10) await fullRoster(page);
   await page.evaluate(n => {
     const stars = Object.fromEntries(Array.from({length:n}, (_,i)=>['tut'+i, 1]));
+    // Older fixtures pass the numeric suffix of the next exercise.
+    if (n > 2) stars.tutAir = 1;
     localStorage.setItem('mech-tutorial-stars', JSON.stringify(stars));
   }, wins);
 };

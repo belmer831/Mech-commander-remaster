@@ -703,3 +703,26 @@ body #sbx.crossing-brief .go {background:#ffcc70;border-color:#ffcc70;color:#141
 #combat article .identity small.targeted { color:#ffa28d }
 #combat .track .incoming { width:6px; border-radius:0 0 2px 2px }
 #combat .track .opportunity { bottom:2px }
+
+/* Dead Air uses the same briefing shell as the Crossing. */
+body #sbx.air-brief .card {min-height:0}
+body #sbx.air-brief .canal-art {
+  flex:0 0 clamp(110px,20vh,186px);
+  background:
+    linear-gradient(0deg,#101c23,transparent 40%),
+    url('./debrief/kestrel.png') 93% 24% / auto 165% no-repeat,
+    linear-gradient(100deg,#101c23 0%,#101c2394 40%,#101c2320),
+    repeating-linear-gradient(135deg,#d1e3ed14 0px 1px,transparent 1px 12px),
+    radial-gradient(ellipse at 95% 36%,#996447,#344856 58%,#101c23);
+}
+body #sbx.air-brief h2 {font-size:clamp(36px,8vw,52px)}
+body #sbx.air-brief .canal-copy {padding-top:16px;gap:16px}
+body #sbx.air-brief .canal-copy p {font-size:clamp(15px,3.8vw,17px);line-height:1.35}
+body #sbx.air-brief .air-tasks {display:grid;gap:12px;border-block:1px solid #45555c;padding-block:14px}
+body #sbx.air-brief .air-tasks p {display:flex;align-items:baseline;gap:12px;color:#b9cbd4}
+body #sbx.air-brief .air-tasks b {color:#ffc778;font:400 16px S3Label,monospace}
+body #sbx.air-brief strong {color:#f4f7f6;font-weight:700;margin-right:4px}
+@media (max-height:670px){
+  body #sbx.air-brief .canal-art {flex-basis:90px}
+  body #sbx.air-brief .canal-copy,body #sbx.air-brief .air-tasks {gap:9px;padding-block:10px}
+}

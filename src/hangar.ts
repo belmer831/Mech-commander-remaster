@@ -677,7 +677,7 @@ export class Hangar extends Phaser.Scene {
     }
     this.renderUpdate();
     coverGame(this.game,(tab!=='bay' && !this.open) || !!document.querySelector('dialog.s3[open]'));
-    if (tab === 'missions' && ['tut0','tut1'].includes(missionAccess().next?.id??'')) warmDesert();
+    if (tab === 'missions' && ['tut0','tut1','tutAir'].includes(missionAccess().next?.id??'')) warmDesert();
     if (tab==='bay') {
       drawChoices(this.hud);
       this.alignPad(initial);

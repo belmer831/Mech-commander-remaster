@@ -1,3 +1,4 @@
+import { YardField } from './yardField';
 import { canIntercept } from './airRaid';
 import { SwitchView } from './switchView';
 import { stateNames } from './enemyAwareness';
@@ -9,7 +10,7 @@ import { flyover } from './crossingFlyover';
 import { RecoveryFlight } from './recoveryFlight';
 import { CrossingField } from './crossingField';
 import { inside, zones, marks, pad } from './crossing';
-import { finishCrossing } from './campaign';
+import { finishCrossing, finishYard } from './campaign';
 import { line } from './crossingCopy';
 import { milestone } from './playtest';
 import { TargetCards } from './targetCards';
@@ -178,7 +179,7 @@ export class World extends Phaser.Scene {
   private guides = new GroundGuides();
   private coverGuide = new CoverGuide();
   paid = false; hoverTile: { x: number; y: number } | null = null; fc: Forecast[] = []; fcKey = ''; fcClock = 0; fcHold = false; fcSpan = 0; fcTxt: Phaser.GameObjects.Text[] = []; private coverOverlay!: CoverOverlay; hover: Unit | null = null; hoverT = 0; resumed = false; saveT = 5; acc = 0; speed = 1; fxNow = 0; slow = 1; slowT = 0; finale = false; paused = false; alpha = 0; zoom = 1;
-  selected: Unit[] = []; beams: { pc?: {time:number; height:number}; punch?: Punch; source?: View; arm: number; x1: number; y1: number; x2: number; y2: number; t: number; c: number }[] = [];
+  selected: Unit[] = []; beams: { lance?: {x:number;y:number;height:number}; pc?: {time:number; height:number}; punch?: Punch; source?: View; arm: number; x1: number; y1: number; x2: number; y2: number; t: number; c: number }[] = [];
   markers: { x: number; y: number; t: number; c: number }[] = [];
   // gesture state
   g: Gesture = 'none'; downAt = { x: 0, y: 0 }; downT = 0; startScroll = { x: 0, y: 0 };
@@ -195,11 +196,16 @@ export class World extends Phaser.Scene {
     preloadSalvage(this);
     // Jackals can enter mid-fight through a wave or a dropship.
     preloadHunter('jackal/g2');
-    if (['tut0','tut1'].includes(missionStore.get())) {
+    if (['tut0','tut1','tutAir'].includes(missionStore.get())) {
       preloadDesertKit(this);
-      preloadHunter(RAIDER); // scripted ambush and gate reinforcements
-      preloadHunter('warlord/w1'); // scripted reinforcement
-      preloadHunter('tanks/L1A'); // the light flankers join after the salvage lesson
+      preloadHunter(RAIDER);
+      if(missionStore.get()==='tutAir'){
+        preloadHunter('bastion/h1-07a');
+        preloadHunter('hunter/d1');
+      }else{
+        preloadHunter('warlord/w1'); // scripted reinforcement
+        preloadHunter('tanks/L1A'); // the light flankers join after the salvage lesson
+      }
     }
     if (missionStore.get()==='sandbox' && exercise().targets.includes('radar') && !this.textures.exists(RELAY_TEXTURE)) {
       this.load.image(POST_TEXTURE,new URL('./assets/relay-post.png',import.meta.url).href);
@@ -269,12 +275,12 @@ export class World extends Phaser.Scene {
           milestone(this.mission+'.start');
           sfx.deploy();
           this.ui?.showHint();
-          if ((this.mission === 'tut0'||this.mission === 'tut1') && this.ui?.portrait) {
+          if ((this.mission === 'tut0'||this.mission === 'tut1'||this.mission === 'tutAir') && this.ui?.portrait) {
             this.updateCoach();
             this.ui.portrait.frame(this.time.now, 0, '');
           }
         };
-        if (this.mission === 'tut0' || this.mission === 'tut1') music.start(this.sound, 'first-contact');
+        if (this.mission === 'tut0' || this.mission === 'tut1' || this.mission === 'tutAir') music.start(this.sound, 'first-contact');
         if(this.mission==='tut1' && !matchMedia('(prefers-reduced-motion: reduce)').matches)flyover(this,start);
         else start();
       }, () => this.ui?.toHangar(), unarmed);
@@ -292,7 +298,7 @@ export class World extends Phaser.Scene {
     }
     this.audio = new BattleSound(sim, this.cameras.main.worldView);
     if (!frame && !this.briefing && !resumed) sfx.deploy();
-    if (this.mission === 'tut0'||this.mission === 'tut1') {
+    if (this.mission === 'tut0'||this.mission === 'tut1'||this.mission === 'tutAir') {
       if (!this.briefing) music.start(this.sound, 'first-contact');
       this.events.once('shutdown', () => music.stop());
     }
@@ -347,7 +353,7 @@ export class World extends Phaser.Scene {
     const cam = this.cameras.main;
     cam.setBackgroundColor(practice ? '#071622' : desert ? '#262e36' : '#1a1d1a');
     cam.setBounds(-200, -100, MAP_PX_W + 400, MAP_PX_H + 200);
-    this.setZoom(this.mission==='tut1'?0.76:ZOOM);
+    this.setZoom(map.switchyard ? .68 : this.mission==='tut1'?0.76:ZOOM);
     const p = toScreen(this.sim.player[0].x + 3, this.sim.player[0].y);
     this.trayOffset = 0; this.rangeFramed=false;
     if (practice) {
@@ -355,6 +361,9 @@ export class World extends Phaser.Scene {
     } else if(reviewBuild && !frame && sim.raid){
       const depot=toScreen(zones[1].center.x,zones[1].center.y);
       cam.centerOn(depot.x,depot.y);
+    } else if(map.switchyard){
+      const center=toScreen(map.playerStart.x-3,map.playerStart.y-3);
+      cam.centerOn(center.x,center.y);
     } else cam.centerOn(p.x, p.y);
     if (frame) {
       this.selected = frame.selected;
@@ -384,12 +393,14 @@ export class World extends Phaser.Scene {
     this.events.once('shutdown', () => document.removeEventListener('visibilitychange', vis));
   }
 
+  private yardField?:YardField;
   private crossingField?:CrossingField;
   private recovery?:RecoveryFlight;
   private switches?:SwitchView;
   protected drawTerrain(map: Sim['map']) {
     const sim = this.sim;
     // The desert island is one baked texture, with void kept transparent.
+    this.yardField=map.switchyard ? new YardField(this) : undefined;
     const desert = map.theme === 'desert' && !!map.island;
     this.desertHatch=undefined;this.desertShaft=undefined;
     const range=map.theme==='range';
@@ -437,7 +448,7 @@ export class World extends Phaser.Scene {
     for (const b of map.buildings) if (!standing(b)) this.rubble(b);
     this.blds = map.buildings.filter(standing).map(b => { const i = map.buildings.indexOf(b);
       const cen = toScreen(b.x + b.w / 2, b.y + b.d / 2), bot = toScreen(b.x + b.w, b.y + b.d);
-      const key = desert ? desertBuildingKey(this, b, i, this.mission==='tut1') : b.kind === 'fuel' || b.kind === 'obelisk' ? siteKey(this, b.kind) : buildingKey(this, b.h, i);
+      const key = desert ? desertBuildingKey(this, b, i, this.mission==='tut1'||!!map.switchyard) : b.kind === 'fuel' || b.kind === 'obelisk' ? siteKey(this, b.kind) : buildingKey(this, b.h, i);
       const img = this.add.image(cen.x, bot.y, key).setOrigin(0.5, 1).setDepth(cen.y).setScale(desert?desertArtScale(key):1);
       const shadow=desert ? desertBuildingShadow(this,map,b) : undefined;
       if(shadow)img.once('destroy',()=>shadow.destroy());
@@ -445,7 +456,7 @@ export class World extends Phaser.Scene {
       const hitH=key==='desert-mesh-workshop' ? 182 : img.displayHeight;
       return { img, shadow, index:i, b, x: cen.x, y: cen.y, top: bot.y - hitH, base: bot.y, bx: bot.x, l: cen.x - 32 * b.w, r: cen.x + 32 * b.w };
     });
-    for (const o of map.sites) if (o.kind === 'hold') {
+    for (const o of map.sites) if (o.kind === 'hold' && !map.switchyard) {
       const q = toScreen(o.x, o.y);
       const img=this.add.image(q.x, q.y + 8, siteKey(this, 'core')).setOrigin(0.5, 0.75).setDepth(q.y);
       if(sim.shroud)this.rocks.push({img,x:o.x,y:o.y});
@@ -467,6 +478,7 @@ export class World extends Phaser.Scene {
     cam.panEffect.reset();
     cam.setSize(size.width, size.height);
     this.setZoom(this.zoom);
+    if(this.sim.map.switchyard)this.yardBounds();
     cam.centerOn(x, y - this.trayOffset);
     this.trayOffset = 0;
     if(this.mission==='sandbox') {
@@ -1017,6 +1029,10 @@ export class World extends Phaser.Scene {
   // satellite ping: goes off at once, in Plan too (the scan itself only runs while time runs)
   castPing(x: number, y: number) {
     if (!this.sim.usePing(x, y)) return false;
+    if(this.sim.map.switchyard){
+      this.ui.hintT=0;
+      this.ui.toast('Pips track movement for 4s · Get eyes on a target to fire');
+    }
     this.ui.pingFlash = 0.7; return true;
   }
   mark(x: number, y: number, c: number) { this.markers.push({ x, y, t: 0.9, c }); }
@@ -1178,7 +1194,22 @@ export class World extends Phaser.Scene {
     const offset=maneuver?8:this.sim.map.awareness==='rescue'?-9:top;
     this.cameras.main.centerOn((p.x+t.x)/2,(p.y+t.y)/2-offset+lift);
   }
+  private yardBounds() {
+    // Leave enough room below the south pad to pan it clear of the tray.
+    const cam=this.cameras.main;
+    cam.setBounds(-200,-100,MAP_PX_W+400,MAP_PX_H+200+cam.displayHeight/2);
+  }
   frameTray() {
+    if(this.sim.map.switchyard){
+      if(!this.rangeFramed && !this.sim.time){
+        this.yardBounds();
+        const cam=this.cameras.main, start=this.sim.map.playerStart, pad=toScreen(start.x,start.y);
+        const top=this.ui.portrait?.mapTop??0, row=top+(this.ui.stackTop-top)*.70;
+        cam.centerOn(pad.x,pad.y+(cam.height/DPR/2-row)/this.zoom);
+        this.rangeFramed=true;
+      }
+      return;
+    }
     if(this.mission==='sandbox'){
       if(!this.rangeFramed && (!this.sim.time || this.sim.map.watchRadar)) {
         this.frameRange(this.ui.stackTop-(this.ui.portrait?.mapTop??0));
@@ -1202,7 +1233,7 @@ export class World extends Phaser.Scene {
   tacticalPause = true;
   get supportsTacticalPause() {
     return this.mission !== 'sandbox' && !this.sim.map.reveal &&
-      (!this.tut || this.mission === 'tut0' || this.mission === 'tut1');
+      (!this.tut || this.mission === 'tut0' || this.mission === 'tut1' || this.mission === 'tutAir');
   }
   toggleTacticalPause() {
     this.tacticalPause = !this.tacticalPause;
@@ -1229,6 +1260,14 @@ export class World extends Phaser.Scene {
     else {
       if (enemy) sfx.play('contact');
       this.handleEvents();
+      if(this.sim.map.switchyard){
+        const tracking=this.sim.enemies.find(e=>e.alive&&e.lance?.lock?.start===this.sim.tick);
+        if(tracking || enemy)this.ui.hintT=0;
+        if(tracking?.target) this.ui.toast('Lance tracking '+tracking.target.name+' · Break sight or use smoke');
+        else if(enemy)this.ui.toast(enemy.lance ? 'L6 Lance · Cut power at A to disable it' :
+          enemy.group==='spotter' ? 'Raider spotted · Flank unseen, then tap Open Fire' :
+          'Jackal spotted · Red tiles show enemy sight in Plan');
+      }
     }
     if (!enemy || !this.supportsTacticalPause || !this.tacticalPause) return false;
     if (this.tut) {
@@ -1283,7 +1322,7 @@ export class World extends Phaser.Scene {
       if ((this.saveT -= dt * this.speed * BASE_SPEED) <= 0 || this.sim.result) { this.saveT = 5; this.saveNow(); }
       this.settle();
     }
-    if (this.mission === 'tut0'||this.mission === 'tut1') {
+    if (this.mission === 'tut0'||this.mission === 'tut1'||this.mission === 'tutAir') {
       const held = this.paused || this.reviewHeld || this.briefing;
       const remaining = this.sim.units.find(u => u.team === 'player' && u.name === 'Bastion' && u.rise)?.rise;
       const phase = !remaining ? undefined : remaining <= RISE.lock ? 'lock'
@@ -1308,7 +1347,7 @@ export class World extends Phaser.Scene {
   settle(force?: 'retreat') {
     if (this.paid || (!this.sim.result && !force)) return; this.paid = true;
     if (this.mission!=='sandbox' && !this.tst.reviewed) milestone(this.mission+'.'+(force??this.sim.result));
-    if (this.mission === 'tut0' || this.mission === 'tut1') music.stop();
+    if (this.mission === 'tut0' || this.mission === 'tut1' || this.mission === 'tutAir') music.stop();
     if (this.mission === 'sandbox') { if (!force) recordRun(this.sim); return; }
     if (!force && !this.tst.reviewed && this.sim.result === 'win') advanceResearch();
     if (this.tut) {
@@ -1332,6 +1371,7 @@ export class World extends Phaser.Scene {
             else this.tres.replay = true;
           }
           recordTut(this.tres);
+          if(this.tut.id==='tutAir' && this.tres.win)this.tres.banked=finishYard(this.sim.salvage);
           if (this.tut.id === 'tut0' && this.tres.win) this.tres.banked = finishFirstContact(this.sim);
         }
         if(this.tut.id==='tut1' && this.tres.win && this.sim.outro>0)this.recovery=new RecoveryFlight(this);
@@ -1348,7 +1388,7 @@ export class World extends Phaser.Scene {
   handleEvents() {
     const LOC_NAME: Record<Loc, string> = { la: 'left arm', ra: 'right arm', t: 'torso', ll: 'left leg', rl: 'right leg' };
     let firing: View | undefined, arm = 0;
-    let punch: Punch | undefined, pcHeight=0;
+    let punch: Punch | undefined, pcHeight=0,lanceHeight=0;
     for (const ev of this.sim.events) {
       if(this.sim.shroud) {
         if(ev.e==='impact' && this.tileState(ev.x,ev.y)!==2)continue;
@@ -1375,6 +1415,10 @@ export class World extends Phaser.Scene {
         arm = ev.w.itemId===PC14.id ? 2 : ev.w.loc === 'ra' ? 1 : 0;
         firing?.hunter?.fire(ev.w.kind, arm);
         punch = undefined;
+        if(u.lance && ev.target){
+          lanceHeight=38*this.scaleOf(ev.target);
+          continue;
+        }
         if (ev.w.itemId===PC14.id) {
           const t=ev.target;
           pcHeight=t?.kind==='mech'?49*this.scaleOf(t):t?.kind==='tank'?18:26;
@@ -1407,9 +1451,10 @@ export class World extends Phaser.Scene {
       } else if (ev.e === 'beam') {
         if (punch) punch.hit = ev.hit;
         const pc=ev.particle ? {time:this.sim.time,height:ev.armor ? pcHeight : 0} : undefined;
-        this.beams.push({ pc, punch, arm, source: firing?.hunter ? firing : undefined, x1: ev.x1, y1: ev.y1, x2: ev.x2, y2: ev.y2, t: 0.14, c: ev.team === 'player' ? 0x7fdcff : 0xff6a50 });
+        const lance=firing?.u.lance ? {...this.muzzle(firing.u),height:ev.hit ? lanceHeight : 10} : undefined;
+        this.beams.push({ lance, pc, punch, arm, source: firing?.hunter ? firing : undefined, x1: ev.x1, y1: ev.y1, x2: ev.x2, y2: ev.y2, t: 0.14, c: ev.team === 'player' ? 0x7fdcff : 0xff6a50 });
         if (pc && !matchMedia('(prefers-reduced-motion: reduce)').matches) this.cameras.main.shake(165,.004);
-        if (!pc && !punch && ev.hit) { const s = toScreen(ev.x2, ev.y2); this.sparks(s.x, s.y - 16, 0x9fe8ff, 4); }
+        if (!pc && !punch && ev.hit) { const s = toScreen(ev.x2, ev.y2); this.sparks(s.x, s.y - (lance?.height??16), lance ? 0xff994e : 0x9fe8ff, 4); }
       } else if (ev.e === 'launch' && ev.projectile.kind === 'ballistic') {
         this.views.find(v=>v.u.id===ev.projectile.src)?.tank?.fire(ev.projectile,this.sim.time);
       } else if (ev.e === 'impact') {
@@ -1496,6 +1541,8 @@ export class World extends Phaser.Scene {
         const s = salvagePoint(ev);
         this.sparks(s.x, s.y - 12, 0xffd07a, 8);
         this.salvageReward(s.x, s.y, ev.v);
+        if(this.sim.map.switchyard && ev.sourceId==null && ev.v===10 && this.sim.enemies.some(e=>e.lance && e.alive) && this.sim.crates.some(c=>c.sourceId==null))
+          this.ui.toast('20 more salvage inside · Check the Lance before you cross');
         if (this.mission === 'tut0' && !this.tst.reviewed && !campaign().s3Banked &&
             this.sim.enemies.some(u => u.id === ev.sourceId && u.kind === 'turret' && u.group === 'gun')) {
           announceSentry(this.ui?.portrait?.root);
@@ -1503,7 +1550,12 @@ export class World extends Phaser.Scene {
       } else if (ev.e === 'reinforce') {
         const s = toScreen(ev.x, ev.y); this.flash(s.x, s.y, 0xffb050, 2.5); this.puffs(s.x, s.y, 6, 0x8a8174); this.mark(ev.x, ev.y, 0xff5a36);
       } else if (ev.e === 'obj') {
-        this.ui.toast(ev.o.done ? (ev.o.kind === 'extract' ? 'Extraction complete' : `Done: ${ev.o.name}`) : 'Extraction is open. Get the squad to the pad.');
+        if(this.sim.map.switchyard){
+          const message=ev.o.id==='A' ? 'Power cut · Lance offline, east shutter open' :
+            ev.o.id==='B' ? 'Freight open · Walk over the two stacks to collect salvage' :
+            ev.o.id==='C' ? 'Raider destroyed' : ev.o.done ? 'Extraction complete' : 'Return all survivors to the south pad for 3s';
+          this.ui.toast(message);
+        } else this.ui.toast(ev.o.done ? (ev.o.kind === 'extract' ? 'Extraction complete' : `Done: ${ev.o.name}`) : 'Extraction is open. Get the squad to the pad.');
       } else if (ev.e === 'rear') {
         // a hit from behind: a short call-out over the target (at most a couple a second per unit)
         const now = this.time.now;
@@ -2048,6 +2100,8 @@ export class World extends Phaser.Scene {
       if (wreck && hunter) {
         v.shadow.setVisible(false);
         v.high.setTint(reactorTint(reactorAge));
+      } else if (u.lance && u.offline) {
+        v.low.setTint(0x726f67); v.high.setTint(0x777f82);
       } else if (!u.alive && !u.offline) {
         if (u.kind === 'mech' && age < BLAST_MS) {
           // death throes: the mech shudders and flickers hot until the reactor goes
@@ -2090,7 +2144,9 @@ export class World extends Phaser.Scene {
       const c = this.sim.crates.find(q => q.id === id);
       if (!c) { img.destroy(); this.crateViews.delete(id); continue; }
       const guided = !!this.ui.portrait && !!this.coach?.pickup && this.coach.at === c;
-      showSalvage(img, this.tileState(c.x, c.y)>=(this.sim.shroud?2:1), guided);
+      const freight=this.sim.map.switchyard && c.sourceId==null;
+      if(freight)img.setDepth(199996);
+      showSalvage(img, this.tileState(c.x,c.y)>=(this.sim.shroud && !freight ? 2 : 1), guided);
     }
     // projectiles
     for (const p of this.sim.projs) {
@@ -2120,6 +2176,7 @@ export class World extends Phaser.Scene {
     // ground overlays: selection, path, markers
     const drill = !!this.sim.map.awareness;
     const gg = this.ground; gg.clear();
+    this.yardField?.ground(this,gg);
     this.drawHatch(gg);
     this.radarField.draw(gg,this.sim.map,relays,receivers,radarTime,a,1/(this.zoom*UIS));
     // Paint contacts under the existing selection ring and path overlays.
@@ -2336,6 +2393,13 @@ export class World extends Phaser.Scene {
       const mount = b.source?.high.visible ? b.source.hunter?.muzzle('energy', b.arm) : undefined;
       const s1 = toScreen(b.x1, b.y1), s2 = toScreen(b.x2, b.y2);
       if (mount && b.source) { s1.x = b.source.high.x + mount.x; s1.y = b.source.high.y + mount.y + 44; }
+      if(b.lance){
+        const {x,y,height}=b.lance, f=Math.max(0,(b.t-=dt)/.14);
+        fx.lineStyle(9,0xff4826,.38*f).lineBetween(x,y,s2.x,s2.y-height);
+        fx.lineStyle(3,0xffbc7d,f).lineBetween(x,y,s2.x,s2.y-height);
+        fx.lineStyle(1.5,0xffffff,f).lineBetween(x,y,s2.x,s2.y-height);
+        continue;
+      }
       if (b.pc) {
         const age=Math.max(0,this.sim.time+a*DT-b.pc.time);
         b.t=.61-age;
@@ -2358,6 +2422,7 @@ export class World extends Phaser.Scene {
     const cardUnits = drill || this.sim.map.watchRadar ? undefined : this.targetCards.draw(this,a,UIS,RES);
     // health bars and target brackets
     if(this.mission==='tut1')this.crossingField?.draw(this,gg,tg,1/(this.zoom*UIS));
+    this.yardField?.draw(this,tg,1/(this.zoom*UIS));
     this.switches?.draw(this,gg,BASE_SPEED*this.speed,1/(this.zoom*UIS));
     if(this.recovery){tg.clear();return;}
     const tags: {x:number; y:number; half:number}[]=[];
