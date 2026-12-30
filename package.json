@@ -4,7 +4,6 @@
   "description": "",
   "scripts": {
     "dev": "vite --host",
-    "review": "vite --mode review",
     "build": "tsc -p . && vite build",
     "preview": "vite preview --host"
   },

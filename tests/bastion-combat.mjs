@@ -187,38 +187,4 @@ for(const mode of ['stationary','enter','leave','behind','dead','airborne','edge
   assert(b.hp<b.maxHp && far.hp===far.maxHp-40);
   assert.equal(stateOf(far),'searching');
 }
-{
-  // A review-only start inside the actual Warden mission. No forced target
-  // locks or scripted hits. The normal coach takes over at the flank attack.
-  const {setupTut,tutSquad,TUTS}=await load('tutorials');
-  const {stageBastionReview,bastionCoach}=await load('reviewSteps');
-  const tut=TUTS.tut1,sim=new Sim(tut.map(),tutSquad(tut)),tst={};
-  setupTut(sim,tut,tst);
-  assert.equal(bastionCoach({sim,tst,paused:true}),undefined);
-  stageBastionReview(sim,tst);
-  const [k,b,w]=sim.player;
-  const lead=sim.enemies.find(u=>u.group==='lead'),wing=sim.enemies.find(u=>u.group==='wing');
-  assert.equal(bastionCoach({sim,tst,paused:true}).btn,'mode');
-  assert.equal(lead.target,k);
-  assert.equal(b.target,wing);
-  assert(sim.dist(b,lead)<4 && sim.dist(b,wing)>4);
-  const health=k.hp,warden=w.hp;
-  sim.random=()=>.5;
-  for(const unit of sim.units)for(const gun of unit.weapons)gun.t=.2;
-  let caught=0;
-  for(let i=0;i<80;i++){
-    sim.events.length=0;
-    sim.step();
-    tut.track(sim,tst);
-    for(const ev of sim.events)if(ev.e==='impact' && ev.target===b && ev.projectile.tgt===k.id)caught++;
-  }
-  assert(caught>0 && b.hp<b.maxHp && wing.hp<wing.maxHp);
-  assert.equal(health,k.hp);
-  assert.equal(warden,w.hp);
-  for(let i=0;i<250&&!sim.enemies.some(u=>u.group==='flank');i++){
-    sim.events.length=0;sim.step();tut.track(sim,tst);
-  }
-  assert(sim.enemies.some(u=>u.group==='flank'));
-  assert.equal(bastionCoach({sim,tst,paused:true}),undefined);
-}
-console.log('Bastion combat and Warden checkpoint passed at',1/DT,'Hz');
+console.log('Bastion combat passed at',1/DT,'Hz');

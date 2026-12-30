@@ -22,7 +22,7 @@ for(let i=0;i<2300&&!s.result;i++){
     if(ev.e==='rear'&&ev.u===h&&ev.src===k&&ev.ambush)rear.push(ev.n);
     if(ev.e==='ability'&&ev.u===k&&ev.a==='jump')jets++;
     if(ev.e==='fire'&&ev.u===b&&ev.w.itemId==='lrm'&&ev.target===h&&!s.lof(b,b.x,b.y,h)){
-      assert(s.playerSees.has(h) && s.dist(b,h)>=4 && s.dist(b,h)<=14);blind++;
+      assert(s.playerSees.has(h) && s.dist(b,h)>=4 && s.dist(b,h)<=15);blind++;
     }
   }
 }

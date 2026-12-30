@@ -20,7 +20,7 @@ import { line } from './crossingCopy';
 import { milestone } from './playtest';
 import { TargetCards } from './targetCards';
 import { makeSalvage, placeSalvage, preloadSalvage, salvagePoint, showSalvage } from './salvage';
-import { stageBastionReview, bastionCoach, stageSwitchReview, reviewBuild, beginReview, nextPrompt, leaveReviewStep, openCoverReview } from './reviewSteps';
+import { stageSwitchReview, reviewBuild, beginReview, nextPrompt, leaveReviewStep, openCoverReview } from './reviewSteps';
 import { music } from './music';
 import { sfx } from './sound';
 import { BattleSound } from './battleSound';
@@ -271,10 +271,6 @@ export class World extends Phaser.Scene {
       }
       const unarmed = trainingRefit(this.tut);
       this.briefing = !frame && !takeCheckpoint(sim, this.tut, this.tst) && (!!unarmed || missionStore.linkedTraining !== 'tut0');
-      if(reviewBuild && this.mission==='tut1' && !frame && crossingBeat==='bastion'){
-        stageBastionReview(sim,this.tst);
-        this.briefing=false;
-      }
       if(reviewBuild && this.mission==='tut1' && !frame && crossingBeat==='d7'){
         stageSwitchReview(sim,this.tst);
         this.briefing=false;
@@ -646,8 +642,7 @@ export class World extends Phaser.Scene {
   updateCoach(skipping = false) {
     if (!this.tut?.coach || this.briefing || this.sim.result) { this.coach = null; return; }
     const was: number = this.tst.part ?? 0, coach = this.tut.coach;
-    const read = (part: number) => (reviewBuild ? bastionCoach(this) : undefined) ??
-      coach(this.sim, { paused: this.paused, selected: this.live(), armed: this.ui?.mode === 'ability' ? this.ui.abUnit : null }, part, this.tst);
+    const read = (part: number) => coach(this.sim, { paused: this.paused, selected: this.live(), armed: this.ui?.mode === 'ability' ? this.ui.abUnit : null }, part, this.tst);
     const previous = this.coach, c = read(was);
     this.coach = c;
     if (c.part === was && (c.step ?? '') === (this.tst.step ?? '')) {
@@ -1347,11 +1342,6 @@ export class World extends Phaser.Scene {
     if (this.tut?.track && !this.sim.result) {
       const before = this.tst.phase;
       this.tut.track(this.sim, this.tst);
-      if(reviewBuild && this.tst.intercepted!==undefined){
-        const [k,b]=this.sim.player;
-        for(const ev of this.sim.events)if(ev.e==='impact' && ev.target===b && ev.projectile.tgt===k.id)
-          this.tst.intercepted++;
-      }
       // Crossing's rescue transition already checks Kestrel's distance and
       // the bridge guards. Restoring a checkpoint or rereading a card is silent.
       if (!skipping && this.mission === 'tut1' && before !== 'rescue' && this.tst.phase === 'rescue')
