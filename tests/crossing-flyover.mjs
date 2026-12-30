@@ -41,7 +41,7 @@ function run(width,height,skipAt){
     return pin;
   };
   const w={sim:{player},zoom:cam.zoom,cameras:{main:cam},events,add:{graphics:()=>ink,text},
-    tst:{radio:true},blds:[],fogRT:{alpha:1,setAlpha(a){this.alpha=a;}},
+    tst:{radio:true},blds:[],
     focusY(){assert.fail('Cannot measure a hidden tray');},
     setZoom(){assert.fail('The camera scale must stay fixed');}};
   flyover(w,()=>{
@@ -96,7 +96,6 @@ function run(width,height,skipAt){
   assert.equal(starts,1);
   assert.equal(w.tst.look,null);
   assert.equal(events.listenerCount('preupdate'),0);
-  assert.equal(w.fogRT.alpha,1);
   assert.deepEqual([cam.scrollX+width/2,cam.scrollY+height/2],[feet.x,feet.y-36]);
 }
 for(const [w,h] of [[390,844],[375,667],[1024,768]]){
@@ -112,6 +111,7 @@ assert.match(card.className,/crossing-brief/);
 assert.match(card.innerHTML,/Pinned at the Crossing/);
 assert.match(card.innerHTML,/radio-wave/);
 assert.match(card.innerHTML,/Last transmission/);
+assert.match(card.innerHTML,/Kestrel, I can see the bridge\. I can’t get to it\./);
 assert.match(card.innerHTML,/behind enemy lines/);
 assert.doesNotMatch(card.innerHTML,/retreat/);
 assert.match(card.innerHTML,/Start mission/);

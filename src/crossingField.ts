@@ -9,12 +9,11 @@ const point=(x:number,y:number)=>toScreen(x+10,y+14);
 const gold=0xffca68,mint=0x65f5bd;
 type Graphics=Phaser.GameObjects.Graphics;
 
-// Painted once beneath the moving shadows. The two banks share the
-// scrapyard's sand, industrial slabs, walls and damaged machinery.
+// Mission markers and the stranded Warden are independent of the terrain skin.
 export class CrossingField {
   private labels:Phaser.GameObjects.Text[]=[];
   private ally;
-  constructor(scene:World){
+  constructor(scene:World, paintedCanal:boolean){
     const q=toScreen(marks.SOS.x,marks.SOS.y);
     const sprite=(key:string)=>scene.add.image(q.x,q.y,key).setOrigin(SPR_CX/SPR,SPR_CY/SPR);
     const low=sprite('legs_player_4').setDepth(q.y),high=sprite('torso_player_4').setDepth(q.y+.5);
@@ -24,6 +23,12 @@ export class CrossingField {
     }).setOrigin(.5).setDepth(200002).setResolution(2);
     const ring=scene.add.graphics().setDepth(q.y-.5);
     this.ally={q,low,high,ring,model:new Hunter(scene,low,high),name:tag('WARDEN','#86d6ff')};
+    if(!paintedCanal)this.drawFallbackCanal(scene);
+    for(let i=0;i<6;i++)this.labels.push(scene.add.text(0,0,'',{
+      fontFamily:'Arial,sans-serif',fontSize:'22px',fontStyle:'bold',color:'#fff4d6'
+    }).setResolution(2).setOrigin(.5).setDepth(200001));
+  }
+  private drawFallbackCanal(scene:World){
     const g=scene.add.graphics().setDepth(-80);
     const slab=(x:number,y:number,w:number,d:number,c:number)=>{
       g.fillStyle(c,1).fillPoints([point(x,y),point(x+w,y),point(x+w,y+d),point(x,y+d)],true);
@@ -43,25 +48,26 @@ export class CrossingField {
       slab(x,8,.17,3,0x242c32);
       for(let i=0;i<8;i++)slab(x,8+i*.375,.17,.16,0xf3b151);
     }
-    for(let i=0;i<6;i++)this.labels.push(scene.add.text(0,0,'',{
-      fontFamily:'Arial,sans-serif',fontSize:'22px',fontStyle:'bold',color:'#fff4d6'
-    }).setResolution(2).setOrigin(.5).setDepth(200001));
   }
   draw(w:World,ground:Graphics,top:Graphics,k:number){
     const c=w.coach,st=w.tst,warden=w.sim.player[2];
     const ally=this.ally;
     const stranded=!warden&&!w.sim.result;
-    ally.high.setVisible(stranded);
+    // After the tour the radio position remains marked through fog. Only
+    // draw the actual chassis when the squad can see the rescue tile.
+    const visible = stranded && (w.canalOverview || w.tileState(marks.SOS.x,marks.SOS.y) === 2);
+    ally.high.setVisible(visible);
+    if (!visible) ally.low.setVisible(false);
     ally.ring.clear();
     ally.name.setVisible(stranded&&!w.briefing);
     if(stranded){
       const {x,y}=ally.q;
-      ally.model.stranded(1/k);
-      ally.name.setPosition(x,y-84-10*k).setScale(k);
+      if (visible) ally.model.stranded(1/k);
+      ally.name.setPosition(x,y-(visible?84:22)-10*k).setScale(k);
       ally.ring.fillStyle(0x238de0,.34).fillEllipse(x,y,70,35);
       ally.ring.lineStyle(3*k,0x0d334e,1).strokeEllipse(x,y,70,35);
       ally.ring.lineStyle(1.8*k,0x7bd3ff,1).strokeEllipse(x,y,70,35);
-    }else ally.low.setVisible(false);
+    }
     let count=0;
     const badge=(p:{x:number;y:number},name:string,color:number,offset=0)=>{
       const q=toScreen(p.x,p.y),x=q.x,y=q.y+offset;

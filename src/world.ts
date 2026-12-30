@@ -7,6 +7,7 @@ import { type Outlook } from './intent';
 import { lab, drillMap, drillSquad, deploy } from './awareness';
 import { flyover } from './crossingFlyover';
 import { RecoveryFlight } from './recoveryFlight';
+import { CANAL_SKY, canalSkyline, drawCanalFog, lightCanalCover, garrisonBuilding, garrisonCover, hitsGarrison, placeGarrison, preloadGarrison } from './garrisonArt';
 import { CrossingField } from './crossingField';
 import { inside, zones, marks, pad } from './crossing';
 import { finishCrossing } from './campaign';
@@ -196,7 +197,8 @@ export class World extends Phaser.Scene {
     // Jackals can enter mid-fight through a wave or a dropship.
     preloadHunter('jackal/g2');
     if (['tut0','tut1'].includes(missionStore.get())) {
-      preloadDesertKit(this);
+      if (missionStore.get()==='tut1') preloadGarrison(this);
+      else preloadDesertKit(this);
       preloadHunter(RAIDER); // scripted ambush and gate reinforcements
       preloadHunter('warlord/w1'); // scripted reinforcement
       preloadHunter('tanks/L1A'); // the light flankers join after the salvage lesson
@@ -301,7 +303,7 @@ export class World extends Phaser.Scene {
     this.contacts = new ContactMarkers(this);
     this.paused = !map.watchRadar; this.planned.clear(); this.speed = 1; this.resumed = resumed;
     this.rewardUntil = 0; this.fxNow = 0; this.slow = 1; this.slowT = 0; this.finale = false; this.tweens.timeScale = 1; this.time.timeScale = 1;
-    const desert = this.drawTerrain(map);
+    const island = this.drawTerrain(map);
     for (const u of this.sim.units) this.addView(u);
     const previousHurt = sim.onHurt;
     sim.onHurt = (u, n, sx, sy, from) => {
@@ -345,7 +347,7 @@ export class World extends Phaser.Scene {
 
     // camera
     const cam = this.cameras.main;
-    cam.setBackgroundColor(practice ? '#071622' : desert ? '#262e36' : '#1a1d1a');
+    cam.setBackgroundColor(practice ? '#071622' : map.theme==='garrison' ? CANAL_SKY : island ? '#262e36' : '#1a1d1a');
     cam.setBounds(-200, -100, MAP_PX_W + 400, MAP_PX_H + 200);
     this.setZoom(this.mission==='tut1'?0.76:ZOOM);
     const p = toScreen(this.sim.player[0].x + 3, this.sim.player[0].y);
@@ -385,20 +387,23 @@ export class World extends Phaser.Scene {
   }
 
   private crossingField?:CrossingField;
+  private district?: ReturnType<typeof canalSkyline>;
   private recovery?:RecoveryFlight;
   private switches?:SwitchView;
   protected drawTerrain(map: Sim['map']) {
     const sim = this.sim;
-    // The desert island is one baked texture, with void kept transparent.
-    const desert = map.theme === 'desert' && !!map.island;
+    const city = map.theme === 'garrison' && placeGarrison(this);
+    this.district = city ? canalSkyline(this,map) : undefined;
+    const desert = !city && (map.theme === 'desert' || map.theme === 'garrison') && !!map.island;
+    this.crossingField=undefined;
+    this.switches=undefined;
     this.desertHatch=undefined;this.desertShaft=undefined;
     const range=map.theme==='range';
     if(range) installRange(this,map,exercise());
-    else if (desert) {
-      desertFloor(this,map);
-      this.switches=undefined;
+    else if (desert || city) {
+      if (desert) desertFloor(this,map);
       if(this.mission==='tut1'){
-        this.crossingField=new CrossingField(this);
+        this.crossingField=new CrossingField(this,city);
         this.switches=new SwitchView(this);
       }
       if(map.hatch&&this.textures.exists(DESERT_HATCH_KEY)){
@@ -419,6 +424,7 @@ export class World extends Phaser.Scene {
       edge.lineStyle(2, 0x000000, 0.4); edge.strokePoints([toScreen(0, 0), toScreen(map.w, 0), toScreen(map.w, map.h), toScreen(0, map.h)], true, true);
     }
     this.rocks = map.rocks.map(r => {
+      if (city) return {img:garrisonCover(this,r.x,r.y,2),x:r.x,y:r.y};
       const s = toScreen(r.x + 0.5, r.y + 0.5);
       const img = desert
         ? this.add.image(s.x, s.y - 16 - DESERT_COVER_PX[2], desertRockKey(this, r.x*7+r.y,map.desert?.scrap?.find(d=>d.x===r.x&&d.y===r.y)?.style)).setOrigin(0.5,0)
@@ -427,6 +433,10 @@ export class World extends Phaser.Scene {
     });
     // walls and barricades share the rock list so fog of war tints them the same way
     for (const wl of map.walls) {
+      if (city) {
+        this.rocks.push({img:garrisonCover(this,wl.x,wl.y,wl.h),x:wl.x,y:wl.y});
+        continue;
+      }
       const q = toScreen(wl.x, wl.y), hh=desert ? DESERT_COVER_PX[wl.h] : wl.h===2 ? (range?29:24) : 14;
       const k=range ? rangeWall(wl.h) : desert ? desertWallKey(this,wl.h,wl.x*5+wl.y) : wallKey(this,wl.h,wl.x*3+wl.y);
       this.rocks.push({ img:this.add.image(q.x,q.y-hh,k).setOrigin(.5,0).setDepth(q.y+16).setScale(range ? .5 : desert?desertArtScale(k):1),x:wl.x,y:wl.y });
@@ -437,13 +447,19 @@ export class World extends Phaser.Scene {
     for (const b of map.buildings) if (!standing(b)) this.rubble(b);
     this.blds = map.buildings.filter(standing).map(b => { const i = map.buildings.indexOf(b);
       const cen = toScreen(b.x + b.w / 2, b.y + b.d / 2), bot = toScreen(b.x + b.w, b.y + b.d);
-      const key = desert ? desertBuildingKey(this, b, i, this.mission==='tut1') : b.kind === 'fuel' || b.kind === 'obelisk' ? siteKey(this, b.kind) : buildingKey(this, b.h, i);
-      const img = this.add.image(cen.x, bot.y, key).setOrigin(0.5, 1).setDepth(cen.y).setScale(desert?desertArtScale(key):1);
-      const shadow=desert ? desertBuildingShadow(this,map,b) : undefined;
+      let img: Phaser.GameObjects.Image;
+      if (city) img = garrisonBuilding(this, b);
+      else {
+        const key = desert ? desertBuildingKey(this, b, i, this.mission==='tut1')
+          : b.kind === 'fuel' || b.kind === 'obelisk' ? siteKey(this, b.kind) : buildingKey(this, b.h, i);
+        img = this.add.image(cen.x, bot.y, key).setOrigin(.5, 1).setDepth(cen.y).setScale(desert ? desertArtScale(key) : 1);
+      }
+      const shadow=desert || city ? desertBuildingShadow(this,map,b) : undefined;
       if(shadow)img.once('destroy',()=>shadow.destroy());
       // Antennas above the old depot roof stay outside its tap box.
-      const hitH=key==='desert-mesh-workshop' ? 182 : img.displayHeight;
-      return { img, shadow, index:i, b, x: cen.x, y: cen.y, top: bot.y - hitH, base: bot.y, bx: bot.x, l: cen.x - 32 * b.w, r: cen.x + 32 * b.w };
+      const hitH=img.texture.key==='desert-mesh-workshop' ? 182 : img.displayHeight;
+      const halfWidth = city ? img.displayWidth / 2 : 32 * b.w;
+      return { img, shadow, index:i, b, x: cen.x, y: cen.y, top: bot.y - hitH, base: bot.y, bx: bot.x, l: cen.x - halfWidth, r: cen.x + halfWidth };
     });
     for (const o of map.sites) if (o.kind === 'hold') {
       const q = toScreen(o.x, o.y);
@@ -458,7 +474,7 @@ export class World extends Phaser.Scene {
       img.setOrigin(0.5, oy[p.kind] ?? 1).setDepth(s.y);
       return { p, img, down: false };
     });
-    return desert;
+    return desert || city;
   }
 
   onResize(size: Phaser.Structs.Size) {
@@ -726,7 +742,7 @@ export class World extends Phaser.Scene {
       if (!b.img.visible || w.x < b.l || w.x > b.r || w.y < b.top + 4 || w.y > b.base) continue;
       // above the two lower edges of the footprint
       const lim = w.x < b.bx ? b.base - (b.bx - w.x) / 2 : b.base - (w.x - b.bx) / 2;
-      if (w.y > lim) continue;
+      if (w.y > lim || !hitsGarrison(b.img, w.x, w.y)) continue;
       if (!best || b.y > best.y) best = b;
     }
     return best;
@@ -1559,7 +1575,10 @@ export class World extends Phaser.Scene {
     }
   }
   // ---------- fog of war ----------
-  seen(u: Unit) { return u.team === 'player' || this.sim.teamSees('player', u); }
+  // The briefing owns the camera until the last flyover frame or Skip.
+  // Only presentation changes. Never turn the preview into a sensor contact.
+  get canalOverview() { return this.mission === 'tut1' && this.briefing; }
+  seen(u: Unit) { return u.team === 'player' || (!this.canalOverview && this.sim.teamSees('player', u)); }
   tileState(x: number, y: number) { const i = Math.floor(y) * this.sim.map.w + Math.floor(x); return this.sim.vis[i] ? 2 : this.sim.explored[i] ? 1 : 0; }
   private rubble(b:Building) {
     for(let y=b.y;y<b.y+b.d;y++) for(let x=b.x;x<b.x+b.w;x++){
@@ -1568,6 +1587,12 @@ export class World extends Phaser.Scene {
     }
   }
   tintBld(bl: Bld) {
+    if (this.sim.map.theme === 'garrison') {
+      const c = Math.round(255 * (.6 + .4 * bl.b.hp / bl.b.maxHp));
+      bl.img.setTint(Phaser.Display.Color.GetColor(c,c,c));
+      lightCanalCover(bl.img, footprint(this.sim, bl.b) === 2);
+      return;
+    }
     if(this.sim.shroud) {
       const st=footprint(this.sim,bl.b);
       bl.img.setVisible(st>0);
@@ -1617,6 +1642,12 @@ export class World extends Phaser.Scene {
   private contacts!: ContactMarkers;
   private fogTiles = new Uint8Array();
   drawFog() {
+    if (this.sim.map.theme === 'garrison') {
+      drawCanalFog(this.sim.map, this.sim.vis, this.fog, this.fogRT, this.district);
+      for (const bl of this.blds) this.tintBld(bl);
+      for (const r of this.rocks) lightCanalCover(r.img, this.tileState(r.x,r.y) === 2);
+      return;
+    }
     const { w, h, island } = this.sim.map, fg = this.fog; fg.clear();
     // one parallelogram per run of same-state tiles along x, baked into a texture so frames don't redraw it
     for (let y = 0; y < h; y++) for (let x = 0; x < w;) {
@@ -1924,7 +1955,9 @@ export class World extends Phaser.Scene {
     const a = this.alpha;
     const sec = this.paused || this.reviewHeld ? 0 : dt * this.speed * BASE_SPEED;
     if (this.views.length < this.sim.units.length) for (const u of this.sim.units.slice(this.views.length)) this.addView(u);
-    if (this.fogV !== this.sim.visVersion) {
+    // A fresh scene starts with a clear fog texture and daylight sprites.
+    // Leave fogV invalid until play begins, even if time is still paused.
+    if (!this.canalOverview && this.fogV !== this.sim.visVersion) {
       const {vis,explored} = this.sim;
       let changed = this.fogV < 0;
       if (this.fogTiles.length !== vis.length) this.fogTiles = new Uint8Array(vis.length);
@@ -1940,8 +1973,8 @@ export class World extends Phaser.Scene {
     for (const v of this.views) {
       const u = v.u;
       if (u.team === 'enemy') {
-        this.contacts.sync(this.sim,u.id,v);
-        const show = u.alive ? this.seen(u) : this.tileState(u.x,u.y)>=(this.sim.shroud?2:1);
+        if (!this.canalOverview) this.contacts.sync(this.sim,u.id,v);
+        const show = u.alive ? this.seen(u) : !this.canalOverview && this.tileState(u.x,u.y)>=(this.sim.shroud?2:1);
         v.low.setVisible(show); v.high.setVisible(show); v.shadow.setVisible(show);
         if (!show) { v.hunter?.leaveVision(); continue; }
         if (u.alive && u.active && !u.rise && u.kind!=='radar') receivers.push(u);
@@ -2074,7 +2107,7 @@ export class World extends Phaser.Scene {
     // see-through buildings: fade any building standing in front of a live unit
     for (const b of this.blds) b.img.setAlpha(1);
     for (const v of this.views) {
-      if (!v.u.alive || (this.sim.shroud && !this.seen(v.u))) continue;
+      if (!v.u.alive || ((this.sim.shroud || this.mission==='tut1') && !this.seen(v.u))) continue;
       const s = toScreen(v.u.x, v.u.y);
       if (v.u.moving && v.u.kind !== 'turret') this.knockProps(v.u.x, v.u.y, 0.5);
       for (const b of this.blds) {
@@ -2165,7 +2198,7 @@ export class World extends Phaser.Scene {
       gg.strokePath();
       for (const sd of [-1, 1]) { const q0 = pt(back + sd * half, 0.6), q1 = pt(back + sd * half, R); gg.lineStyle(1.5, 0xffb050, 0.6); gg.lineBetween(q0.x, q0.y, q1.x, q1.y); }
     }
-    drawIntent(this,1/(this.zoom*UIS),this.handoffs,dt);
+    if (!this.canalOverview) drawIntent(this,1/(this.zoom*UIS),this.handoffs,dt);
     this.routes.draw(1 / (this.zoom * UIS));
     if (this.paused && !this.sim.result) {
       const pixel=1/(this.zoom*UIS);
@@ -2355,9 +2388,10 @@ export class World extends Phaser.Scene {
     this.punch.finish();
     this.beams = this.beams.filter(b => b.t > 0);
 
+    if(this.mission==='tut1')this.crossingField?.draw(this,gg,tg,1/(this.zoom*UIS));
+    if (this.canalOverview) return; // No combat labels, radar pips or contacts on the tour.
     const cardUnits = drill || this.sim.map.watchRadar ? undefined : this.targetCards.draw(this,a,UIS,RES);
     // health bars and target brackets
-    if(this.mission==='tut1')this.crossingField?.draw(this,gg,tg,1/(this.zoom*UIS));
     this.switches?.draw(this,gg,BASE_SPEED*this.speed,1/(this.zoom*UIS));
     if(this.recovery){tg.clear();return;}
     const tags: {x:number; y:number; half:number}[]=[];
