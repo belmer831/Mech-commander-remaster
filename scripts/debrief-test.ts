@@ -41,7 +41,7 @@ assert(report.hits.filter(h => !h[7]).reduce((n, h) => n + h[5], 0) === report.g
 assert(report.hits.filter(h => h[7]).reduce((n, h) => n + h[5], 0) === report.grade.taken, 'Incoming damage matches the grade');
 assert(report.hits[2][8] === gun.id, 'Associate return fire with the firing unit');
 assert(report.cells.length === t.map().island!.filter(Boolean).length, 'Include the full island');
-const other = TUTS.tut1, ordinary = new Sim(other.map(), tutSquad(other));
+const other = TUTS.tut2, ordinary = new Sim(other.map(), tutSquad(other));
 setupTut(ordinary, other, {});
 assert(!ordinary.battle, 'Other tutorials skip route recording');
 assert(!('battle' in JSON.parse(ordinary.save())), 'Ordinary saves have no extra payload');

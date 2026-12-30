@@ -3,7 +3,7 @@
 .victory{display:flex;flex-direction:column;isolation:isolate}
 .stage{display:flex;flex-direction:column;align-items:center;isolation:isolate;position:relative;overflow:hidden;
  background:radial-gradient(ellipse at 50% 65%,#2f5258 0%,#162f39 38%,transparent 73%),linear-gradient(#0b181e,#0e232b 78%,#101c21);
- height:clamp(234px,calc(100svh - 565px - env(safe-area-inset-top) - env(safe-area-inset-bottom)),352px);flex:1 0 auto}
+ height:222px;flex:1 0 auto}
 .stage::before,.stage::after{content:"";position:absolute;pointer-events:none;z-index:-1;inset:0}
 .stage::before{background:linear-gradient(80deg,transparent 20%,#7be2fd08 20% 36%,transparent 44% 65%,#7be2fd08 68% 80%,transparent 80%),radial-gradient(#90cddd38 .75px,transparent .95px) 50% 50%/14px 14px;mask-image:linear-gradient(#0007,#000,transparent)}
 .stage::after{background:linear-gradient(180deg,transparent 75%,#101c21 100%)}
@@ -38,7 +38,7 @@
 #found{font: 700 1.2rem/1 S3Head,sans-serif;letter-spacing:.02em;color:var(--gold)}
 #found span{color:#abc2cb;font-size:1.04rem}
 .loot-bar{border-radius:3px;background:#314750;height:6px;margin-top:9px;overflow:hidden}.loot-bar i{height:100%;display:block;background:var(--gold);border-radius:4px}
-.finds{border-radius:7px;overflow:hidden;background:linear-gradient(113deg,#553d29 0%,#33291f 49%,#30271f);border:1px solid #916531}
+.finds,.rescue{border-radius:7px;overflow:hidden;background:linear-gradient(113deg,#553d29 0%,#33291f 49%,#30271f);border:1px solid #916531}
 #inspect-s3{width:100%;text-align:left;padding:8px 12px 7px 7px;display:flex;align-items:center;gap:10px;min-height:72px}
 #inspect-s3 canvas{width:24%;max-width:90px;height:auto;filter:drop-shadow(0 3px 3px #100c0c99);flex:none}
 #inspect-s3 span{display:grid;gap:4px}#inspect-s3 small{font:.76rem/1.1 S3Label,monospace;text-transform:uppercase;color:var(--gold);letter-spacing:.05em}
@@ -56,15 +56,20 @@
  #results{--edge:12px}.criterion{font-size:.835rem;gap:6px}.recap p{font-size:.82rem}
  #inspect-s3{gap:7px;padding-inline:6px 9px}#inspect-s3 b{font-size:1.1rem}#inspect-s3 strong{padding:9px 7px;font-size:.84rem}#inspect-s3 small{font-size:.73rem}.bank{font-size:.78rem;padding-inline:9px}
 }
-@media(max-height:796px) and (max-width:839px){
- .outcome-body{gap:9px;padding-block:6px 12px}.stage{height:clamp(214px,calc(100svh - 515px - env(safe-area-inset-top) - env(safe-area-inset-bottom)),310px)}
+/* Measure the space inside the safe areas. The stage takes what the results leave. */
+@media(max-width:839px){
+ #results{container:summary / size;height:var(--visible-height,100dvh);min-height:0;grid-template-rows:minmax(0,1fr)}
+ .outcome-body{flex:none}
+}
+@container summary (max-height:750px){
+ .outcome-body{gap:9px;padding-block:6px 12px}.stage{height:192px}
  .hero-head{top:12px}.celebrate{margin-top:32px}.celebrate h1{font-size:2.15rem}
  .diorama{inset:86px 0 4px;height:calc(100% - 90px)}
  .criterion{padding-block:4px;min-height:29px}.recap{padding-block:9px}
  #inspect-s3{min-height:60px;padding-block:5px}.bank{padding-block:5px}
  #hangar{min-height:46px}
 }
-@media(max-width:839px) and (min-height:930px){.stage{max-height:390px}.victory{justify-content:center}.outcome-body{gap:16px}}
+@container summary (min-height:930px){.stage{max-height:390px}.victory{justify-content:center}.outcome-body{gap:16px}}
 @media(min-width:840px){
  #results{width:min(1030px,100%);min-height:auto;border:1px solid var(--line);border-radius:11px;overflow:hidden;box-shadow:0 15px 55px #050a0e6b}
  .victory{display:grid;grid-template-columns:48% 52%}
@@ -106,3 +111,55 @@
 @container(max-width:344px){#clear{font-size:1rem;gap:5px}#clear .ico{width:17px}}
 
 .criterion.missed .ico{color:var(--warm)}
+
+/* Training 02 shares the results grid and puts Warden at the front of the squad. */
+.hero-head #training{font-weight:inherit}
+.crossing .celebrate h1{font-size:min(8.6vw,2.6rem)}
+.crossing .hero-unit.scout{right:65%;height:57%;bottom:23%}
+.crossing .hero-unit.heavy{left:64%;height:63%;bottom:23%}
+.hero-unit.warden{height:74%;bottom:10%;transform:translateX(-50%)}
+.rescue-head{display:flex;gap:10px;padding:6px 12px;min-height:72px;align-items:center;color:#f6e7da;font-size:.87rem;line-height:1.24}
+.rescue-head img{height:58px;flex:none;filter:drop-shadow(0 2px 3px #100c0c99)}
+.rescue-text{flex:1}
+.rescue-line{display:flex;align-items:center;justify-content:space-between;gap:4px;flex-wrap:wrap;margin-bottom:3px}
+.rescue-line h2{font-size:1.22rem;color:var(--paper)}
+.rescue-line small{font:.72rem/1.1 S3Label,monospace;text-transform:uppercase;color:var(--gold)}
+.rescue:has(.depot-aid[hidden]) small{display:none}
+[data-pick=Warden],[data-route=Warden]{--track:#9ccaff}
+.tracks:has([data-route=Warden]:not([hidden])){grid-template-columns:repeat(4,1fr);gap:4px}
+.crossing .track{gap:4px;font-size:.8rem}
+.crossing .track i{width:11px}
+@media(max-width:839px){
+ .crossing .mission{white-space:normal;text-wrap:balance;font-size:.8rem}
+ .crossing .mast h1{font-size:clamp(1.1rem,5.7vw,1.6rem)}
+ .crossing #exit{flex:none}
+}
+@media(max-width:370px){
+ .crossing .track{font-size:.74rem;gap:3px}
+ .crossing .track i{width:8px}
+ .rescue-head{gap:7px;padding-inline:9px;font-size:.81rem}
+ .rescue-line h2{font-size:1.1rem}.rescue-line small{font-size:.66rem}
+}
+@container summary (max-height:750px){
+ .rescue-head{min-height:60px;padding-block:4px;font-size:.81rem;line-height:1.2}
+ .rescue-head img{height:50px}
+ .rescue-line{margin-bottom:2px}.rescue-line h2{font-size:1.1rem}
+}
+@container summary (max-height:660px){
+ .stage{height:154px}
+ .outcome-body{gap:6px;padding-block:2px 9px}
+ .hero-head{top:7px}.hero-head img{width:18px;height:18px}
+ .celebrate{margin-top:24px}#outcome{font-size:.7rem}
+ .celebrate h1,.crossing .celebrate h1{font-size:min(8vw,1.85rem)}
+ .diorama{inset:68px 0 0;height:calc(100% - 68px)}
+ .criterion{min-height:25px;padding-block:3px;font-size:.81rem}
+ .recap{padding-block:6px}.recap b,.recap p:first-child b{font-size:1.7rem}
+ .loot{padding-block:0}.loot-bar{margin-top:5px}
+ #hangar{min-height:44px}
+}
+@media(min-width:840px){
+ .crossing .celebrate h1{font-size:min(4vw,2.75rem)}
+ .rescue-head{font-size:.96rem}
+ .rescue-head img{height:76px}
+ .crossing .track{font-size:.875rem}
+}

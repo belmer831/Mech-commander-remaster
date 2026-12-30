@@ -44,7 +44,7 @@ const { chromium } = require('playwright');
         w.settle();
         w.settle(); // even if the next frame also settles, payout is unique
       });
-      await page.waitForSelector(first ? '#mission-debrief #hangar' : '#sbx [data-a=leave]');
+      await page.waitForSelector('#mission-debrief #hangar');
     };
     await page.goto(url);
     const labTab = page.getByRole('navigation', {name:'Garage'}).getByRole('button', {name:/^Lab$/i});
@@ -142,7 +142,7 @@ const { chromium } = require('playwright');
     await win(false);
     assert.equal((await camp()).salvage,190);
     assert.deepEqual((await camp()).researched,['drum']);
-    await page.tap('#sbx [data-a=leave]');
+    await page.tap('#mission-debrief #hangar');
     assert.match(await page.locator('#hud .msg').textContent(),/Open the Lab/);
     await labTab.tap();
     assert.equal(await project.getAttribute('data-stage'),'complete');

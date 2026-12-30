@@ -48,7 +48,7 @@ const {order} = require('./training-progress.cjs');
         }
         w.sim.finish(outcome); w.sim.outro=0; w.settle();
       },result);
-      await page.waitForSelector(n===0 && result==='win'?'#mission-debrief #hangar':'#sbx [data-a=leave]');
+      await page.waitForSelector(n<=1 && result==='win'?'#mission-debrief #hangar':'#sbx [data-a=leave]');
       assert.equal(await page.locator('#sbx [data-a=next]').count(), Number(n>1 && n<order.length-1 && result==='win'));
     };
     const owned = () => page.evaluate(()=>__camp().roster.map(m=>m.chassis));
@@ -75,12 +75,31 @@ const {order} = require('./training-progress.cjs');
       await run(n,'win',n!==3);
       assert.deepEqual(await owned(),['Warden','Kestrel','Bastion']);
       if (n===1) {
-        assert.match(await page.innerText('#sbx .card'), /spare armor/);
+        const recap = page.locator('#mission-debrief');
+        assert.equal(await recap.locator('#training').textContent(), 'Training 02');
+        assert.equal(await recap.locator('#results-title').textContent(), 'Pinned at the Crossing');
+        assert.equal(await recap.locator('.hero-unit:visible').count(), 3);
+        assert.equal(await recap.locator('#rescue-title').textContent(), 'Warden Rescued');
+        assert.equal(await recap.locator('.finds').isVisible(), false);
+        assert.equal(await recap.locator('.rescue-line small').textContent(), 'Repair in hangar');
+        const fit = await recap.locator('.screen').evaluate(el => ({
+          overflow: el.scrollHeight - el.clientHeight,
+          gap: el.getBoundingClientRect().bottom - el.querySelector('#hangar').getBoundingClientRect().bottom
+        }));
+        assert.equal(fit.overflow, 0);
+        assert(fit.gap >= 8);
+        await recap.locator('#enter').tap();
+        assert.equal(await recap.locator('#list .member').count(), 3);
+        await recap.locator('[data-pick=Warden]').tap();
+        assert.equal(await recap.locator('[data-route=Warden]').getAttribute('aria-pressed'), 'true');
+        assert.equal(await recap.locator('[data-route=Bastion]').getAttribute('aria-pressed'), 'false');
+        await recap.locator('#exit').tap();
         assert.equal(await page.locator('#sbx [data-a=again]').count(),0);
         assert.deepEqual(await page.locator('.depot-aid b').allTextContents(), ['52 salvage','17 salvage']);
       }
       if (n===2) { await tap('next'); continue; }
-      await tap('leave');
+      if (n===1) await page.tap('#mission-debrief #hangar');
+      else await tap('leave');
       if (n===1) {
         await page.waitForSelector('.s3-bay .bay-actions [data-a=open]');
         assert.equal(await page.locator('.s3-bay .identity b').textContent(),'Warden');
