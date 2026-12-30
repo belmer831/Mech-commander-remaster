@@ -1,6 +1,6 @@
 import { stateOf, type EnemyState } from './enemyAwareness';
 import { toScreen } from './iso';
-import { threatRadius } from './ground';
+import { bearing, drawThreat, rimRadius, threatRed as red, type Threat } from './commandRing';
 import { forecastOpacity, posAt, rewindProgress } from './forecast';
 import { targetOf } from './intent';
 import type { Unit } from './sim';
@@ -9,7 +9,7 @@ import type { World } from './world';
 type P={x:number;y:number};
 type Clock=Pick<World,'sim'|'paused'|'outlook'|'fcClock'|'fcSpan'|'fcHold'>;
 type Field=Clock & Pick<World,'ground'|'fc'|'alpha'>;
-const red=0xff514b, ink=0x190f17;
+const ink=0x190f17;
 
 // The label and the tether use the same forecast clock. Never expose a lost contact.
 export function awarenessAt(view:Clock,e:Unit):EnemyState|null {
@@ -78,16 +78,6 @@ export class Handoffs {
   }
 }
 
-function ring(g:Pen,c:Anchor,k:number,target:boolean,alpha:number,flare=0) {
-  const width=(target?2.6:1.9)*k;
-  g.lineStyle(width+2*k,ink,.88*alpha).strokeEllipse(c.x,c.y,c.radius*2,c.radius,48);
-  g.lineStyle(width,red,alpha).strokeEllipse(c.x,c.y,c.radius*2,c.radius,48);
-  if (flare>0) {
-    g.lineStyle(width+5*k,red,.45*alpha*flare).strokeEllipse(c.x,c.y,c.radius*2,c.radius,48);
-    g.lineStyle(width,0xffdfcb,alpha*flare).strokeEllipse(c.x,c.y,c.radius*2,c.radius,48);
-  }
-}
-
 function link(g:Pen,source:Anchor,target:Anchor,k:number,alpha:number,phase?:number) {
   const dx=target.x-source.x, dy=target.y-source.y;
   const distance=Math.hypot(dx,dy);
@@ -122,35 +112,59 @@ function link(g:Pen,source:Anchor,target:Anchor,k:number,alpha:number,phase?:num
 
 // Only active locks get rings. The ground pass keeps the line and both
 // endpoints behind the sprites, including any third unit between the two.
-export function drawIntent(view:Field,k:number,handoffs?:Handoffs,dt=0) {
+export function drawIntent(view:Field,k:number,handoffs?:Handoffs,dt=0,deferred:readonly Unit[]=[]) {
   handoffs?.begin(view);
   const alpha=view.paused ? forecastOpacity(view) : 1;
   const rendered=(u:Unit)=>({x:u.px+(u.x-u.px)*view.alpha,y:u.py+(u.y-u.py)*view.alpha});
+  const cuts=new Map<Unit,Threat>();
   const targets=new Map<Unit,Anchor>();
+  const incoming=new Map<Unit,number[]>();
   const pairs: [Anchor,Anchor,number|undefined][]=[];
-  const fading=new Map<Unit,number>(), flares=new Map<Unit,number>();
+  const fading=new Map<Unit,{alpha:number;from:Anchor}>(), flares=new Map<Unit,number>();
   const atTarget=(target:Unit)=>{
     const route=view.paused && view.outlook && view.fc.find(f=>f.u===target);
     const ghost=route ? posAt(route,Math.min(view.fcClock,view.fcSpan,route.end)) : undefined;
-    return anchor(ghost??rendered(target),threatRadius(target,k),ghost?.air);
+    return anchor(ghost??rendered(target),rimRadius(target,k),ghost?.air);
   };
   for (const e of view.sim.enemies) {
     const target=lockAt(view,e);
     const change=handoffs?.sample(e,target,dt);
     if (!target) continue;
-    const from=anchor(rendered(e),threatRadius(e,k));
+    const from=anchor(rendered(e),rimRadius(e,k));
     const to=targets.get(target)??atTarget(target);
     targets.set(target,to);
     const phase=change && change.age/duration;
     if (phase!==undefined && change?.old) {
-      if (phase<.55 && change.old.alive) fading.set(change.old,1-phase/.55);
+      if (phase<.55 && change.old.alive) fading.set(change.old,{alpha:1-phase/.55,from});
       const flare=Math.max(0,1-Math.abs(phase-.74)/.26);
       flares.set(target,Math.max(flares.get(target)??0,flare));
     }
+    // Source and recipient both get a red sector, even when they also
+    // carry a blue attack order or selection at the exact same position.
+    const outgoing={angles:[bearing(from,to)],alpha};
+    cuts.set(e,outgoing);
+    drawThreat(view.ground,from,from.radius,k,outgoing);
+    const angles=incoming.get(target)??[];
+    angles.push(bearing(to,from));
+    incoming.set(target,angles);
     pairs.push([from,to,phase]);
   }
-  for (const [old,a] of fading) if (!targets.has(old)) ring(view.ground,atTarget(old),k,true,.7*a*alpha);
-  for (const [from] of pairs) ring(view.ground,from,k,false,alpha);
-  for (const [unit,target] of targets) ring(view.ground,target,k,true,alpha,flares.get(unit));
+  const mark=(unit:Unit,c:Anchor,angles:number[],opacity:number)=>{
+    // A moving forecast ghost owns its own endpoint. Only carve the live
+    // selection when the two footprints actually coincide.
+    const here=anchor(rendered(unit),c.radius);
+    const threat={angles,alpha:opacity,flare:flares.get(unit)};
+    if (Math.hypot(here.x-c.x,2*(here.y-c.y))<=k) {
+      cuts.set(unit,threat);
+      if (deferred.includes(unit)) return; // Shared cover mask keeps walls below these sectors.
+    }
+    drawThreat(view.ground,c,c.radius,k,threat);
+  };
+  for (const [old,fade] of fading) if (!targets.has(old)) {
+    const to=atTarget(old);
+    mark(old,to,[bearing(to,fade.from)],.7*fade.alpha*alpha);
+  }
+  for (const [unit,target] of targets) mark(unit,target,incoming.get(unit)!,alpha);
   for (const [from,to,phase] of pairs) link(view.ground,from,to,k,alpha,phase);
+  return cuts;
 }

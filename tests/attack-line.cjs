@@ -1,4 +1,4 @@
-// Attack orders in Plan: the target gets a reticle and no red line, and an enemy out of reach also gets the walk to the spot
+// Attack orders in Plan: the target gets a blue rim and no red line, and an enemy out of reach also gets the walk to the spot
 // the mech will fire from, which must be where it really ends up. Build, run `npx vite preview --port 4173`, then
 // `node tests/attack-line.cjs`. SHOT=/tmp/x saves screenshots.
 const { chromium } = require('playwright');
@@ -27,8 +27,20 @@ const assert = require('node:assert/strict');
           [u.x, u.y] = [u.px, u.py] = best;
         };
         const g = w.ground, style = g.lineStyle.bind(g), line = g.lineBetween.bind(g), clear = g.clear.bind(g);
-        let col = 0, cur = []; window.lines = [];
-        g.clear = () => { window.lines = cur; cur = []; return clear(); };
+        const fill = g.fillStyle.bind(g), points = g.fillPoints.bind(g);
+        let col = 0, cur = [], tint = 0, arcs = 0; window.lines = [];
+        g.clear = () => { window.lines = cur; window.targetArcs = arcs; cur = []; arcs = 0; return clear(); };
+        g.fillStyle = (c,a) => { tint=c; return fill(c,a); };
+        g.fillPoints = (pts,...args) => {
+          // The target is disarmed, so the rim has four uninterrupted quarters.
+          // Match projected radius at the target, ignoring friendly selection.
+          if (tint===0x8bd8ff && pts.length>2) {
+            const v=w.views.find(v=>v.u===E).low;
+            const distances=pts.map(p=>Math.hypot(p.x-v.x,2*(p.y-v.y)));
+            if (Math.max(...distances)-Math.min(...distances)<12) arcs++;
+          }
+          return points(pts,...args);
+        };
         g.lineStyle = (t, c, a) => { col = c; return style(t, c, a); };
         g.lineBetween = (x1, y1, x2, y2) => { cur.push({ col, x: (x1 + x2) / 2, y: (y1 + y2) / 2 }); return line(x1, y1, x2, y2); };
       });
@@ -56,7 +68,7 @@ const assert = require('node:assert/strict');
       },i);
       await page.waitForTimeout(150);
     };
-    const state = i => page.evaluate(i => { const u = W.sim.player[i], q = u.queue?.findIndex(s => s.k === 'attack') ?? -1; return { order: u.order, target: u.target === E, x: u.x, y: u.y, end: W.attackEnd(u, q) ?? null, path: u.path.length, q, red: window.lines.filter(l => l.col === 0xff5a36), dashes: window.lines.filter(l => [0x7d878f, 0xffc24a].includes(l.col)).length }; }, i);
+    const state = i => page.evaluate(i => { const u = W.sim.player[i], q = u.queue?.findIndex(s => s.k === 'attack') ?? -1; return { order: u.order, target: u.target === E, x: u.x, y: u.y, end: W.attackEnd(u, q) ?? null, path: u.path.length, q, arcs:window.targetArcs, red: window.lines.filter(l => l.col === 0xff5a36), dashes: window.lines.filter(l => [0x7d878f, 0xffc24a].includes(l.col)).length }; }, i);
     // run the battle until the mech has stood still for 3 seconds, and say where that is
     const settle = i => page.evaluate(i => { const s = W.sim, u = s.player[i]; let still = 0; for (let n = 0; n < 1600 && still < 60; n++) { u.heat = 0; s.step(); still = u.moving || u.queue.length ? 0 : still + 1; } return { x: u.x, y: u.y, still }; }, i);
     const near = (a, b, d, msg) => assert(Math.hypot(a.x - b.x, a.y - b.y) <= d, `${msg}: shown ${a.x.toFixed(1)},${a.y.toFixed(1)}, really ${b.x.toFixed(1)},${b.y.toFixed(1)}`);
@@ -67,7 +79,8 @@ const assert = require('node:assert/strict');
       await tapTarget(i);
       await page.waitForFunction(i=>W.attackEnd(W.sim.player[i],-1),i);
       const a = await state(i);
-      assert.equal(a.red.length,4,'active attack has one circular reticle');
+      assert.equal(a.red.length,0);
+      assert.equal(a.arcs,4,'active attack has one segmented rim');
       assert(a.order === 'attack' && a.target, 'the tap is an attack order'); assert(a.end, 'the walk is shown'); assert.equal(a.path, 0, 'the preview leaves the mech alone');
       if (process.env.SHOT) { await page.evaluate(i => { const v = W.views.find(q => q.u === W.sim.player[i]).low, e = W.views.find(q => q.u === E).low; W.cameras.main.centerOn((v.x + e.x) / 2, (v.y + e.y) / 2); }, i); await page.waitForTimeout(2300); await page.screenshot({ path: `${process.env.SHOT}-walk${i}.png` }); }
       const r = await settle(i); near(a.end, r, 0.8, `mech ${i} walks to its marker`);
@@ -79,11 +92,11 @@ const assert = require('node:assert/strict');
     await page.waitForFunction(()=>W.attackEnd(W.sim.player[0],0));
     const q = await state(0);
     assert.equal(q.q, 0, 'the attack is queued'); assert(q.end, 'the queued walk is shown');
-    assert.equal(q.red.length, 4, `only the reticle's four ticks are red, got ${q.red.length}`); assert.equal(q.dashes, 0, 'no weapon status line to the target either');
+    assert.equal(q.red.length,0); assert.equal(q.arcs,4,'queued order marks the target'); assert.equal(q.dashes, 0, 'no weapon status line to the target either');
     if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}-queued.png` });
     near(q.end, await settle(0), 0.8, 'queued attack walks to its marker');
-    console.log('PASS  Queued attack: reticle, no red line, walk shown and true');
-    // in reach already (missiles, no cover seeking): reticle only
+    console.log('PASS  Queued attack: rim, no red line, walk shown and true');
+    // in reach already (missiles, no cover seeking): rim only
     await open(); await page.evaluate(() => { const u = W.sim.player[2]; for (const w of u.weapons) { w.kind = 'missile'; w.range = 13; } W.sim.player.forEach((m, k) => { if (k < 2) m.x = m.px = m.y = m.py = 2.5 + k; }); place(8, u); });
     await tapTarget(2);
     const c = await state(2); assert(c.target && !c.end, 'nothing to walk, no marker');
@@ -99,7 +112,7 @@ const assert = require('node:assert/strict');
     });
     await page.tap('[data-cmd=allbtn]'); await page.waitForTimeout(100);
     const g = await page.evaluate(async () => { W.sim.player.forEach(u => { W.sim.orderAttack(u, E); W.planned.add(u); }); const t = performance.now(); W.fcT = 0; await new Promise(r => setTimeout(r, 500)); return W.sim.player.map((u, i) => W.attackEnd(u, -1) ?? { x: u.x, y: u.y }); });
-    assert.equal((await state(0)).red.length,4,'squad shares one reticle');
+    assert.equal((await state(0)).arcs,4,'squad shares one target rim');
     for (const [i, p] of g.entries()) for (const o of g.slice(i + 1)) assert(Math.hypot(p.x - o.x, p.y - o.y) > 0.8, 'squadmates get different spots');
     if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}-squad.png` });
     console.log('PASS  Squad attack: a spot each', JSON.stringify(g.map(p => [p.x.toFixed(1), p.y.toFixed(1)])));

@@ -2,6 +2,7 @@ import type { CoverCue } from './tutorials';
 import type { CoverPen } from './coverOverlay';
 import type { Sim, Unit, CoverLvl } from './sim';
 import { toScreen } from './iso';
+import type { Rim } from './commandRing';
 import { planeArc, polar } from './ground';
 
 type Point = { x: number; y: number };
@@ -27,9 +28,9 @@ export function coverSectors(sim: Sim, p: Point, size: number): Sector[] {
 
 const rails = (level: CoverLvl) => level===3 ? 2 : level ? 1 : 0;
 
-function perimeter(g: Graphics, c: Point, sectors: Sector[], r: number, px: number, opacity: number, layer?: DepthLayer, emphasis=0) {
+function perimeter(g: Graphics, c: Point, sectors: Sector[], r: number, px: number, opacity: number, layer?: DepthLayer, emphasis=0, integrated=false) {
   for (const s of sectors) {
-    const start=s.start+rotate, end=s.end+rotate;
+    const start=s.start+(integrated?0:rotate), end=s.end+(integrated?0:rotate);
     if (!s.level) {
       // Keep the unprotected perimeter porous and visually subordinate.
       const n=Math.max(1,Math.round((end-start)*r/(10*px)));
@@ -42,9 +43,11 @@ function perimeter(g: Graphics, c: Point, sectors: Sector[], r: number, px: numb
       }
       continue;
     }
-    // Leg cover gets a thin amber stroke, torso cover a stronger mint
-    // stroke. Only a complete direct-fire block gets a second stroke.
-    const gap=.033, width=s.level===2 ? 2.45+emphasis*2 : 1.7;
+    // On the live ring, weight distinguishes partial cover, and only a
+    // full block earns two rails. The common layout already made the cuts.
+    const gap=integrated ? 0 : .033;
+    const width=(integrated ? [0,1.65,3.35,2.35][s.level] : s.level===2 ? 2.45 : 1.7)+emphasis*2;
+    const color=integrated ? 0x90ff79 : colors[s.level];
     for (let i=0; i<rails(s.level); i++) {
       const radius=r+i*5*px;
       // A shallow arc still spans both near and far ground. Use short,
@@ -55,7 +58,7 @@ function perimeter(g: Graphics, c: Point, sectors: Sector[], r: number, px: numb
         const stroke=layer?.(polar(c,radius,(a+b)/2).y) ?? g;
         stroke.lineStyle((width+1.8)*px,ink,.67*opacity);
         planeArc(stroke,c,radius,a,b);
-        stroke.lineStyle(width*px,colors[s.level],opacity);
+        stroke.lineStyle(width*px,color,opacity);
         planeArc(stroke,c,radius,a,b);
       }
     }
@@ -92,7 +95,7 @@ export class CoverGuide {
   }
 
   draw(g: Graphics, sim: Sim, u: Unit, pos: Point, px: number, hullRadius: number,
-       selected: boolean, preview=false, layer?: DepthLayer, rendered: Point=pos, cue?: CoverCue): boolean {
+       selected: boolean, preview=false, layer?: DepthLayer, rendered: Point=pos, cue?: CoverCue, rim?: Rim): boolean {
     if(preview && sim.shroud && !sim.explored[Math.floor(pos.y)*sim.map.w+Math.floor(pos.x)])return false;
     const opacity=preview ? .66 : 1;
     const shots=!preview ? this.recent.get(u) : undefined;
@@ -106,9 +109,10 @@ export class CoverGuide {
     const sectors=coverSectors(sim,pos,size);
     if (!sectors.length && !shots?.size && !recent) return false;
     const c=toScreen(rendered.x,rendered.y);
-    const r=hullRadius+11*px;
+    const r=rim?.radius ?? hullRadius+11*px;
     const emphasis=cue==='arc' ? .74+.26*Math.cos(sim.time*6) : 0;
-    perimeter(g,c,sectors,r,px,opacity,layer,emphasis);
+    if (rim) perimeter(g,c,rim.segments.filter(s=>s.level),r,px,opacity,layer,emphasis,true);
+    else perimeter(g,c,sectors,r,px,opacity,layer,emphasis);
     const bearings: Bearing[]=[];
     const add = (source: Point, live: boolean, missile: boolean, id: number) => {
       const angle=Math.atan2(source.y-pos.y,source.x-pos.x);
