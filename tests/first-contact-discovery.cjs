@@ -215,7 +215,7 @@ async function play(browser, direct, automatic) {
     console.log('PASS cover contact framing',page.viewportSize().width);
     if (automatic) {
       await check('Behind the Barricade',true);
-      assert.match(await page.locator('.coach-description').innerText(),/^Kestrel spotted a new tank, triggering a tactical pause\./);
+      assert.equal(await page.locator('.coach-description').innerText(),'Kestrel spotted a new tank, triggering a tactical pause.');
       assert.match(await page.locator('.coach-instruction').innerText(),/Execute/);
       await tap('mode');
     }

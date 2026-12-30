@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { runnerImport } from 'vite';
 
 const load = async name => (await runnerImport('./src/' + name + '.ts', {configFile:false})).module;
-const {Sim, DT, LANDING_RADIUS} = await load('sim');
+const {Sim, DT, ABILITY, LANDING_RADIUS} = await load('sim');
 const {TUTS, tutSquad, setupTut, retryFrom, takeCheckpoint, grade} = await load('tutorials');
 const {observeContacts} = await load('tacticalPause');
 const t = TUTS.tut0;
@@ -60,26 +60,60 @@ function guided(variant) {
   const v = {paused:false,selected:[k],armed:null};
   const defense = s.objectives[4];
   let part = 8, waited = false, jumped = false, boosted = false, disabled = false, vented = false;
+  let plans = 0, rearBeforeRestart = false, readUntil = 0, offerTime, restarted;
   for (let i = 0; i < 220/DT && !st.prep; ++i) {
-    const c = t.coach(s,v,part,st);
-    if (part !== c.part) v.armed = null;
+    let c = t.coach(s,v,part,st);
+    if (part !== c.part && v.armed !== c.select) v.armed = null;
     part = c.part;
+    if (st.cooled && st.boss?.alive && restarted === undefined) {
+      restarted = s.tick;
+      assert.ok(!st.boss.shutdown && !k.shutdown && !c.text);
+    }
+    if (part === 12 && c.pause) {
+      assert.equal(++plans,1);
+      assert.equal(s.tick - restarted, Math.round(.75 / DT));
+      assert.ok(c.pause && c.select===k && s.canUse(k) && k.shutdown===0 && st.boss.shutdown>0);
+      v.paused = true; v.selected = [k];
+      offerTime = s.time;
+      readUntil = i + Math.ceil(20 / DT);
+      c = t.coach(s,v,part,st);
+    }
+    if (part === 12) {
+      assert.doesNotMatch([c.title,c.description,c.text].join(' '),/hold fire|go wide|move wide|break contact|draw fire/i);
+      if (i < readUntil) {
+        assert.ok(v.paused && c.btn==='ab0' && !v.armed && !c.at && s.time===offerTime);
+        continue;
+      }
+      if (st.rear && st.boss.shutdown>0) rearBeforeRestart = true;
+    }
     if (st.tank.alive || st.mech?.alive) assert.equal(defense.done,false);
     if (st.tank.alive) assert.equal(st.mech,undefined);
     if (st.boss) assert.ok(defense.done && !st.mech.alive);
     if (c.at?.team === 'enemy') assert.ok(c.at.alive && s.teamSees('player',c.at));
     if (c.title === 'Rear Hit') assert.ok(st.rear);
-    if (c.title === 'Jump Impact') assert.ok(st.landed);
+    if (part === 9) {
+      assert.doesNotMatch([c.title,c.description,c.text].join(' '),/damage|impact|stomp|rear|behind/i);
+    }
     if (i % 8 === 0) {
       if (variant === 'early' && part === 9 && !boosted) {
         assert.ok(s.useAbility(b)); boosted = true;
       } else if (variant === 'vent' && part === 11 && !disabled) {
         k.weapons.forEach(w => s.setRest(w,true)); disabled = true;
       } else if (c.btn === 'mode') {
-        assert.ok(v.paused); v.paused = false;
+        if (part === 9 && !v.paused) assert.match(c.text,/Tap Plan/);
+        else assert.ok(v.paused);
+        v.paused = !v.paused;
       } else if (c.btn?.startsWith('card')) v.selected = [s.player[+c.btn.slice(4)]];
       else if (c.btn === 'ab0') {
-        assert.ok(s.canUse(k)); v.armed = k;
+        assert.ok(v.paused && s.canUse(k));
+        if (part === 9) {
+          assert.ok(k.path.length);
+          assert.match(c.description,/end of Kestrel’s move/);
+        } else {
+          assert.equal(part,12);
+          assert.ok(st.boss.shutdown > 0);
+        }
+        v.armed = k;
       } else if (c.btn === 'ab1') {
         assert.ok(s.canUse(b) && s.canShoot(b,st.mech));
         assert.ok(s.useAbility(b)); boosted = true;
@@ -90,22 +124,46 @@ function guided(variant) {
         const u = v.selected[0];
         s.setHoldFire(u,!u.holdFire); waited ||= u.held;
       } else if (c.btn?.startsWith('gun-')) k.weapons.forEach(w => s.setRest(w,false));
-      else if (c.groundMark === 'jump') {
+      else if (part === 12 && c.groundMark === 'jump') {
         assert.equal(v.armed,k);
         const pad = s.abilityTarget(k,c.at.x,c.at.y);
-        assert.ok(pad.ok && s.dist(pad,st.tank) < LANDING_RADIUS);
-        assert.ok(s.useAbility(k,pad.x,pad.y)); jumped = true; v.armed = null;
+        assert.ok(pad.ok && st.boss.shutdown > 0 && s.fromRear(st.boss,pad.x,pad.y));
+        assert.ok(s.dist(pad,st.boss)>LANDING_RADIUS && s.lof(k,pad.x,pad.y,st.boss));
+        assert.ok(s.useAbility(k,c.at.x,c.at.y));
+        v.armed = null;
+      } else if (c.groundMark === 'jump') {
+        assert.equal(v.armed,k);
+        const from = k.dest, pad = s.abilityTarget({...k,x:from.x,y:from.y},c.at.x,c.at.y);
+        assert.ok(pad.ok && s.dist(pad,c.at)<.01);
+        assert.ok(s.dist(k,pad)>ABILITY.jump.range && s.dist(from,pad)<=ABILITY.jump.range);
+        assert.ok(!s.los(from.x,from.y,pad.x,pad.y),'wall blocks the walking route');
+        assert.match(c.description,/over the wall.*Bastion/);
+        s.plan(k,{k:'ability',x:pad.x,y:pad.y});
+        assert.ok(!k.jump && k.path.length && k.queue[0]?.k==='ability');
+        assert.equal(t.coach(s,v,part,st).btn,'mode');
+        jumped = true; v.armed = null;
       } else if (c.groundMark === 'move') {
-        if (part === 12 && c.title === 'Break Contact') assert.ok(k.holdFire && s.dist(st.boss,c.at)>s.sight(st.boss));
-        else if (part === 12) assert.ok(s.fromRear(st.boss,c.at.x,c.at.y));
+        if (part === 9) {
+          assert.ok(v.paused && !jumped);
+          assert.match(c.description,/Bastion.*Kestrel/);
+          assert.match(c.text,/wall/);
+        }
+        assert.notEqual(part,12,'no walking detour');
         s.orderMove(k,c.at.x,c.at.y);
       } else if (c.at) s.orderAttack(v.selected[0],c.at);
     }
-    if (!v.paused && tick() && variant !== 'early') v.paused = true;
+    if (!v.paused) {
+      const landed = st.landed;
+      if (tick() && variant !== 'early') v.paused = true;
+      if (!landed && st.landed) {
+        assert.ok(s.dist(k,st.tank)>LANDING_RADIUS,'support the fight without landing on the tank');
+        assert.ok(s.dist(k,st.tank)<=k.maxRange && s.lof(k,k.x,k.y,st.tank),'clear firing position');
+      }
+    }
   }
   assert.ok(st.prep,variant+' stalled in part '+part);
   assert.ok(jumped && st.landed && boosted && st.lasers && st.cooled);
-  if (variant === 'guided') assert.ok(vented && !waited && st.fast && st.rear && !st.down);
+  if (variant === 'guided') assert.ok(plans===1 && vented && !waited && st.fast && st.rear && !st.down && rearBeforeRestart);
   if (variant === 'early') assert.ok(st.down && !waited);
   if (variant === 'vent') assert.ok(vented && disabled && !st.down);
   checkRepairs(s,st);

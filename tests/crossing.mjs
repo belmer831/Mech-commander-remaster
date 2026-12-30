@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 const load=async name=>(await runnerImport('./src/'+name+'.ts',{configFile:false})).module;
 const {Sim}=await load('sim');
 const {TUTS,tutSquad,setupTut,grade,retryFrom,takeCheckpoint}=await load('tutorials');
-const {marks,zones,inside,bounds,tile,eastEntry}=await load('crossing');
+const {marks,zones,inside,bounds,tile,eastEntry,strandedWarden}=await load('crossing');
 const {targetOf}=await load('intent');
 const {observeContacts}=await load('tacticalPause');
 const t=TUTS.tut1;
@@ -48,6 +48,16 @@ function run(seed0,auto=true,delay=0){
   const beats=new Set();
   const guards=['guard','sentry'].map(id=>s.enemies.find(e=>e.group===id));
   for(const g of guards)assert(g && !s.teamSees('player',g));
+  assert.equal(strandedWarden(s,true),'visible');
+  assert.equal(strandedWarden(s,false),'reported');
+  const rescueTile = Math.floor(marks.SOS.y)*s.map.w + Math.floor(marks.SOS.x);
+  s.vis[rescueTile]=1;
+  assert.equal(strandedWarden(s,false),'visible','show Warden when the Canal tile is lit');
+  s.vis[rescueTile]=0;
+  assert.equal(strandedWarden(s,false),'reported','restore the marker if sight is lost');
+  assert.equal(s.player.length,2);
+  assert.equal(s.lastSeen.size,0,'a friendly position supplies no enemy intelligence');
+  let bridgePauses=0, sawWarden=false;
   const start=guards.map(({x,y})=>({x,y}));
   let jackalContacts=0,checkedLock=false;
   const pause=(on)=>{v.paused=on;if(!on)delete st.pauseContact};
@@ -60,11 +70,24 @@ function run(seed0,auto=true,delay=0){
       prev=key;wait=delay;
     }
     if(c.label && /^[A-Z]$/.test(c.label))assert(c.text.includes('waypoint '+c.label),c.text);
-    if(c.part===19){assert.deepEqual(c.at,marks.G);assert.equal(s.player.length,2);}
+    if(c.part===19){
+      assert.deepEqual(c.at,marks.G);
+      assert.equal(s.player.length,2);
+      assert.match(c.description,strandedWarden(s,false)==='visible'?/in sight/:/last known/);
+    }
+    if(c.title==='Bridge Guard'){
+      assert.ok(auto && v.paused && guards.includes(c.look));
+      assert.equal(c.btn,'mode');
+      assert.ok(s.teamSees('player',c.look));
+      bridgePauses++;
+    }
     if(c.part===20 && st.phase==='approach'){
       guards.forEach((g,i)=>assert.equal(s.dist(g,start[i]),0));
     }
     if(c.part===21){
+      assert.equal(bridgePauses,auto?1:0,'one pause for the pair when enabled');
+      assert.ok(sawWarden);
+      assert.equal(strandedWarden(s,false),undefined,'only the rescued unit remains');
       guards.forEach((g,i)=>assert(s.dist(g,start[i])>.5));
       assert.equal(s.player.length,3);
       for(const id of ['guard','sentry'])assert.equal(s.enemies.find(u=>u.group===id)?.alive,false);
@@ -176,12 +199,15 @@ function run(seed0,auto=true,delay=0){
     s.events.length=0;s.step();
     if(!s.result)t.track(s,st);
     if(st.phase==='crossing'){
+      if(strandedWarden(s,false)==='visible') sawWarden=true;
       for(const g of guards){
         assert(s.units.includes(g));
         assert(Math.hypot(g.x-g.px,g.y-g.py)<.2,'bridge guard teleported');
       }
     }
+    const firstGuard=!guards.some(g=>s.contactHistory.seen.includes(g.id)) && guards.some(g=>s.teamSees('player',g));
     const contact=observeContacts(s);
+    if(firstGuard)assert.ok(guards.includes(contact),'first guard is a fresh contact even after turret fire');
     if(contact?.group==='flank')jackalContacts++;
     if(auto&&contact){st.pauseContact=contact.id;pause(true);}
   }

@@ -10,7 +10,7 @@ import { flyover } from './crossingFlyover';
 import { RecoveryFlight } from './recoveryFlight';
 import { CANAL_SKY, canalSkyline, drawCanalFog, lightCanalCover, garrisonBuilding, garrisonCover, hitsGarrison, placeGarrison, preloadGarrison } from './garrisonArt';
 import { CrossingField } from './crossingField';
-import { inside, zones, marks, pad } from './crossing';
+import { inside, zones, marks, pad, strandedWarden } from './crossing';
 import { finishCrossing } from './campaign';
 import { line } from './crossingCopy';
 import { milestone } from './playtest';
@@ -24,7 +24,7 @@ import { observeContacts, saveTacticalPause, tacticalPausePref } from './tactica
 import { guard } from './guard';
 import Phaser from 'phaser';
 import { ContactMarkers } from './contactMarkers';
-import { footprint, reportAt } from './recon';
+import { footprint, pinDistance, reportAt } from './recon';
 import { drawDischarge } from './particleFX';
 import { ParticleFields } from './pc14Fields';
 import { PC14 } from './items';
@@ -627,7 +627,9 @@ export class World extends Phaser.Scene {
       if(c.part===13&&c.step)milestone(c.step);
     }
     this.tst.part = c.part; this.tst.step = c.step ?? ''; this.tst.at = '';
-    if (c.part !== was && was >= 9 && this.ui?.mode === 'ability' && !this.ui.dragCast) this.ui.clearAim();
+    // A player can arm Kestrel's jets between venting and the Warlord's shutdown.
+    if (c.part !== was && was >= 9 && this.ui?.mode === 'ability' && !this.ui.dragCast &&
+        this.ui.abUnit !== c.select) this.ui.clearAim();
     if (c.pause) this.setPaused(true); else if (c.run) this.setPaused(false);
     if (c.select?.alive) this.selected = [c.select];
     if (c.pause || c.run || c.select) this.coach = read(c.part);
@@ -836,10 +838,11 @@ export class World extends Phaser.Scene {
     // A marker sits above the world. Resolve it before the generous unit
     // tap radius so a nearby mech cannot steal the move or change selection.
     const action=this.ui.mode;
-    if((this.sim.lastSeen.size || this.sim.pips.size) && (action==='move'||action==='attackmove'||action==='fire')) {
+    const sos=this.mission==='tut1' && action==='move' && strandedWarden(this.sim,this.canalOverview)==='reported';
+    if((sos || this.sim.lastSeen.size || this.sim.pips.size) && (action==='move'||action==='attackmove'||action==='fire')) {
       const point=this.toWorldPx(sx,sy);
       const last=reportAt(this.sim.lastSeen,point,this.zoom*UIS) ?? this.contacts.poseAt(point)
-        ?? this.pingAt(point);
+        ?? this.pingAt(point) ?? (sos && pinDistance(marks.SOS,point,this.zoom*UIS)<=14 ? marks.SOS : undefined);
       if(last && this.live().length) {
         this.ui.mode='move';
         this.command(action,{x:last.x,y:last.y});return;

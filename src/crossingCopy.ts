@@ -40,7 +40,7 @@ const lines: [string, string, string?][] = [
   /* 16 */ ["Bring Up Bastion","Kestrel will need support on the far bank.","Tap Bastion to select it."],
   /* 17 */ ["Within Range","From the canal road, Bastion can hit the tanks across the bridge.","Tap waypoint F to move Bastion forward."],
   /* 18 */ ["Make Contact","Kestrel can cross the bridge while Bastion moves up.","Tap Kestrel to select it."],
-  /* 19 */ ["Reach Warden","The blue ring marks Warden, a stranded ally. Send Kestrel across to reach him.","Tap waypoint G beside Warden."],
+  /* 19 */ ["Reach Warden","The blue marker shows Warden’s last known position across the canal.","Tap waypoint G beside Warden."],
   /* 20 */ ["Break Through","Bastion will cover Kestrel as it crosses the bridge.","Tap Execute to cross."],
   /* 21 */ ["Still Standing","“Kestrel, is that you? Been holding this line since dawn. Lost my guns and a leg, but I can walk.”","Tap Warden to take command."],
   /* 22 */ ["A Long Walk Home","Warden has 10% armor and no working guns. Leave him in the ruins until the road is clear.","Tap Plan to cover Warden."],

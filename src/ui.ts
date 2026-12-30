@@ -226,7 +226,12 @@ export class UI extends Phaser.Scene {
     this.cameras.main.setSize(this.scale.width, this.scale.height).setZoom(DPR);
     this.portrait?.destroy();
     this.portrait = undefined;
-    this.cardHold = null; this.scrub = false; this.downBtn = null; this.clearAim();
+    this.cardHold = null; this.scrub = false; this.downBtn = null;
+    // Browser controls can resize the canvas just as a guided jump opens.
+    // Drop the old pointer position while keeping the landing ring armed.
+    if (this.world.paused && this.world.coach?.groundMark === 'jump' &&
+        this.mode === 'ability' && this.abUnit?.ability === 'jump' && !this.dragCast) this.aim = null;
+    else this.clearAim();
     // Guided steps use the HTML coach for Continue and other required actions.
     if (this.world.sim.map.awareness || this.H > this.W || this.world.sim.map.watchRadar || this.world.mission === 'tut0' || this.world.mission === 'tut1') {
       for (const t of Object.values(this.texts)) t.setVisible(false);

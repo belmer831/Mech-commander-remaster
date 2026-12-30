@@ -57,7 +57,7 @@ const { chromium } = require('playwright');
     return {early, late, started, initial, duration, after, moved, fired, kept, ready, repeat, cooldownSaved};
   });
   rec('Emergency vent only works in the warning window', !vent.early && !vent.late && vent.started, JSON.stringify(vent));
-  rec('Vent holds orders, stops movement and fire, then returns to zero heat in 2s', vent.initial===119 && Math.abs(vent.duration-2)<0.01 && vent.after===0 && !vent.moved && !vent.fired && vent.kept, JSON.stringify(vent));
+  rec('Vent holds orders, stops movement and fire, then returns to zero heat in 3s', vent.initial===119 && Math.abs(vent.duration-3)<0.01 && vent.after===0 && !vent.moved && !vent.fired && vent.kept, JSON.stringify(vent));
   rec('Vent cannot be spammed; recharge survives mission save', !vent.repeat && vent.cooldownSaved, JSON.stringify(vent));
   // HUD, in Execute with the battle frozen by hand so the states hold still
   await p.click('#combat [data-cmd=mode]'); await p.waitForSelector('#combat:not(.plan)');
@@ -76,6 +76,18 @@ const { chromium } = require('playwright');
   const ventButton = p.locator('#combat [data-cmd=vent-1]');
   await ventButton.click(); await p.waitForTimeout(250);
   rec('Vent alert button acts on the overheating mech in Plan', await p.evaluate(() => { const [a,k]=window.game.scene.getScene('world').sim.player; return a.ventFrom===undefined && k.ventFrom===82 && k.shutdown>0; }), JSON.stringify(await hud()));
+  const gauge = () => p.evaluate(() => document.querySelector('[data-cmd=card1]').parentElement.style.getPropertyValue('--cool'));
+  const levels = [await gauge()];
+  for (const remaining of [.5, .25, 0]) {
+    await p.evaluate(f => {
+      const k=window.game.scene.getScene('world').sim.player[1];
+      k.shutdown=k.down*f;
+      if (!f) k.ventFrom=undefined;
+    },remaining);
+    await p.waitForTimeout(100);
+    levels.push(await gauge());
+  }
+  rec('Vent gauge drains as the timer counts down',levels.join()==='100%,50%,25%,0%',levels.join());
   await set(() => { const k=window.game.scene.getScene('world').sim.player[1]; k.ventFrom=undefined; k.ventCD=0; k.shutdown=0; k.heat=82; k.hot=true; });
   const lane = await p.evaluate(() => document.querySelector('#combat .track b').textContent); rec('Plan lane shows the shutdown', /Shut down/.test(lane), lane);
   await p.click('#combat [data-cmd=card1]'); await p.click('#combat [data-cmd=pause]'); await p.waitForTimeout(250);

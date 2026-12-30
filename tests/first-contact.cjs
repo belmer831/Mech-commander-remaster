@@ -150,7 +150,7 @@ const fighter = () => {
       const spell = points.length ? (points.at(-1).t - points[0].t) / 1000 : 0, fills = points.map(q => q.fill); console.log(`  ${w}: cooldown bar pointed out for ${spell.toFixed(1)}s, fill ${fills.join(' ')}`);
       check(spell > 5 && points.every(q => q.mark && q.ok) && Math.max(...fills) - Math.min(...fills) > 50, `the cooldown bar is pointed out while it fills: ${JSON.stringify(points)}`);
       check(retried === brent, 'a lost wave can be fought again');
-      check(jump && kept?.landed, `the jump lands beside the tank (armed tap ${!!jump}, landed ${!!kept?.landed})`);
+      check(jump && kept?.landed, `Kestrel lands across the wall (armed tap ${!!jump}, landed ${!!kept?.landed})`);
       check(kept.fast >= 2, 'the Bastion fires twice while overcharged');
       check(kept.cooled && !kept.down && kept.rear >= 1, `the Kestrel cools down without shutting down, then lands rear hits: ${JSON.stringify(kept)}`);
       check(heats.length && heats.every(q => q.mark && q.ok), `the heat bar is pointed out: ${JSON.stringify(heats)}`);
@@ -189,11 +189,16 @@ const fighter = () => {
         let waits = 0, jumps = 0, over = 0, part = 0, step = '', c, own = 0, early = 0, least = 1, hitsAtReport = null; const texts = [];
         // every hit has to take something off the enemy it lands on; and how long each enemy lasts once the squad starts hitting it
         let duds = 0; const from = {}, life = {}, damage = s.damage.bind(s);
-        s.damage = (u, n, at) => { const hp = u.hp, was = u.alive; damage(u, n, at); if (!was || u.team !== 'enemy' || !(n > 0)) return; if (u.alive && u.hp >= hp) duds++; from[u.id] ??= s.time; if (!u.alive) life[u.id] = +(s.time - from[u.id]).toFixed(0); };
+        s.damage = (u, n, at, origin) => { const hp = u.hp, was = u.alive; damage(u, n, at, origin); if (!was || u.team !== 'enemy' || !(n > 0)) return; if (u.alive && u.hp >= hp) duds++; from[u.id] ??= s.time; if (!u.alive) life[u.id] = +(s.time - from[u.id]).toFixed(0); };
         const go = (u, p) => s.orderMove(u, p.x, p.y), flag = {}, once = n => !flag[n] && (flag[n] = true);
         for (let i = 0; i < 20 * 420 && !s.over; i++) {
           c = t.coach(s, v, part, st); if (texts.at(-1) !== c.text) texts.push(c.text);
-          if (c.part !== part || (c.step ?? '') !== step) { part = c.part; step = c.step ?? ''; if (c.select) v.selected = [c.select]; if (c.pause) v.paused = true; else if (c.run) v.paused = false; }
+          if (c.part !== part || (c.step ?? '') !== step) {
+            part = c.part; step = c.step ?? '';
+            if (c.select) v.selected = [c.select];
+            if (c.pause) v.paused = true; else if (c.run) v.paused = false;
+            if (c.select || c.pause || c.run) c = t.coach(s,v,part,st);
+          }
           if (part === 3) hitsAtReport ??= st.hits;
           const b = s.player[1];
           if (!mess({ s, st, k, b, gun, tank, v, L, go, once }, part, i) && i % 10 === 0 && !s.result) {
@@ -210,11 +215,11 @@ const fighter = () => {
             else if (c.btn === 'pause') { const u=v.selected[0]; if (u.held) waits++; s.setHoldFire(u,!(u.holdFire||u.held)); }
             else if (c.btn === 'ab1') { s.useAbility(b); over++; }
             else if (c.btn) v.selected = [s.player[+c.btn.slice(4)]];
-            else if (c.at) { const u = v.selected[0]; if (v.armed) { s.useAbility(v.armed, c.at.x, c.at.y); v.armed = null; jumps++; } else if ('hp' in c.at) s.orderAttack(u, c.at); else go(u, c.at); }
+            else if (c.at) { const u = v.selected[0]; if (v.armed) { if (v.paused && v.armed.path.length) s.plan(v.armed, { k: 'ability', x: c.at.x, y: c.at.y }); else s.useAbility(v.armed, c.at.x, c.at.y); v.armed = null; jumps++; } else if ('hp' in c.at) s.orderAttack(u, c.at); else go(u, c.at); }
           }
           if (!v.paused) {
             s.step(); t.track(s, st);
-            if (b && tank.alive && Math.hypot(b.x - tank.x, b.y - tank.y) <= s.sight(b)) own++;
+            if (b && !st.salvo && tank.alive && Math.hypot(b.x - tank.x, b.y - tank.y) <= s.sight(b)) own++;
             if (part < 5) early += s.events.filter(q => q.e === 'fire' && q.u.name === 'Bastion').length;
             if (part < 13) least = Math.min(least, ...Object.values(k.parts).map(p => p.hp / p.max)); s.events.length = 0;
           }
@@ -291,7 +296,7 @@ const fighter = () => {
     const { waves, ...runs } = res;
     for (const [n, r] of Object.entries(runs)) { console.log(n, JSON.stringify(r)); check(r.win, `${n} still finishes`); check(!r.duds, `${n}: every hit on an enemy counts (${r.duds} did nothing)`); check(r.least >= 0.39, `${n}: the Kestrel never loses a limb`); check(n === 'straightToTank' || r.hits == null || r.hits >= 3, `${n}: the turret has landed its hits before the report`); }
     // the wave is a real fight, so luck can cost a star now and then
-    let gold = 0; for (const [n, r] of Object.entries(res)) if (n.startsWith('script')) { if (r.stars.every(Boolean)) gold++; check(r.sal === '370/370', `${n} can collect every wreck's salvage: ${r.sal}`); assert.deepEqual([r.own, r.early], [0, 0], 'the Bastion never sees the tank itself, and never fires before its part'); }
+    let gold = 0; for (const [n, r] of Object.entries(res)) if (n.startsWith('script')) { if (r.stars.every(Boolean)) gold++; check(r.sal === '370/370', `${n} can collect every wreck's salvage: ${r.sal}`); assert.deepEqual([r.own, r.early], [0, 0], 'Bastion needs a spotter for the first volley and never fires before its part'); }
     check(gold >= 17, `good play earns three stars nearly every time: ${gold} of 20`);
     // Both mechs now start with full armor. Active defense should comfortably
     // earn the <35% loss star, with idle play missing it by a clear margin.

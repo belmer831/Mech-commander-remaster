@@ -4,6 +4,68 @@ import assert from 'node:assert/strict';
 import { runnerImport } from 'vite';
 const {Sim}= (await runnerImport('./src/sim.ts',{configFile:false})).module;
 const {TUTS,tutSquad,setupTut}= (await runnerImport('./src/tutorials.ts',{configFile:false})).module;
+const {observeContacts}= (await runnerImport('./src/tacticalPause.ts',{configFile:false})).module;
+
+// Play from the wall through the first cover tips with real missiles and discovery.
+for (const automatic of [true,false]) {
+  let seed=automatic ? 944 : 23;
+  Math.random=()=> (seed=(Math.imul(1664525,seed)+1013904223)>>>0) / 2**32;
+  const t=TUTS.tut0, s=new Sim(t.map(),tutSquad(t)), st={};
+  setupTut(s,t,st);
+  const [k]=s.player, [gun,tank]=s.enemies, view={paused:false,selected:[k]};
+  const tick=()=>{
+    s.step(false); t.track(s,st);
+    const contact=observeContacts(s);
+    if (automatic && contact) { st.pauseContact=contact.id; view.paused=true; }
+    s.events.length=0;
+  };
+  gun.alive=false;
+  Object.assign(k,{x:18.5,y:24.2,face:-Math.PI/2,torso:-Math.PI/2});
+  s.updateVision(); observeContacts(s);
+  const post={x:tank.x,y:tank.y};
+  t.coach(s,view,4,st).next.go();
+  for (let i=0;i<160;i++) tick();
+  const b=s.player[1];
+  assert.equal(s.dist(tank,post),0);
+  s.orderAttack(b,tank); tank.active=true;
+  for (let i=0;i<160 && tank.hp===tank.maxHp;i++) tick();
+  assert.equal(tank.awareness?.state,'alert');
+  assert.ok(!tank.target && !tank.awareness.lead.id,'impact gives a direction, not a lock');
+  for (let i=0;i<100 && tank.awareness.state==='alert';i++) tick();
+  assert.equal(tank.awareness.state,'searching');
+  assert.ok(s.dist(tank,post)>1 && s.dist(tank,b)<s.dist(post,b),'tank advances toward the launch bearing');
+  for (let i=0;i<1600 && tank.alive;i++) tick();
+  assert.equal(st.prize?.sourceId,tank.id);
+  assert.ok(s.dist(st.prize,post)>1 && s.dist(st.prize,s.objectives[2])<.01);
+  s.orderMove(k,st.prize.x,st.prize.y);
+  for (let i=0;i<500 && !st.one;i++) tick();
+  const coach=()=>t.coach(s,view,7,st);
+  for (let i=0;i<80 && !coach().text;i++) tick();
+  const cover=coach();
+  assert.ok(cover.coverMark);
+  s.orderMove(k,cover.at.x,cover.at.y);
+  for (let i=0;i<500 && !s.contactHistory.seen.includes(st.one.id);i++) {
+    s.contactHistory.last=s.time; // even inside the previous encounter's quiet period
+    tick();
+  }
+  assert.equal(view.paused,automatic);
+  if (automatic) {
+    const c=coach();
+    assert.equal(c.description,'Kestrel spotted a new tank, triggering a tactical pause.');
+    assert.equal(c.btn,'mode');
+    assert.equal(c.coverCue,undefined);
+    assert.equal(st.observations?.covered,undefined);
+    view.paused=false; delete st.pauseContact;
+  }
+  const tip=coach();
+  assert.equal(tip.coverCue,'arc');
+  assert.match(tip.text,/green arc.*legs and torso/);
+  assert.doesNotMatch(tip.text,/tactical pause/);
+  for (let i=0;i<101;i++) tick();
+  assert.equal(coach().title,'Incoming Fire');
+}
+console.log('PASS  mobile heavy tank, salvage and separate discovery and cover tips');
+
 for (const spot of [[23.5,19.5],[19.5,19.5],[14.5,16.5],[24.5,24.5]]) {
   const t=TUTS.tut0, s=new Sim(t.map(),tutSquad(t)), st={};
   setupTut(s,t,st);
