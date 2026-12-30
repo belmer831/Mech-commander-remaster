@@ -1,5 +1,5 @@
 import type { Sim, Unit, Proj } from './sim';
-import { friendlyRadius, shieldingHeavy } from './combatRules';
+import { friendlyRadius, firstInterceptor } from './combatRules';
 import { clearLine, isBlocked, isHot } from './path';
 
 export type Slip = {
@@ -46,7 +46,7 @@ export function evade(s: Sim, p: Proj, dt: number, heat: number, cooldown: numbe
   const u = s.player.find(v => v.id === p.threat!.id);
   if (!u || !s.canEvade(u)) return;
   // Don't burn the jets for a shell already headed into a teammate's armor.
-  if (p.kind==='ballistic' && shieldingHeavy(s.units,p.team,u.id,p.x,p.y,p.tx,p.ty)) return;
+  if (p.kind==='ballistic' && firstInterceptor(s.units,p.team,u,p.x,p.y,p.tx,p.ty,p.heightRoll??.90)) return;
   const mx = u.x - u.px, my = u.y - u.py;
   if (Math.hypot(u.x - p.tx, u.y - p.ty) > p.splash ||
       Math.hypot(u.x + mx * ticks - p.tx, u.y + my * ticks - p.ty) > p.splash) return;

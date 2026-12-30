@@ -3,7 +3,9 @@ import assert from 'node:assert/strict';
 import {runnerImport} from 'vite';
 const load=async name=>(await runnerImport('./src/'+name+'.ts',{configFile:false})).module;
 const {Sim,DT,IW}=await load('sim');
-const {friendlyRadius,shieldingHeavy}=await load('combatRules');
+const {friendlyRadius,firstInterceptor}=await load('combatRules');
+const {screening,interceptionPlan}=await load('interceptionPlan');
+const {interceptionStatus}=await load('commandStatus');
 const {stateOf}=await load('enemyAwareness');
 const {targetOf,fromPlan,copyForPlan}=await load('intent');
 const place=(u,x,y,a=0)=>Object.assign(u,{x,px:x,y,py:y,face:a,pface:a,torso:a,ptorso:a});
@@ -56,6 +58,81 @@ for (const [width,offset,pass] of [[3,0,false],[3,.5,true],[4,0,true]]) {
   assert(b.overloadUntil>0 && !k.overloadUntil);
   assert.equal(s.hits.enemy,2);
 }
+// Stratify the existing location roll. An aligned shot lands exactly once,
+// even for shells that spend multiple ticks inside the same hull.
+const sizes=['Light','Medium','Heavy'];
+const rates=[[.6,.35,.175],[.8,.6,.35],[1,.8,.6]];
+for(const [i,front] of sizes.entries())for(const [j,rear] of sizes.entries()){
+  const {s,e,b,k}=arena();
+  b.cls=front;k.cls=rear;
+  e.weapons=[IW('las','la')];e.target=k;
+  const odds=rates[i][j],plan={sim:s,paused:true,fc:[],fcSpan:0,fcClock:0};
+  assert.equal(interceptionPlan(plan).get(b.id)?.chance,odds);
+  assert.equal(interceptionPlan({...plan,paused:false}).size,0);
+  assert.equal(interceptionStatus(odds).text,'INTERCEPT '+(odds*100)+'%');
+  for(const weapon of ['las','ac']){
+    let caught=0;
+    for(let n=0;n<80;n++){
+      let count=0;
+      const victims=[],roll=(n+.5)/80;
+      s.events=[];s.projs=[];
+      s.hurt=u=>victims.push(u.id);
+      s.random=()=>++count===(weapon==='las'?1:3)?roll:.5;
+      s.fire(e,IW(weapon,'la'),k.x,k.y,k);
+      for(const p of s.projs){
+        assert.ok(p.heightRoll>=0&&p.heightRoll<1);
+        const atLaunch=count;
+        while(!p.done)s.moveProj(p);
+        assert.equal(count,atLaunch,'No per-tick rolls');
+      }
+      const events=s.events.filter(ev=>ev.e==='screened');
+      assert.deepEqual(victims,[events.length?b.id:k.id]);
+      if(events.length){
+        assert.equal(events.length,1);
+        assert.equal(events[0].u,b);
+        assert.equal(events[0].protectedId,k.id);
+        caught++;
+      }
+    }
+    assert.equal(caught,odds*80,weapon+' '+front+' shielding '+rear);
+  }
+}
+{
+  const {s,e,b,k,y}=arena();
+  const near=place(s.mech('Kestrel','player',6,y),6,y);
+  e.weapons=[IW('las','la')];e.target=k;
+  assert.equal(interceptionStatus().text,'INTERCEPTED');
+  const screens=()=>screening(s,e,k,s.player);
+  assert.equal(screens().get(near.id).chance,.6);
+  assert.equal(screens().get(b.id).chance,.4);
+  s.coverInfo=()=>({lvl:2,parts:['ll','rl','t']});
+  assert(!screens().has(near.id));
+  assert.equal(screens().get(b.id).chance,1);
+  s.playerSees.delete(e);
+  assert.equal(interceptionPlan({sim:s,paused:true,fc:[],fcSpan:0,fcClock:0}).size,0);
+  e.weapons=[IW('lrm','t')];
+  assert.equal(screens().size,0);
+}
+{
+  const {s,e,b,k,y}=arena();
+  place(b,k.x-.1,y);b.cls='Light';k.cls='Heavy';
+  s.random=()=>.5;
+  s.fire(e,IW('ac','la'),k.x,k.y,k);
+  for(const p of s.projs)while(!p.done)s.moveProj(p);
+  assert.equal(b.hp,b.maxHp);
+  assert(k.hp<k.maxHp);
+  assert(!s.events.some(v=>v.e==='screened'));
+}
+{
+  const {s,e,b,k,y}=arena();
+  const ally=place(s.mech('Raider','enemy',6,y),6,y);
+  // Enemy mechs can protect one another under the same rule.
+  place(b,7.5,y+2);
+  s.random=()=>.05;
+  s.fire(k,IW('las','la'),e.x,y,e);
+  assert.equal(ally.hp,ally.maxHp-15);
+  assert.equal(e.hp,e.maxHp);
+}
 for(const mode of ['stationary','enter','leave','behind','dead','airborne','edge']){
   const {s,e,b,k,y}=arena();
   if(mode==='enter')place(b,7.5,y+1);
@@ -81,10 +158,10 @@ for(const mode of ['stationary','enter','leave','behind','dead','airborne','edge
   const {s,e,b,k,y}=arena();
   // Between-tick motion and closest hull, independent of unit iteration order.
   const other=place(s.mech('Bastion','player',6,y),6,y);
-  assert.equal(shieldingHeavy(s.units,e.team,k.id,e.x,y,k.x,y).unit,other);
+  assert.equal(firstInterceptor(s.units,e.team,k,e.x,y,k.x,y,.9).unit,other);
   other.alive=false;
   b.py=y-1;b.y=y+1;
-  assert.equal(shieldingHeavy(s.units,e.team,k.id,7,y,8,y,true).unit,b);
+  assert.equal(firstInterceptor(s.units,e.team,k,7,y,8,y,.9,true).unit,b);
   place(b,7.5,y,Math.PI);k.evadeArmed=true;
   const gun=IW('ac','ra');gun.dmg=15;s.random=()=>.5;
   s.fire(e,gun,k.x,k.y,k);
@@ -110,7 +187,11 @@ for(const mode of ['stationary','enter','leave','behind','dead','airborne','edge
   s.enemyAI(e,[k,b]);assert.equal(e.target,b);
   s.time=3;assert.equal(s.pressure(e,b),2);
   s.time=6;assert.equal(s.pressure(e,b),0);
-  place(k,8.5,y,Math.PI);s.updateVision();s.enemyAI(e,[k,b]);
+  // With pressure gone, a 2.5-tile advantage (1.25 points) used to pull the
+  // lock back immediately. A 3.5-tile advantage still justifies switching.
+  place(k,9,y,Math.PI);s.updateVision();s.enemyAI(e,[k,b]);
+  assert.equal(e.target,b);
+  place(k,8,y,Math.PI);s.updateVision();s.enemyAI(e,[k,b]);
   assert.equal(e.target,k);
 }
 {

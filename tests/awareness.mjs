@@ -233,15 +233,15 @@ const centers=view=>captureThreats(view).rings.map(({x,y})=>({x,y}));
   assert.equal(flare.w,flash.rings.at(-1).w,'A lock highlight never scales the ring');
   assert.equal(sample(.86,.09).rings.length,2);
   view.fcHold=true;
-  assert.equal(sample(4.3).streaks.length,0);
+  assert.equal(sample(4.9).streaks.length,0);
   assert.equal(lockAt(view,e),b);
   view.fcHold=false;
-  assert.equal(sample(4.31).streaks.length,0);
+  assert.equal(sample(4.91).streaks.length,0);
   // With the longer memory the lock stays on Bastion. Scrub back before
   // the handoff and replay the same transition to test forward animation.
-  view.fcHold=true; sample(4.1); view.fcHold=false;
-  assert.equal(sample(4.11).streaks.length,0);
-  assert.equal(sample(4.25).streaks.length,1);
+  view.fcHold=true; sample(4.7); view.fcHold=false;
+  assert.equal(sample(4.71).streaks.length,0);
+  assert.equal(sample(4.85).streaks.length,1);
   assert.equal(sample(.01).streaks.length,0,'Rewind is not a new lock');
   assert.equal(sample(.71).streaks.length,1);
   s.playerSees.delete(e);
@@ -249,7 +249,7 @@ const centers=view=>captureThreats(view).rings.map(({x,y})=>({x,y}));
   s.playerSees.add(e);
   assert.equal(sample(.79).streaks.length,0);
   view.outlook=forecast(s);
-  assert.equal(sample(4.3).streaks.length,0,'Edited orders clear old pulses');
+  assert.equal(sample(4.9).streaks.length,0,'Edited orders clear old pulses');
   for(const [t,a] of [[0,0],[.14,1],[view.fcSpan,1],[view.fcSpan+FORECAST_REST,0]]) {
     assert.equal(forecastOpacity({...view,fcClock:t}),a);
     assert.equal(forecastOpacity({...view,fcClock:t,fcHold:true}),1);
@@ -311,15 +311,15 @@ const centers=view=>captureThreats(view).rings.map(({x,y})=>({x,y}));
     if (who.id) assert.equal(lockAt({...view,fcClock:clock},e),who);
     else assert.equal(result.rings[1].w,86*chassisScale(k.cls),'Projected Kestrel keeps its footprint');
   };
-  for(const [clock,who] of [[0,b],[.69,b],[.7,k],[2.74,k],[2.75,b],[7.64,b],[0,b]])check(clock,who);
+  for(const [clock,who] of [[0,b],[.69,b],[.7,k],[2.79,k],[2.8,b],[7.59,b],[0,b]])check(clock,who);
   assert.deepEqual(redTips({...view,fcClock:10.9}),[],'Rewind suppresses end-state threats');
-  assert.equal(lockAt({...view,fcHold:true,fcClock:7.64},e),b);
+  assert.equal(lockAt({...view,fcHold:true,fcClock:7.59},e),b);
   assert.equal(lockAt({...view,fcHold:true,fcClock:10.9},e),undefined,'Contact was lost before the end');
   // A moving contact follows the same playhead as its route ghost.
   view.fc=[{u:k,end:3,segs:[{ax:k.x,ay:k.y,bx:k.x+3,by:k.y,t0:0,t1:3}]}];
   check(1,{x:k.x+1,y:k.y});check(2,{x:k.x+2,y:k.y});
   assert.deepEqual(redTips({...view,fcClock:2,paused:false}),redTips({...view,fcClock:0}));
-  assert.deepEqual(captureThreats({...view,fcClock:7.65}),{tips:[],rings:[],lines:[]});
+  assert.deepEqual(captureThreats({...view,fcClock:7.6}),{tips:[],rings:[],lines:[]});
   check(1,{x:k.x+1,y:k.y});
   console.log('Automatic and scrubbed targeting, moving ghosts, looping and lost contact passed');
 }
@@ -449,7 +449,7 @@ for(const d of ['maneuver','ambush','rescue','crossfire']) {
     assert.equal(ambushes[0][0],Math.round(plan.openings[0].t/DT));
     assert.deepEqual(ambushes.map(a=>a[2]),[15*AMBUSH,15*AMBUSH]);
     assert.deepEqual(changes.slice(0,2),[[0,3,2],[14,3,1]]);
-  } else if(d==='rescue') assert.deepEqual(changes.slice(0,2),[[0,3,1],[26,3,2]]);
+  } else if(d==='rescue') assert.deepEqual(changes.slice(0,2),[[0,3,1],[27,3,2]]);
   else assert.equal(plan.openings.length,0);
   console.log(d, 'forecast matched execution',JSON.stringify(changes),JSON.stringify(ambushes));
 }
@@ -547,10 +547,10 @@ for(const d of ['maneuver','ambush','rescue','crossfire']) {
 }
 {
   const {s,b}=setup('rescue');
-  for(const [cap,at] of [[2,undefined],[8,1.3],[Infinity,1.3]]) {
+  for(const [cap,at] of [[2,undefined],[8,1.35],[Infinity,1.35]]) {
     s.pressureCap=cap;
     const shift=forecast(s).shifts.find(a=>a.target===b.id);
-    assert.equal(shift && Number(shift.t.toFixed(1)),at);
+    assert.equal(shift && Number(shift.t.toFixed(2)),at);
   }
 }
 {
