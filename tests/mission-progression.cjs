@@ -116,7 +116,7 @@ const {order} = require('./training-progress.cjs');
         await tap('open');
         await page.tap('.repair-sheet button[data-a=close]');
         assert.deepEqual(await framing(),landed,'recovery prompt must not resize or move the bay');
-        assert.equal(await page.locator('.s3-bay .offline-mount:visible').count(),2);
+        assert.deepEqual(await page.locator('.s3-bay .offline-mount:visible > span:last-child').allTextContents(),['Destroyed','Destroyed']);
         assert.equal(await page.locator('.s3-bay [data-weapon="srm4"] .offline-mount').count(),0);
         await tap('open');
         assert.doesNotMatch(await page.innerText('.repair-sheet'), /Depot supplies/i);

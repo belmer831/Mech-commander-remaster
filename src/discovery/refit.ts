@@ -79,9 +79,9 @@ export function loadoutStrip(mech:RosterMech, selected?:number) {
     const icon=w?`<canvas width="${iconWidth}" height="${iconHeight}" aria-hidden="true"></canvas>`:'<span class="vacant"></span>';
     return `<button data-a="${w||editing?'hardpoint':'empty-slot'}" data-v="${i}" ${w?'data-weapon="'+w.id+'"':''}
       ${editing?'aria-pressed="'+(i===selected)+'"':''}
-      aria-label="Refit ${loc.toLowerCase()}, ${w?w.name:'empty'}${offline?', offline':''}">
+      aria-label="Refit ${loc.toLowerCase()}, ${w?w.name:'empty'}${offline?', destroyed':''}">
       <small class="${offline?'bad':'s3-'+(w?.type??slot.type)}">${loc}${glyph(!w?'plus':editing && selected===i?'check':'refit')}</small>
-      ${offline?`<span class="offline-mount" aria-hidden="true">${icon}<span>Offline</span></span>`:icon}
+      ${offline?`<span class="offline-mount" aria-hidden="true">${icon}<span>Destroyed</span></span>`:icon}
       <b data-short="${w?.short??'Empty'}">${w?w.name:'Empty'}</b>
     </button>`;
   });
@@ -114,7 +114,7 @@ export function refitDock(edit:Refit) {
     ${loadoutStrip(mech,slot)}
     <div class="arsenal">
       <div class="arsenal-title">${category}
-        <span class="fit-hint">${mech.armor[mount.loc]<=0?'Offline':weapons.some(w=>w.id!==installed)?'Tap to equip':''}</span>
+        <span class="fit-hint">${mech.armor[mount.loc]<=0?'Destroyed':weapons.some(w=>w.id!==installed)?'Tap to equip':''}</span>
         <span class="scroll-cue" aria-hidden="true">Scroll ${glyph('down')}</span>
       </div>
       <div class="weapons" role="region" aria-label="Compatible weapons">${options || '<p class="empty-mount">Research Twin Drum Cannons in the Lab to equip this arm.</p>'}</div>
