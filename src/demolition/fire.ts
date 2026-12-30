@@ -1,107 +1,190 @@
 import type Phaser from 'phaser';
 import { rng } from '../map';
 import { frames } from '../performance';
-import { distance2, type Panel, type Point, type Structure } from './fracture';
+import { distance2, type CutEdge, type Panel, type Point, type Structure } from './fracture';
 
-const bank='garrison-edge-fire',width=72,height=88,base=71;
-const strip=Array.from({length:24},(_,i)=>String(i));
-const tau=2*Math.PI;
-const clamp=(v:number)=>Math.min(1,Math.max(0,v));
+type Image=Phaser.GameObjects.Image;
+type Wall={depth:number;result?:Image};
+type Jet=Point & {phase:number;radius:number;speed:number};
+type Fire={
+  target:Structure;wall:Wall;at:Point;support:Panel;image:Image;slot:Slot;
+  age:number;life:number;interval:number;next:number;
+};
+type Slot={field:Flame;image:Image;texture:Phaser.Textures.CanvasTexture;pixels:ImageData};
+const width=56,height=72,base=55,center=width/2;
+const clamp=(v:number)=>Math.max(0,Math.min(1,v));
 
-// A repeating field of rising eddies. Wind both octaves by an integral
-// number of periods so there is no hitch when the last frame wraps.
-function turbulence(){
-  const roll=rng(172);
-  const values=Float32Array.from({length:64},()=>2*roll()-1);
-  return (x:number,y:number)=>{
-    const i=Math.floor(x),j=Math.floor(y),u=x-i,v=y-j;
-    const a=u*u*(3-2*u),b=v*v*(3-2*v);
-    const l=i&7,r=(i+1)&7,low=(j&7)*8,high=((j+1)&7)*8;
-    return ((1-a)*values[low+l]+a*values[low+r])*(1-b)+
-      ((1-a)*values[high+l]+a*values[high+r])*b;
-  };
-}
+// One local field per burning opening. Twenty-four cells span one panel,
+// irrespective of building scale. Warm gas rises across the actual break
+// and the cooler smoke and sparks drift out over the wall.
+class Flame {
+  private readonly fuel=new Float32Array(width*height);
+  private readonly smoke=new Float32Array(width*height);
+  private readonly opening=new Uint8Array(width*height);
+  private readonly light=new Float32Array(width*height);
+  private readonly jets:Jet[]=[];
+  private readonly sparks:(Point & {velocity:number;age:number})[]=[];
+  private roll=rng(1);
+  private time=0;
+  private wind=0;
+  private seed=0;
 
-// Bake the plume once. Hot fuel curls and tears away from the broad bed of
-// coals, while the smoke column widens and drifts further with height.
-function makeBank(scene:Phaser.Scene){
-  if(scene.textures.exists(bank))return;
-  const tex=scene.textures.createCanvas(bank,width*strip.length,height)!;
-  const c=tex.context,noise=turbulence(),frame=c.createImageData(width,height);
-  for(const [i,name] of strip.entries()){
-    const left=i*width,phase=i/strip.length,t=tau*phase;
-    tex.add(name,0,left,0,width,height);
-    frame.data.fill(0);
-    for(let y=2;y<=base+3;y++){
-      const z=base-y,f=z/36,v=f*4-phase*8;
-      const wind=f*(4+4*Math.sin(6*f-t*2)+1.6*Math.sin(12*f-3*t));
-      const root=clamp((z+3)*.43),curl=2.1+Math.min(1,f)*4.8;
-      for(let j=2;j<width-2;j++){
-        const x=j-width/2,dx=x-wind;
-        const flow=noise(dx*.09+2,v);
-        const eddy=noise(dx*.18+flow,v*1.75+phase*6);
-        const offset=dx-curl*flow-1.5*eddy;
-        const d=Math.abs(offset);
-        const fuel=1.19-f*1.16-d*.074+.43*flow+.28*eddy+
-          .13*noise(offset*.34+2,v*3)-.2*Math.cos(x*.59-t*2+z*.3);
-        const k=(y*width+j)*4,data=frame.data;
-        if(fuel>.025 && root>0){
-          const hot=clamp(fuel);
-          data[k]=217+48*clamp(hot*3);
-          data[k+1]=53+205*clamp(hot*1.14);
-          data[k+2]=9+203*hot*hot*hot;
-          data[k+3]=255*root*clamp(fuel*5);
-        }else{
-          const billow=clamp(1.23-d/(8+f*6)+.48*flow+.39*eddy);
-          const smoke=clamp((z-6)/19)*clamp((66-z)/25)*billow;
-          const glow=clamp(1.12-Math.sqrt(x*x+(z-5)**2)/28);
-          const warmth=glow*glow;
-          data[k]=47+flow*15+235*warmth;
-          data[k+1]=36+flow*10+54*warmth;
-          data[k+2]=49+flow*12-23*warmth;
-          data[k+3]=135*smoke+205*warmth;
+  start(target:Structure,edge:CutEdge,seed:number){
+    const roll=this.roll=rng(seed);
+    this.seed=roll()*20;
+    this.wind=roll()*1.1-.55;
+    this.fuel.fill(0);this.smoke.fill(0);this.light.fill(0);
+    this.time=this.jets.length=this.sparks.length=0;
+    const {a,at,b,support}=edge,k=24/target.pitch;
+    // Individual hot spots follow the slope of the torn sill, just inside
+    // the opening. A vertical joint can also vent from its exposed side.
+    const count=2+Math.floor(roll()*2);
+    for(let i=0;i<count;i++){
+      const along=((i+.15+roll()*.7)/count-.5)*1.52;
+      const end=along<0?a:b;
+      const x=center+((end.x-at.x)*Math.abs(along)+(at.x-support.x)*.12)*k;
+      const y=Math.min(height-6,base+((end.y-at.y)*Math.abs(along)+(at.y-support.y)*.11)*k);
+      const radius=2.4+roll()*2.9;
+      this.jets.push({x,y,radius,phase:roll()*6.28,speed:3+roll()*5});
+      for(let v=0;v<height;v++)for(let u=0;u<width;u++){
+        const d=(u-x)**2+(v-y+2)**2;
+        this.light[v*width+u]+=Math.max(0,1-Math.sqrt(d)/18)**2;
+      }
+    }
+    this.mask(target,at);
+  }
+
+  // Only rebuild this small stencil when another section falls away. The
+  // opening admits the flame. Intact masonry catches reflected light.
+  mask(target:Structure,at:Point){
+    const k=24/target.pitch;
+    const xs:number[]=[];
+    this.opening.fill(0);
+    for(const panel of target.panels){
+      if(!panel.detached || distance2(panel,at)>(target.pitch*4)**2)continue;
+      const rim=panel.rim;
+      let top=height,bottom=0;
+      for(const point of rim){
+        const y=Math.round(base+(point.y-at.y)*k);
+        top=Math.min(top,y);bottom=Math.max(bottom,y);
+      }
+      for(let y=Math.max(0,top);y<Math.min(height,bottom);y++){
+        const row=at.y+(y+.5-base)/k;
+        // The jittered fracture grid has eight vertices. Fill between
+        // crossings, including the occasional concave corner.
+        xs.length=0;
+        for(let i=0;i<8;i++){
+          const p=rim[i],q=rim[(i+1)%8];
+          if((p.y>row)===(q.y>row))continue;
+          const x=p.x+(q.x-p.x)*(row-p.y)/(q.y-p.y);
+          xs.push(Math.round(center+(x-at.x)*k));
+        }
+        if(xs.length>2)xs.sort((a,b)=>a-b);
+        for(let j=1;j<xs.length;j+=2){
+          const lo=Math.max(0,Math.min(xs[j-1],xs[j])),hi=Math.min(width,Math.max(xs[j-1],xs[j]));
+          if(hi>lo)this.opening.fill(1,y*width+lo,y*width+hi);
         }
       }
     }
-    c.putImageData(frame,left,0);
-    c.save();c.translate(left+width/2,base);
-    c.globalCompositeOperation='destination-over';
-    const spill=c.createRadialGradient(0,-5,1,0,-5,31);
-    spill.addColorStop(0,'#ffae32ef');spill.addColorStop(.49,'#ed4c1566');spill.addColorStop(1,'#ed341000');
-    c.fillStyle=spill;c.fillRect(-32,-37,64,53);
-    c.globalCompositeOperation='source-over';
-    for(let n=0;n<6;n++){
-      const u=(phase+n*.37)%1,drift=3*Math.sin(u*9+n);
-      const x=(n%2?-1:1)*(3+n*1.55)+drift+u*7,y=-4-u*(44+n*3);
-      c.globalAlpha=Math.sin(u*Math.PI);
-      c.strokeStyle=n%2?'#ffb344':'#ffec99';c.lineWidth=1.1+(n%3)*.23;
-      c.beginPath();c.moveTo(x,y);c.lineTo(x-.33*drift,y+1.8+u*1.7);c.stroke();
-    }
-    c.restore();
   }
-  tex.setFilter(0);tex.refresh();
-}
 
-type Wall={depth:number;result?:Phaser.GameObjects.Image};
-type Fire={
-  target:Structure;wall:Wall;at:Point;support:Panel;image:Phaser.GameObjects.Image;
-  age:number;life:number;rate:number;phase:number;size:number;
-};
+  step(seconds:number,intensity:number){
+    const {fuel,smoke,roll}=this,t=this.time+=seconds;
+    // Top to bottom lets a cell read the still-unmodified row below it.
+    // A broad draft carries the smoke. Faster eddies split the flame tips.
+    const breeze=this.wind+.68*Math.sin(t*2.1+this.seed);
+    for(let y=1;y<height-4;y++){
+      const z=base-y;
+      const drift=breeze+1.18*Math.sin(z*.34-t*6+this.seed)+.64*Math.sin(z*.51-t*11);
+      for(let x=2,i=y*width+x;x<width-2;x++,i++){
+        const j=i+2*width;
+        const hot=fuel[j],gas=smoke[j];
+        if(hot+gas+fuel[j-1]+fuel[j+1]+smoke[j-1]+smoke[j+1]+fuel[j+width]<.001){
+          fuel[i]=smoke[i]=0;continue;
+        }
+        const flow=drift+(roll()-.5)*1.4;
+        const side=flow>0?-1:1,mix=Math.min(.87,Math.abs(flow)*.53);
+        const heat=(hot*(1-mix)+fuel[j+side]*mix)*.66+fuel[j+width]*.34;
+        fuel[i]=Math.max(0,heat*(.87+.11*roll())-.058-.046*roll());
+        const soot=gas*.51+smoke[j+side]*.36+smoke[j-side]*.13;
+        smoke[i]=Math.min(.95,Math.max(0,soot*.962-.009)+heat*.115);
+      }
+    }
+    for(const jet of this.jets){
+      const beat=t*jet.speed+jet.phase;
+      const drive=intensity*(.8+.37*Math.sin(beat)+.25*Math.sin(beat*2.4)+.24*roll());
+      const x=jet.x+Math.sin(beat*.77)*2.4,y=Math.round(jet.y);
+      const radius=jet.radius*(.94+.17*Math.sin(beat*1.9));
+      for(let u=Math.floor(x-radius);u<=x+radius;u++){
+        const value=drive*(1-((u-x)/radius)**2);
+        for(let v=-2;v<=1;v++){
+          const i=(y+v)*width+u;
+          fuel[i]=Math.max(fuel[i],value*(.94-.08*Math.abs(v)));
+        }
+      }
+      if(this.sparks.length<4 && roll()<.054*intensity)
+        this.sparks.push({x,y:y-3,age:0,velocity:27+roll()*36});
+    }
+    for(let i=this.sparks.length-1;i>=0;i--){
+      const s=this.sparks[i];
+      s.age+=seconds;s.y-=s.velocity*seconds;
+      s.x+=seconds*(breeze*15+Math.sin(t*9+i)*7);
+      if(s.age>.81 || s.y<3 || s.x<=1 || s.x>=width-2)this.sparks.splice(i,1);
+    }
+  }
+
+  paint(data:Uint8ClampedArray,intensity:number){
+    const {fuel,smoke,opening,light}=this;
+    const flicker=(.83+.1*Math.sin(this.time*9+this.seed)+.07*Math.sin(this.time*17))*intensity;
+    data.fill(0);
+    for(let y=1;y<height-1;y++)for(let x=2;x<width-2;x++){
+      const i=y*width+x,k=i*4;
+      const v=fuel[i],haze=smoke[i]*Math.min(1,y/14,x/6,(width-x)/6);
+      if(!v && !haze && !light[i])continue;
+      const glow=clamp(light[i]*flicker*.68+v*.32);
+      const flame=opening[i]?clamp((v-.04)*2.55):0;
+      const warmth=clamp(glow*1.6+flame);
+      const core=clamp((v-.24)*1.26)*flame;
+      data[k]=46+209*warmth;
+      data[k+1]=37+36*warmth+173*core;
+      data[k+2]=53-39*warmth+166*core**3;
+      data[k+3]=255*clamp(.74*haze+.54*glow+flame*.95);
+    }
+    for(const s of this.sparks){
+      const k=(Math.round(s.y)*width+Math.round(s.x))*4;
+      data[k]=255;data[k+1]=182;data[k+2]=69;data[k+3]=240*(1-s.age);
+      data[k+width*4]=255;data[k+width*4+1]=93;data[k+width*4+3]=144*(1-s.age);
+    }
+  }
+}
 
 export class FacadeFires {
   private readonly live:Fire[]=[];
-  private readonly free:Phaser.GameObjects.Image[]=[];
+  private readonly free:Slot[]=[];
   private readonly reduce=globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  private count=0;
+  private cursor=0;
   get active(){return this.live.length>0;}
 
-  // Keep the cosmetic rolls independent of weapon spread and structural damage.
+  // Cosmetic randomness is independent of weapon spread and panel strength.
   constructor(private scene:Phaser.Scene,private roll=rng(Math.random()*0x100000000)){
-    makeBank(scene);
+    scene.events.once('shutdown',()=>{
+      for(let i=0;i<this.count;i++)scene.textures.remove('garrison-embers-'+i);
+    });
+  }
+
+  private slot(){
+    if(this.free.length)return this.free.pop()!;
+    const texture=this.scene.textures.createCanvas('garrison-embers-'+this.count++,width,height)!;
+    texture.setFilter(0);
+    const image=this.scene.add.image(0,0,texture.key).setOrigin(.5,base/height);
+    return {texture,image,field:new Flame(),pixels:texture.context.createImageData(width,height)};
   }
 
   private release(i:number){
     const [f]=this.live.splice(i,1);
-    this.free.push(f.image.setVisible(false));
+    f.image.setVisible(false);
+    this.free.push(f.slot);
   }
 
   breach(target:Structure,wall:Wall,removed:Panel[]){
@@ -112,42 +195,53 @@ export class FacadeFires {
       const f=this.live[i];
       if(f.target!==target)continue;
       if(!target.standing || f.support.detached)this.release(i);
-      else nearby.push(f.at);
+      else{
+        nearby.push(f.at);
+        if(removed.some(p=>distance2(p,f.at)<(pitch*4)**2))f.slot.field.mask(target,f.at);
+      }
     }
     if(!target.standing || nearby.length>=(site.width>96?2:1) ||
       this.live.length>=(frames.busy || this.reduce?3:6))return;
     const rand=this.roll;
-    // Try once per breach, never per frame. The first torn panel in an
-    // untouched area is more likely to catch than an enlarging opening.
     for(const p of removed){
       const edge=target.exposedEdge(p);
       if(!edge || nearby.some(a=>distance2(a,edge.at)<(pitch*2.4)**2))continue;
       const open=target.panels.some(q=>q!==p && q.detached && distance2(q,p)<(pitch*2)**2);
-      const chance=(open?.065:.32)*(site.kind==='cover'?.45:1);
-      if(rand()>=chance)return;
-      const {at,support}=edge;
-      const image=this.free.pop()??this.scene.add.image(0,0,bank,strip[0]).setOrigin(.5,base/height);
+      if(rand()>=(open?.065:.32)*(site.kind==='cover'?.45:1))return;
+      const {at,support}=edge,slot=this.slot(),image=slot.image;
+      slot.field.start(target,edge,rand()*0x100000000);
       image.setVisible(false).setPosition(site.x+at.x,site.y+at.y)
-        .setDepth(wall.depth+.05).setFlipX(rand()<.5);
-      this.live.push({target,wall,at,support,image,age:-.09-rand()*.24,life:4.2+rand()*3.8,
-        rate:18+rand()*7,phase:rand()*strip.length,size:pitch/16*(.76+rand()*.36)});
+        .setDepth(wall.depth+.05).setScale(pitch/24);
+      this.live.push({target,wall,at,support,image,slot,age:-.09-rand()*.24,
+        life:4.2+rand()*3.8,interval:1/(16+rand()*4),next:0});
       return;
     }
   }
 
   update(dt:number){
-    if(!dt)return;
+    if(!dt || !this.live.length)return;
     for(let i=this.live.length-1;i>=0;i--){
       const f=this.live[i],age=f.age+=dt;
       if(age>=f.life){this.release(i);continue;}
-      if(age<0)continue;
-      const heat=Math.min(1,age/.32,(f.life-age)/1.35);
-      const beat=f.phase+age*(this.reduce?6:f.rate);
-      const frame=strip[Math.floor(beat)%strip.length];
-      if(f.image.frame.name!==frame)f.image.setFrame(frame);
-      const flare=this.reduce?.84:.95+.06*Math.sin(beat*.32)+.05*Math.sin(beat*.71);
-      f.image.setVisible(true).setScale(f.size*(.54+.46*heat),f.size*heat*flare)
-        .setAlpha(heat*(f.wall.result?.alpha??1));
+      if(age>=0)f.image.setAlpha(Math.min(1,age/.2,(f.life-age)*1.32)*(f.wall.result?.alpha??1));
+    }
+    // Spread simultaneous ignitions across frames. Start at the next
+    // waiting flame even if the device is running below the target rate.
+    let budget=frames.busy?1:2;
+    for(let n=0;n<this.live.length && budget;n++){
+      this.cursor%=this.live.length;
+      const f=this.live[this.cursor++];
+      if(f.age<f.next)continue;
+      const {field,pixels,texture}=f.slot;
+      const interval=this.reduce?.14:frames.busy?.09:f.interval;
+      const heat=clamp((f.life-f.age)/1.25);
+      field.step(interval,heat);
+      field.paint(pixels.data,heat);
+      texture.context.putImageData(pixels,0,0);
+      texture.refresh();
+      f.image.setVisible(true);
+      f.next=Math.max(f.next+interval,f.age);
+      budget--;
     }
   }
 }

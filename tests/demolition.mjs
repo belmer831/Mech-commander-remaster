@@ -79,11 +79,14 @@ for(const kind of ['block','rail','tower']){
 
 // Fire is cosmetic, rolls only on a fresh breach and needs a surviving sill.
 {
-  const images=[],scene={textures:{exists:()=>true},add:{image(x,y,key,name){
-    const image={frame:{name},setFrame(n){this.frame.name=n;return this},
-      setPosition(x,y){this.x=x;this.y=y;return this},setVisible(v){this.visible=v;return this},
-      setOrigin(){return this},setDepth(){return this},setScale(){return this},
-      setAlpha(a){this.alpha=a;return this},setFlipX(){return this}};
+  let pixels,updates=0;
+  const images=[],scene={events:{once(){}},textures:{createCanvas(key){
+    return {key,setFilter(){},refresh(){updates++},context:{
+      createImageData:(w,h)=>({data:new Uint8ClampedArray(w*h*4)}),
+      putImageData(frame){pixels=frame.data.slice()}
+    }};
+  }},add:{image(x,y,key){
+    const image=sprite(x,y,key);
     images.push(image);return image;
   }}};
   let chance=.99,rolls=0;
@@ -102,15 +105,20 @@ for(const kind of ['block','rail','tower']){
   fire.update(1);
   assert(!fire.active && rolls===1 && !images.length);
   chance=0;
-  const s=target('Hot'),edge=s.exposedEdge(open(s,p)),img=images[0];
+  const s=target('Hot'),edge=s.exposedEdge(open(s,p)),img=images[0],afterIgnition=rolls;
   assert(fire.active && edge.support.rim.includes(edge.at) && edge.at.y>p.y);
   assert.equal(img.x,s.site.x+edge.at.x);
   assert.equal(img.y,s.site.y+edge.at.y);
-  fire.update(.6);
+  for(let i=0;i<36;i++)fire.update(1/60);
   assert(img.visible && img.alpha===wall.result.alpha);
-  const frame=img.frame.name;
-  fire.update(0);assert.equal(img.frame.name,frame);
-  fire.update(.23);assert.notEqual(img.frame.name,frame);
+  assert.equal(img.scale*24,s.pitch);
+  const frame=pixels,n=updates;
+  assert(frame.some(v=>v>200));
+  fire.update(0);assert.equal(updates,n);
+  for(let i=0;i<60;i++)fire.update(1/60);
+  assert(updates-n<=20 && updates-n>=15);
+  assert(pixels.some((v,i)=>v!==frame[i]),'heat should rise inside the opening');
+  assert.equal(rolls,afterIgnition,'the plume should have its own random sequence');
   chance=.99;
   open(s,edge.support);
   assert(!fire.active && !img.visible);
@@ -118,6 +126,22 @@ for(const kind of ['block','rail','tower']){
   open(target('Cooling'),p);
   fire.update(.6);assert(img.visible && images.length===1);
   fire.update(9);assert(!fire.active && !img.visible);
+  const final=updates;
+  fire.update(10);assert.equal(updates,final);
+  // A simultaneous barrage spreads uploads across frames, without showing
+  // the last occupant of a recycled texture or starving an older flame.
+  for(let i=0;i<9;i++){
+    chance=.02*i;
+    open(target('Group '+i),p);
+  }
+  assert.equal(images.length,6);
+  assert(images.every(img=>!img.visible));
+  for(let i=0;i<3;i++){
+    fire.update(i===0?.6:1/60);
+    assert.equal(updates-final,2*(i+1));
+  }
+  assert(images.every(img=>img.visible));
+  fire.update(10);assert(!fire.active);
 }
 
 // The two halves cover the exact missing panel. Heat traces only surviving
@@ -125,7 +149,7 @@ for(const kind of ['block','rail','tower']){
 function sprite(x,y,key,name){
   return {x,y,key,visible:true,frame:{name},setVisible(v){this.visible=v;return this},
     setOrigin(){return this},setDepth(d){this.depth=d;return this},setRotation(a){this.angle=a;return this},
-    setPosition(x,y){this.x=x;this.y=y;return this},setScale(){return this},setDisplaySize(){return this},
+    setPosition(x,y){this.x=x;this.y=y;return this},setScale(n){this.scale=n;return this},setDisplaySize(){return this},
     setAlpha(a){this.alpha=a;return this},setFrame(n){this.frame.name=n;return this}};
 }
 {
@@ -143,7 +167,7 @@ function sprite(x,y,key,name){
   const area=rim=>rim.reduce((sum,a,i)=>{
     const b=rim[(i+1)%rim.length];return sum+a.x*b.y-a.y*b.x;
   },0);
-  for(const side of [0,2,4,6]){
+  for(let side=0;side<8;side++){
     const [a,b]=splitPanel(panel,side);
     assert(Math.abs(area(a)+area(b)-area(panel.rim))<1e-7);
   }
@@ -198,7 +222,7 @@ function sprite(x,y,key,name){
   debris.update(2);
   assert(!slot.image.visible && !debris.falling && pile.tex);
   assert.equal(blits[1].src,slot.tex.canvas);assert.equal(blits[1].canvas,pile.tex.canvas);
-  assert(images.some(i=>i.key===pile.tex.key && i.x<s.site.foot.x && i.depth<-30));
+  assert(images.some(i=>i.key===pile.tex.key && i.x<s.site.foot.x && i.depth>200));
   const drop=(target,x,n)=>{
     const piece=target.panels.find(p=>Math.abs(p.x-x)<9 && p.y<65);
     debris.hit(target.site,{removed:Array(n).fill(piece),collapsed:false},200,paint);
@@ -209,7 +233,26 @@ function sprite(x,y,key,name){
   for(let i=0;i<100;i++)drop(s,113,4);
   assert(debris.live.length<=22);
   debris.update(2);
-  assert(images.some(i=>i.visible && i.x>s.site.foot.x && i.depth<-30));
+  assert(images.some(i=>i.visible && i.x>s.site.foot.x && i.depth>200));
+  // Repeated fire creates overlapping courses of slabs, with lighter
+  // chips spilling away from the line of the curb.
+  const heights=[],depths=[];
+  for(let i=0;i<25;i++){
+    drop(s,19,1);
+    for(const {flight:f,pile:p} of debris.live){
+      const ground=f.rest.y+f.lift+f.thickness*.57;
+      heights.push(f.lift);
+      depths.push(ground-s.site.foot.y+Math.abs(f.rest.x-s.site.foot.x)*.5);
+      assert(Math.abs(f.rest.x-p.x)<30 && Math.abs(f.rest.y-p.y)<33);
+    }
+    debris.update(2);
+  }
+  assert(Math.max(...heights)>5 && Math.max(...heights)<=19);
+  assert(Math.max(...depths)-Math.min(...depths)>18);
+  assert.equal(debris.fronts.get(s.site).length,2);
+  debris.hit(s.site,{removed:[s.panels[0]],collapsed:true},200,paint);
+  debris.update(2);
+  assert(pile.image.depth<-30,'settled heaps must not cover the collapsing roof');
   const tower=target('District',130,-300,160,300);
   drop(tower,20,1);assert(debris.falling);
   assert(debris.live[0].pile.y>tower.site.y+100);debris.update(3);
@@ -461,4 +504,4 @@ for(const kind of ['tower','rail']){
   assert(reset.map.buildings.every(b=>b.alive && b.hp===b.maxHp));
   assert.equal(reset.breaches,0);
 }
-console.log('Demolition: focused scars, scorch marks, cooling edges, edge fires, fragment landings, standing frames, separate aim, directional collapse, resting poses, retargeting, collision and reset passed.');
+console.log('Demolition: focused scars, scorch marks, cooling edges, procedural fires, stacked fragments, standing frames, separate aim, directional collapse, resting poses, retargeting, collision and reset passed.');
