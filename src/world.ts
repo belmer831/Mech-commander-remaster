@@ -1,5 +1,5 @@
 import {AirMission} from './ambush/mission';
-import {preloadDock,drawDock,dockStack,survey} from './ambush/dockyard';
+import {preloadDock,drawDock,dockStack,dockBarrier,dockShadow,hitsDock,DOCK_SKY,survey} from './ambush/dockyard';
 import { RoostView, WingView } from './roostView';
 import { canIntercept } from './airRaid';
 import { SwitchView } from './switchView';
@@ -377,7 +377,7 @@ export class World extends Phaser.Scene {
 
     // camera
     const cam = this.cameras.main;
-    cam.setBackgroundColor(this.air ? '#031727' : practice ? '#071622' : map.theme==='garrison' ? CANAL_SKY : island ? '#262e36' : '#1a1d1a');
+    cam.setBackgroundColor(this.air ? DOCK_SKY : practice ? '#071622' : map.theme==='garrison' ? CANAL_SKY : island ? '#262e36' : '#1a1d1a');
     cam.setBounds(-200, -100, MAP_PX_W + 400, MAP_PX_H + 200);
     this.setZoom(this.air||this.mission==='tut1'?0.76:ZOOM);
     const p = this.air?.guide.prompt==='resume'?toScreen(19,21):toScreen(this.sim.player[0].x + 3, this.sim.player[0].y);
@@ -417,6 +417,7 @@ export class World extends Phaser.Scene {
   }
 
   private crossingField?:CrossingField;
+  private dockHaze?:()=>void;
   private district?: ReturnType<typeof canalSkyline>;
   private recovery?:RecoveryFlight;
   private switches?:SwitchView;
@@ -431,9 +432,9 @@ export class World extends Phaser.Scene {
     this.desertHatch=undefined;this.desertShaft=undefined;
     this.switches=undefined;
     const range=map.theme==='range';
-    const dock=this.air&&this.textures.exists('air-quay')&&this.textures.exists('air-stack');
-    if(dock)drawDock(this);
-    else if(range) installRange(this,map,exercise());
+    this.dockHaze=this.air ? drawDock(this,map) : undefined;
+    const dock=!!this.dockHaze;
+    if(range) installRange(this,map,exercise());
     else if (desert || city) {
       if (desert) desertFloor(this,map);
       if(this.mission==='tut1'){
@@ -446,7 +447,7 @@ export class World extends Phaser.Scene {
         this.desertHatch=this.add.image(q.x,q.y,DESERT_HATCH_KEY,0).setOrigin(.5,58/112).setScale(.5).setDepth(-71).setVisible(false);
       }
     }
-    else {
+    else if (!dock) {
       const rt = this.add.renderTexture(0, 0, MAP_PX_W, MAP_PX_H).setOrigin(0).setDepth(-100);
       rt.beginDraw();
       for (let y = 0; y < map.h; y++) for (let x = 0; x < map.w; x++) {
@@ -466,7 +467,11 @@ export class World extends Phaser.Scene {
       return {img:img.setDepth(s.y).setScale(desert ? desertArtScale(img.texture.key) : 1),x:r.x,y:r.y};
     });
     // walls and barricades share the rock list so fog of war tints them the same way
-    for (const wl of dock?[]:map.walls) {
+    for (const wl of map.walls) {
+      if (dock) {
+        this.rocks.push({img:dockBarrier(this,wl.x,wl.y),x:wl.x,y:wl.y});
+        continue;
+      }
       if (city) {
         this.rocks.push({img:garrisonCover(this,wl.x,wl.y,wl.h),x:wl.x,y:wl.y});
         continue;
@@ -482,17 +487,17 @@ export class World extends Phaser.Scene {
     this.blds = map.buildings.filter(standing).map(b => { const i = map.buildings.indexOf(b);
       const cen = toScreen(b.x + b.w / 2, b.y + b.d / 2), bot = toScreen(b.x + b.w, b.y + b.d);
       let img: Phaser.GameObjects.Image;
-      if(dock)img=dockStack(this,i,cen.x,cen.y);
+      if(dock)img=dockStack(this,b);
       else if (city) img = garrisonBuilding(this, b);
       else {
         const key = desert ? desertBuildingKey(this, b, i, this.mission==='tut1')
           : b.kind === 'fuel' || b.kind === 'obelisk' ? siteKey(this, b.kind) : buildingKey(this, b.h, i);
         img = this.add.image(cen.x, bot.y, key).setOrigin(.5, 1).setDepth(cen.y).setScale(desert ? desertArtScale(key) : 1);
       }
-      const shadow=desert || city ? desertBuildingShadow(this,map,b) : undefined;
+      const shadow=dock ? dockShadow(this,b) : desert || city ? desertBuildingShadow(this,map,b) : undefined;
       if(shadow)img.once('destroy',()=>shadow.destroy());
       // Antennas above the old depot roof stay outside its tap box.
-      const hitH=dock?16*(b.w+b.d)+90:img.texture.key==='desert-mesh-workshop' ? 182 : img.displayHeight;
+      const hitH=dock?bot.y-img.y+img.displayOriginY*img.scaleY:img.texture.key==='desert-mesh-workshop' ? 182 : img.displayHeight;
       const halfWidth = dock?16*(b.w+b.d):city ? img.displayWidth / 2 : 32 * b.w;
       return { img, shadow, index:i, b, x: cen.x, y: cen.y, top: bot.y - hitH, base: bot.y, bx: bot.x, l: cen.x - halfWidth, r: cen.x + halfWidth };
     });
@@ -811,7 +816,7 @@ export class World extends Phaser.Scene {
       if (!b.img.visible || w.x < b.l || w.x > b.r || w.y < b.top + 4 || w.y > b.base) continue;
       // above the two lower edges of the footprint
       const lim = w.x < b.bx ? b.base - (b.bx - w.x) / 2 : b.base - (w.x - b.bx) / 2;
-      if (w.y > lim || !hitsGarrison(b.img, w.x, w.y)) continue;
+      if (w.y > lim || !hitsGarrison(b.img, w.x, w.y) || !hitsDock(b.img,w.x,w.y)) continue;
       if (!best || b.y > best.y) best = b;
     }
     return best;
@@ -1747,6 +1752,7 @@ export class World extends Phaser.Scene {
   private contacts!: ContactMarkers;
   private fogTiles = new Uint8Array();
   drawFog() {
+    this.dockHaze?.();
     if (this.sim.map.theme === 'garrison') {
       drawCanalFog(this.sim.map, this.sim.vis, this.fog, this.fogRT, this.district);
       for (const bl of this.blds) this.tintBld(bl);
