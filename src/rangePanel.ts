@@ -22,6 +22,7 @@ export function simulatorCard(){
   </section>`;
 }
 const icons = {
+ roost:'M4 18a20 11 0 1 0 40 0a20 11 0 1 0-40 0M11 15l13 7 13-7M24 7v22',
  radar:'M11 31h26l-3-6H14ZM21 25v-6m6 6v-6M9 6l26 13Q12 30 9 6Zm11 8 9-9m-3 0a3 3 0 1 0 6 0 3 3 0 1 0-6 0m11-1q5 4 4 10',
  turret:'M5 27h38l-4-5H9Zm5-5v-9l4-4h17l4 4v9m-5-8h14v4H30ZM15 14h6v4h-6zM14 27v3m20-3v3',
  tank:'M5 20h32l4 4-5 5H9l-6-5Zm5 0 3-8h15l6 8m-4-5 15-4M16 12V8h6v4M8 24h27m-22 1v2m7-2v2m7-2v2',
@@ -45,7 +46,7 @@ function missionRow(id:ScenarioId){
   const {name,waves}=scenarios[id],best=bestScore(id);
   return `<button data-mission="${id}">
     <i aria-hidden="true">${'<i></i>'.repeat(waves.length)}</i>
-    <span><b>${name}</b><small>${waves.length} wave${waves.length>1?'s':''} · ${id==='radar'?'3 targets + 2 posts':waves.flat().length+' enemies'}</small></span>
+    <span><b>${name}</b><small>${waves.length} wave${waves.length>1?'s':''} · ${id==='roost'?'1 bunker + H3s':id==='radar'?'3 targets + 2 posts':waves.flat().length+' enemies'}</small></span>
     <span class="sim-record"><small>Best</small><b>${best?points(best):'—'}</b></span>
   </button>`;
 }

@@ -21,8 +21,8 @@ export type Raid = {
 // The formation flies level. Altitude is in world tiles above the weapon plane.
 export const FLIGHT={altitude:3.5, speed:5.5, fall:.5, spacing:2, count:8, width:2.4, returnAfter:24,
   damage:15, radius:1.15} as const;
-export function airDistance(from:Point, to:Point){
-  return Math.hypot(to.x-from.x,to.y-from.y,FLIGHT.altitude);
+export function airDistance(from:Point, to:Point & {altitude?:number}){
+  return Math.hypot(to.x-from.x,to.y-from.y,to.altitude??FLIGHT.altitude);
 }
 // The isometric projection compresses the ground by HH/HW. Use the
 // complementary vertical scale for the aircraft, shots and camera focus.

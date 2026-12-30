@@ -20,7 +20,7 @@ import {
   BAY_ORDER, enableExperimentals, campaign, restoreFirstContact, saveCampaign, resetCampaign, unlockMechs, serviceArms, PATCH_FRACTION, repair, patchUp, needsPatch, repairCost, repairCharge, wrecked, maxArmor, loadoutTons, damage, type RosterMech,
 } from './campaign';
 import { loadStars, resetTraining, TUT_LIST } from './tutorials';
-import { scenarioIds, selectExercise, fieldTest } from './range';
+import { missionExercise, scenarioIds, selectExercise, fieldTest } from './range';
 import { openRangePanel } from './rangePanel';
 import { resetRuns } from './sandboxReport';
 import { inspectWeapon, loadoutStrip, warmLoadout, bindArsenal, changeWeapon, confirmRefit, drawChoices, switchSlot, refitDock, selectSlot, visitDesign, type Refit } from './discovery/refit';
@@ -71,13 +71,17 @@ export class Hangar extends Phaser.Scene {
 
   create() {
     // On a normal build, saved missions take precedence over simulator links.
-    const entry = simulatorLinkConsumed ? null : new URLSearchParams(location.search).get('sim');
+    const entry = simulatorLinkConsumed ? null : new URLSearchParams(location.search).get('sim') ?? (import.meta.env.MODE==='roost'?'roost':null);
     if (!simulatorLinkConsumed && new URLSearchParams(location.search).get('lab')==='pc14') this.garageTab='research';
     const d=this.drillLink();
     simulatorLinkConsumed = true;
     lab.drill=undefined;
     if (d) { lab.select(d); this.launchSimulator(); return; }
     if (missionStore.linkedTraining || this.resuming()) return this.launchWorld();
+    if (entry==='roost' && import.meta.env.MODE==='roost') {
+      selectExercise(missionExercise('roost'));
+      this.launchSimulator();return;
+    }
     const preset = scenarioIds.find(id => id === entry);
     const setup = entry === 'setup' || entry === 'practice' || !!preset;
     if (setup) this.garageTab = 'missions';

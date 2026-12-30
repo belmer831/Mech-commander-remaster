@@ -49,6 +49,11 @@ export function rangeReadout(s:Sim, c:Exercise, clock:string) {
     const {hits,shots}=s.radarFire;
     return 'Linked '+hits+'/'+shots+' · Normal '+(s.hits.enemy-hits)+'/'+(s.shots.enemy-shots);
   }
+  if(c.mission==='roost'){
+    const count=s.wing?.drones.filter(d=>d.alive).length??0;
+    const state=s.enemies[0]?.launchAt!==undefined?'Launching':count?count+' airborne':'Destroy the bay';
+    return state+' · '+clock;
+  }
   if(c.mission)return `${waveStatus(s)} · ${points(s.objectives[0].prog*1000)} pts · ${clock}`;
   if(s.objectives[0].need>1) return `${waveStatus(s)} · ${s.objectives[0].prog}/${s.objectives[0].need} down`;
   return `${clock} · Dealt ${Math.round(s.dealt)} · Taken ${Math.round(s.taken)}`;
