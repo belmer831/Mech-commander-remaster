@@ -91,6 +91,11 @@ export class Hangar extends Phaser.Scene {
     simulatorLinkConsumed = true;
     lab.drill=undefined;
     if (d) { lab.select(d); this.launchSimulator(); return; }
+    if (import.meta.env.MODE==='review' && entry==='rings' && !this.resuming() && !missionStore.linkedTraining) {
+      selectExercise({course:'cover',targets:['Raider','tank'],live:true,trial:true,fog:false,rings:true});
+      this.launchSimulator();
+      return;
+    }
     if (roost) {
       // Keep the 3D bay idle while the flight test waits for a deployment.
       this.garageTab='missions';

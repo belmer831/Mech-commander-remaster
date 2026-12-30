@@ -4,6 +4,7 @@ import { RoostView, WingView } from './roostView';
 import { canIntercept } from './airRaid';
 import { SwitchView } from './switchView';
 import { stateNames } from './enemyAwareness';
+import type { AttackLanes } from './fireLane';
 import { awarenessAt, drawIntent, Handoffs } from './intentOverlay';
 import { drawForecastFire, pulseOrigins } from './forecastFire';
 import { type Outlook } from './intent';
@@ -54,10 +55,10 @@ const DRUM_RECOIL_TRAVEL = 4.5; // model units, matches the deepest baked pose
 function drumRecoilPose(ms: number) { return ms < 45 ? 3 : ms < 95 ? 2 : ms < 155 ? 1 : 0; }
 import { linked, powered, signalTiles, supplies } from './radar';
 import { POST_TEXTURE, RadarField, RELAY_BASE, RELAY_TEXTURE, dishFrame, signalBadge } from './radarArt';
-import { exercise, makeRange, practiceSquad } from './range';
+import { exercise, makeRange, practiceSquad, stageRingReview } from './range';
 import { installRange, rangeWall } from './rangeArt';
 import { MISSIONS, type MissionId, type Building, type Prop } from './map';
-import { Sim, DT, chargeFraction, Unit, ABILITY, LANDING_RADIUS, SMOKE, REAR_ARC, PING, PING_COL, RISE, coolShare } from './sim';
+import { Sim, DT, chargeFraction, Unit, ABILITY, LANDING_RADIUS, SMOKE, PING, PING_COL, RISE, coolShare } from './sim';
 import type { UI } from './ui';
 import { recordRun } from './sandboxReport';
 import { preloadDrums } from './discovery';
@@ -72,6 +73,8 @@ import { Planner } from './planner';
 import { frames } from './performance';
 import { Routes } from './routes';
 import { GroundGuides } from './ground';
+import { drawSelection, drawThreat, legHeading, rimLayout, rimRadius, type Rim, type Threat } from './commandRing';
+import { commandStatus, drawStatus } from './commandStatus';
 import { CoverGuide } from './coverGuide';
 import { CoverOverlay } from './coverOverlay';
 import { detection, drawEye, exposedAt } from './visibility';
@@ -147,7 +150,7 @@ const MOVE_PX = 10;
 
 interface Bld { index:number; shadow?:Phaser.GameObjects.Image; img: Phaser.GameObjects.Image; b: Building; x: number; y: number; top: number; base: number; bx: number; l: number; r: number }
 interface PropV { p: Prop; img: Phaser.GameObjects.Image; down: boolean }
-interface View { roost?:RoostView; awarenessLabel?: Phaser.GameObjects.Text; overloadLabel?: Phaser.GameObjects.Text; reactor?: CombatReactor; wreckMasked?: boolean; hunter?: Hunter; tank?: TankView; jets?: Phaser.GameObjects.Graphics; u: Unit; shadow: Phaser.GameObjects.Image; low: Phaser.GameObjects.Image; high: Phaser.GameObjects.Image; smokeT: number; recoilAt?: number; dieAt?: number; pit?: Phaser.GameObjects.Graphics }
+interface View { commandLabel?: Phaser.GameObjects.Text; roost?:RoostView; awarenessLabel?: Phaser.GameObjects.Text; overloadLabel?: Phaser.GameObjects.Text; reactor?: CombatReactor; wreckMasked?: boolean; hunter?: Hunter; tank?: TankView; jets?: Phaser.GameObjects.Graphics; u: Unit; shadow: Phaser.GameObjects.Image; low: Phaser.GameObjects.Image; high: Phaser.GameObjects.Image; smokeT: number; recoilAt?: number; dieAt?: number; pit?: Phaser.GameObjects.Graphics }
 type Gesture = 'none' | 'pending' | 'pan' | 'pinch' | 'path' | 'place' | 'aim';
 
 // seconds a freshly destroyed limb smokes heavily before settling to a thin wisp
@@ -257,6 +260,8 @@ export class World extends Phaser.Scene {
         u.face=u.pface=u.torso=u.ptorso=angle;
       }
     }
+    const rings=practice && !drill && exercise().rings;
+    if (rings) stageRingReview(this.sim);
     // pick up an interrupted mission where it left off, paused (training always starts fresh)
     const saved = this.tut || practice ? null : saveStore.get(); let resumed = false;
     if (saved) { try { resumed = this.sim.load(saved); } catch { resumed = false; } if (!resumed) { saveStore.clear(); this.sim = new Sim(make(), squadFor(this.mission)); } }
@@ -369,6 +374,7 @@ export class World extends Phaser.Scene {
       for (const v of this.views) { v.reactor?.destroy(); v.reactor = undefined; }
     });
     this.selected = drill ? [sim.player[drill==='rescue'?1:0]] : this.tut?.coach || map.watchRadar ? [] : this.sim.player.slice();
+    if (rings) this.selected=[sim.player[0]];
     if (practice && !drill && exercise().fieldTest) {
       const heavy=sim.player.find(u=>u.weapons.some(w=>w.itemId==='pc14'));
       if (heavy && sim.enemies[0]) {
@@ -1279,6 +1285,9 @@ export class World extends Phaser.Scene {
     // Reserve the hint above and paused flag below. Never zoom as waves or orders change.
     const room=available===undefined ? h*.63 : available-(this.scale.height/RES<640?42:80)/UIS;
     let fit=.94,top=31;
+    if(exercise().rings && !this.sim.map.awareness) {
+      fit=Math.min(1.48,this.scale.width/DPR/288); top=12;
+    }
     if(exercise().mission==='roost'&&!this.sim.map.awareness){fit=Math.min(1.54,this.scale.width/DPR/252);top=64;}
     if(relay) {
       // Frame all powered tiles on entry. Switching off a post must not move the camera.
@@ -1821,8 +1830,8 @@ export class World extends Phaser.Scene {
     g.fillStyle(0xe0f2f1).fillCircle(x,y,2.5*px);
     this.coverGuide.draw(g,this.sim,u,goal,px,17*px,true,true,undefined,toWorld(x,y));
   }
-  drawCoverPreviews(g: Phaser.GameObjects.Graphics, blend: number) {
-    const sel=this.live(), lead=sel[0], px=1/(this.zoom*UIS), covered=new Set<Unit>();
+  drawCoverPreviews(g: Phaser.GameObjects.Graphics, blend: number, threats: Map<Unit,Threat>) {
+    const sel=this.live(), lead=sel[0], px=1/(this.zoom*UIS), rims=new Map<Unit,Rim>();
     const dragging=this.g==='path' && this.drawn.length>0;
     const touch=this.g==='place' ? this.groundTouch : undefined;
     const aim=touch ? (this.ui.isOver(touch.x/DPR,touch.y/DPR) ? null : this.coachSnap(this.pickWorld(touch.x,touch.y)))
@@ -1857,13 +1866,19 @@ export class World extends Phaser.Scene {
       if (this.sim.map.awareness) continue;
       // Incoming fire always belongs to the live position.
       const rendered = { x: u.px+(u.x-u.px)*blend, y: u.py+(u.y-u.py)*blend };
+      const sides=selected && !this.sim.solid(Math.floor(u.x),Math.floor(u.y))
+        ? this.sim.sides(Math.floor(u.x),Math.floor(u.y),this.sim.size(u)) : [];
+      const threat=threats.get(u);
+      const rim=selected ? rimLayout(rimRadius(u,px),px,threat?.angles??[],legHeading(u,blend),sides) : undefined;
+      if (rim) rims.set(u,rim);
       this.coverOverlay.begin(toScreen(rendered.x,rendered.y),radius,px);
-      if (this.coverGuide.draw(g,this.sim,u,u,px,radius,
+      if (rim && threat) drawThreat(g,toScreen(rendered.x,rendered.y),rim.radius,px,threat,y=>this.coverLayer(y));
+      this.coverGuide.draw(g,this.sim,u,u,px,radius,
           this.coach?.shield===u || selected,false,y=>this.coverLayer(y),rendered,
-          this.coach?.shield===u ? this.coach.coverCue : undefined)) covered.add(u);
+          this.coach?.shield===u ? this.coach.coverCue : undefined,rim);
       this.coverOverlay.end();
     }
-    return covered;
+    return rims;
   }
   // A nearby mech can collect the gear in passing. Keep its value over the
   // pickup, clear of the coach that opens immediately after the first one.
@@ -2333,30 +2348,22 @@ export class World extends Phaser.Scene {
         }
       }
     }
-    // enemy mechs' rear arcs (hits from there do extra damage): an outline behind each one in view, shown in Plan and in the sandbox
-    if (!drill && (this.paused || this.mission === 'sandbox' || this.tut?.rearArcs || this.coach?.rear)) for (const e of this.sim.enemies) {
-      if (!e.alive || !this.sim.hasRear(e) || !this.seen(e)) continue;
-      const ex = e.px + (e.x - e.px) * a, ey = e.py + (e.y - e.py) * a, back = e.torso + Math.PI, half = Math.PI - REAR_ARC, R = 1.6;
-      const pt = (ang: number, r: number) => toScreen(ex + Math.cos(ang) * r, ey + Math.sin(ang) * r);
-      if (this.coach?.rear) { gg.fillStyle(0xffb050, 0.16 + 0.12 * Math.sin(this.time.now / 200)); gg.beginPath(); const c0 = pt(back, 0); gg.moveTo(c0.x, c0.y); for (let k = 0; k <= 12; k++) { const q = pt(back - half + 2 * half * k / 12, R); gg.lineTo(q.x, q.y); } gg.closePath(); gg.fillPath(); }
-      gg.lineStyle(2, 0xffb050, 0.85); gg.beginPath();
-      for (let k = 0; k <= 12; k++) { const q = pt(back - half + 2 * half * k / 12, R); if (k) gg.lineTo(q.x, q.y); else gg.moveTo(q.x, q.y); }
-      gg.strokePath();
-      for (const sd of [-1, 1]) { const q0 = pt(back + sd * half, 0.6), q1 = pt(back + sd * half, R); gg.lineStyle(1.5, 0xffb050, 0.6); gg.lineBetween(q0.x, q0.y, q1.x, q1.y); }
-    }
-    if (!this.canalOverview) drawIntent(this,1/(this.zoom*UIS),this.handoffs,dt);
+    const focused = this.live();
+    const deferred = drill ? [] : focused.filter(u=>!u.jump && !u.rise);
+    const lanes:AttackLanes=new Map();
+    const threats = this.canalOverview ? new Map<Unit,Threat>() : drawIntent(this,1/(this.zoom*UIS),this.handoffs,dt,deferred,lanes);
     this.routes.draw(1 / (this.zoom * UIS));
     if (this.paused && !this.sim.result) {
       const pixel=1/(this.zoom*UIS);
-      if (this.fcSpan) drawForecastFire(this,pixel,drill ? lab.shotStyle : undefined);
-      if (this.justRewound) pulseOrigins(gg,this.sim.player,this.fcClock,pixel);
+      if (this.fcSpan) drawForecastFire(this,pixel,drill ? lab.shotStyle : undefined,lanes);
+      if (this.justRewound && this.fc.some(f=>f.end>0)) pulseOrigins(gg,this.sim.player,this.fcClock,pixel);
     }
-    // Only explicit attack orders get a reticle. Auto-aim can change without a player command.
-    const reticled = new Set<Unit>();
+    // Only explicit attack orders get the matching blue rim. Auto-aim can change without a player command.
+    const assigned = new Set<Unit>();
     for (const u of this.sim.player) if (u.alive && u.jump) this.jumpArc(gg, { x: u.jump.sx, y: u.jump.sy }, { x: u.jump.tx, y: u.jump.ty }, 0x7fdcff, this.paused ? 1 : 0.6);
     for (const u of this.sim.player) {
       if (!u.alive) continue;
-      if (u.order === 'attack' && !u.auto && u.target) reticled.add(u.target);
+      if (u.order === 'attack' && !u.auto && u.target) assigned.add(u.target);
       const sel = this.live().includes(u);
       if (!u.queue?.length) continue;
       let at: { x: number; y: number } = u.jump ? { x: u.jump.tx, y: u.jump.ty } : u.dest ?? this.attackEnd(u, -1) ?? u;
@@ -2364,7 +2371,7 @@ export class World extends Phaser.Scene {
         const p0 = toScreen(at.x, at.y);
         if (st.k === 'attack') {
           const t = st.t; if (!t.alive) continue;
-          reticled.add(t);
+          assigned.add(t);
           const wk = this.attackWalk(u, i);
           if (wk) at = wk[wk.length - 1];
         } else if (st.k === 'move') {
@@ -2384,12 +2391,10 @@ export class World extends Phaser.Scene {
         }
       }
     }
-    if (!drill) for (const t of reticled) {
+    if (!drill) for (const t of assigned) {
       if (!t.alive || !this.seen(t)) continue;
-      const q = toScreen(t.px + (t.x - t.px) * a, t.py + (t.y - t.py) * a), spin = this.time.now / 900;
-      gg.lineStyle(2.5, 0xff5a36, 0.95); gg.strokeEllipse(q.x, q.y, 60, 30);
-      for (let k = 0; k < 4; k++) { const an = spin + k * Math.PI / 2, c = Math.cos(an), sn = Math.sin(an); gg.lineBetween(q.x + c * 22, q.y + sn * 11, q.x + c * 40, q.y + sn * 20); }
-      gg.fillStyle(0xff5a36, 0.9); gg.fillEllipse(q.x, q.y, 6, 3);
+      const q = toScreen(t.px+(t.x-t.px)*a,t.py+(t.y-t.py)*a), px=1/(this.zoom*UIS);
+      drawSelection(gg,q,rimLayout(rimRadius(t,px),px,threats.get(t)?.angles??[]),px);
     }
     for (const m of this.markers) {
       m.t -= dt; const q = toScreen(m.x, m.y), k = 1 - m.t / 0.9;
@@ -2434,10 +2439,9 @@ export class World extends Phaser.Scene {
         return [v.low,v.high].map(img=>({img,unit:true,clip}));
       }),
     ]);
-    const covered=this.drawCoverPreviews(gg,a);
-    const focused = this.live();
+    const rims=this.drawCoverPreviews(gg,a,threats);
     if (!drill) for (const u of focused) {
-      this.guides.draw(gg,u,this.scaleOf(u),a,sec,1 / (this.zoom * UIS),!!this.hover,focused.length > 1,covered.has(u));
+      this.guides.draw(gg,u,a,sec,1 / (this.zoom * UIS),!!this.hover,focused.length > 1,rims.get(u));
     }
     // armed ability: reach ring, then a live preview of exactly what it will do at the aim point
     // in Plan, aim from where the mech will be once its queued orders are done
@@ -2476,6 +2480,7 @@ export class World extends Phaser.Scene {
       const u=v.u;
       const visible=u.alive && v.high.visible && (u.team!=='enemy' || this.seen(u));
       v.awarenessLabel?.setVisible(false);
+      v.commandLabel?.setVisible(false);
       if(v.overloadLabel && (!visible || !u.overloadUntil)) {
         v.overloadLabel.destroy();
         v.overloadLabel=undefined;
@@ -2565,7 +2570,7 @@ export class World extends Phaser.Scene {
       if (!v.roost) {
         tg.fillStyle(0x000000, 0.6); tg.fillRect(s.x - w / 2 - 1, y - 1, w + 2, 5);
         const f = u.hp / u.maxHp;
-        tg.fillStyle(u.team === 'player' ? (f > 0.35 ? 0x8fe388 : 0xffc24a) : 0xff5a36); tg.fillRect(s.x - w / 2, y, w * f, 3);
+        tg.fillStyle(u.team === 'player' ? (f > 0.35 ? 0x77ff63 : 0xffc24a) : 0xff5a36); tg.fillRect(s.x - w / 2, y, w * f, 3);
       }
       // The red tether already communicates a live lock. Only call out the
       // intermediate states here, with all five available on a target card.
@@ -2587,7 +2592,7 @@ export class World extends Phaser.Scene {
       if (drill) {
         // Put selection and explicit attack orders beside armor. The squad
         // tracks already carry sight, lock counts and the ambush window.
-        if (focused.includes(u) || reticled.has(u)) {
+        if (focused.includes(u) || assigned.has(u)) {
           const k=1/(this.zoom*UIS), x=s.x-w/2-4*k;
           tg.fillStyle(0x0c141d,.92).fillTriangle(x+k,y+1.5,x-9*k,y+1.5-7*k,x-9*k,y+1.5+7*k);
           tg.fillStyle(u.team==='player'?0x86ffbd:0xff7963,1).fillTriangle(x,y+1.5,x-8*k,y+1.5-5*k,x-8*k,y+1.5+5*k);
@@ -2600,18 +2605,19 @@ export class World extends Phaser.Scene {
       }
       // Only a visible observer with a personal contact can disclose a lock.
       if (u.team==='player' && !this.sim.map.watchRadar) {
-        const {seen,locked}=detection(this.sim,u);
         const k=1/(this.zoom*UIS), cy=y+1.5;
-        if (seen) drawEye(tg,s.x+w/2+12*k,cy,k);
-        if (locked) {
-          const cx=s.x-w/2-10*k;
-          for (const [width,col,alpha] of [[3.4,0x151c1c,.8],[1.5,0xff6747,1]]) {
-            tg.lineStyle(width*k,col,alpha);
-            tg.strokeCircle(cx,cy,4.25*k);
-            for (const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1]]) {
-              tg.lineBetween(cx+dx*2.6*k,cy+dy*2.6*k,cx+dx*7*k,cy+dy*7*k);
-            }
-          }
+        if (detection(this.sim,u).seen) {
+          const cx=s.x-w/2-12*k;
+          tg.fillStyle(0x101d22,.96).fillRoundedRect(cx-10*k,cy-8*k,20*k,16*k,6*k);
+          drawEye(tg,cx,cy,k);
+        }
+        const status=commandStatus(u);
+        if (status && !u.jump && !u.overloadUntil) {
+          const label=v.commandLabel ??= this.add.text(0,0,'',{
+            fontFamily:'"Chakra Petch", system-ui, sans-serif',fontSize:'11px',fontStyle:'bold',
+            color:'#131d23',resolution:RES
+          }).setOrigin(.5).setDepth(250001);
+          drawStatus(tg,label,status,s.x,s.y+rimRadius(u,k)/2+20*k,k);
         }
       }
       // An enemy's compact shield stays beside its health. Friendly cover

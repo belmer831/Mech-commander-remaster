@@ -2,18 +2,15 @@
 // isometric foreshortening. Keep stroke width independent of the projection.
 import type Phaser from 'phaser';
 import type { Unit, Weapon } from './sim';
-import { HW, HH, chassisScale, lerpAng, toScreen } from './iso';
+import { HW, HH, lerpAng, toScreen } from './iso';
+import { drawSelection, guideWidth, legHeading, rimLayout, rimRadius, type Rim } from './commandRing';
 
 type Graphics = Phaser.GameObjects.Graphics;
 type Point = { x: number; y: number };
-const tau = 2 * Math.PI;
 export const slope = HH / HW;
 const tile = Math.SQRT2 * HW;
 
-// A projected unit keeps the footprint of its chassis at every point on the route.
-export function threatRadius(u:Unit,pixel:number) {
-  return Math.max(16*pixel,36*chassisScale(u.cls));
-}
+export { rimRadius as threatRadius } from './commandRing';
 
 // The axes of the map are rotated 45 degrees, then the vertical axis is compressed.
 export function onPlane(c: Point, u: number, v: number) {
@@ -36,26 +33,7 @@ export function planeArc(g: { beginPath(): void; moveTo(x:number,y:number): void
   g.strokePath();
 }
 
-const mint = 0x86ffbd, ink = 0x0c2126;
 const colors = { ballistic: 0xffd085, energy: 0x92dbf2, missile: 0xf5a0bc };
-
-function selection(g: Graphics, c: Point, heading: number, scale: number, px: number, covered: boolean) {
-  const r = Math.max(25 * px, 41 * scale), gap = Math.min(.32, 7 * px / r);
-  for (const [width,color,alpha] of [[5.7,ink,.97],[3.1,mint,1]]) {
-    g.lineStyle(width*px,color,alpha);
-    for (let i = 0; i < 4; i++) {
-      const a = heading + i * tau/4;
-      // Short marks leave the directional cover overlay legible.
-      if (covered) planeArc(g,c,r,a+.64,a+.93);
-      else planeArc(g,c,r,a + (i === 0 ? gap : .075),a + tau/4 - (i === 3 ? gap : .075));
-    }
-  }
-  const tip = polar(c,r+10*px,heading), left = polar(c,r-3*px,heading-gap*.85), right = polar(c,r-3*px,heading+gap*.85);
-  g.lineStyle(3*px,ink,.98);
-  g.strokeTriangle(tip.x,tip.y,left.x,left.y,right.x,right.y);
-  g.fillStyle(mint,1);
-  g.fillTriangle(tip.x,tip.y,left.x,left.y,right.x,right.y);
-}
 
 function envelope(g: Graphics, c: Point, heading: number, w: Weapon, px: number,
                   intensity: number, pulse: number, inspect: boolean) {
@@ -66,11 +44,12 @@ function envelope(g: Graphics, c: Point, heading: number, w: Weapon, px: number,
   const color = colors[w.kind];
   const base = inner ? Math.min(.88, intensity*1.14) : intensity;
   const alpha = base + (.96 - base) * pulse;
-  // Keep the actual range stationary when a shot is fired. Only its ink changes.
-  g.lineStyle((1 + .65*pulse)*px, color, alpha);
+  // Match targeting lines throughout the shot. Firing only brightens the arc.
+  const width = guideWidth * px;
+  g.lineStyle(width, color, alpha);
   planeArc(g,c,outer,start,end);
   if (inner) {
-    g.lineStyle(px,color,alpha*.88);
+    g.lineStyle(width,color,alpha*.88);
     planeArc(g,c,inner,start,end);
   }
   if (full) return;
@@ -81,12 +60,12 @@ function envelope(g: Graphics, c: Point, heading: number, w: Weapon, px: number,
     const outerPt = polar(c,outer,angle);
     const innerPt = polar(c,inner || Math.min(tile,outer),angle);
     if (inner || inspect) {
-      g.lineStyle(px,color,inner ? alpha*.84 : .27);
+      g.lineStyle(width,color,inner ? alpha*.84 : .27);
       g.lineBetween(innerPt.x,innerPt.y,outerPt.x,outerPt.y);
     }
     const tick = Math.min(7*px,(outer - inner)/3);
     const a = polar(c,outer - tick,angle);
-    g.lineStyle(1.15*px,color,Math.min(1,alpha+.18));
+    g.lineStyle(width,color,Math.min(1,alpha+.18));
     g.lineBetween(a.x,a.y,outerPt.x,outerPt.y);
     if (inner) {
       const b = polar(c,inner + tick,angle);
@@ -99,10 +78,9 @@ function envelope(g: Graphics, c: Point, heading: number, w: Weapon, px: number,
 export class GroundGuides {
   private shots = new WeakMap<Weapon, { t: number; pulse: number }>();
 
-  draw(g: Graphics, u: Unit, scale: number, blend: number, seconds: number,
-       px: number, inspect: boolean, squad: boolean, covered=false) {
+  draw(g: Graphics, u: Unit, blend: number, seconds: number,
+       px: number, inspect: boolean, squad: boolean, rim?: Rim) {
     const c = toScreen(u.px + (u.x-u.px)*blend, u.py + (u.y-u.py)*blend);
-    const heading = lerpAng(u.pface,u.face,blend) + Math.PI/4;
     const weaponHeading = lerpAng(u.ptorso,u.torso,blend) + Math.PI/4;
     const contours = new Map<string, { weapon: Weapon; pulse: number }>();
     for (const w of u.weapons) {
@@ -120,6 +98,6 @@ export class GroundGuides {
     for (const { weapon, pulse } of contours.values()) {
       envelope(g,c,weaponHeading,weapon,px,intensity,pulse,inspect);
     }
-    selection(g,c,heading,scale,px,covered);
+    drawSelection(g,c,rim ?? rimLayout(rimRadius(u,px),px,[],legHeading(u,blend)),px);
   }
 }

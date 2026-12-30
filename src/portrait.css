@@ -40,7 +40,7 @@
 #combat .squadbar .active { color:var(--mint) }
 #combat .squad,#combat .cmds { display:flex; gap:4px }
 #combat article { flex:1; min-width:0; background:#19262c; padding:5px; border-radius:5px; border:1px solid var(--edge); container-type:inline-size }
-#combat article.selected { border-color:var(--mint); background:#22362d }
+#combat article.selected { border-color:#8bd8ff; background:#203644 }
 #combat article.dead { background:#161e23; color:var(--muted) }
 #combat article button { width:100%; background:none; border:none; text-align:left; touch-action:none; display:block }
 #combat .identity { display:flex; align-items:center; gap:3px; font-size:clamp(10px,3vw,15px); font-weight:700; letter-spacing:-.035em; line-height:1.15 }
@@ -301,12 +301,12 @@ body #sbx.arrival .acts .go{flex:2}
 }
 #combat article .coach-tap .unit-frame{color:#ffd25d}
 #combat article .coach-tap .identity small{color:#ffe5a7}
-#combat article.selected:not(.shut,.hot,.venting){border-color:#528473;background:#19302e}
+#combat article.selected:not(.shut,.hot,.venting){border-color:#527d98;background:#192e3b}
 #combat article.selected button[data-cmd^="card"]:not(.coach-tap){
- border-radius:3px;background:linear-gradient(100deg,#20513f,#193a33);
- box-shadow:0 0 0 3px #204637,0 0 0 4px #88ecaf
+ border-radius:3px;background:linear-gradient(100deg,#20465e,#193448);
+ box-shadow:0 0 0 3px #1e3e52,0 0 0 4px #8bd8ff
 }
-#combat article.selected .identity small:not(.alert){color:#c0e4d4}
+#combat article.selected .identity small:not(.alert){color:#c0e4fa}
 @media(prefers-reduced-motion:no-preference){
  #combat .unit-beacon{animation:focus-cue 1.7s ease-in-out infinite}
  #combat .unit-focus:not([hidden]) .unit-frame{animation:acquire 200ms cubic-bezier(.2,.7,.35,1) both}
@@ -315,7 +315,7 @@ body #sbx.arrival .acts .go{flex:2}
 @keyframes acquire{from{transform:scale(1.14)}to{transform:scale(1)}}
 /* In combat the card and the full weapon row share both edges, including their highlights. */
 #combat:not(.plan) article button[data-cmd^="card"]{padding:3px;margin-block:-3px}
-#combat:not(.plan) article.selected button[data-cmd^="card"]:not(.coach-tap){box-shadow:inset 0 0 0 1px #88ecaf}
+#combat:not(.plan) article.selected button[data-cmd^="card"]:not(.coach-tap){box-shadow:inset 0 0 0 1px #8bd8ff}
 #combat:not(.plan) article button.coach-tap{box-shadow:inset 0 0 0 1px #f8c34f,0 0 8px #f8c34f26}
 #combat:not(.plan) article .guns{margin-top:8px}
 #combat:not(.plan) article .unit-frame{inset:0}

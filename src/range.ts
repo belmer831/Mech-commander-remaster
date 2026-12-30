@@ -4,7 +4,7 @@ import { BASTION_START, HARDPOINTS, PC14 } from './items';
 import { MW, MH } from './iso';
 import type { GameMap, Spawn } from './map';
 import { RELAY } from './radar';
-import { CHASSIS, REAR } from './sim';
+import { CHASSIS, REAR, type Sim } from './sim';
 
 export const courses = {
   range: { name: 'Gunnery', title:'Gunnery range', target:'turret', live:false },
@@ -40,7 +40,7 @@ export const roostBuilds = {
 } as const;
 export type RoostBuild=keyof typeof roostBuilds;
 export const roostIds=Object.keys(roostBuilds) as RoostBuild[];
-export type Exercise = { solo?:RoostBuild; course:Course; targets:Target[]; live:boolean; trial:boolean; fog:boolean; waves?:number; mission?:ScenarioId; watch?:boolean; fieldTest?:boolean };
+export type Exercise = { solo?:RoostBuild; course:Course; targets:Target[]; live:boolean; trial:boolean; fog:boolean; waves?:number; mission?:ScenarioId; watch?:boolean; rings?:boolean; fieldTest?:boolean };
 export function missionExercise(mission:ScenarioId):Exercise {
   const {course,waves}=scenarios[mission];
   return {mission, course, targets:[...waves[0]], live:true, trial:!canFieldSquad(), fog:false};
@@ -78,7 +78,7 @@ export function practiceDraft(resume:boolean):Exercise {
   if(resume || (selected&&!selected.mission)){
     const c=exercise();
     // Keep a training squad for retries, but use the latest garage on a fresh visit.
-    if(!c.mission)return {...c,trial:resume?c.trial:!canFieldSquad(),fieldTest:undefined,targets:[...c.targets]};
+    if(!c.mission)return {...c,trial:resume?c.trial:!canFieldSquad(),fieldTest:undefined,rings:undefined,targets:[...c.targets]};
   }
   return {...defaultExercise(),targets:[],live:true};
 }
@@ -99,9 +99,32 @@ export function practiceSquad(config=exercise()):RosterMech[] {
   return campaign().roster.map(m=>({chassis:m.chassis, loadout:[...m.loadout], beh:m.beh && {...m.beh}, armor:{...maxArmor(m)}}));
 }
 
+// The review opens in Plan with real contacts and a standing order.
+// Let the ordinary AI pick locks so the target card and the tether agree.
+export function stageRingReview(sim:Sim) {
+  const [lead,scout,heavy]=sim.player;
+  const [raider,tank]=sim.enemies;
+  for (const [u,x,y] of [[lead,30.5,30.5],[scout,30.5,33.5],[heavy,33.5,30.5]] as const) {
+    u.x=u.px=x; u.y=u.py=y;
+  }
+  lead.face=lead.pface=-.27;
+  lead.torso=lead.ptorso=Math.atan2(raider.y-lead.y,raider.x-lead.x);
+  for (const enemy of [raider,tank]) {
+    enemy.active=true;
+    enemy.face=enemy.pface=enemy.torso=enemy.ptorso=Math.atan2(lead.y-enemy.y,lead.x-enemy.x);
+  }
+  sim.updateVision();
+  lead.post={x:lead.x,y:lead.y};
+  sim.orderAttack(lead,raider);
+  for (const enemy of [raider,tank]) {
+    sim.enemyAI(enemy,sim.player.filter(u=>sim.hasContact(enemy,u)));
+  }
+}
+
 export function instructions(c:Exercise) {
   if(c.mission==='roost' && c.solo==='missiles')return 'Missiles can’t hit H3s. Target the Roost to stop launches.';
   if(c.fieldTest) return 'Tap Execute. Bastion will close in and charge the PC‑14.';
+  if(c.rings) return 'Tap the tank to switch targets. Hold Fire stops your blue line.';
   if(c.watch) return 'Stripes boost enemy aim. Tap a station to toggle it.';
   if(c.mission) return scenarios[c.mission].tip;
   if(c.live && c.targets.includes('radar')) return 'Enemies on striped tiles lead moving targets and shoot more accurately.';
@@ -137,7 +160,11 @@ export function makeRange(c:Exercise):GameMap {
   }
   const flank=c.course==='flank', cover=c.course==='cover', custom=!c.mission;
   const relay=c.mission==='radar', roost=c.mission==='roost';
-  if(roost){
+  if(c.rings) {
+    wall(29,30,2);
+    pair(31,25,2); pair(32,25,2);
+    pair(34,28,1);
+  } else if(roost){
     pair(27,23,1); pair(28,23,1); pair(29,23,2);
     pair(32,27,1); pair(33,27,1); pair(34,27,2);
   } else if(flank) {
@@ -156,8 +183,8 @@ export function makeRange(c:Exercise):GameMap {
   // over 15 tiles apart, beyond every gun, missile and automatic attack radius.
   const offset=(flank||cover)?0:1;
   const a=flank?32.5:31.5, b=flank||cover?25.5:26.5;
-  const playerStart=roost?{x:31.5,y:31.5}:relay?{x:37.5,y:37.5}:custom?{x:34.5,y:34.5}:{x:a-offset,y:a+offset};
-  const practiceCamp=custom?{x:23.5,y:23.5}:undefined;
+  const playerStart=c.rings?{x:30.5,y:30.5}:roost?{x:31.5,y:31.5}:relay?{x:37.5,y:37.5}:custom?{x:34.5,y:34.5}:{x:a-offset,y:a+offset};
+  const practiceCamp=c.rings?{x:26,y:26}:custom?{x:23.5,y:23.5}:undefined;
   const {x,y}=practiceCamp??(roost?{x:25.5,y:25.5}:relay?{x:24.5,y:24.5}:{x:b+offset,y:b-offset});
   const rangeWaves=opposition(c).map(wave=>wave.map((target,i):Spawn=>{
     // Five front positions and three more in a second rank. Keep clear of
@@ -167,7 +194,7 @@ export function makeRange(c:Exercise):GameMap {
     const tankClass=target==='tank'?'Light':target==='heavy'?'Heavy':undefined;
     // Each sentry only receives its own post’s signal.
     const [dx,dy]=relay ? [[0,0],[8,10],[10,8]][i] : [lane-back,-lane-back];
-    const at={x:x+dx,y:y+dy};
+    const at=c.rings ? (i===0 ? {x:27.5,y:24.5} : {x:24.5,y:27.5}) : {x:x+dx,y:y+dy};
     return {type:target==='heavy'?'tank':target,tankClass,...at,group:'target'};
   }));
   const spawns=[...rangeWaves[0]], need=rangeWaves.flat().length;

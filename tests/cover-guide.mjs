@@ -5,6 +5,7 @@ import { runnerImport } from 'vite';
 const load = async name => (await runnerImport('./src/' + name + '.ts', { configFile: false })).module;
 const { Sim } = await load('sim');
 const { coverSectors, CoverGuide } = await load('coverGuide');
+const { ringWidth } = await load('commandRing');
 const { toWorld } = await load('iso');
 const tau = 2*Math.PI;
 const height = new Uint8Array(400);
@@ -84,15 +85,15 @@ for (const h of [1,2,3]) {
 height.fill(0);
 height[wall]=2;
 const guide=new CoverGuide();
-// One footprint in both states. Full blocks have two green lines, never three.
+// One footprint in both states. Heavy cover and full blocks have two green lines, never three.
 function strokes(cls,px,preview) {
-  let color,path,alpha;
+  let color,path,alpha,width;
   const result=[];
   const g={
-    lineStyle(w,c,a) { color=c; alpha=a; }, beginPath() { path=[]; },
+    lineStyle(w,c,a) { color=c; alpha=a; width=w; }, beginPath() { path=[]; },
     moveTo(x,y) { path.push([x,y]); }, lineTo(x,y) { path.push([x,y]); },
     lineBetween() {}, strokePath() {
-      if (color!==0x142126) result.push({path,color,alpha});
+      if (color!==0x142126) result.push({path,color,alpha,width});
     }
   };
   const k={Light:.85,Medium:1,Heavy:1.18}[cls];
@@ -103,9 +104,9 @@ assert.deepEqual(strokes("Light",1,true),[],"a preview on black ground must not 
 sim.explored.fill(1);
 for (const px of [.5,1,1.8]) for (const cls of ['Light','Medium','Heavy']) {
   const live=strokes(cls,px,false), future=strokes(cls,px,true);
-  assert.equal(live.length,cls==='Light' ? 2 : 1);
+  assert.equal(live.length,cls==='Heavy' ? 1 : 2);
   assert.deepEqual(live.map(s=>s.path),future.map(s=>s.path));
-  assert.ok(live.every((s,i)=>s.color===(cls==='Heavy' ? 0xffcf7e : 0x94e6bf) && s.alpha>future[i].alpha));
+  assert.ok(live.every((s,i)=>s.color===0x90ff79 && s.width===ringWidth*px && future[i].width===s.width && s.alpha>future[i].alpha));
 }
 const enemy=(id,x)=>({id,x,y:10.5,alive:true,team:'enemy',weapons:[{kind:'energy',range:7,min:0}]});
 const right=enemy(1,16.5), left=enemy(2,4.5);
