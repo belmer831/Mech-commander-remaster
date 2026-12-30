@@ -177,6 +177,23 @@ export function remainingArmor(u: Unit): RosterMech['armor'] {
   return Object.fromEntries(LOCS.map(l => [l, u.alive ? u.parts![l].hp : 0])) as RosterMech['armor'];
 }
 
+// Dead Air issues a fresh squad for each attempt. Replace the Bay snapshot
+// by chassis so a cleaner replay can remove damage, even from a lost mech.
+export function finishDeadAir(run: { result: string | null; player: Unit[] }) {
+  if (run.result !== 'win' && run.result !== 'lose') return;
+  const c = campaign();
+  for (const u of run.player) {
+    const mech = c.roster.find(m => m.chassis === u.name);
+    if (!mech || !u.parts) continue;
+    mech.armor = remainingArmor(u);
+    if (mech.chassis === 'Warden') {
+      delete mech.rescued;
+      delete c.wardenArrival;
+    }
+  }
+  saveCampaign();
+}
+
 // Transfer the squad and haul once. The S3 wreck is already included.
 export function finishFirstContact(run: { salvage: number; player: Unit[] }) {
   const c = campaign();

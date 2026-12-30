@@ -2,9 +2,21 @@
 
 Run `npx vite --config vite.ambush.ts` from the repository root for this standalone view. Use `npx vite build --config vite.ambush.ts` for a static build in `dist/ambush/`. The standalone map and Training 03 share a simulation, patrols, maneuver orders and contact report.
 
-Build the game with `npx vite build --mode review`. Open `?training=dead-air` for the full mission. Append `&beat=ambush` to replay the final engagement. The checkpoint simulates both escorts before handing control back in Plan. These direct review links leave campaign progress alone. In the normal build Dead Air follows Pinned at the Crossing. The existing training exercises retain their save identifiers.
+## Training 03
 
-In the game, Start guided uses the issued squad. Take command at the briefing uses the weapons fitted in the Bay. Take command from the in-game menu keeps the current weapons, positions and orders. Enemy sight tiles are visible in Plan only where the squad has live sight of both the enemy and the tile.
+In the campaign, Dead Air follows Pinned at the Crossing. The mission retains its existing identifier. **Start mission** uses the issued kit, normal squad controls and an observing coach. In Plan, each card reads selections, fire settings, paths and cooldowns. The player supplies all movement, fire orders, ability casts and Execute commands. Combat pauses on contacts, ambush opportunities and PC-14 targets. The red tiles in Plan show enemy sight only on terrain the squad can see.
+
+After a guided win, **Replay without prompts** starts at the squad’s deployment in Plan with the same issued weapons and fresh patrols. It skips the briefing, flyover and coaching. Retries stay uncoached. **Guided replay** restores the full tutorial. The last completed campaign attempt, win or loss, replaces the Bay’s armor for each mech. Starting over, retreating, watching the demonstration or opening a review checkpoint leaves that snapshot alone. The best star rating stays on record. Run `node tests/dead-air-replay.mjs` to check these transitions.
+
+Under **Mission controls**, Hide coaching keeps the live squad and orders. Watch demonstration starts the automatic reference run from the beginning without granting campaign progress. Restart with Bay loadout is available with an armed squad.
+
+Build the game with `npx vite build --mode review`. Open `?training=dead-air` to start. Append `&beat=solo` for a fresh uncoached run, `&beat=ambush` for the three positioning orders, `&beat=charge` for the first instant of the Warlord’s lock, or `&beat=smoke` to practice breaking the lock on Warden. Review checkpoints simulate to the handoff, freeze in Plan and leave campaign progress alone.
+
+Run `node tests/dead-air-command.mjs` for the full player sequence, all three review checkpoints, direct smoke targeting and demonstration. Run `node tests/ambush-trial.mjs` for the separate rehearsal controls.
+
+Run `node tests/dead-air-cannon.mjs` to check the Warlord’s mounted PC-14, visible charge, smoke interruption and uninterrupted shot. The weapon uses the same charge, reload and overload rules as Bastion’s PC-14. Plan freezes the charge at the current combat tick.
+
+## Standalone planning study
 
 The quay and cargo atlas are separate orthographic renders of Dead-Air-Soft-Dusk.blend. The 3520 × 2016 plate is centered on (16, 16) at 64 × 32 pixels per tile. The cargo atlas contains the 17 structures and both low cover variants at twice that scale. In art/frames.json, each key is a building footprint (x, y, width, depth) or barrier name. Each entry gives the source rectangle (left, top, width, height) followed by the projected footprint center relative to that crop, in atlas pixels. Run `node tests/dockyard.mjs` to check placement, lighting and taps.
 

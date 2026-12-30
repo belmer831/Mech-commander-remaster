@@ -66,6 +66,11 @@ body #sbx button.dig { border-color:#7fdcff; background:#284552; color:#c4ecfb; 
 body #sbx .acts { position:sticky; bottom:-16px; z-index:1; background:#111b20; padding:10px 0 14px; gap:5px; margin:-4px 0 -12px }
 body #sbx button { font-size:13px; min-height:44px; background:#1c2a30; border-color:#394e58; border-radius:5px }
 body #sbx .acts button { flex:1; padding:0 5px }
+body #sbx .air-victory { font-size:16px; line-height:1.4; text-wrap:pretty }
+body #sbx .acts.air-replay { flex-wrap:wrap }
+body #sbx .air-replay button { min-width:0; overflow-wrap:anywhere }
+body #sbx .air-replay button[data-a=solo] { flex:1 0 100%; min-height:48px; font-size:16px; color:#141b1e; background:#ffd25d; border-color:#ffd25d }
+body #sbx .air-replay button[data-a=solo]:active { background:#efba43 }
 body #sbx .charts { grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr)) }
 body #sbx .col.now .val { left:auto; right:0; transform:none }
 body #sbx .tot { grid-template-columns:1fr 1fr }

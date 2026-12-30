@@ -1,4 +1,4 @@
-import {DT,ABILITY,type Unit} from '../sim';
+import {DT,ABILITY,PING,type Unit} from '../sim';
 import {Exercise} from './rehearsal';
 import {Guide,live,type Card} from './guide';
 import {tapIcon,radioWave} from './tap';
@@ -121,7 +121,7 @@ function hud(){
     const u=user(),ab=u.ability!,name=ABILITY[ab].name;
     state=paused?'PLAN':'EXECUTE';
     title=aim==='ping'?'Sat ping':aim==='ability'?name:u.name+(u.holdFire?' · Holding fire':' · Weapons free');
-    body=aim==='ping'?'Tap the ground to scan. Pips track movement for four seconds.':aim==='ability'?'Tap a destination inside the blue circle. Tap the ability again to cancel.':tip&&performance.now()<until?tip:
+    body=aim==='ping'?`Tap the ground to scan. Pips track movement for up to ${PING.live} seconds.`:aim==='ability'?'Tap a destination inside the blue circle. Tap the ability again to cancel.':tip&&performance.now()<until?tip:
       'Tap ground to move or a visible enemy to attack. Red tiles show enemy sight in Plan.';
     const cards=s.player.map((m,i)=>btn('unit'+i,m.name+'<span>'+health(m)+(m.holdFire?' · Held':'')+'</span>'+meter(m.hp/m.maxHp)+meter(m.heat/120,true),'card '+(selected===i?'active':''),!m.alive));
     buttons=row(...cards)+row(btn('ability',name+(u.abT>0?' '+Math.ceil(u.abT):''),aim==='ability'?'active':'',!s.canUse(u)),

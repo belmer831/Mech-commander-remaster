@@ -166,7 +166,7 @@ class SoundEffects {
     this.lift.sync(phase, paused || this.away || !this.enabled, this.clips.get('bastion_lift')?.[0], this.master);
   }
 
-  // Bastion has one prototype socket. Follow the actual simulation cursor
+  // Follow the visible PC-14's actual simulation cursor
   // instead of allowing the audio clock to complete a cancelled/paused charge.
   private phases = new Map<string,{source:AudioBufferSourceNode; gain:GainNode; start:number; rate:number; offset:number}>();
   syncPhase(cue:'pc_charge'|'pc_arc', offset:number|undefined, rate:number) {

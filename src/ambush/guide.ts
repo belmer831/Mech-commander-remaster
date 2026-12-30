@@ -1,3 +1,4 @@
+import {line} from './airText';
 import {type Exercise,type Decision,marks} from './rehearsal';
 import {type Pt} from './field';
 import {SMOKE,PING} from '../sim';
@@ -49,7 +50,7 @@ export class Guide {
       case 'launch':return {title:'Warden spotted',body:'The cannon needs 1.5 seconds of clear sight. Overcharge Bastion now so the rockets launch as soon as we spot the Warlord.',
         unit:2,button:'Overcharge',instruction:'Tap Overcharge to start the barrage.'};
       case 'smoke':return {title:'Break the lock',body:'The rockets are away. The red tether shows the cannon tracking Warden. Put smoke on him to break the lock.',
-        unit:0,button:'Smoke',instruction:'Tap Smoke.',mark:pin([w.x,w.y+.75],'W',SMOKE.radius)};
+        unit:0,button:'Smoke',instruction:'Tap Smoke.',mark:pin([w.x,w.y],'W',SMOKE.radius)};
       case 'fire':return {title:report.smoke?'Lock broken':'Rear exposed',body:'The Warlord is facing south. Kestrel is unseen and in range. His opening volley gets 2.5× damage.',
         unit:1,button:'Open Fire',instruction:'Tap Open Fire for the rear shot.'};
       case 'jump':return {title:report.hits?'Rear hit  ·  '+report.rear+' damage':'New lock',body:'The cannon has switched to Kestrel. Another shot will cost him the escape. Put the east wall between them.',
@@ -94,21 +95,21 @@ export class Guide {
 export function live(ex:Exercise):Card{
   const {s,report:r,phase,smoked}=ex;
   if(r.first>=0){
-    if(r.jump&&phase<12)return {title:'Two locks broken',body:'Kestrel is safe behind the wall. Bastion is in position. The squad can finish the fight under Warden’s smoke.'};
-    if(ex.escaped&&phase<12)return {title:'Jump clear',body:'Kestrel is crossing the wall. Watch the red tether disappear when the Warlord loses sight.'};
-    if(r.hits&&phase<12)return {title:'Ambush  ·  '+r.rear+' damage',body:'Kestrel hit the exposed rear for 2.5× damage. As soon as the cannon turns, he needs to jump.'};
-    if(phase>=12)return {title:'Close the trap',body:'The squad is firing from the smoke. The Warlord needs a clear line of sight to fire back.'};
-    if(r.smoke)return {title:'Lock broken',body:'Warden’s smoke cut the red tether. Kestrel has a clear shot through the gap.'};
-    if(smoked)return {title:'Smoke deployed',body:'Watch the red tether on Warden.'};
-    if(r.salvos)return {title:'Rockets away',body:'Warden is spotting for Bastion. Drop smoke on Warden before the cannon fires.'};
-    return {title:'Cannon charging',body:'The red tether points to Warden. Bastion can launch from behind the wall.'};
+    if(r.jump&&phase<12)return {title:line('demonstrationTwoLocksBroken'),body:line('demonstrationKestrelIsSafeBehind')};
+    if(ex.escaped&&phase<12)return {title:line('demonstrationJumpClear'),body:line('demonstrationKestrelIsCrossingThe')};
+    if(r.hits&&phase<12)return {title:line('ambush',{damage:r.rear}),body:line('demonstrationKestrelHitTheExposed')};
+    if(phase>=12)return {title:line('demonstrationCloseTheTrap'),body:line('demonstrationTheSquadIsFiring')};
+    if(r.smoke)return {title:line('demonstrationLockBroken'),body:line('demonstrationWardenSSmokeCut')};
+    if(smoked)return {title:line('demonstrationSmokeDeployed'),body:line('demonstrationWatchTheRedTether')};
+    if(r.salvos)return {title:line('demonstrationRocketsAway'),body:line('demonstrationWardenIsSpottingFor')};
+    return {title:line('demonstrationCannonCharging'),body:line('demonstrationTheRedTetherPoints')};
   }
-  if(phase===7)return {title:'Bastion ready',body:'The Warlord has spotted Warden. Bastion will launch the moment we get eyes on it.'};
-  if(phase>=6)return {title:'Set the ambush',body:'Warden draws the lock. Bastion takes the blast wall. Kestrel stays below the east gap on Hold Fire.'};
-  if(ex.eastAway)return {title:r.eastRear?'Rear hit  ·  '+r.eastRear+' damage':'Back behind cover',body:'Kestrel is pulling back behind the warehouse. Warden and Bastion have the road covered.'};
-  if(ex.eastJump)return {title:'Hold fire',body:'Wait for Kestrel to land behind the Raider.'};
-  if(phase>=5)return {title:'Clear the east road',body:'Warden and Bastion are concentrating fire on the Raider. Kestrel keeps his jets ready.'};
-  if(phase>=3)return {title:'Draw out the Raider',body:'Warden stays south of the workshops. The center road would expose him to the Warlord.'};
-  if(phase===2)return {title:'One isolated target',body:s.smokes.length?'Smoke covers Warden’s retreat. Bastion can fire rockets using Warden’s sight.':'Keep the fight on the west road, away from the Raider.'};
-  return {title:'Draw out the Jackal',body:'The satellite ping marks movement. Warden approaches on Hold Fire and falls back as soon as he’s seen.'};
+  if(phase===7)return {title:line('demonstrationBastionReady'),body:line('demonstrationTheWarlordHasSpotted')};
+  if(phase>=6)return {title:line('demonstrationSetTheAmbush'),body:line('demonstrationWardenDrawsTheLock')};
+  if(ex.eastAway)return {title:r.eastRear?line('rearHit',{damage:r.eastRear}):line('demonstrationBackBehindCover'),body:line('demonstrationKestrelIsPullingBack')};
+  if(ex.eastJump)return {title:line('demonstrationHoldFire'),body:line('demonstrationWaitForKestrelTo')};
+  if(phase>=5)return {title:line('demonstrationClearTheEastRoad'),body:line('demonstrationWardenAndBastionAre')};
+  if(phase>=3)return {title:line('demonstrationDrawOutTheRaider'),body:line('demonstrationWardenStaysSouthOf')};
+  if(phase===2)return {title:line('demonstrationOneIsolatedTarget'),body:s.smokes.length?line('demonstrationSmokeCoversWardenS'):line('demonstrationKeepTheFightOn')};
+  return {title:line('demonstrationDrawOutTheJackal'),body:line('demonstrationTheSatellitePingMarks')};
 }

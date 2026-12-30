@@ -1,73 +1,91 @@
+import type {SurveyPatrol} from './survey';
+import type {Unit} from '../sim';
+import {line} from './airText';
 import type {Coach,TutDef} from '../tutorials';
-import {docks,field,xy,type Pt} from './field';
-import {Exercise} from './rehearsal';
-import {Guide,live} from './guide';
+import {docks,field,move,xy} from './field';
+import {Exercise,wardenApproach} from './rehearsal';
+import {live} from './guide';
+import {CommandLesson} from './commandLesson';
+import type {CoachView} from '../tutorials';
 
 export const deadAir:TutDef={
-  id:'tutAir',n:3,title:'Dead Air',teaches:'Break line of sight and coordinate an ambush at the container terminal.',
-  steps:['A Warlord is bringing a new PC-14 cannon into range of the rail bridge. The last evacuation train is still crossing. Destroy the cannon here in the yard.',
-    'Isolate the escorts. Draw the cannon south. Hit the Warlord from behind.'],
-  hint:'Use Sat Ping to locate the patrols. Warden can spot from smoke while Bastion fires over cover. Keep Kestrel on Hold Fire until the rear is exposed.',
+  id:'tutAir',n:3,title:line('mission'),teaches:line('overview'),
+  steps:[line('brief'),line('plan')],
+  hint:line('hint'),
   squad:[{c:'Warden',at:docks[0]},{c:'Kestrel',at:docks[1]},{c:'Bastion',at:docks[2],load:['ac','ac','lrm']}],
   map:field,ratio:3,
-  lesson:{name:'Break contact',target:'Evade both locks',tip:'Smoke Warden during the charge. Jump Kestrel behind the stacks when the cannon turns.'},
+  lesson:{name:line('lesson'),target:line('objective'),tip:line('tip')},
   lessonVal:(_,st)=>{
     const r:Exercise['report']=st.air.ex.report;
     const n=Number(r.smoke)+Number(r.jump);
     return {ok:n===2,v:n+' / 2'};
   },
-  coach:(_,__,___,st)=>st.air.coach()
+  coach:(_,v,__,st)=>st.air.coach(v)
 };
 
-const buttons:Record<string,string>={'Sat ping':'ping','Execute':'mode','Open Fire':'pause'};
-const instructions:Record<string,string>={
-  ping:'Scan the west patrol route.',west:'Send Warden up the west road.',screen:'Smoke the marked retreat.',
-  east:'Send Warden up the east road.',eastJump:'Jump behind the Raider.',deploy:'Place Bastion behind the wall.',
-  flank:'Stage Kestrel below the gap.',bait:'Move Warden to the barricade.',smoke:'Screen Warden.',jump:'Jump over the stacks.'
-};
-const shots:Record<string,Pt>={
-  west:[6.5,21.8],start:[12,32],resume:[19.5,22],ready:[19.5,23],launch:[18,23],fire:[18.5,16],eastFire:[28.5,26],rally:[19,22]
-};
-
-// One simulation for the field, the guided rehearsal and the free handoff.
-// The live game retains events from player input until World handles them.
+// Only an explicitly started, unscored demonstration may drive the squad.
+// The lesson reads real selections, orders and events on the normal HUD.
+export type AirMode='lesson'|'demo'|'free';
+export type AirStart=AirMode|'bay';
 export class AirMission {
-  readonly ex=new Exercise();
-  readonly guide=new Guide(this.ex);
-  guided=true;
+  readonly ex:Exercise;
+  mode:AirMode;
+  lesson:CommandLesson;
+  get liveDefeat(){
+    return this.mode==='lesson' && this.lesson.beat==='jackalDown' ? this.ex.s.enemies[0] : undefined;
+  }
+  // The simulation has reached the next decision. Keep its instructions
+  // off the battlefield until the player has seen the previous kill.
+  defeat?:{unit:Unit;until:number};
   sweep=0;
-  checkpoint(){
-    this.ex.checkpoint();
-    this.ex.s.events.length=0;
-    this.guide.prompt='resume';
+  survey?:SurveyPatrol;
+  constructor(readonly start:AirStart='lesson'){
+    this.mode=start==='bay'?'free':start;
+    this.ex=new Exercise();
+    this.lesson=new CommandLesson(this.ex);
+    if(this.mode==='demo')this.ex.begin();
+    else for(const u of this.ex.s.player)u.holdFire=false;
+  }
+  checkpoint(at:'ambush'|'charge'|'smoke'='ambush'){
+    // Review links only. Preserve the Sim already mounted by World.
+    const {s}=this.ex;
+    for(const u of s.player)s.setHoldFire(u,true);
+    this.ex.begin();
+    while(!s.result && s.tick<1800 && (at==='smoke'?this.ex.decision()!=='smoke':s.enemies[1].alive))
+      this.ex.tick(true,false);
+    this.lesson=new CommandLesson(this.ex,at==='smoke'?'screen':'stage');
+    if(at==='charge'){
+      // Follow the lesson's approach to the first real lock.
+      this.ex.stage('rockets');
+      this.ex.stage('flank');
+      move(s,s.player[0],...wardenApproach);
+      this.lesson.execute();
+      while(!s.result && s.tick<1800 && !this.lesson.planning){
+        this.ex.tick(false,false);
+        this.lesson.observe();
+      }
+    }
+    s.updateVision();
+    s.events.length=0;
     this.sweep=1;
   }
   tick(){
-    this.ex.tick(this.guided,true,false);
-    return this.guided && this.guide.check();
+    this.ex.tick(this.mode==='demo',true,false);
+    return this.mode==='lesson' && this.lesson.observe();
   }
-  coach():Coach{
-    const ex=this.ex,g=this.guide,p=g.prompt,c=g.card(),phase=ex.phase;
-    const part=(phase<3 && p!=='east')?1:phase<6 && !['deploy','flank','bait','ready'].includes(p??'')?2:3;
-    const base={part,parts:3,powers:true};
-    if(!this.guided)return {...base,heat:true,free:true,title:'',text:''};
-    if(p&&c){
-      const btn=c.button&&!g.aiming ? buttons[c.button]??'ab'+c.unit : undefined;
-      const at=!btn&&c.mark?xy(c.mark.at):undefined;
-      return {...base,step:p+(g.aiming?'-aim':''),title:c.title,description:c.body,
-        text:at?'Tap the marker. '+instructions[p]:c.instruction!.replace('Jump jets','Jump Jets'),
-        at,btn,groundMark:at?(c.button==='Jump jets'?'jump':'move'):undefined,
-        look:xy(shots[p]??c.mark?.at??[18,24]),pause:true,
-        select:ex.s.player[c.unit??0]};
-    }
-    const info=live(ex);
-    const [w,k]=ex.s.player;
-    // Keep the move across the yard in view, then hold on each encounter.
-    const focus:Pt=phase===0?[11,31]:phase<3?[9,29]:
+  coach(v:CoachView):Coach{
+    if(this.defeat)return {part:this.ex.s.objectives.filter(o=>o.done).length,parts:3,
+      step:'defeat',title:'',text:'',powers:true,heat:true};
+    if(this.mode==='lesson')return this.lesson.card(v);
+    const part=this.ex.s.objectives.filter(o=>o.done).length+1;
+    const base={part,parts:3,powers:true,heat:true,free:true};
+    if(this.mode==='free')return {...base,title:'',text:''};
+    const {phase,s}=this.ex,[w]=s.player;
+    const info=live(this.ex);
+    const focus=phase===0?[11,31]:phase<3?[9,29]:
       phase===3&&w.x<22?[Math.min(25,Math.floor(w.x/6)*6+5),32]:
-      phase<6?[28,28]:phase===6&&k.y>22?[24,26]:
-      phase<8?[19.5,22]:phase<10?[19,17]:[20,21];
-    return {...base,step:'live-'+phase+'-'+focus[0],title:info.title,text:info.body,
-      look:xy(focus),combatTip:true};
+      phase<6?[28,28]:phase===6?[21,22]:phase<10?[19,17]:[20,21];
+    return {...base,step:'demo-'+phase+'-'+focus[0],title:'Demo · '+info.title,text:info.body,
+      look:xy([focus[0],focus[1]]),combatTip:true};
   }
 }
