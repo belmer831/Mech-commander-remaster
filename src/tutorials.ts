@@ -46,6 +46,7 @@ export type CoverCue = 'arc' | { id: number; x: number; y: number; time: number 
 export interface Coach { label?:string; part: number; parts: number; title: string; text: string; step?: string; at?: { x: number; y: number }; btn?: string; point?: string; shield?: Unit; powers?: boolean; heat?: boolean; rear?: boolean; free?: boolean; pin?: string; clock?: number; select?: Unit; next?: { label: string; plan?: boolean; go: () => void };
   alert?: boolean;
   pinAt?: { x: number; y: number }; // temporary approach marker, independent of the objective's position
+  frameWaypoint?: { x: number; y: number }; // fit this waypoint once and keep the same view across prompts
   description?: string; report?: Record<Loc, number>; systems?: boolean;
   coverCue?: CoverCue; pauseLesson?: boolean; combatTip?: boolean; frameWith?: Unit; frameTarget?: boolean; pickup?: boolean; coverMark?: boolean; groundMark?: 'move' | 'jump';
   pause?: boolean; run?: boolean; look?: { x: number; y: number } }
