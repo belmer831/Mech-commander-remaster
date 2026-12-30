@@ -177,7 +177,7 @@ export const OUTRO_S = 2.6;
 // how long the ground hatch takes: the doors open, the lift comes up, the mech steps clear of the lock
 export const RISE = { open: 1.4, lift: 3.4, lock: 0.7, get secs() { return this.open + this.lift + this.lock; } };
 export const LANDING_RADIUS = 1.4;
-const SALVAGE_RADIUS = 2.25; // Reach two tiles to either side of a route with room for steering.
+const SALVAGE_RADIUS = 1.7;
 export const AMBUSH = 2.5, CONTACT_MEMORY = 5;
 export const REAR = 1.75, REAR_ARC = Math.PI * 2 / 3;
 export interface Proj {
