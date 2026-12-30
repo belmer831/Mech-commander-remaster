@@ -350,7 +350,7 @@ body #hud .bay-loadout .offline-mount {
 body #hud .offline-mount span:last-child {
   position:absolute;z-index:2;right:0;bottom:0;
   background:#190e12ed;color:#ffb4ab;border-radius:2px;
-  padding:2px 4px;font:700 11px/1 S3Head,sans-serif;letter-spacing:.065em;text-transform:uppercase
+  padding:2px 4px;font:700 13px/1 S3Head,sans-serif;letter-spacing:.065em;text-transform:uppercase
 }
 body #hud.s3-garage :is(.s3-refit footer, .sheet-return) button.garage-back {
   display:flex;align-items:center;justify-content:center;gap:4px;flex:none;
