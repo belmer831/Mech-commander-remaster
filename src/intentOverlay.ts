@@ -135,6 +135,7 @@ export function drawIntent(view:Field,k:number,handoffs?:Handoffs,dt=0) {
     return anchor(ghost??rendered(target),threatRadius(target,k),ghost?.air);
   };
   for (const e of view.sim.enemies) {
+    if(e.lance?.lock && (!view.paused || !view.fcSpan))continue; // The live beam marks this target.
     const target=lockAt(view,e);
     const change=handoffs?.sample(e,target,dt);
     if (!target) continue;

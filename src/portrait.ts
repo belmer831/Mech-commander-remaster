@@ -544,6 +544,15 @@ export class Portrait {
       title = w.mission==='sandbox' ? rangeName(exercise()) : `Objectives · ${goals.filter(o=>o.done).length} of ${goals.length} complete`;
       body = goals.map((o,i) => button('goal-'+i,o.name,
         `<b>${o.done?'✓':o.id}</b><span>${o.name}${o.optional?' · Optional':''}</span><small>${progress(o)}</small>`)).join('');
+      if(sim.map.switchyard){
+        const [power,garage,raider]=goals;
+        const left=sim.crates.filter(c=>c.sourceId==null).reduce((v,c)=>v+c.v,0);
+        title='Dead Air · '+[power,garage,raider].filter(o=>o.done).length+' / 3';
+        body+='<p>'+(!power.done?'Hold A for 4s to silence the Lance and open the east shutter.':'Dispatch offline · East shutter open.')+'</p>'+
+          '<p>'+(!garage.done?'Hold B for 4s to open Freight. Salvage is optional.':'Freight open · '+(30-left)+' / 30 salvage collected.')+'</p>'+
+          (!raider.done?'<p>Use Sat ping to follow contacts for 4s. Get eyes on the Raider to fire. Red tiles in Plan show where spotted enemies can see.</p><p>Send Bastion to Dispatch. Draw the Raider toward Warden at the shutter. Keep Kestrel behind it on Hold Fire, then open fire for an ambush.</p>':'')+
+          '<p>Return every surviving mech to the south pad for 3s.</p>';
+      }
       if(w.mission==='tut1'){
         title='Pinned at the Crossing';
         const stage=rescueStage(sim.player.length>=3,w.tst.secured);
@@ -593,7 +602,7 @@ export class Portrait {
         + button('move','Move') + button('attackmove','Attack-move')
         + button('beh','AI behavior','AI Behavior') + button('hint','Mission hint') + button('fps',ui.fpsOn?'Hide frame rate':'Show frame rate')
         + button('sfx',sfx.enabled ? 'Mute sound effects' : 'Enable sound effects')
-        + (['tut0','tut1'].includes(w.mission) ? button('music',music.enabled ? 'Mute music' : 'Enable music') : '')
+        + (['tut0','tut1','tutAir'].includes(w.mission) ? button('music',music.enabled ? 'Mute music' : 'Enable music') : '')
         + button('err','Last error') + (w.mission==='sandbox' ? button('sim-set','Simulator setup')+button('sim-reset','Restart simulation')+button('sim-exit','Exit simulator') : button('restart','Restart mission') + button('retreat','Retreat to hangar'))
         + `<p>${buildLabel}${updates.available ? ' · Update available in the hangar' : ''}</p>`;
     } else {
@@ -801,6 +810,12 @@ export class Portrait {
           setText(control.querySelector('b')!,on?'On':'Off');
         }
       }
+    } else if(sim.map.switchyard){
+      const done=goals.slice(0,3).filter(o=>o.done).length;
+      const holding=goals.find(o=>o.active&&!o.done&&o.prog>0&&sim.player.some(p=>p.alive&&sim.dist(p,o)<=o.r));
+      setText(header.querySelector('b')!,done===3?'EX':done+' / 3');
+      setText(header.querySelector('strong')!, holding?.name ?? (done===3?'Extract the squad':'Dead Air'));
+      setText(header.querySelector('small')!,holding ? progress(holding) : done===3?'South pad · All survivors':'Objectives · '+sim.salvage+' salvage');
     } else if(w.mission==='tut1'){
       const leg=w.tst.secured??0, number=w.coach?.part??1;
       const stage=rescueStage(sim.player.length>=3,leg);

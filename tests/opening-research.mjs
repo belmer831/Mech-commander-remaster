@@ -136,7 +136,7 @@ try {
   heavy.loadout=[null,null,null];
   for (const t of [TUTS.tut0,TUTS.tut1,TUTS.tut2]) assert.equal(trainingRefit(t),'Bastion');
   assert.equal(trainingRefit(TUTS.tut3),undefined);
-  console.log('PASS Focus model, mixed arms, empty mounts, all ten training squads, reinforcement and firing-arc scoring');
+  console.log('PASS Focus model, mixed arms, empty mounts, all training squads, reinforcement and firing-arc scoring');
 } finally {
   await server.close();
 }

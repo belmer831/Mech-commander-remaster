@@ -31,6 +31,8 @@ export interface GameMap {
   reveal?: boolean;
   // The first two guided exercises keep their existing dim terrain and coaching.
   guidedTerrain?: boolean;
+  // This mission uses the freight yard switches and unrevealed terrain.
+  switchyard?: boolean;
   // An optional shaped terrain silhouette separate from collision and cover.
   island?: Uint8Array;
   theme?: 'desert' | 'range';
@@ -57,7 +59,7 @@ export interface GameMap {
   lockOn?: boolean;
 }
 // enemy placements: type, position, group (shares sightings by radio), optional patrol route
-export interface Spawn { network?: string; satelliteOf?: string; tankClass?: 'Light'|'Heavy'; type: 'radar' | 'turret' | 'tank' | 'Raider' | 'Warlord' | 'Jackal'; x: number; y: number; group: string; patrol?: { x: number; y: number }[]; tough?: number }
+export interface Spawn { lance?: boolean; network?: string; satelliteOf?: string; tankClass?: 'Light'|'Heavy'; type: 'radar' | 'turret' | 'tank' | 'Raider' | 'Warlord' | 'Jackal'; x: number; y: number; group: string; patrol?: { x: number; y: number }[]; tough?: number }
 // mission sites: destroy buildings, hold a spot, or extract
 // kill: take down every enemy of one group (the site follows them around)
 export interface Site { id: string; name: string; kind: 'destroy' | 'hold' | 'extract' | 'kill'; x: number; y: number; r: number; optional: boolean; blds: number[]; need: number; grp?: string }

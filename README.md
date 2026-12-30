@@ -14,6 +14,23 @@ Mobile-first isometric real-time mech squad tactics. Phase 0 and 1 of the featur
 - `src/world.ts`: rendering, interpolation, touch gestures (tap, drag path, long-press menu, pinch, pan).
 - `src/ui.ts`: HUD (objective, unit card, pause and slow buttons, radial menu, end screen).
 
+## Training 03 · Dead Air
+
+The squad lands in the south of the switchyard on Hold Fire. Three objectives are active together. A pilot can split the squad, choose either switch first, or hunt the Raider before touching a switch.
+
+| Objective | Action | Consequence |
+| --- | --- | --- |
+| A · Dispatch | Occupy the west control for four seconds | Power drops, the L6 stops mid-burst and the east shutter opens for movement and fire. |
+| B · Freight | Occupy the northeast control for four seconds | The garage reveals two optional stacks. The outer one pays 10 salvage. The inner one pays 20 and lies in the live Lance’s sight. |
+| C · Raider | Destroy the patrolling Raider | A direct rear hit from an unseen mech earns the ambush star on victory. Jackal and the L6 can be left standing. |
+| Extraction | Bring all survivors back to the south pad for three seconds | The first win credits collected salvage. A damage ratio of 1.5× earns the third star. |
+
+**Teaching sequence.** Scan the yard with Sat ping. The dots follow motion for four seconds. A direct sighting gives the player a target and reveals its sight tiles in Plan. Losing contact leaves a move marker. Bastion can hold Dispatch, Warden can wait behind the shutter, and Kestrel can slip into Freight on Hold Fire. Use the opening to draw the Raider’s attention away from the mech setting up a rear shot. The approach and the timing remain player decisions.
+
+**Red force.** The Jackal threatens the north lane and the Raider patrols the central loop. The L6 covers the crossing out to 7.5 tiles. After 1.5 seconds of uninterrupted sight on one target it fires four 15-damage pulses at 0.25-second intervals. Breaking sight or using smoke interrupts the sequence. The first pulse commits the gun to a three-second cooldown after the burst ends.
+
+Run `node tests/dead-air.mjs` for both full routes and isolated timing cases. Use `VITE_TRAINING_ENTRY=dead-air npx vite build --mode review` to launch directly into this briefing for playtesting. A normal build keeps the training progression.
+
 ## Reviewing mech art at gameplay scale
 
 Use the live battlefield camera for the first review of each model, paint scheme and animation. Start in portrait at 393 × 852 CSS pixels, default UI size and normal play speed. Keep the HUD visible and the full viewport at its displayed size. The camera uses `ZOOM` in `src/world.ts` and scales with the screen. Check a physical phone for timing and frame rate when available.

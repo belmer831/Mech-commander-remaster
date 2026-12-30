@@ -227,7 +227,7 @@ export class UI extends Phaser.Scene {
     this.portrait = undefined;
     this.cardHold = null; this.scrub = false; this.downBtn = null; this.clearAim();
     // Guided steps use the HTML coach for Continue and other required actions.
-    if (this.world.sim.map.awareness || this.H > this.W || this.world.sim.map.watchRadar || this.world.mission === 'tut0' || this.world.mission === 'tut1') {
+    if (this.world.sim.map.awareness || this.H > this.W || this.world.sim.map.watchRadar || this.world.mission === 'tut0' || this.world.mission === 'tut1' || this.world.mission === 'tutAir') {
       for (const t of Object.values(this.texts)) t.setVisible(false);
       this.portrait = new Portrait(this);
     }

@@ -1,5 +1,6 @@
 // Fixed-tick simulation. No Phaser here, so it stays deterministic and easy to snapshot later.
 import { alarm, engageContact, gunshot, investigate, onDuty, type EnemyMind } from './enemyAwareness';
+import { panels, trip, advanceLance, LANCE, type LanceState } from './switchyard';
 import { advanceRaid, airDistance, airSpotted, intercept, landingSite, shootAir, type Raid, type SwitchDrone } from './airRaid';
 import { recordHit, recordPositions, type BattleRecord } from './debrief/record';
 import { RELAY, leadOffset, linked, station, supplies } from './radar';
@@ -86,6 +87,7 @@ export interface Actor { name: string; kind: Kind | 'fuel' | 'air'; team: Team; 
 export interface HitLog { s: number; by: Actor; to: Actor; how: HitHow; n: number }
 export interface LossLog { s: number; name: string; team: Team }
 export interface Unit {
+  lance?:LanceState;
   network?:string; satelliteOf?:string; signalOff?:boolean; offline?:boolean;
   vx?: number; vy?: number; // tiles/s on the last successful stride, used only while walking
   evadeArmed?: boolean; slip?: Slip;
@@ -357,6 +359,12 @@ export class Sim {
       network:sp.network, satelliteOf:sp.satelliteOf,
       hp: station(sp).hp, active: true, weapons: [],
     });
+    else if(sp.type==='turret' && sp.lance){
+      u=this.add('turret','enemy','L6 Lance',sp.x,sp.y,{
+        hp:160,active:true,torsoTurn:4.8,arc:9,radius:.45,lance:{},
+        weapons:[{...W('Tracking laser','energy',LANCE.range,LANCE.cool,LANCE.damage,LANCE.pulses),t:0,rate:1,short:'L6'}]
+      });
+    }
     else if (sp.type === 'turret') u = this.add('turret', 'enemy', 'Turret', sp.x, sp.y, {
       hp: 160, speed: 0, turn: 0, torsoTurn: 1.6, arc: 9, radius: 0.45, weapons: [W('Cannon', 'ballistic', 7.5, 1.5, 7)],
     });
@@ -865,7 +873,7 @@ export class Sim {
     for (const u of this.units) if (u.rise && (u.rise -= DT) <= 0) { u.rise = undefined; this.events.push({ e: 'risen', u }); this.updateVision(); }
     if (this.tick % 4 === 0) { for (const u of this.player) if (u.alive) this.unjam(u); this.spread(); }
     for (const u of this.units) if (u.alive && !u.rise) {
-      this.think(u);
+      if(!u.lance || !this.map.switchyard)this.think(u);
       // Apply the boost through its last full tick, including queued activations.
       if (u.active && u.over > 0) u.over = Math.max(0, Math.round(u.over * TICK) - 1) / TICK;
     }
@@ -876,6 +884,9 @@ export class Sim {
     this.burnFires();
     if (!this.result) {
       this.updateMission();
+      // Resolve the breaker first, including on the exact tick a pulse is due.
+      if(this.map.switchyard && !this.result) for(const gun of this.enemies)
+        if(gun.alive && gun.lance && !gun.rise)this.think(gun);
       if (!this.player.some(u => u.alive)) this.result = 'lose';
       if (this.result) { this.outro = OUTRO_S; this.endTime = this.time; }
       if (this.battle) recordPositions(this.battle, this);
@@ -884,6 +895,11 @@ export class Sim {
 
   think(u: Unit) {
     if (u.overloadUntil) return;
+    if(u.lance){
+      advanceLance(this,u,DT);
+      if(u.target)this.turnTorso(u,Math.atan2(u.target.y-u.y,u.target.x-u.x));
+      return;
+    }
     if (u.kind==='radar') return; // stationary support, no lock or attack orders
     const foes = this.units.filter(o => o.alive && !o.rise && o.team !== u.team &&
       this.hasContact(u,o));
@@ -1524,7 +1540,7 @@ export class Sim {
   // eye level: the lowest obstacle tier that blocks this unit's view. Mechs stand tall and see over walls (only buildings block);
   // tanks and turrets sit low, so walls blind them too. Guns are the same for everyone: walls and up block direct fire.
   eye(u: Unit) { return u.kind === 'mech' ? 3 : 2; }
-  sight(u: Unit) { return u.kind==='radar' ? 0 : u.cls === 'Light' ? 10 : u.kind === 'tank' ? 7 : 8.5; }
+  sight(u: Unit) { return u.lance ? LANCE.range : u.kind==='radar' ? 0 : u.cls === 'Light' ? 10 : u.kind === 'tank' ? 7 : 8.5; }
   // Kill objectives follow a unit internally. Never expose an unseen target
   // through an edge pin or a camera pan from the objective list.
   objectivePoint(o:Objective) {
@@ -1841,7 +1857,8 @@ export class Sim {
       if (!onDuty(u)) return;
       if (u.patrol.length && !u.path.length) {
         const wp = u.patrol[u.patrolI++ % u.patrol.length];
-        u.path = this.movePath(u, u.x, u.y, wp.x + (u.id % 2) * 0.8, wp.y + (u.id % 2) * 0.8);
+        const drift=this.map.switchyard ? 0 : (u.id%2)*.8;
+        u.path = this.movePath(u, u.x, u.y, wp.x + drift, wp.y + drift);
         u.order = 'move';
       }
       // Dormant patrols do not enter the common combat movement loop.
@@ -2070,7 +2087,7 @@ export class Sim {
   // a weapon hit: extra damage from behind, and a tally of what the squad deals
   hurt(u: Unit, n: number, sx: number, sy: number, from: Team, loc?: Loc, src?: Unit, ambush=false) {
     if (!u.alive || this.result) return;
-    const rear = ambush || this.fromRear(u, sx, sy);
+    const rear = !src?.lance && (ambush || this.fromRear(u, sx, sy));
     if (rear) { n *= ambush ? AMBUSH : REAR; this.events.push({ e: 'rear', u, n, src, ambush }); }
     const before=u.hp;
     this.tally(u, n, from, src, rear ? 'behind' : this.coverInfo(u, sx, sy)?.lvl ? 'cover' : 'open'); if (rear && from === 'player' && u.team === 'enemy') this.rearDealt += n;
@@ -2185,11 +2202,15 @@ export class Sim {
       else {
         // extraction: everyone still standing has to be on the pad; enemy reinforcements drop in when you first arrive
         if (inside.length && !this.reinforced && !this.map.noDrop) this.reinforce(o);
-        if (live.length && inside.length === live.length) o.prog += DT;
+        const required=this.map.switchyard ? this.player.filter(u=>u.alive).length : live.length;
+        if (required && inside.length === required) o.prog += DT;
       }
-      if (o.prog >= o.need) {
+      if (o.prog >= o.need - (this.map.switchyard ? 1e-8 : 0)) {
         o.done = true; o.prog = o.need; this.events.push({ e: 'obj', o });
-        if (o.kind === 'hold') this.salvage += 120;
+        if(o.kind==='hold'){
+          if(this.map.switchyard)trip(this,o.id);
+          else this.salvage+=120;
+        }
         if (o.kind === 'extract') this.result = 'win';
       }
     }
@@ -2362,6 +2383,9 @@ export class Sim {
     this.observedHP = d.observedHP ?? [];
     this.explored.fill(0); for (const i of d.explored) this.explored[i] = 1;
     d.objectives.forEach(([prog, done, active]: number[], i: number) => Object.assign(this.objectives[i], { prog, done: !!done, active: !!active }));
+    if(this.map.switchyard)for(const o of this.objectives){
+      if(o.id==='A'||o.id==='B')panels(this.map,o.id,o.done);
+    }
     // Recompute sight from saved bearings. Discard old omnidirectional locks
     // before the first paused frame, including queued attacks on hidden units.
     this.known.clear();
