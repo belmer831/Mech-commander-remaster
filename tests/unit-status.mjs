@@ -83,6 +83,12 @@ const free=card.style.transform;
 const [left,top]=free.match(/-?\d+/g).map(Number);
 assert(cards.draw(world,1,1,1,[{x:left+pos.x-190,y:top+pos.y-330,w:116,h:54}]).has(enemy));
 assert.notEqual(card.style.transform,free,'the card must avoid the space occupied by a status');
+// Passive range targets have no AI history. They still use the default state.
+world.sim.map.passive=true;
+delete enemy.awareness;
+assert(cards.draw(world,1,1,1).has(enemy));
+assert(attrs['aria-label'].includes('Unaware'));
+assert.equal(elements.small.textContent,'');
 world.seen=()=>false;
 assert.equal(cards.draw(world,1,1,1).size,0);
 console.log('PASS five states, three enemy classes, Plan/Execute clocks, contact loss, shared placement, collisions and target cards');

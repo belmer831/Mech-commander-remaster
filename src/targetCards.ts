@@ -105,7 +105,7 @@ export class TargetCards {
     }
     // Try above the hull, then alongside or below it. Displaced cards retain a short leader.
     for(const [u,{x,y,roof}] of [...points].sort((a,b)=>a[1].y-b[1].y)) {
-      const tracks=!w.sim.map.passive && u.kind!=='radar' && u.kind!=='roost' && !u.overloadUntil;
+      const tracks=u.kind!=='radar' && u.kind!=='roost' && !u.overloadUntil;
       const state=tracks ? awarenessAt(w,u) : null;
       const label=state ? stateNames[state] : tracks ? 'Out of sight' : '';
       const height=label==='Out of sight' ? 69 : 54;

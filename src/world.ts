@@ -2168,7 +2168,7 @@ export class World extends Phaser.Scene {
     }
   }
 
-  private drawStatuses(a:number,drill:boolean) {
+  private drawStatuses(a:number) {
     const boxes:StatusBox[]=[], k=1/(this.zoom*UIS);
     const view=this.cameras.main.worldView, screens=interceptionPlan(this);
     const put=(v:View,slot:'commandLabel'|'screenLabel',status:Status,x:number,y:number)=>{
@@ -2185,10 +2185,8 @@ export class World extends Phaser.Scene {
       if(!this.seen(u))continue;
       const x=u.px+(u.x-u.px)*a, y=u.py+(u.y-u.py)*a;
       // Dormant patrols can be visible and unaware even before their health bar appears.
-      const enemy=u.team==='enemy';
-      const enabled=enemy ? !this.sim.map.passive : !drill && !this.sim.map.watchRadar;
-      if(u.alive && !u.rise && enabled) {
-        const status=commandStatus(u,enemy ? awarenessAt(this,u) : undefined);
+      if(u.alive && !u.rise) {
+        const status=commandStatus(u,u.team==='enemy' ? awarenessAt(this,u) : undefined);
         if(status)put(v,'commandLabel',status,x,y);
       }
       // Interception feedback can coexist with a command or awareness state.
@@ -2667,7 +2665,7 @@ export class World extends Phaser.Scene {
     if(this.mission==='tut1')this.crossingField?.draw(this,gg,tg,1/(this.zoom*UIS));
     if (this.canalOverview || (this.air&&this.briefing)) return; // No combat labels, radar pips or contacts on the tour.
     // Cards replace the health bar alone. Keep the same foot label on either side of Plan.
-    const badges=this.recovery ? [] : this.drawStatuses(a,drill);
+    const badges=this.recovery ? [] : this.drawStatuses(a);
     const cardUnits = drill || this.sim.map.watchRadar ? undefined : this.targetCards.draw(this,a,UIS,RES,badges);
     // health bars and target brackets
     this.wingView?.draw(this,gg,tg,RES,cardUnits);
