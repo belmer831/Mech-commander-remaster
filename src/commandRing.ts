@@ -8,7 +8,8 @@ export type Threat = {angles:number[]; alpha:number; flare?:number};
 type Span = { start: number; end: number };
 const quarter = Math.PI / 2, turn = 4 * quarter, slope = HH / HW;
 export const sky = 0x8bd8ff, ink = 0x142126;
-export const guideWidth = 1.42, guideOutline = 2.7, railStep = 6;
+// Give the unit rims slightly more weight without changing tethers or ticks.
+export const guideWidth = 1.42, ringWidth = 1.54, guideOutline = 2.7, railStep = 6;
 export const coverRails = (level:CoverLvl) => level>=2 ? 2 : level ? 1 : 0;
 export const threatRed = 0xff514b;
 
@@ -112,8 +113,8 @@ export function drawThreat(g:Pen,c:Point,r:number,px:number,{angles,alpha,flare=
   for (const arc of threats(angles)) {
     const pen=layer?.(point(c,r,(arc.start+arc.end)/2).y) ?? g;
     band(pen,c,r,arc,guideOutline*px,ink,.8*alpha);
-    band(pen,c,r,arc,guideWidth*px,threatRed,alpha);
-    if (flare>0) band(pen,c,r,arc,guideWidth*px,0xffdfcb,alpha*flare);
+    band(pen,c,r,arc,ringWidth*px,threatRed,alpha);
+    if (flare>0) band(pen,c,r,arc,ringWidth*px,0xffdfcb,alpha*flare);
   }
 }
 
@@ -121,7 +122,7 @@ export function drawSelection(g:Pen,c:Point,rim:Rim,px:number) {
   for (const segment of rim.segments) {
     if (segment.level) continue; // Green sectors use the terrain-aware cover layer.
     band(g,c,rim.radius,segment,guideOutline*px,ink,.8);
-    band(g,c,rim.radius,segment,guideWidth*px,sky,1);
+    band(g,c,rim.radius,segment,ringWidth*px,sky,1);
   }
   if (rim.pointer) tick(g,c,rim.pointer.radius,rim.pointer.heading,px);
 }

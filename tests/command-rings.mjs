@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { runnerImport } from 'vite';
 const load = async name => (await runnerImport('./src/'+name+'.ts',{configFile:false})).module;
-const {bearing,drawSelection,legHeading,rimLayout,threats,threatRed,guideWidth,sky,railStep}=await load('commandRing');
+const {bearing,drawSelection,drawThreat,legHeading,rimLayout,threats,threatRed,guideWidth,ringWidth,sky,railStep}=await load('commandRing');
 const {drawIntent}=await load('intentOverlay');
 const {fireLane}=await load('fireLane');
 const {drawForecastFire}=await load('forecastFire');
@@ -42,6 +42,19 @@ const pen={
   lineStyle(width,tint,alpha){this.line={width,tint,alpha};return this},
   lineBetween(x,y,ex,ey){lines.push({...this.line,x,y,ex,ey})}
 };
+// At the rightmost point the projected radial width equals the screen width.
+close(guideWidth,1.42);
+assert(ringWidth>guideWidth && ringWidth<guideWidth*1.1);
+for (const px of [.5,1,1.8]) {
+  fills.length=0;
+  drawSelection(pen,{x:0,y:0},rimLayout(43,px,[]),px);
+  drawThreat(pen,{x:0,y:0},43,px,{angles:[.36],alpha:1,flare:1});
+  for (const tint of [sky,threatRed,0xffdfcb]) {
+    const {points}=fills.find(f=>f.tint===tint);
+    close(points[0].x-points.at(-1).x,ringWidth*px);
+  }
+}
+fills.length=0;
 drawSelection(pen,{x:0,y:0},rimLayout(43,1,[],heading),1);
 const [l,a,b,r]=fills.at(-1).points;
 const tip={x:(a.x+b.x)/2,y:(a.y+b.y)/2};

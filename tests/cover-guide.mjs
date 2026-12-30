@@ -5,7 +5,7 @@ import { runnerImport } from 'vite';
 const load = async name => (await runnerImport('./src/' + name + '.ts', { configFile: false })).module;
 const { Sim } = await load('sim');
 const { coverSectors, CoverGuide } = await load('coverGuide');
-const { guideWidth } = await load('commandRing');
+const { ringWidth } = await load('commandRing');
 const { toWorld } = await load('iso');
 const tau = 2*Math.PI;
 const height = new Uint8Array(400);
@@ -106,7 +106,7 @@ for (const px of [.5,1,1.8]) for (const cls of ['Light','Medium','Heavy']) {
   const live=strokes(cls,px,false), future=strokes(cls,px,true);
   assert.equal(live.length,cls==='Heavy' ? 1 : 2);
   assert.deepEqual(live.map(s=>s.path),future.map(s=>s.path));
-  assert.ok(live.every((s,i)=>s.color===0x90ff79 && s.width===guideWidth*px && future[i].width===s.width && s.alpha>future[i].alpha));
+  assert.ok(live.every((s,i)=>s.color===0x90ff79 && s.width===ringWidth*px && future[i].width===s.width && s.alpha>future[i].alpha));
 }
 const enemy=(id,x)=>({id,x,y:10.5,alive:true,team:'enemy',weapons:[{kind:'energy',range:7,min:0}]});
 const right=enemy(1,16.5), left=enemy(2,4.5);

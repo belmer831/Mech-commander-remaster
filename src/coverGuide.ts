@@ -2,7 +2,7 @@ import type { CoverCue } from './tutorials';
 import type { CoverPen } from './coverOverlay';
 import type { Sim, Unit, CoverLvl } from './sim';
 import { toScreen } from './iso';
-import { coverRails, guideOutline, guideWidth, ink, railStep, type Rim } from './commandRing';
+import { coverRails, guideOutline, guideWidth, ink, railStep, ringWidth, type Rim } from './commandRing';
 import { planeArc, polar } from './ground';
 
 type Point = { x: number; y: number };
@@ -36,7 +36,7 @@ function perimeter(g: Graphics, c: Point, sectors: Sector[], r: number, px: numb
         const a=polar(c,r,start+(i+.3)*(end-start)/n);
         const b=polar(c,r,start+(i+.7)*(end-start)/n);
         const stroke=layer?.((a.y+b.y)/2) ?? g;
-        stroke.lineStyle(guideWidth*px,0xffad92,.72*opacity);
+        stroke.lineStyle(ringWidth*px,0xffad92,.72*opacity);
         stroke.lineBetween(a.x,a.y,b.x,b.y);
       }
       continue;
@@ -54,7 +54,7 @@ function perimeter(g: Graphics, c: Point, sectors: Sector[], r: number, px: numb
         const stroke=layer?.(polar(c,radius,(a+b)/2).y) ?? g;
         stroke.lineStyle(guideOutline*px,ink,.8*opacity);
         planeArc(stroke,c,radius,a,b);
-        stroke.lineStyle(guideWidth*px,color,opacity);
+        stroke.lineStyle(ringWidth*px,color,opacity);
         planeArc(stroke,c,radius,a,b);
       }
     }
