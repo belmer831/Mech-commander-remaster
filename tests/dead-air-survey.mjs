@@ -241,7 +241,29 @@ for(const [width,height] of [[320,568],[390,844],[430,932],[320,1100],[768,1024]
   const x=(p.x-o.x)*world.zoom*game.UIS,y=(p.y-o.y)*world.zoom*game.UIS;
   assert(x>=32 && x<=width-32 && y>=188+56 && y<=height-212-40);
   assert.equal(snapshot(),initial);
+
+  // Run actual frame updates at the handoff to the Warlord. The coach may
+  // pan to the next order, but must keep the deployment scale throughout.
+  for(const mode of ['lesson','demo','free']){
+    const mission=new game.AirMission(mode);
+    Object.assign(world,{air:mission,tst:{air:mission},sim:mission.ex.s,paused:false,
+      speed:1,slow:1,acc:0,fxNow:0,saveT:5,render(){},updateReactors(){},simulationTick(){}});
+    mission.lesson.beat='stage';
+    mission.lesson.execute();
+    mission.ex.phase=6;
+    const fixed=cam.zoom;
+    const frame=()=>{
+      world.frame(world.time.now+=50,50);
+      assert.equal(world.zoom,.76,mode+' changed gameplay scale at '+width+'px');
+      assert.equal(cam.zoom,fixed);
+    };
+    for(let n=0;n<12;n++)frame();
+    mission.lesson.beat='launch';
+    mission.ex.phase=7;
+    for(let n=0;n<12;n++)frame();
+  }
 }
+console.log('PASS fixed gameplay scale through Warlord staging and contact in guided, demo and solo runs');
 console.log('PASS no camera drift from the squad sign-off through fog and Plan, then one pan on arming Sat Ping at five viewport sizes');
 globalThis.performance=original;
 delete globalThis.document;

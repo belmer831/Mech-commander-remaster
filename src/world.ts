@@ -398,6 +398,7 @@ export class World extends Phaser.Scene {
     const cam = this.cameras.main;
     cam.setBackgroundColor(this.air ? DOCK_SKY : practice ? '#071622' : map.theme==='garrison' ? CANAL_SKY : island ? '#262e36' : '#1a1d1a');
     cam.setBounds(-200, -100, MAP_PX_W + 400, MAP_PX_H + 200);
+    // Tutorial cues can pan at the deployment scale. Reserve zoom changes for flyovers.
     this.setZoom(this.air||this.mission==='tut1'?0.76:ZOOM);
     const p = this.air && (this.briefing || this.air.start==='free') ? squadView(this) :
       this.air && ['stage','screen'].includes(this.air.lesson.beat)?toScreen(19,21):toScreen(this.sim.player[0].x + 3, this.sim.player[0].y);
@@ -1417,16 +1418,6 @@ export class World extends Phaser.Scene {
   update(t: number, dms: number) { guard('world', () => this.frame(t, dms), m => this.ui?.toast(m)); }
   frame(_t: number, dms: number) {
     const dt = Math.min(dms / 1000, 0.1);
-    if(this.air&&!this.briefing&&!this.air.defeat){
-      // Show all three firing positions together during staging. Return to
-      // the normal distance for the shot and for manual command.
-      const wide=this.air.mode==='demo'?this.air.ex.phase===6:this.air.mode==='lesson' && this.air.lesson.wide;
-      const goal=wide?Math.min(.76,this.cameras.main.width/DPR/910):.76;
-      if(this.zoom!==goal){
-        const diff=goal-this.zoom;
-        this.setZoom(Math.abs(diff)<.002 ? goal : this.zoom+diff*Math.min(1,dt*7));
-      }
-    }
     // Hold empty ground to aim a move. A swipe before the hold still pans.
     if (this.g === 'pending' && this.groundTouch?.isDown && this.time.now - this.downT >= 280)
       this.g = 'place';

@@ -149,10 +149,7 @@ function redraw(){
   hud();
   const card=mode==='guide'?lesson?.card():undefined;
   const selected=mode==='play'?user():card?.unit!=null?s.player[card.unit]:undefined;
-  const focus=mode==='watch'||mode==='guide'||mode==='choose'||mode==='end'&&!!lesson;
-  const t=focus?Math.min(1,Math.max(0,(s.tick*DT-65)/3)):0;
-  const zoom=lowMotion.matches?1:1+.56*t*t*(3-2*t);
-  paint(s,flight,selected,aim,paused,card?.button&&!lesson?.aiming?undefined:card?.mark,zoom,ex.report);
+  paint(s,flight,selected,aim,paused,card?.button&&!lesson?.aiming?undefined:card?.mark,ex.report);
 }
 function respond(kind:'button'|'map'){
   if(!lesson?.prompt||mode!=='guide')return;

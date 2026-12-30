@@ -25,7 +25,6 @@ export class CommandLesson {
   private readonly acknowledge=()=>{this.reviewed=this.beat};
   private fallback='';
   constructor(private ex:Exercise,public beat:Beat='west'){}
-  get wide(){return this.beat==='stage' && !this.planning}
   get free(){return this.beat==='independent'}
   execute(){
     if(!this.planning)return;
