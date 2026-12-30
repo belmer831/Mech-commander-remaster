@@ -33,7 +33,7 @@ export interface GameMap {
   guidedTerrain?: boolean;
   // An optional shaped terrain silhouette separate from collision and cover.
   island?: Uint8Array;
-  theme?: 'desert' | 'range';
+  theme?: 'desert' | 'garrison' | 'range';
   passive?: boolean; // practice targets stay put and never return fire
   approaches?: ApproachInlet[];
   desert?: {

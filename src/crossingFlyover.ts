@@ -50,7 +50,6 @@ export function flyover(w:World,begin:()=>void){
   const pins=objectives.map(({p},i)=>w.add.text(p.x,p.y,'0'+(i+1),{
     fontFamily:'system-ui, sans-serif',fontStyle:'bold',fontSize:'16px',color:'#101c23',
   }).setOrigin(.5).setDepth(200006).setResolution(2).setAlpha(0));
-  const oldAlpha=w.fogRT.alpha;
   let active=true, label=-1;
   // Phaser smooths slow frames. Use real time so the tour never turns
   // into a long wait on a device that's still warming up the renderer.
@@ -73,7 +72,6 @@ export function flyover(w:World,begin:()=>void){
     clear();
     ink.destroy();
     for(const pin of pins)pin.destroy();
-    w.fogRT.setAlpha(oldAlpha);
     begin();
     // The first prompt already has its subject in frame. Leave its HUD
     // visibility check intact for short screens, without a second pan.
@@ -88,7 +86,6 @@ export function flyover(w:World,begin:()=>void){
     const a=shots[arrival-1], b=shots[arrival];
     const f=ease((t-a.depart)/(b.at-a.depart));
     const fade=ease((t-12.35)/.75);
-    w.fogRT.setAlpha(oldAlpha*(.23+.77*fade));
     const pan=(start:number,mid:number,end:number)=>arrival===1
       ? blend(blend(start,mid,f),blend(mid,end,f),f) : blend(start,end,f);
     cam.centerOn(pan(a.p.x,control.x,b.p.x),pan(a.p.y,control.y,b.p.y));
