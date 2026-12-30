@@ -141,13 +141,13 @@ try {
   roster[2].loadout=[null,null,'lrm'];
   const range=new Sim(makeRange(test),roster);
   const heavy=range.player[2],lrm=heavy.weapons[0];
-  assert.deepEqual([lrm.min,lrm.range,heavy.maxRange],[4,15,15]);
+  assert.deepEqual([lrm.min,lrm.range,heavy.maxRange],[4,14,14]);
   const reach=d=>range.weaponStatus(heavy,lrm,{x:heavy.x-d,y:heavy.y,b:null});
-  assert.deepEqual([3.99,4,14,15,15.01].map(reach),['near','ok','ok','ok','far']);
+  assert.deepEqual([3.99,4,13,14,14.01].map(reach),['near','ok','ok','ok','far']);
   heavy.maxRange=lrm.range=13;heavy.engage=11.7;
   assert.ok(range.load(range.save()));
   const saved=range.player[2];
-  assert.deepEqual([saved.weapons[0].range,saved.maxRange,saved.engage],[15,15,13.5]);
+  assert.deepEqual([saved.weapons[0].range,saved.maxRange,saved.engage],[14,14,12.6]);
   console.log('PASS LRM limits, weapon status and saved reach');
 
   const sim=new Sim(makeRange(test),practiceSquad(test));

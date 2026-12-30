@@ -1,4 +1,5 @@
 import type { Sim, Unit, Proj } from './sim';
+import { friendlyRadius, shieldingHeavy } from './combatRules';
 import { clearLine, isBlocked, isHot } from './path';
 
 export type Slip = {
@@ -30,7 +31,8 @@ function safe(s: Sim, u: Unit, x: number, y: number) {
     if (v === u || !v.alive || v.rise) continue;
     const ax = (v.jump?.tx ?? v.x) - u.x, ay = (v.jump?.ty ?? v.y) - u.y;
     const t = Math.min(1, Math.max(0, (ax * dx + ay * dy) / (len2 || 1)));
-    if (Math.hypot(ax - t * dx, ay - t * dy) < v.radius + u.radius - .001) return false;
+    const gap = u.team===v.team ? friendlyRadius(u)+friendlyRadius(v) : v.radius+u.radius;
+    if (Math.hypot(ax - t * dx, ay - t * dy) < gap - .001) return false;
   }
   return true;
 }
@@ -43,6 +45,8 @@ export function evade(s: Sim, p: Proj, dt: number, heat: number, cooldown: numbe
   if (ticks < 2 || ticks > 6) return;
   const u = s.player.find(v => v.id === p.threat!.id);
   if (!u || !s.canEvade(u)) return;
+  // Don't burn the jets for a shell already headed into a teammate's armor.
+  if (p.kind==='ballistic' && shieldingHeavy(s.units,p.team,u.id,p.x,p.y,p.tx,p.ty)) return;
   const mx = u.x - u.px, my = u.y - u.py;
   if (Math.hypot(u.x - p.tx, u.y - p.ty) > p.splash ||
       Math.hypot(u.x + mx * ticks - p.tx, u.y + my * ticks - p.ty) > p.splash) return;

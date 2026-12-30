@@ -1,3 +1,4 @@
+import { THREAT } from './combatRules';
 import { type Sim, type Unit } from './sim';
 import { makeRange, practiceSquad, selectExercise, type Exercise } from './range';
 import type { GameMap } from './map';
@@ -16,7 +17,7 @@ export const lab = {
   comparing,
   shotStyle:defaultShotStyle as ShotStyle,
   tickMode:'Key' as TickMode,
-  cap: 5,
+  cap: THREAT.cap as number,
   select(d:Drill) {
     this.drill=d;
     selectExercise(recipe(d));
