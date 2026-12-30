@@ -17,12 +17,14 @@ const BASTION = 'bastion/h1-07a';
 // Use the mounted design on the same side in battle and in the Bay. The
 // sim omits empty slots, so resolve by part instead of weapon array order.
 function fieldMounts(u:Unit) {
+  if (u.name==='Warlord'&&u.weapons.some(w=>w.itemId===PC14.id))return ['ac','ac',PC14.id];
   if (u.team !== 'player') return;
   const hp = HARDPOINTS[u.name];
   if (!hp) return;
   const mounts = hp.slots.map(slot=>u.weapons.find(w=>w.loc===slot.loc)?.itemId ?? null);
   if (mounts.some(id=>id==='focus' || id==='drum' || id===PC14.id)) return mounts;
 }
+const COMMANDER = 'warlord/pc14';
 const WARLORD = 'warlord/w1';
 const clamp = (x:number) => Math.max(0, Math.min(1,x));
 let serial=0;
@@ -249,7 +251,7 @@ export class Hunter {
     });
   }
   private get light() { return this.asset==='kestrel/k02' || this.asset==='jackal/g2'; }
-  private get heavy() { return this.asset===BASTION || this.asset===WARLORD; }
+  private get heavy() { return this.asset===BASTION || this.asset===WARLORD || this.asset===COMMANDER; }
   get modelReady() { return this.cached && !!this.rig; }
   get bayVisible() { return this.high.visible; }
   restoreArmor() { this.visibleTriangles=undefined; this.fractureRanges=[]; this.next=-1; }
@@ -422,7 +424,7 @@ export class Hunter {
     const scout=this.asset==='kestrel/k02', heavy=this.heavy, k=this.light ? .85 : heavy ? 1.18 : 1;
     // The Jackal's compact split feet have a higher ankle and a shorter heel.
     const jackal=this.asset==='jackal/g2';
-    const warlord=this.asset===WARLORD;
+    const warlord=this.asset===WARLORD||this.asset===COMMANDER;
     const raider=this.asset===RAIDER;
     const ankleY=raider ? .40 : warlord ? .51 : jackal ? .49 : scout ? .30 : .37;
     const m=this.rig.world,id=this.rig.model.id;
@@ -754,7 +756,7 @@ export class Hunter {
       if(this.airborne!==!!u.jump || (!u.alive&&deathAge<1.4)) this.next=-1;
       this.airborne=!!u.jump;
       const flight=u.jump?jumpPhase(u.jump,alpha):0;
-      const fitted=this.asset===BASTION && u.weapons.find(w=>w.itemId===PC14.id);
+      const fitted=this.heavy && u.weapons.find(w=>w.itemId===PC14.id);
       const charge=fitted && fitted.charge && u.alive ? chargeFraction(fitted,sim.tick+alpha) : -1;
       const surge=u.overloadUntil ? overloadLight(PC14.overload-(u.overloadUntil-sim.tick-alpha)*DT) : 0;
       const ready=this.paint(dt,rig=>this.articulatedPose(rig,u,face,torso,deathAge,delta,distance,flight),

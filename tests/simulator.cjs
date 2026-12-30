@@ -29,11 +29,11 @@ const { chromium } = require('playwright');
     await page.tap('[data-a=bay]');
     await page.waitForSelector('[data-a=missions]');
     assert.equal(await page.locator('.sim-config').count(), 0);
-    await page.evaluate(() => {
+    await page.evaluate(ids => {
       localStorage.setItem('mech-tutorial-stars', JSON.stringify(
-        Object.fromEntries(Array.from({length:10}, (_, i) => ['tut'+i, 1]))
+        Object.fromEntries(ids.map(id => [id, 1]))
       ));
-    });
+    }, require('./training-progress.cjs').order);
     await page.tap('[data-a=missions]');
     await page.tap('[data-a=deploy]');
     await page.waitForSelector('#combat.plan .squad article');

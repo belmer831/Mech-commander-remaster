@@ -423,7 +423,7 @@ export class HunterRenderer {
 }
 
 export const RAIDER = 'raider/r16c';
-export type ModelKey = typeof RAIDER | 'hunter/d1' | 'kestrel/k02' | 'jackal/g2' | 'warlord/w1' | 'bastion/h1-07a' | 'tanks/L1A' | 'tanks/H1E';
+export type ModelKey = typeof RAIDER | 'hunter/d1' | 'kestrel/k02' | 'jackal/g2' | 'warlord/w1' | 'warlord/pc14' | 'bastion/h1-07a' | 'tanks/L1A' | 'tanks/H1E';
 const models = new Map<ModelKey,HunterRenderer>();
 const pending = new Set<ModelKey>();
 const wanted = new Set<ModelKey>();
@@ -440,7 +440,7 @@ async function load(key:ModelKey, version:number) {
   // together so returning players cannot mix D1 geometry with Ranger paint.
   const asset=key==='hunter/d1'?'warden/03c-p1':key;
   // Both hostile walkers use the same UV swatches and weathering.
-  const paint=key===RAIDER?'jackal/g2':asset;
+  const paint=key==='warlord/pc14'?'warlord/w1':key===RAIDER?'jackal/g2':asset;
   image.src='./'+paint+'.webp'+revision;
   // Refresh the enemy rigs without redownloading the unchanged paint.
   const response=await fetch('./'+asset+'.bin'+(key==='jackal/g2' || key===RAIDER?'?v=2':revision));

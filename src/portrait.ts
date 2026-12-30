@@ -109,6 +109,7 @@ export class Portrait {
     const roost=practice && !tactical && exercise().mission==='roost';
     root.classList.toggle('watching',!!watching);
     const stations=watching ? this.w.sim.enemies.filter(s=>s.kind==='radar').sort((a,b)=>(a.x-a.y)-(b.x-b.y)) : [];
+    root.classList.toggle('dockyard',!!this.w.air);
     root.classList.toggle('crossing',this.w.mission==='tut1');
     const review = reviewBuild && ['tut0','tut1'].includes(this.w.mission);
     root.classList.toggle('review', review);
@@ -245,6 +246,12 @@ export class Portrait {
   private action(id: string) {
     const ui = this.ui, w = this.w;
     if (w.sim.result || w.briefing) return;
+    if(w.air?.guided){
+      if(id==='take-command'){this.open('');w.takeCommand();return}
+      if(id===w.coach?.btn){this.open('');w.airInput('button');return}
+      if(id==='mode'&&!w.air.guide.prompt){w.togglePause();return}
+      if(/^(mode|pause|stop|ab[0-2]|ping|allbtn|vent-|attackmove|move|fire|beh|card|goal-)/.test(id))return;
+    }
     if (w.sim.map.awareness && w.paused) {
       if (id==='compare' || id==='compare-done') {
         lab.comparing=id==='compare' && !lab.comparing;
@@ -394,9 +401,12 @@ export class Portrait {
     // A system gesture can take the previous touch without sending a release.
     this.cancel?.();
     const ui = this.ui, w = this.w, id = el.dataset.cmd ?? '';
-    const card = id.startsWith('card'), track = el.classList.contains('track');
-    const gun = id.startsWith('gun-');
-    const ping = id === 'ping', unit = id.startsWith('ab') ? w.sim.player[+id.slice(2)] : null;
+    // During guidance, menu and ability taps still use the phone's pointerup
+    // handler. Suppress only the free drag/long-press shortcuts.
+    const direct=!w.air?.guided;
+    const card = direct && id.startsWith('card'), track = el.classList.contains('track');
+    const gun = direct && id.startsWith('gun-');
+    const ping = direct && id === 'ping', unit = direct && id.startsWith('ab') ? w.sim.player[+id.slice(2)] : null;
     if (el.matches(':disabled')) return;
     const touch = e.pointerType === 'touch' && !el.closest('.shade');
     if (!track && !card && !ping && !unit && !gun && !touch) return;
@@ -589,7 +599,7 @@ export class Portrait {
       body = sim.map.awareness ? button('intel','Drills and targeting')
         +button('attackmove','Attack-move')+button('sfx',sfx.enabled?'Mute sound effects':'Enable sound effects')
         +button('sim-set','Standard simulator')+button('sim-exit','Exit simulator')
-        : button('feedback','Submit feedback')
+        : (w.air?.guided?button('take-command','Take command'):'')+button('feedback','Submit feedback')
         + (w.supportsTacticalPause ? `<button data-cmd="tactical" aria-label="Tactical pause" aria-pressed="${w.tacticalPause}">Tactical pause<b class="switch${w.tacticalPause?' on':''}">${w.tacticalPause?'ON':'OFF'}</b></button>` : '')
         + button('move','Move') + button('attackmove','Attack-move')
         + button('beh','AI behavior','AI Behavior') + button('hint','Mission hint') + button('fps',ui.fpsOn?'Hide frame rate':'Show frame rate')
@@ -804,6 +814,11 @@ export class Portrait {
           setText(control.querySelector('b')!,on?'On':'Off');
         }
       }
+    } else if(w.air){
+      const done=goals.filter(o=>o.done).length;
+      setText(header.querySelector('b')!,done+' / 3');
+      setText(header.querySelector('strong')!,'Dead Air');
+      setText(header.querySelector('small')!,w.air.guided?['Isolate the Jackal','Ambush the Raider','Destroy the Warlord'][done]??'Crossing secured':'Squad command');
     } else if(w.mission==='tut1'){
       const leg=w.tst.secured??0, number=w.coach?.part??1;
       const stage=rescueStage(sim.player.length>=3,leg);
@@ -897,7 +912,7 @@ export class Portrait {
     coach.classList.toggle('recon', c?.frameWith?.kind === 'tank');
     // Let the first pickup read before the damage report covers the yard.
     coach.toggleAttribute('hidden', !c?.text || (!!c.report && w.fxNow < w.rewardUntil));
-    this.root.classList.toggle('basics',!!w.tut?.coach);
+    this.root.classList.toggle('basics',!!w.tut?.coach&&!w.air);
     this.root.classList.toggle('powers',!!c?.powers ||
       (['tut0','tut1'].includes(w.mission) && !c?.pauseLesson && w.live().some(u=>u.ability)));
     if (c?.text) {

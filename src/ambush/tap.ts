@@ -1,0 +1,2 @@
+export const tapIcon = '<svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M5 9a5 5 0 1 1 10 0M10 1v1M2 4l1.5 1M18 4l-1.5 1" /><path d="M8.5 15V8a1.6 1.6 0 0 1 3.2 0v4l6 .9c1.4.3 2 1.2 1.8 2.6l-.8 4.5c-.2 1.2-.9 2-2.2 2h-5.1c-1 0-1.6-.3-2.3-1.1l-5-6a1.6 1.6 0 0 1 2.3-2.2Z"/></svg>';
+export {radioWave} from '../crossingCopy';

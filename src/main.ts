@@ -30,10 +30,11 @@ async function start() {
   setupPlaytest(()=>game);
   const query = new URLSearchParams(location.search);
   const smokeLab = import.meta.env.MODE === 'smoke';
+  const deadAir = query.get('training')==='dead-air' && (import.meta.env.MODE==='review' || !!tut.loadStars().tut1);
   const crossing = query.get('training')==='crossing' && (import.meta.env.MODE==='review' || !!tut.loadStars().tut0);
   const recovery=import.meta.env.MODE==='review' && crossing && ['47','48'].includes(query.get('beat')??'');
   if(recovery)previewRecovery(rescueArmor,query.get('beat')==='48');
-  const direct = !recovery && (crossing || query.get('training') === 'first-contact') && query.get('vfx') !== 'bastion';
+  const direct = !recovery && (deadAir || crossing || query.get('training') === 'first-contact') && query.get('vfx') !== 'bastion';
   const resuming=!direct && import.meta.env.MODE!=='ambush' && !!saveStore.get();
   const drill=!resuming && drillFromQuery(query,import.meta.env.MODE==='ambush');
   const bay = !drill && !direct && !smokeLab && query.get('vfx') !== 'bastion' && !resuming;
@@ -74,7 +75,7 @@ async function start() {
   const s = size();
   // Resolve the link once per page load, before the hangar checks for a save.
   if (direct) {
-    missionStore.linkedTraining = crossing ? 'tut1' : 'tut0';
+    missionStore.linkedTraining = deadAir ? 'tutAir' : crossing ? 'tut1' : 'tut0';
   }
   if (!drill && !smokeLab && query.get('vfx') !== 'bastion') updates.start();
   const scenes = smokeLab ? [(await import('./smokeLab')).SmokeLab] : query.get('vfx') !== 'bastion' ? [Hangar, World, UI]

@@ -241,7 +241,7 @@ const reloadRate = () => 1 + (Math.random() * 2 - 1) * RELOAD.vary;
 const W = (name: string, kind: WKind, range: number, cd: number, dmg: number, shots = 1, heat = 0, loc: Loc = 't', arc = Math.PI): Weapon =>
   ({ name, kind, range, min: 0, arc, cd, t: Math.random() * cd * 0.5, rate: reloadRate(), dmg, shots, heat, loc, off: false });
 // a weapon from the catalog, firing arc and all
-const IW = (id: string, loc: Loc): Weapon => { const I = ITEMS[id]; return { ...W(I.name, I.kind, I.range, I.cd, I.dmg, I.shots, I.heat, loc, I.arc * Math.PI / 180), min: I.min, short: I.short, itemId:id, ...(id===PC14.id ? {t:0,rate:1} : {}) }; };
+export const IW = (id: string, loc: Loc): Weapon => { const I = ITEMS[id]; return { ...W(I.name, I.kind, I.range, I.cd, I.dmg, I.shots, I.heat, loc, I.arc * Math.PI / 180), min: I.min, short: I.short, itemId:id, ...(id===PC14.id ? {t:0,rate:1} : {}) }; };
 const AC = (loc: Loc) => IW('ac', loc);
 const LAS = (loc: Loc) => IW('las', loc);
 const SRM = (n = 4) => IW(n > 4 ? 'srm6' : 'srm4', 't');
@@ -330,7 +330,7 @@ export class Sim {
     for (const c of map.crates ?? []) this.crates.push({ id: this.nid++, x: c.x, y: c.y, v: c.v });
   }
   // fit a squad mech out as the hangar left it: behavior, weapons, and the armor it has left
-  private equip(u: Unit, r: RosterMech) {
+  equip(u: Unit, r: RosterMech) {
     u.beh = normBeh({ ...(r.beh ?? defaultBehavior(r.chassis)) });
     u.weapons = HARDPOINTS[r.chassis].slots.flatMap((sl, k) => {
       const id = r.loadout[k]; if (!id || (id===PC14.id && !fits(sl,ITEMS[id]))) return [];

@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#101a20"><title>Dead Air · Training 03</title>
+<link rel="stylesheet" href="./study.css"></head>
+<body>
+<main>
+<header><div><small>TRAINING 03 &nbsp; / &nbsp; DOCKYARD</small><h1>Dead Air</h1></div>
+<div class="instruments"><span id="clock">00:00</span><button id="speed" aria-label="Change playback speed">2×</button><button id="reset" aria-label="Restart" title="Restart">↻</button></div></header>
+<section id="field">
+<svg id="map" viewBox="0 0 864 936" aria-label="Overhead map of the dockyard" xmlns="http://www.w3.org/2000/svg">
+  <g id="base"></g><g id="intel"></g><g id="actors"></g><g id="effects"></g><g id="marker"></g>
+</svg>
+<div id="track" hidden></div>
+</section>
+<aside>
+<div class="strip"><span id="mode">RECON</span><span id="count">0 / 3 DOWN</span></div>
+<div class="brief" aria-live="polite">
+  <h2 id="headline"></h2><p id="detail"></p>
+  <div id="instruction" hidden></div>
+</div>
+<div id="story" hidden></div>
+<div id="buttons"></div>
+</aside>
+</main>
+<script type="module" src="./main.ts"></script>
+</body></html>

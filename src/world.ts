@@ -1,3 +1,5 @@
+import {AirMission} from './ambush/mission';
+import {preloadDock,drawDock,dockStack,survey} from './ambush/dockyard';
 import { RoostView, WingView } from './roostView';
 import { canIntercept } from './airRaid';
 import { SwitchView } from './switchView';
@@ -158,6 +160,7 @@ const FINALE_SLOW = 0.35, FINALE_MS = 2300;
 export class World extends Phaser.Scene {
   sim!: Sim; mission: Mid = 'dustline';
   // training: the vignette, its tracker's scratch state, its grade once over, and whether its brief is still up (the battle waits)
+  air?:AirMission;
   tut: TutDef | null = null; coach: Coach | null = null; tst: TutState = {}; tres: TutResult | null = null; briefing = false; rearT = new Map<number, number>(); limbAt = new Map<number, Partial<Record<Loc, number>>>(); views: View[] = []; blds: Bld[] = []; props: PropV[] = []; turretShots = new Map<number, { x: number; y: number }>();
   reactorNotice = '';
   reactorNoticeTime = 0;
@@ -195,6 +198,10 @@ export class World extends Phaser.Scene {
     // Leave the bay on every deployment, including unscored missions.
     music.stop();
     preloadSalvage(this);
+    if(missionStore.get()==='tutAir'){
+      preloadDock(this);
+      preloadHunter(RAIDER);preloadHunter('warlord/pc14');
+    }
     // Jackals can enter mid-fight through a wave or a dropship.
     preloadHunter('jackal/g2');
     if(missionStore.get()==='sandbox' && exercise().mission==='roost')preloadDesertKit(this);
@@ -232,8 +239,13 @@ export class World extends Phaser.Scene {
       preloadDrums().catch(()=>{});
     }
     const make = this.tut ? this.tut.map : drill ? () => drillMap(drill) : practice ? () => makeRange(exercise()) : MISSIONS[this.mission as MissionId];
-    let map = make();
-    this.sim = new Sim(map, squad); this.paid = false;
+    this.air=this.mission==='tutAir'?new AirMission():undefined;
+    if(this.air){
+      this.tst.air=this.air;
+      if(reviewBuild&&missionStore.linkedTraining==='tutAir')this.tst.reviewed=true;
+    }
+    let map = this.air?.ex.s.map ?? make();
+    this.sim = this.air?.ex.s ?? new Sim(map, squad); this.paid = false;
     if (drill) deploy(this.sim,drill);
     else if (practice) {
       const p=map.playerStart,t=map.practiceCamp??map.spawns[0];
@@ -267,9 +279,23 @@ export class World extends Phaser.Scene {
         crossingJump=0;
         this.briefing=false;
       }
-      if (this.briefing) showBrief(this.tut, () => {
+      if(this.air&&reviewBuild&&crossingBeat==='ambush'){
+        this.air.checkpoint();
+        this.briefing=false;
+        this.tst.reviewed=true;
+      }
+      if(this.air&&!this.briefing)this.air.sweep=1;
+      if (this.briefing) showBrief(this.tut, ownKit => {
+        if(this.air && ownKit){
+          this.air.guided=false;
+          sim.roster=squad;
+          sim.player.forEach((u,i)=>sim.equip(u,squad[i]));
+          this.selected=[sim.player[0]];
+          sim.updateVision();
+        }
         const start = () => {
           this.briefing = false;
+          if(this.air){this.air.sweep=1;this.fogV=-1;this.updateCoach()}
           milestone(this.mission+'.start');
           sfx.deploy();
           this.ui?.showHint();
@@ -279,9 +305,10 @@ export class World extends Phaser.Scene {
           }
         };
         if (this.mission === 'tut0' || this.mission === 'tut1') music.start(this.sound, 'first-contact');
-        if(this.mission==='tut1' && !matchMedia('(prefers-reduced-motion: reduce)').matches)flyover(this,start);
+        if(this.air && !matchMedia('(prefers-reduced-motion: reduce)').matches)survey(this,start);
+        else if(this.mission==='tut1' && !matchMedia('(prefers-reduced-motion: reduce)').matches)flyover(this,start);
         else start();
-      }, () => this.ui?.toHangar(), unarmed);
+      }, () => this.ui?.toHangar(), unarmed, !!this.air&&squad.every(m=>m.loadout.some(Boolean)));
       if (this.briefing && !unarmed && this.mission === 'tut1') sfx.warden('bridge');
       this.events.once('shutdown', hideBrief);
     } else this.briefing = false;
@@ -350,10 +377,10 @@ export class World extends Phaser.Scene {
 
     // camera
     const cam = this.cameras.main;
-    cam.setBackgroundColor(practice ? '#071622' : map.theme==='garrison' ? CANAL_SKY : island ? '#262e36' : '#1a1d1a');
+    cam.setBackgroundColor(this.air ? '#031727' : practice ? '#071622' : map.theme==='garrison' ? CANAL_SKY : island ? '#262e36' : '#1a1d1a');
     cam.setBounds(-200, -100, MAP_PX_W + 400, MAP_PX_H + 200);
-    this.setZoom(this.mission==='tut1'?0.76:ZOOM);
-    const p = toScreen(this.sim.player[0].x + 3, this.sim.player[0].y);
+    this.setZoom(this.air||this.mission==='tut1'?0.76:ZOOM);
+    const p = this.air?.guide.prompt==='resume'?toScreen(19,21):toScreen(this.sim.player[0].x + 3, this.sim.player[0].y);
     this.trayOffset = 0; this.rangeFramed=false;
     if (practice) {
       this.frameRange();
@@ -404,7 +431,9 @@ export class World extends Phaser.Scene {
     this.desertHatch=undefined;this.desertShaft=undefined;
     this.switches=undefined;
     const range=map.theme==='range';
-    if(range) installRange(this,map,exercise());
+    const dock=this.air&&this.textures.exists('air-quay')&&this.textures.exists('air-stack');
+    if(dock)drawDock(this);
+    else if(range) installRange(this,map,exercise());
     else if (desert || city) {
       if (desert) desertFloor(this,map);
       if(this.mission==='tut1'){
@@ -437,7 +466,7 @@ export class World extends Phaser.Scene {
       return {img:img.setDepth(s.y).setScale(desert ? desertArtScale(img.texture.key) : 1),x:r.x,y:r.y};
     });
     // walls and barricades share the rock list so fog of war tints them the same way
-    for (const wl of map.walls) {
+    for (const wl of dock?[]:map.walls) {
       if (city) {
         this.rocks.push({img:garrisonCover(this,wl.x,wl.y,wl.h),x:wl.x,y:wl.y});
         continue;
@@ -453,7 +482,8 @@ export class World extends Phaser.Scene {
     this.blds = map.buildings.filter(standing).map(b => { const i = map.buildings.indexOf(b);
       const cen = toScreen(b.x + b.w / 2, b.y + b.d / 2), bot = toScreen(b.x + b.w, b.y + b.d);
       let img: Phaser.GameObjects.Image;
-      if (city) img = garrisonBuilding(this, b);
+      if(dock)img=dockStack(this,i,cen.x,cen.y);
+      else if (city) img = garrisonBuilding(this, b);
       else {
         const key = desert ? desertBuildingKey(this, b, i, this.mission==='tut1')
           : b.kind === 'fuel' || b.kind === 'obelisk' ? siteKey(this, b.kind) : buildingKey(this, b.h, i);
@@ -462,8 +492,8 @@ export class World extends Phaser.Scene {
       const shadow=desert || city ? desertBuildingShadow(this,map,b) : undefined;
       if(shadow)img.once('destroy',()=>shadow.destroy());
       // Antennas above the old depot roof stay outside its tap box.
-      const hitH=img.texture.key==='desert-mesh-workshop' ? 182 : img.displayHeight;
-      const halfWidth = city ? img.displayWidth / 2 : 32 * b.w;
+      const hitH=dock?16*(b.w+b.d)+90:img.texture.key==='desert-mesh-workshop' ? 182 : img.displayHeight;
+      const halfWidth = dock?16*(b.w+b.d):city ? img.displayWidth / 2 : 32 * b.w;
       return { img, shadow, index:i, b, x: cen.x, y: cen.y, top: bot.y - hitH, base: bot.y, bx: bot.x, l: cen.x - halfWidth, r: cen.x + halfWidth };
     });
     for (const o of map.sites) if (o.kind === 'hold') {
@@ -516,7 +546,31 @@ export class World extends Phaser.Scene {
     if (!p) delete this.tst.pauseContact;
     if (p) for (const u of this.sim.player) if (u.alive && (u.queue?.length || u.jump || ((u.order === 'move' || u.order === 'attackmove') && u.path.length))) this.planned.add(u);
   }
+  airInput(kind:'button'|'map'){
+    const air=this.air;
+    if(!air?.guided||!air.guide.prompt||this.briefing)return;
+    const at=this.coach?.at;
+    const run=air.guide.input(kind);
+    if(at&&kind==='map')this.mark(at.x,at.y,0x8fe388);
+    if(air.guide.aiming){
+      this.ui.mode=air.guide.prompt==='ping'?'ping':'ability';
+      this.ui.abUnit=this.ui.mode==='ability'?this.live()[0]:null;
+    }else this.ui.clearAim();
+    if(run){this.setPaused(false);sfx.play('execute')}
+    this.updateCoach();
+  }
+  takeCommand(){
+    if(!this.air?.guided)return;
+    this.air.guided=false;
+    this.ui.clearAim();
+    this.setPaused(true);
+    this.updateCoach();
+  }
   togglePause() {
+    if(this.air?.guided&&this.air.guide.prompt){
+      if(this.coach?.btn==='mode')this.airInput('button');
+      return;
+    }
     if (this.coach?.pauseLesson) return;
     if(this.mission==='tut1' && this.paused && this.coach && this.coach.btn!=='mode' && !this.coach.free && !this.tst.pauseContact){
       this.ui.toast(this.coach.text);return;
@@ -719,6 +773,10 @@ export class World extends Phaser.Scene {
       if (this.g === 'aim') this.ui.clearAim();
       this.g = 'none'; this.drawn = [];
       return;
+    }
+    if(this.air?.guided){
+      if(this.g!=='pan' && this.g!=='none' && this.onCoachMark(p.x,p.y))this.airInput('map');
+      this.g='none';this.drawn=[];return;
     }
     if (this.sim.map.watchRadar) {
       const hit=this.g==='pending' && this.unitAt(p.x,p.y);
@@ -958,7 +1016,7 @@ export class World extends Phaser.Scene {
     if (relay || u.kind === 'turret') shadow.setScale(.93 * k, 1.04 * k).setTintFill(0x35251d).setAlpha(.48);
     const hunter = u.name === 'Raider' ? new Hunter(this, low, high, false, RAIDER)
       : u.name === 'Jackal' ? new Hunter(this, low, high, false, 'jackal/g2')
-      : u.name === 'Warlord' ? new Hunter(this, low, high, false, 'warlord/w1')
+      : u.name === 'Warlord' ? new Hunter(this, low, high, false, u.weapons.some(w=>w.itemId==='pc14')?'warlord/pc14':'warlord/w1')
       : u.team !== 'player' ? undefined
       : u.name === 'Warden' ? new Hunter(this, low, high)
       : u.name === 'Kestrel' ? new Hunter(this, low, high, false, 'kestrel/k02')
@@ -1248,7 +1306,7 @@ export class World extends Phaser.Scene {
   tacticalPause = true;
   get supportsTacticalPause() {
     return this.mission !== 'sandbox' && !this.sim.map.reveal &&
-      (!this.tut || this.mission === 'tut0' || this.mission === 'tut1');
+      (!this.tut || (this.air&&!this.air.guided) || this.mission === 'tut0' || this.mission === 'tut1');
   }
   toggleTacticalPause() {
     this.tacticalPause = !this.tacticalPause;
@@ -1259,7 +1317,8 @@ export class World extends Phaser.Scene {
   // A review hold stops only the simulation clock, preserving the real Plan/Execute state.
   reviewHeld = false;
   simulationTick(skipping = false) {
-    this.sim.step();
+    const prompted=this.air?.tick();
+    if(!this.air)this.sim.step();
     if (!skipping) for (const u of this.sim.units) if (u.team === 'player' && u.kind === 'mech') this.audio.move(u);
     if (this.tut?.track && !this.sim.result) {
       const before = this.tst.phase;
@@ -1276,8 +1335,9 @@ export class World extends Phaser.Scene {
       if (enemy) sfx.play('contact');
       this.handleEvents();
     }
+    if(prompted){this.setPaused(true);return true}
     if (!enemy || !this.supportsTacticalPause || !this.tacticalPause) return false;
-    if (this.tut) {
+    if (this.tut&&!this.air) {
       this.tst.pauseContact = enemy.id;
       if (this.mission === 'tut0' && enemy === this.sim.enemies[0]) this.tst.turretPaused = true;
     } else {
@@ -1290,6 +1350,16 @@ export class World extends Phaser.Scene {
   update(t: number, dms: number) { guard('world', () => this.frame(t, dms), m => this.ui?.toast(m)); }
   frame(_t: number, dms: number) {
     const dt = Math.min(dms / 1000, 0.1);
+    if(this.air&&!this.briefing){
+      // Show all three firing positions together during staging. Return to
+      // the normal distance for the shot and for manual command.
+      const wide=this.air.guided && (this.air.ex.phase===6 || this.air.guide.prompt==='ready');
+      const goal=wide?Math.min(.76,this.cameras.main.width/DPR/910):.76;
+      if(this.zoom!==goal){
+        const diff=goal-this.zoom;
+        this.setZoom(Math.abs(diff)<.002 ? goal : this.zoom+diff*Math.min(1,dt*7));
+      }
+    }
     // Hold empty ground to aim a move. A swipe before the hold still pans.
     if (this.g === 'pending' && this.groundTouch?.isDown && this.time.now - this.downT >= 280)
       this.g = 'place';
@@ -1311,7 +1381,7 @@ export class World extends Phaser.Scene {
         }
       }
     }
-    if (this.paused) this.sim.spread(); // orders just changed may have freed or taken a spot
+    if (this.paused && !this.air?.guided) this.sim.spread(); // orders just changed may have freed or taken a spot
     if (!this.paused && !this.briefing && !this.reviewHeld) {
       const simulationStart = frames.begin();
       // Keep airborne rounds and their trails moving during the real-time lift.
@@ -1608,8 +1678,10 @@ export class World extends Phaser.Scene {
   // The briefing owns the camera until the last flyover frame or Skip.
   // Only presentation changes. Never turn the preview into a sensor contact.
   get canalOverview() { return this.mission === 'tut1' && this.briefing; }
-  seen(u: Unit) { return u.team === 'player' || (!this.canalOverview && this.sim.teamSees('player', u)); }
-  tileState(x: number, y: number) { const i = Math.floor(y) * this.sim.map.w + Math.floor(x); return this.sim.vis[i] ? 2 : this.sim.explored[i] ? 1 : 0; }
+  seen(u: Unit) { return u.team === 'player' || (this.air && this.briefing && (u.x+u.y)/75>this.air.sweep) || (!this.canalOverview && this.sim.teamSees('player', u)); }
+  tileState(x: number, y: number) {
+    if(this.air && this.briefing && (x+y+1)/75>this.air.sweep)return 2;
+    const i = Math.floor(y) * this.sim.map.w + Math.floor(x); return this.sim.vis[i] ? 2 : this.sim.explored[i] ? 1 : 0; }
   private rubble(b:Building) {
     for(let y=b.y;y<b.y+b.d;y++) for(let x=b.x;x<b.x+b.w;x++){
       const q=toScreen(x+.5,y+.5);
@@ -1622,6 +1694,9 @@ export class World extends Phaser.Scene {
       bl.img.setTint(Phaser.Display.Color.GetColor(c,c,c));
       lightCanalCover(bl.img, footprint(this.sim, bl.b) === 2);
       return;
+    }
+    if(this.air&&this.briefing&&this.tileState(bl.b.x+bl.b.w/2,bl.b.y+bl.b.d/2)===2){
+      bl.img.setVisible(true).clearTint();return;
     }
     if(this.sim.shroud) {
       const st=footprint(this.sim,bl.b);
@@ -2222,6 +2297,19 @@ export class World extends Phaser.Scene {
       ring.lineStyle(3, 0xffc24a, 0.95); ring.strokeEllipse(q.x, q.y, 52, 26);
       ring.lineStyle(2, 0xffc24a, 1 - k); ring.strokeEllipse(q.x, q.y, 52 + k * 44, 26 + k * 22);
     }
+    if(this.air&&this.paused&&!this.briefing&&!this.sim.result){
+      const {map,vis,playerSees}=this.sim;
+      const visible=[...playerSees].filter(e=>e.alive);
+      if(visible.length){
+        gg.fillStyle(0xff6047,.20);
+        for(let i=0;i<vis.length;i++)if(vis[i]&&!map.blocked[i]){
+          const x=i%map.w,y=Math.floor(i/map.w);
+          if(visible.some(e=>this.sim.observes(e,{x:x+.5,y:y+.5}))){
+            gg.fillPoints([toScreen(x,y),toScreen(x+1,y),toScreen(x+1,y+1),toScreen(x,y+1)],true);
+          }
+        }
+      }
+    }
     // enemy mechs' rear arcs (hits from there do extra damage): an outline behind each one in view, shown in Plan and in the sandbox
     if (!drill && (this.paused || this.mission === 'sandbox' || this.tut?.rearArcs || this.coach?.rear)) for (const e of this.sim.enemies) {
       if (!e.alive || !this.sim.hasRear(e) || !this.seen(e)) continue;
@@ -2424,7 +2512,7 @@ export class World extends Phaser.Scene {
     this.beams = this.beams.filter(b => b.t > 0);
 
     if(this.mission==='tut1')this.crossingField?.draw(this,gg,tg,1/(this.zoom*UIS));
-    if (this.canalOverview) return; // No combat labels, radar pips or contacts on the tour.
+    if (this.canalOverview || (this.air&&this.briefing)) return; // No combat labels, radar pips or contacts on the tour.
     const cardUnits = drill || this.sim.map.watchRadar ? undefined : this.targetCards.draw(this,a,UIS,RES);
     // health bars and target brackets
     this.wingView?.draw(this,gg,tg,RES,cardUnits);
