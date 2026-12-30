@@ -13,7 +13,7 @@ const fogStrength = .57;
 const floorURL = new URL('./assets/garrison/canal.webp', import.meta.url).href;
 const kitURL = new URL('./assets/garrison/cover.webp', import.meta.url).href;
 const skylineURL = new URL('./assets/garrison/sight.png', import.meta.url).href;
-export const garrisonTextures = { floorURL, kit, skyline };
+export const garrisonTextures = { floor, floorURL, kit, skyline };
 
 export function preloadGarrison(scene: Phaser.Scene, includeFloor=true) {
   if (includeFloor && !scene.textures.exists(floor)) scene.load.image(floor, floorURL);

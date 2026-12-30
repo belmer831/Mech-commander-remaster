@@ -197,6 +197,14 @@ body #sbx.arrival .acts .go{flex:2}
 }
 #combat.powers .coach { right:54px }
 #combat.powers .skills { flex-direction:column; top:calc(var(--header) + 8px) }
+/* The rescue coach occupies the top left. Stack targeting after the
+   selected mech's abilities in the space the coach already leaves clear. */
+#combat .field-tools { display:contents }
+#combat.crossing.powers .field-tools {
+  position:absolute; top:calc(var(--header) + 8px); right:4px;
+  display:flex; flex-direction:column;
+}
+#combat.crossing.powers .field-tools .skills { position:static }
 #combat.basics:not(.powers) .skills,#combat.basics .skills [data-cmd=ping],#combat.basics [data-cmd=beh],#combat.basics [data-cmd=sys] { display:none }
 #combat.basics .cmds { grid-template-columns:1fr 1.12fr 2.3fr }
 #combat .shade { top:var(--header); bottom:0; background:#080e1366; display:flex; align-items:flex-start }

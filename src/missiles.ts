@@ -253,8 +253,8 @@ export class MissileFX {
   }
   has(p:Proj) { return this.flights.has(p.id); }
   launch(p:Proj,origin:Point,time:number) {
-    const end=toScreen(p.tx,p.ty);
-    end.y-=6;
+    const end=p.surface?.end??toScreen(p.tx,p.ty);
+    if(!p.surface)end.y-=6;
     const dx=end.x-origin.x, dy=end.y-origin.y;
     const size=Math.min(1,p.dur/.5);
     const fan=(p.id%2?1:-1)*(7+noise(p.id)*8+22*Math.max(0,1-Math.abs(dx)/85))*size;

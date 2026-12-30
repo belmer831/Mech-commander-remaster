@@ -1,10 +1,11 @@
 import { crossing, tile } from '../crossing';
-import { toScreen, toWorld } from '../iso';
+import { toWorld } from '../iso';
+import { aimRound, clearBarrier } from './combat';
 import { rng } from '../map';
 import { Sim, type Unit, type Weapon, type WKind } from '../sim';
 import { Structure, type Damage, type Point } from './fracture';
 
-export const origin=toScreen(tile(0,0).x,tile(0,0).y);
+export { origin, endpoint } from './combat';
 export const lineup=[
   {name:'Kestrel',weapon:'Twin lasers',kind:'energy',asset:'kestrel/k02',color:0x76ecff,at:tile(2.65,4.3)},
   {name:'Warden',weapon:'Autocannon',kind:'ballistic',asset:'hunter/d1',color:0xffc171,at:tile(4.8,3.15)},
@@ -15,7 +16,6 @@ export type Round={
   owner:Unit; target:Structure; kind:WKind; point:Point; order:Point; port:number;
   start:number; duration:number; launched:boolean;
 };
-export const endpoint=(r:Round)=>({x:r.target.site.x+r.point.x,y:r.target.site.y+r.point.y});
 
 // Isolated exercise. The real squad, steering, pathfinder, mounts, reload and
 // traverse use the normal 20 Hz clock. Range ammunition has no heat or range
@@ -85,11 +85,7 @@ export class DemolitionRange extends Sim {
     const kind=w.kind;
     for(let i=0;i<w.shots;i++){
       const n=lock.rounds++;
-      // Spiral out from the tap. Lasers cut tightly, shells walk along the
-      // edge, and rack ports fan out independently from a common solution.
-      const a=n*2.4;
-      const r=(kind==='missile'?45:kind==='ballistic'?25:14)*(.55+.45*this.spreadRoll());
-      const p=n===0?lock.marker:target.aim({x:point.x+Math.cos(a)*r,y:point.y+Math.sin(a)*r},point)??lock.marker;
+      const p=aimRound(target,point,kind,n,this.spreadRoll)??lock.marker;
       this.rounds.push({owner:u,target,kind,point:p,order:point,port:kind==='missile'?i:w.loc==='ra'?1:0,
         start:this.time+i*.10,duration:kind==='energy'?0:kind==='ballistic'?Math.min(.56,.11+distance*.019):Math.min(1.28,.52+distance*.046),
         launched:false});
@@ -113,18 +109,14 @@ export class DemolitionRange extends Sim {
       const damage=target.hit(r.point,r.kind,r.order);
       if(!damage)continue;
       if(!breached && target.breached)this.breaches++;
-      const {building,kind,foot}=target.site;
+      const {building,kind}=target.site;
       if(building){
         // Use the game's normal collapse path for street buildings. The
         // background is never inserted into the navigation grid.
         const hp=building.maxHp*target.integrity;
         this.hitBuilding(building.x,building.y,Math.max(0,building.hp-hp),'player');
       }
-      if(damage.collapsed && kind==='cover'){
-        const p=toWorld(foot.x,foot.y);
-        const cell=(Math.round(p.y)-1)*this.map.w+Math.round(p.x)-1;
-        this.map.blocked[cell]=this.map.height[cell]=0;
-      }
+      if(damage.collapsed && kind==='cover')clearBarrier(this,target.site);
       for(const [u,lock] of this.locks){
         if(lock.target!==target)continue;
         Object.assign(lock,target.inspect(lock.point));

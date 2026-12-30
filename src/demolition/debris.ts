@@ -97,6 +97,7 @@ export class Debris {
   private readonly textures:Texture[]=[];
   private readonly dirty=new Set<Texture>();
   private readonly roll=rng(23459);
+  private readonly outward=rng(531);
   private readonly reduce=globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
   get falling(){return this.live.length>0;}
 
@@ -236,13 +237,14 @@ export class Debris {
     }
     // Major failures already have a separate large-section collapse. Take
     // just a few small edge fragments from the falling mass.
-    const n=Math.min(light?2:5,d.removed.length);
+    const n=Math.min(light?2:4,d.removed.length);
     for(let i=0;i<n;i++){
       const panel=d.removed[Math.floor(i*d.removed.length/n)];
       const [a,b]=splitPanel(panel,Math.floor(rand()*8));
       const dir=rand()<.5?-1:1,delay=d.collapsed?.27*i/n:0;
       eject(a,dir,delay);
-      if(!light && !d.collapsed && i===0)eject(b,-dir,delay);
+      // Some of the broken panel falls inward, behind the opening.
+      if(!light && !d.collapsed && i===0 && this.outward()<.5)eject(b,-dir,delay);
     }
   }
 

@@ -2,18 +2,22 @@ import type Phaser from 'phaser';
 import masks from '../assets/garrison/sight.json';
 import { tile } from '../crossing';
 import { desertBuildingShadow } from '../desertArt';
-import { garrisonBuilding, garrisonCover, garrisonTextures } from '../garrisonArt';
+import { garrisonBuilding, garrisonCover, garrisonTextures, lightCanalCover } from '../garrisonArt';
 import { toScreen } from '../iso';
-import type { GameMap } from '../map';
+import type { Building, GameMap } from '../map';
 import { Collapse } from './collapse';
 import { Debris } from './debris';
 import { FacadeFires } from './fire';
 import { HotEdges } from './heat';
 import { Structure, type Damage, type Panel, type Point, type Scorch, type Site } from './fracture';
 import { interior, paintDamage, paintRubble, paintStamp } from './masonry';
-import { origin } from './range';
+import { blockName, origin } from './combat';
 
 type Image=Phaser.GameObjects.Image;
+type StreetViews={
+  blds:{b:Building;img:Image;shadow?:Image}[];
+  rocks:(Point & {img:Image})[];
+};
 type Sheet={source:HTMLImageElement; alpha:Uint8Array};
 type Crop={x:number;y:number;width:number;height:number};
 type Surface={
@@ -62,28 +66,33 @@ export class City {
   private readonly fires:FacadeFires;
   private readonly edges:HotEdges;
   get busy(){
-    return this.falls.length>0 || this.debris.falling || this.fires.active || this.edges.active || this.dirty.size>0;
+    return this.falls.length>0 || this.debris.falling || this.fires.active || this.edges.active || this.dirty.size>0 || this.fresh.size>0;
   }
 
-  constructor(private scene:Phaser.Scene,map:GameMap,private plate:HTMLImageElement){
+  constructor(private scene:Phaser.Scene,map:GameMap,private plate:HTMLImageElement,private views?:StreetViews){
     this.debris=new Debris(scene,map);
     this.fires=new FacadeFires(scene);
     this.edges=new HotEdges(scene);
     const {kit,skyline}=garrisonTextures;
     scene.textures.get(kit).setFilter(0);
     const street=sheet(scene,kit),sky=sheet(scene,skyline);
-    const add=(img:Image,foot:Point,kind:Site['kind'],name:string,building?:Site['building'])=>{
+    const add=(img:Image,foot:Point,kind:Site['kind'],name:string,building?:Building,shadow?:Image)=>{
       const {cutX:x,cutY:y,cutWidth:width,cutHeight:height}=img.frame;
       const crop={x,y,width,height};
       const site:Site={kind,name,x:img.x-width/4,y:img.y-height/2,width:width/2,height:height/2,foot,
         building,contains:hitTest(street,crop,2)};
-      this.surfaces.push({site,original:img,atlas:street,crop,depth:img.depth,
-        shadow:building?desertBuildingShadow(scene,map,building):undefined});
+      this.surfaces.push({site,original:img,atlas:street,crop,depth:img.depth,shadow});
     };
-    map.buildings.forEach((b,i)=>add(garrisonBuilding(scene,b),toScreen(b.x+b.w,b.y+b.d),
-      'block','Block '+String(i+1).padStart(2,'0'),b));
-    [...map.walls,...map.rocks.map(p=>({...p,h:2 as const}))].forEach(({x,y,h},i)=>
-      add(garrisonCover(scene,x,y,h),toScreen(x+1,y+1),'cover','Barrier '+String(i+1).padStart(2,'0')));
+    map.buildings.forEach((b,i)=>{
+      const view=views?.blds.find(v=>v.b===b);
+      if(views && !view)return;
+      add(view?.img??garrisonBuilding(scene,b),toScreen(b.x+b.w,b.y+b.d),
+        'block',blockName(i),b,view?view.shadow:desertBuildingShadow(scene,map,b));
+    });
+    [...map.walls,...map.rocks.map(p=>({...p,h:2 as const}))].forEach(({x,y,h},i)=>{
+      const view=views?.rocks.find(v=>v.x===x && v.y===y);
+      add(view?.img??garrisonCover(scene,x,y,h),toScreen(x+1,y+1),'cover','Barrier '+String(i+1).padStart(2,'0'));
+    });
     for(const [key,rect] of Object.entries(masks)){
       if(!/^(block|rail)\d+$/.test(key) && key!=='bend' && key!=='portal')continue;
       const [col,row,cols,rows,dx,dy,x,y,width,height]=rect;
@@ -104,16 +113,29 @@ export class City {
     });
   }
 
+  private activate(s:Surface){
+    if(!s.damage){
+      s.damage=new Structure(s.site);
+      this.active.set(s.damage,s);
+    }
+    return s.damage;
+  }
+  find(key:string|Building){
+    const s=this.surfaces.find(q=>q.site.name===key || q.site.building===key);
+    if(s)return this.activate(s);
+  }
+  restore(target:Structure){
+    const s=this.active.get(target);
+    if(!s)return;
+    this.redraw(s);
+    if(!target.standing)this.update(10);
+  }
   pick(p:Point){
     for(const s of this.surfaces){
       const {x,y,contains}=s.site;
       if(s.damage && !s.damage.standing)continue;
       if(!contains(p.x-x,p.y-y))continue;
-      if(!s.damage){
-        s.damage=new Structure(s.site);
-        this.active.set(s.damage,s);
-      }
-      return {target:s.damage,point:{x:p.x-x,y:p.y-y}};
+      return {target:this.activate(s),point:{x:p.x-x,y:p.y-y}};
     }
   }
   mark(target:Structure,d:Damage){
@@ -222,10 +244,16 @@ export class City {
     }
     if(!s.paint){
       s.paint=this.texture(s);
-      s.result=this.scene.add.image(site.x,site.y,s.paint.key).setOrigin(0)
-        .setDisplaySize(site.width,site.height).setDepth(s.depth).setVisible(false);
+      // Keep the mission's image identity for fog, occlusion and targeting.
+      let image:Image;
+      if(this.views && original){
+        const lit=original.texture.key===garrisonTextures.kit;
+        image=original.setTexture(s.paint.key);
+        lightCanalCover(image,lit);
+      }else image=this.scene.add.image(site.x,site.y,s.paint.key).setOrigin(0);
+      s.result=image.setDisplaySize(site.width,site.height).setDepth(s.depth).setVisible(false);
     }
-    original?.setVisible(false);
+    if(original!==s.result)original?.setVisible(false);
     if(!damage!.standing){
       this.collapse(s);
       return;

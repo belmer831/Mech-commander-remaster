@@ -4,7 +4,8 @@ import { frames } from '../performance';
 import { sfx } from '../sound';
 import { dustStrip, dustWave, paintDust, rollDust, startDust, type Plume } from './dust';
 import type { Damage, Point } from './fracture';
-import { endpoint, type Round } from './range';
+import type { Round } from './range';
+import { endpoint, type Contact } from './combat';
 
 const bank='garrison-fx';
 const kinds=['flash','blue','stone','ember','dust','smoke'] as const;
@@ -97,13 +98,13 @@ export class Effects {
     this.trails.push({from,to,age:0,laser,duration:r.duration||.165,bow:rocket?(r.port-2.5)*17:0,
       arc:rocket?Math.min(195,63+Math.abs(from.x-to.x)*.19):0});
   }
-  impact(r:Round,d:Damage){
+  impact(r:Contact,d:Damage,sound=true){
     const {x,y}=endpoint(r),s=r.target.site;
     const rand=this.rand;
     const pan=this.pan(x);
     const missile=r.kind==='missile';
     const breach=d.removed.length>0;
-    sfx.play(missile?'detonation':'armor',breach?(missile?.64:.48):.35,pan);
+    if(sound)sfx.play(missile?'detonation':'armor',breach?(missile?.64:.48):.35,pan);
     this.bit(r.kind==='energy'?'blue':'flash',x,y,(missile?87:63)*(breach?1:.62),breach?.21:.14);
     if(!breach){
       this.bit('dust',x,y,missile?25:17,.36,10,-24);

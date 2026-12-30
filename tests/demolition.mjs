@@ -120,12 +120,16 @@ for(const kind of ['block','rail','tower']){
   assert(pixels.some((v,i)=>v!==frame[i]),'heat should rise inside the opening');
   assert.equal(rolls,afterIgnition,'the plume should have its own random sequence');
   chance=.99;
+  const burning=fire.live[0],expiry=burning.life-burning.age;
   open(s,edge.support);
-  assert(!fire.active && !img.visible);
+  assert(fire.active && img.visible && !burning.support.detached && burning.support!==edge.support);
+  assert.equal(burning.life-burning.age,expiry);
+  fire.update(expiry+.01);assert(!fire.active && !img.visible);
   chance=0;
   open(target('Cooling'),p);
   fire.update(.6);assert(img.visible && images.length===1);
-  fire.update(9);assert(!fire.active && !img.visible);
+  fire.update(9);assert(fire.active && img.visible);
+  fire.update(1);assert(!fire.active && !img.visible);
   const final=updates;
   fire.update(10);assert.equal(updates,final);
   // A simultaneous barrage spreads uploads across frames, without showing
@@ -141,7 +145,7 @@ for(const kind of ['block','rail','tower']){
     assert.equal(updates-final,2*(i+1));
   }
   assert(images.every(img=>img.visible));
-  fire.update(10);assert(!fire.active);
+  fire.update(16);assert(!fire.active);
 }
 
 // The two halves cover the exact missing panel. Heat traces only surviving
@@ -228,8 +232,9 @@ function sprite(x,y,key,name){
     debris.hit(target.site,{removed:Array(n).fill(piece),collapsed:false},200,paint);
   };
   drop(s,19,1);
-  assert.equal(debris.live.length,2);assert.equal(debris.live[0].slot,slot);
-  debris.update(2);assert.equal(blits.filter(b=>b.canvas===pile.tex.canvas).length,3);
+  const pieces=debris.live.length;
+  assert(pieces===1 || pieces===2);assert.equal(debris.live[0].slot,slot);
+  debris.update(2);assert.equal(blits.filter(b=>b.canvas===pile.tex.canvas).length,1+pieces);
   for(let i=0;i<100;i++)drop(s,113,4);
   assert(debris.live.length<=22);
   debris.update(2);
@@ -237,7 +242,7 @@ function sprite(x,y,key,name){
   // Repeated fire creates overlapping courses of slabs, with lighter
   // chips spilling away from the line of the curb.
   const heights=[],depths=[];
-  for(let i=0;i<25;i++){
+  for(let i=0;i<34;i++){
     drop(s,19,1);
     for(const {flight:f,pile:p} of debris.live){
       const ground=f.rest.y+f.lift+f.thickness*.57;
@@ -247,6 +252,7 @@ function sprite(x,y,key,name){
     }
     debris.update(2);
   }
+  assert(heights.length>34 && heights.length<60,'some panels shed a second fragment');
   assert(Math.max(...heights)>5 && Math.max(...heights)<=19);
   assert(Math.max(...depths)-Math.min(...depths)>18);
   assert.equal(debris.fronts.get(s.site).length,2);

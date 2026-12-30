@@ -33,8 +33,15 @@ class Flame {
     const roll=this.roll=rng(seed);
     this.seed=roll()*20;
     this.wind=roll()*1.1-.55;
-    this.fuel.fill(0);this.smoke.fill(0);this.light.fill(0);
-    this.time=this.jets.length=this.sparks.length=0;
+    this.fuel.fill(0);this.smoke.fill(0);
+    this.time=this.sparks.length=0;
+    this.anchor(target,edge);
+  }
+
+  anchor(target:Structure,edge:CutEdge){
+    const roll=this.roll;
+    this.jets.length=0;
+    this.light.fill(0);
     const {a,at,b,support}=edge,k=24/target.pitch;
     // Individual hot spots follow the slope of the torn sill, just inside
     // the opening. A vertical joint can also vent from its exposed side.
@@ -194,11 +201,19 @@ export class FacadeFires {
     for(let i=this.live.length-1;i>=0;i--){
       const f=this.live[i];
       if(f.target!==target)continue;
-      if(!target.standing || f.support.detached)this.release(i);
-      else{
-        nearby.push(f.at);
-        if(removed.some(p=>distance2(p,f.at)<(pitch*4)**2))f.slot.field.mask(target,f.at);
-      }
+      if(!target.standing){this.release(i);continue;}
+      if(f.support.detached){
+        // The fire is inside the room. Move the vent by at most one panel
+        // as its sill breaks, retaining heat and the original expiry time.
+        const edge=target.exposedEdge(f.support);
+        if(!edge || this.live.some(o=>o!==f && o.target===target && distance2(o.at,edge.at)<(pitch*1.8)**2)){
+          this.release(i);continue;
+        }
+        f.at=edge.at;f.support=edge.support;
+        f.image.setPosition(site.x+edge.at.x,site.y+edge.at.y);
+        f.slot.field.anchor(target,edge);
+      }else if(removed.some(p=>distance2(p,f.at)<(pitch*4)**2))f.slot.field.mask(target,f.at);
+      nearby.push(f.at);
     }
     if(!target.standing || nearby.length>=(site.width>96?2:1) ||
       this.live.length>=(frames.busy || this.reduce?3:6))return;
@@ -213,7 +228,7 @@ export class FacadeFires {
       image.setVisible(false).setPosition(site.x+at.x,site.y+at.y)
         .setDepth(wall.depth+.05).setScale(pitch/24);
       this.live.push({target,wall,at,support,image,slot,age:-.09-rand()*.24,
-        life:4.2+rand()*3.8,interval:1/(16+rand()*4),next:0});
+        life:10+rand()*6,interval:1/(16+rand()*4),next:0});
       return;
     }
   }

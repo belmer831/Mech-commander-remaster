@@ -12,7 +12,8 @@ const prompt = (c: Coach) => c.text && [c.part, c.title, c.description, c.text, 
 // Keep one graph per prompt. Cloning the sim and coach state together keeps
 // targets, selected units, salvage and queued orders pointing to the same objects.
 function capture(w: World) {
-  const { onHurt, ...sim } = w.sim;
+  const { onHurt, facades, ...sim } = w.sim;
+  sim.savedDistrict=facades?.save() ?? sim.savedDistrict;
   const cam = w.cameras.main;
   return structuredClone({
     key: prompt(w.coach!), sim, state: w.tst, selected: w.selected, planned: w.planned,

@@ -118,8 +118,11 @@ export class Portrait {
       ${review ? button('previous','Previous tutorial step','« Prev') + button('step','Next tutorial step','Next »') + button('resumeReview','Resume gameplay','Play') : ''}
       ${tactical?button('sim-reset','Reset drill','Reset'):''}
       ${button('slow','Game speed','1×')}${button('menu','More commands','•••')}
-    </header><div class="skills abilities"></div><div class="readout"></div>
-    <div class="skills targeting">${button('fire','Force fire at a building or the ground',`<span>${icon('fire')}</span>`)}</div>
+    </header><div class="readout"></div>
+    <div class="field-tools">
+      <div class="skills abilities"></div>
+      <div class="skills targeting">${button('fire','Force fire at a building or the ground',`<span>${icon('fire')}</span>`)}</div>
+    </div>
     <footer>
       <div class="battle-status">
         <div class="alerts" role="status"></div>
@@ -135,7 +138,7 @@ export class Portrait {
       <div class="squad"></div>
       <div class="cmds">${button('stop','Stop')}${button('pause','Hold Fire')}
         ${button('mode','Execute orders and start time','EXECUTE')}</div>
-    </footer>${button('cancelFire','Cancel force fire','Tap a building or the ground <b>×</b>')}
+    </footer>${button('cancelFire','Cancel force fire',(this.w.mission==='tut1'?'Tap a wall, roof or the ground':'Tap a building or the ground')+' <b>×</b>')}
     <div class="unit-focus" hidden>${unitFrame()}
       <button type="button" data-cmd="pickup" aria-label="Move to the salvage gear"><span>Salvage</span></button>
       <button type="button" data-cmd="takeCover" aria-label="Move Kestrel into cover"></button>

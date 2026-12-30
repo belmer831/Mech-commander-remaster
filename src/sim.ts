@@ -11,6 +11,7 @@ import type { GameMap, Building, Site, Spawn } from './map';
 import { findPath, nearestFree, clearLine, isBlocked, isHot, crossesFire, nearestTile, FIRE_COST } from './path';
 import { ITEMS, HARDPOINTS, PC14, fits } from './items';
 import type { RosterMech } from './campaign';
+import type { DistrictState, FacadeCombat, FacadeOrder, FacadeShot } from './demolition/combat';
 import { defaultBehavior, normBeh, type Behavior, type Range } from './behavior';
 
 export const TICK = 20, DT = 1 / TICK;
@@ -151,7 +152,7 @@ export interface Unit {
   lock?: number;
   // the short walk out of burning ground it is on (it is that walk only while path is still this one)
   flee?: { x: number; y: number }[] | null;
-  target: Unit | null; aim: Unit | null; fire: { x: number; y: number; b: Building | null } | null; repath: number; moving: boolean; stride: number;
+  target: Unit | null; aim: Unit | null; fire: { x: number; y: number; b: Building | null; surface?: FacadeOrder } | null; repath: number; moving: boolean; stride: number;
 }
 // From rest, allow a retreat if the legs already favor reverse and the
 // target is ahead of that stance (or nearly broadside). Once underway,
@@ -181,6 +182,7 @@ const SALVAGE_RADIUS = 1.7;
 export const AMBUSH = 2.5, CONTACT_MEMORY = 5;
 export const REAR = 1.75, REAR_ARC = Math.PI * 2 / 3;
 export interface Proj {
+  surface?: FacadeShot;
   weaponId?: string; // Keep the firing weapon through delayed impacts for the debrief.
   threat?: {id:number;x:number;y:number}; dodged?:boolean;
   assisted?:boolean; // credit the link at firing time, even after the relay falls
@@ -206,7 +208,7 @@ export type Ev =
   | { e: 'avoided'; u: Unit; projectile: Proj; boosted: boolean }
   | { e: 'fire'; u: Unit; w: Weapon; target: Unit | null }
   | { e: 'launch'; projectile: Proj }
-  | { e: 'beam'; particle?: boolean; armor: boolean; x1: number; y1: number; x2: number; y2: number; hit: boolean; team: Team }
+  | { e: 'beam'; surface?: FacadeShot; particle?: boolean; armor: boolean; x1: number; y1: number; x2: number; y2: number; hit: boolean; team: Team }
   | { e: 'impact'; x: number; y: number; hit: boolean; kind: WKind; projectile: Proj; target?: Unit; obstacleHeight: number }
   | { e: 'death'; u: Unit }
   | { e: 'wake'; u: Unit }
@@ -264,6 +266,8 @@ const N8 = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]
 const COVER_SIDES = [[1,0],[0,1],[-1,0],[0,-1]] as const;
 
 export class Sim {
+  facades?: FacadeCombat;
+  savedDistrict?: DistrictState;
   raid?:Raid;
   wing?:Wing;
   battle?: BattleRecord;
@@ -685,10 +689,11 @@ export class Sim {
   // auto: the mech picked this fight itself. A player's order on something it can't shoot from its cover calls it out of there.
   orderAttack(u: Unit, t: Unit, auto = false) { u.searchId=undefined; if(this.wing&&!auto)delete this.wing.locks[u.id]; if(this.raid&&!auto)delete this.raid.locks[u.id]; if (!auto && u.post && !this.canShoot(u, t)) u.post = null; u.lostT = 0; u.held = false; u.loop = null; this.engage(u, t); u.pace = 0; u.order = 'attack'; u.target = t; u.fire = null; u.repath = 0; u.dest = null; u.auto = auto; u.mv = ''; }
   // force fire: shoot a building or a patch of ground until told otherwise
-  orderFire(u: Unit, x: number, y: number) {
+  orderFire(u: Unit, x: number, y: number, surface?: FacadeOrder, building?: Building) {
     u.searchId=undefined;
     const b = this.buildingAt(Math.floor(x), Math.floor(y));
-    u.fire = b ? { x: b.x + b.w / 2, y: b.y + b.d / 2, b } : { x, y, b: null };
+    u.fire = surface ? { x, y, b:building??null, surface } :
+      b ? { x: b.x + b.w / 2, y: b.y + b.d / 2, b } : { x, y, b: null };
     if (this.dist(u, u.fire) > u.engage || !this.los(u.x, u.y, u.fire.x, u.fire.y, 2, this.size(u))) u.post = null; // has to walk to it
     u.order = 'attack'; u.target = null; u.repath = 0; u.dest = null; u.path = []; u.auto = false; u.mv = ''; u.loop = null; u.held = false;
   }
@@ -1045,6 +1050,7 @@ export class Sim {
     // fire
     this.reload(u, u.over > 0 ? 2 : 1);
     for (const w of u.weapons) {
+      if (spot && u.fire!==spot) break; // a previous beam demolished its target
       const status=tgt && w.t<=0 ? this.shotStatus(u,w,tgt) : undefined;
       if (!tgt || status!=='ok') {
         // An idle PC-14 cannot fire on release until its charge completes.
@@ -1920,7 +1926,16 @@ export class Sim {
     const t = { x: txx, y: tyy };
     const d = this.dist(u, t);
     const assisted = unit && unit.team!==u.team && linked(this.units,u);
+    const lock=!unit && u.fire?.surface;
     if (w.kind === 'energy') {
+      if (lock) {
+        const surface=this.facades?.shot(lock,w.kind,u.id);
+        if (!surface) return;
+        this.events.push({e:'beam',surface,particle:w.itemId===PC14.id,armor:false,x1:u.x,y1:u.y,x2:t.x,y2:t.y,hit:true,team:u.team});
+        this.shots[u.team]++;
+        this.facades!.impact(surface,w.kind);
+        return;
+      }
       // A hit on a part the cover hides still strikes the cover.
       const cov = unit ? this.coverInfo(unit, u.x, u.y) : null;
       const loc = this.rollLoc(), blocked = !!cov && cov.parts.includes(loc);
@@ -1940,12 +1955,12 @@ export class Sim {
           for (const gun of unit.weapons) gun.charge=undefined;
         }
       }
-      else this.hitBuilding(ex, ey, w.dmg, u.team);
+      else this.hitBuilding(ex, ey, w.dmg, u.team,w.kind);
       return;
     }
     // At most one wandering rocket per salvo. Preserve the normal spread for
     // every other rocket and don't touch the direct-fire random sequence.
-    const wander = w.kind === 'missile' && this.random() < 0.34
+    const wander = !lock && w.kind === 'missile' && this.random() < 0.34
       ? Math.floor(this.random() * w.shots) : -1;
     // Allow a few midrange misses outside the .7 splash radius. Preserve the
     // tighter grouping at the outer ring and the independent Sidewinder roll.
@@ -1958,7 +1973,10 @@ export class Sim {
     const speed = w.kind === 'missile' ? 7 : 15;
     for (let i = 0; i < w.shots; i++) {
       const delay = i * .12;
-      let tx = t.x + (this.random() - 0.5) * spread, ty = t.y + (this.random() - 0.5) * spread;
+      const surface=lock ? this.facades?.shot(lock,w.kind,u.id) : undefined;
+      if (lock && !surface) break;
+      let tx = surface ? t.x : t.x + (this.random() - 0.5) * spread;
+      let ty = surface ? t.y : t.y + (this.random() - 0.5) * spread;
       let sidewinder: Proj['sidewinder'];
       if (i === wander) {
         sidewinder = this.random() < 0.65 ? 'corkscrew' : 'swerve';
@@ -1988,7 +2006,7 @@ export class Sim {
         ty=Math.max(0,Math.min(this.map.h-.001,ty+lead.y));
       }
       this.projs.push({
-        weaponId: this.battle && u.team === 'player' ? w.itemId : undefined,
+        surface, weaponId: this.battle && u.team === 'player' ? w.itemId : undefined,
         id: this.nid++, kind: w.kind, team: u.team, x: u.x, y: u.y, px: u.x, py: u.y, z: 0, pz: 0,
         sx: u.x, sy: u.y, tx, ty, t: 0, dur: Math.hypot(tx - u.x, ty - u.y) / speed * (sidewinder ? 1.16 : 1), delay,
         ambush, dmg: w.dmg, splash: w.kind === 'missile' ? 0.7 : 0.5, arc: w.kind === 'missile' ? 1.4 + this.random() * 0.6 : 0, done: false, src: u.id,
@@ -2010,6 +2028,13 @@ export class Sim {
     p.x = p.sx + (p.tx - p.sx) * k; p.y = p.sy + (p.ty - p.sy) * k; p.z = 4 * p.arc * k * (1 - k);
     if (k < 1) return;
     p.done = true;
+    if (p.surface) {
+      // A wall hit cannot also detonate on a unit under the projected point.
+      this.shots[p.team]++;
+      this.facades?.impact(p.surface,p.kind);
+      this.events.push({e:'impact',x:p.x,y:p.y,hit:true,kind:p.kind,projectile:p,obstacleHeight:0});
+      return;
+    }
     let hit = false, struckUnit = false, target: Unit | undefined;
     for (const u of this.units) {
       if (!u.alive || u.rise || u.team === p.team) continue;
@@ -2022,7 +2047,7 @@ export class Sim {
     if (p.assisted) { this.radarFire.shots++; if(struckUnit)this.radarFire.hits++; }
     const ix = Math.floor(p.x), iy = Math.floor(p.y);
     const obstacleHeight = ix >= 0 && iy >= 0 && ix < this.map.w && iy < this.map.h ? this.map.height[iy * this.map.w + ix] : 0;
-    if (this.hitBuilding(p.x, p.y, p.dmg, p.team)) hit = true;
+    if (this.hitBuilding(p.x, p.y, p.dmg, p.team,p.kind)) hit = true;
     if (p.kind === 'missile') this.markBlast(p.x, p.y);
     this.events.push({ e: 'impact', x: p.x, y: p.y, hit, kind: p.kind, projectile: p, target, obstacleHeight });
     avoided(this,p,hit,obstacleHeight);
@@ -2048,9 +2073,10 @@ export class Sim {
   }
 
   // anything that lands on a building's tile chips at it; at zero it collapses into walkable rubble
-  hitBuilding(x: number, y: number, dmg: number, from: Team) {
+  hitBuilding(x: number, y: number, dmg: number, from: Team, kind?: WKind) {
     const b = this.buildingAt(Math.floor(x), Math.floor(y));
     if (!b) return false;
+    if (kind && this.facades) dmg=this.facades.incidental(b,x,y,dmg,kind);
     b.hp -= dmg;
     if(this.shroud && footprint(this,b)===2)
       this.observedHP[this.map.buildings.indexOf(b)]=Math.max(0,b.hp);
@@ -2239,7 +2265,7 @@ export class Sim {
     for (const b of this.map.buildings) {
       if (!b.alive) continue;
       const cx = b.x + b.w / 2, cy = b.y + b.d / 2;
-      if (Math.hypot(cx - x, cy - y) < rad + 0.5) this.hitBuilding(cx, cy, dmg, from);
+      if (Math.hypot(cx - x, cy - y) < rad + 0.5) this.hitBuilding(cx, cy, dmg, from, 'missile');
     }
   }
 
@@ -2323,8 +2349,9 @@ export class Sim {
     const ref = (u: Unit | null) => u ? u.id : null;
     return JSON.stringify({
       v: 1, heatTuning: 2, battle: this.battle, time: this.time, nid: this.nid, tick: this.tick, salvage: this.salvage, reinforced: this.reinforced, dealt: this.dealt, rearDealt: this.rearDealt, taken: this.taken, log: this.log, losses: this.losses, shots: this.shots, hits: this.hits,
-      units: this.units.map(u => ({ ...u, target: ref(u.target), aim: ref(u.aim), queue: (u.queue ?? []).map(s => s.k === 'attack' ? { k: 'attack', t: s.t.id } : s), fire: u.fire ? { x: u.fire.x, y: u.fire.y, b: u.fire.b ? this.map.buildings.indexOf(u.fire.b) : -1 } : null })),
+      units: this.units.map(u => ({ ...u, target: ref(u.target), aim: ref(u.aim), queue: (u.queue ?? []).map(s => s.k === 'attack' ? { k: 'attack', t: s.t.id } : s), fire: u.fire ? { ...u.fire, b: u.fire.b ? this.map.buildings.indexOf(u.fire.b) : -1 } : null })),
       blds: this.map.buildings.map(b => [b.hp, b.alive ? 1 : 0]),
+      district: this.facades?.save() ?? this.savedDistrict,
       explored: Array.from(this.explored.reduce<number[]>((a, v, i) => (v && a.push(i), a), [])),
       contactHistory: this.contactHistory, raid:this.raid, wing:this.wing,
       lastSeen:[...this.lastSeen], observedHP:this.observedHP,
@@ -2337,6 +2364,7 @@ export class Sim {
     if (d.v !== 1 || d.units.length < 3 || d.blds.length !== this.map.buildings.length || d.objectives.length !== this.objectives.length) return false;
     Object.assign(this, { time: d.time, nid: d.nid, tick: d.tick, salvage: d.salvage, reinforced: d.reinforced, smokes: d.smokes, crates: d.crates, dealt: d.dealt ?? 0, rearDealt: d.rearDealt ?? 0, taken: d.taken ?? 0, log: d.log ?? [], losses: d.losses ?? [], shots: d.shots ?? { player: 0, enemy: 0 }, hits: d.hits ?? { player: 0, enemy: 0 } });
     this.battle = d.battle;
+    this.savedDistrict=d.district;
     this.scars = d.scars ?? [];
     this.fires = d.fires ?? []; this.heatMap();
     this.raid=d.raid;
@@ -2360,8 +2388,8 @@ export class Sim {
       // Older Crossing saves used a long retreat timer for the scripted flanker.
       if (u.independentContact && u.retreatT>1e5) { u.fixedRoute=true; u.retreatT=0; }
       u.target = byId.get(u.target as unknown as number) ?? null; u.aim = byId.get(u.aim as unknown as number) ?? null; u.queue = ((u.queue ?? []) as unknown as ({ k: string; t?: number })[]).map(s => s.k === 'attack' ? { k: 'attack', t: byId.get(s.t as number) } : s).filter(s => s.k !== 'attack' || s.t) as Step[];
-      const f = u.fire as unknown as { x: number; y: number; b: number } | null;
-      u.fire = f ? { x: f.x, y: f.y, b: f.b >= 0 ? this.map.buildings[f.b] : null } : null;
+      const f = u.fire as unknown as { x: number; y: number; b: number; surface?: FacadeOrder } | null;
+      u.fire = f ? { ...f, b: f.b >= 0 ? this.map.buildings[f.b] : null } : null;
     }
     // Existing saves have the old per-shot catalog heat values. Refresh them once on load.
     if (d.heatTuning !== 2) for (const u of this.units) for (const w of u.weapons) {
