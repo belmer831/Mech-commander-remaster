@@ -64,24 +64,30 @@ export class Hangar extends Phaser.Scene {
     if (drill && (import.meta.env.MODE==='ambush' || !this.resuming())) return drill;
   }
 
+  private roostReview() {
+    if (import.meta.env.MODE!=='roost' || simulatorLinkConsumed || missionStore.linkedTraining) return false;
+    return (new URLSearchParams(location.search).get('sim')??'roost')==='roost';
+  }
+
   preload() {
-    if (this.drillLink()) return;
+    if (this.drillLink() || this.roostReview()) return;
     if (!missionStore.linkedTraining && !this.resuming()) preloadStation(this);
   }
 
   create() {
     // On a normal build, saved missions take precedence over simulator links.
-    const entry = simulatorLinkConsumed ? null : new URLSearchParams(location.search).get('sim') ?? (import.meta.env.MODE==='roost'?'roost':null);
+    const entry = simulatorLinkConsumed ? null : new URLSearchParams(location.search).get('sim');
+    const roost=this.roostReview();
     if (!simulatorLinkConsumed && new URLSearchParams(location.search).get('lab')==='pc14') this.garageTab='research';
     const d=this.drillLink();
     simulatorLinkConsumed = true;
     lab.drill=undefined;
     if (d) { lab.select(d); this.launchSimulator(); return; }
-    if (missionStore.linkedTraining || this.resuming()) return this.launchWorld();
-    if (entry==='roost' && import.meta.env.MODE==='roost') {
+    if (roost) {
       selectExercise(missionExercise('roost'));
       this.launchSimulator();return;
     }
+    if (missionStore.linkedTraining || this.resuming()) return this.launchWorld();
     const preset = scenarioIds.find(id => id === entry);
     const setup = entry === 'setup' || entry === 'practice' || !!preset;
     if (setup) this.garageTab = 'missions';
