@@ -9,6 +9,7 @@ export interface Item {
   // narrow for big, long-range or precision guns. Brent (2026-12-22): whole arcs of about 30 to 90 degrees, premium precision ~15
   min: number; // can't hit anything closer than this (0 = no minimum): the Bastion's big missile racks lob their salvo too high to land at its feet
   research: number; // salvage to unlock; 0 = available from the start
+  missions?: number; // successful missions to complete research, default 1
   project?: 's3';
   experimental?: boolean;
   blurb: string;
@@ -30,8 +31,18 @@ export const ITEMS: Record<string, Item> = Object.fromEntries([
 ].map(i => [i.id, i]));
 
 // Same ballistic profile as an autocannon, with its own research and mount ID.
-ITEMS.drum = { ...ITEMS.ac, id: 'drum', research: 10, name: 'Drum cannon', short: 'DC', project: 's3',
+ITEMS.drum = { ...ITEMS.ac, id: 'drum', research: 180, name: 'Drum cannon', short: 'DC', project: 's3',
   blurb: 'Adapted from the S3 sentry cannon recovered in First Contact.' };
+
+// Both options together cost 10 more than all 370 salvage in First Contact.
+// Inherit the installed laser's hardpoint, range, weight and arc. Heat here
+// is the final per-shot cost, like the already tuned value in ITEMS.las.
+ITEMS.focus = { ...ITEMS.las, id: 'focus', name: 'Focus laser', short: 'FCL',
+  dmg: 20, cd: 2.7, heat: 21, research: 200, missions: 2,
+  blurb: 'Built for ambushes. Each shot adds 5 damage and 5 heat over a standard laser. Reload takes 0.5 s longer.' };
+export const FIRST_PROJECTS = ['drum', 'focus'] as const;
+export const firstProject = (id: string) => FIRST_PROJECTS.some(first => id === first);
+export const FIRST_PROJECT_TARGET = Math.max(...FIRST_PROJECTS.map(id => ITEMS[id].research));
 
 // Same torso socket as the cassette. A 14 t prototype leaves exactly 14 t for two standard guns.
 export const PC14 = { id: 'pc14', charge: 1.5, overload: 2, lift: .90, forward: .58, muzzle: 1.115 } as const;

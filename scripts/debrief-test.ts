@@ -52,6 +52,8 @@ assert(retry.salvage === 10 && finishFirstContact(retry) === 10 && finishFirstCo
 assert(!unlocked('drum') && projectStage() === 'ready', 'Do not sell the design as instant research');
 assert(['ac','lac','drum','hac'].every(id => !fitOptions(id).length), 'No unresearched guns on the starter Bastion');
 assert(fitOptions('lrm').some(o => o.old === 'lrm'), 'The issued launcher can be refitted');
+assert(!startResearch() && c.salvage === 10, 'An incomplete recovery cannot fund the guns');
+c.salvage = 180;
 assert(startResearch() && !startResearch() && c.salvage === 0, 'Charge the project once');
 assert(projectStage() === 'active' && !unlocked('drum'), 'Require another mission');
 advanceResearch();
@@ -61,6 +63,8 @@ assert(finishFirstContact(retry) === null && c.salvage === 0, 'A replay gives no
 assert(fitOptions('drum').filter(o => !o.blocked && o.mech.chassis === 'Bastion').length === 2, 'Both arms are eligible');
 assert(!startResearch('hac'), 'Insufficient salvage must block a catalog project');
 c.salvage = 120;
+assert(!startResearch('hac'), 'The full catalog stays closed until the rescue');
+c.crossingBanked = true;
 assert(startResearch('hac') && !unlocked('hac') && c.salvage === 0, 'Standard designs also cost salvage and take time');
 advanceResearch();
 assert(unlocked('hac') && !startResearch('hac'), 'Completed designs are permanently available');

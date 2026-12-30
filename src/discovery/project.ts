@@ -1,11 +1,10 @@
 import { campaign, saveCampaign, type RosterMech, unlocked, loadoutTons } from '../campaign';
-import { HARDPOINTS, ITEMS, fits } from '../items';
+import { firstProject, HARDPOINTS, ITEMS, fits } from '../items';
 export const twinDrumCannons = {
   prerequisite: { id: 'tut0', title: 'First Contact', link: './?training=first-contact' },
-  researchMissions: 1,
 } as const;
 export const designName = (id:string) => id === 'drum' ? 'Twin drum cannons' : ITEMS[id].name;
-export const duration = (_id:string) => twinDrumCannons.researchMissions;
+export const duration = (id:string) => ITEMS[id].missions ?? 1;
 export const missionCount = (n:number) => n + (n === 1 ? ' mission' : ' missions');
 export type ProjectStage = 'hidden' | 'ready' | 'active' | 'complete';
 export const projectLabels = {
@@ -17,7 +16,10 @@ export function projectStage(id = 'drum'): ProjectStage {
   if (ITEMS[id].experimental) return 'hidden';
   const c = campaign();
   if (c.projects?.[id]) return 'active';
-  return id === 'drum' && !c.s3Banked ? 'hidden' : 'ready';
+  // Preserve active projects and unlocks from earlier saves. Only expose
+  // later designs once the rescue is complete or the campaign is under way.
+  if (firstProject(id)) return c.s3Banked ? 'ready' : 'hidden';
+  return c.crossingBanked || c.missions ? 'ready' : 'hidden';
 }
 export const activeIds = () => Object.keys(campaign().projects ?? {}).filter(id => projectStage(id) === 'active');
 export const pendingIds = () => (campaign().reveals ?? []).filter(id => projectStage(id) === 'complete');

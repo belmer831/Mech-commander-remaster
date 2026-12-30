@@ -10,9 +10,9 @@ import { rng, T, type GameMap, type Building, type Spawn, type Site } from './ma
 import { makeSandbox } from './map';
 import { approachSpawn, desertIsland, FIRST_CONTACT_INLETS } from './desertLayout';
 import { ABILITY, CHASSIS, DT, LANDING_RADIUS, LOCS, OVERCHARGE_SECONDS, AMBUSH, REAR, type Sim, type Loc, type Unit } from './sim';
-import { BASTION_START, HARDPOINTS } from './items';
+import { BASTION_START, FIRST_PROJECT_TARGET, HARDPOINTS, PC14 } from './items';
 import { defaultBehavior } from './behavior';
-import type { RosterMech } from './campaign';
+import { campaign, type RosterMech } from './campaign';
 import { ensureReportCss } from './sandboxReport';
 
 export type TutId = 'tut0' | 'tut1' | 'tut2' | 'tut3' | 'tut4' | 'tut5' | 'tut6' | 'tut7' | 'tut8' | 'tut9';
@@ -298,6 +298,13 @@ function finale(s: Sim, st: TutState) {
   Z.active = true; if (s.crates[0]) { Z.x = s.crates[0].x; Z.y = s.crates[0].y; }
   if (!Z.done && (st.finish || !s.crates.length)) { Z.done = true; Z.prog = Z.need; s.events.push({ e: 'obj', o: Z }); }
 }
+function recoveryHint(s:Sim, st:TutState) {
+  if (!s.crates.length) return 'All salvage recovered.';
+  if (campaign().s3Banked || st.reviewed) return 'Collect the remaining salvage or finish the mission now.';
+  const need = FIRST_PROJECT_TARGET - s.salvage;
+  if (need > 0) return `${s.salvage} recovered. Collect ${need} more to afford either upgrade in the Lab.`;
+  return `${s.salvage} recovered. Enough for either upgrade. Collect more for repairs or finish now.`;
+}
 const BASTION: SquadDef = { c: 'Bastion', at: FIRST.hatch, load: [...BASTION_START], hold: true };
 // ---------------------------------------------------------------------------------------------------------------
 export const TUTS: Record<TutId, TutDef> = {
@@ -514,7 +521,7 @@ export const TUTS: Record<TutId, TutDef> = {
     resume(st, mark) { Object.assign(st, { prep: true, base: mark.base, mark }); },
     coach(s, v, part, st) {
       if (st.prep) {
-        const own = { part: 13, parts: 13, title: 'On your own', powers: true, heat: true, free: true }, left = s.crates.length;
+        const own = { part: 13, parts: 13, title: 'On your own', powers: true, heat: true, free: true };
         const lead = s.player[0].alive ? s.player[0] : s.player[1], mid = s.player.every(u => u.alive) ? { x: (s.player[0].x + s.player[1].x) / 2, y: (s.player[0].y + s.player[1].y) / 2 } : lead;
         if (!st.ready) return { ...own, title: 'Incoming Wave', step: 'brief', pin: 'A', pinAt:GATE, look: GATE, combatTip:true,
           text: `Both mechs are fully repaired. You have ${PREP_S} seconds to prepare for an attack from A.`,
@@ -525,7 +532,7 @@ export const TUTS: Record<TutId, TutDef> = {
           next: { label: 'Start wave now', go: () => { st.eta = 0; } } };
         if (st.finish) return { ...own, step:'finish',run:true,text:'' };
         if (s.objectives[6].done) return { ...own, title: 'Yard Secure', step: 'mop', combatTip:true,
-          text: left ? 'Collect the remaining salvage or finish the mission now.' : 'All salvage recovered.',
+          text: recoveryHint(s,st),
           next: { label: 'Finish mission', go: () => { st.finish = true; } } };
         if (v.paused && st.pauseContact && s.enemies.some(e=>e.id===st.pauseContact && e.group==='wave' && e.alive))
           return { ...own, step:st.second?'second':'wave', title:st.second?'Mechs Spotted':'Tanks Spotted',
@@ -624,7 +631,7 @@ export const TUTS: Record<TutId, TutDef> = {
         if (!st.seen && (!bound(k, W) || (!visible && !k.path.length && dist(k, W) > 0.08))) return C('Recon', { ...order(k, W, 'Move up to the wall for a look.'), look: midway(k,W) });
         if (st.seen) return C('Tank Spotted', { step: 'seen', look: midway(tank,k), frameWith: tank,
           text: atWall ? 'Kestrel can see the tank over this wall, but its lasers sit too low to fire over it.'
-            : 'Kestrel has spotted a heavy tank. Call in Bastion for missile support.',
+            : 'Kestrel has spotted a heavy tank. Call in Bastion for support.',
           next: { label: 'Call for reinforcements', go: () => { st.called = true; s.raise(squadOf(BASTION), H.x, H.y); } } });
         if (v.paused && visible) return C('Tank Spotted', { ...execute('Tap Execute to continue to the wall.'), description: 'Kestrel has spotted a heavy tank beyond the wall.' });
         return C('Recon', execute('Tap Execute to advance.'));
@@ -636,19 +643,22 @@ export const TUTS: Record<TutId, TutDef> = {
         if (!v.paused && !only(b) && !attacks(b,tank) && s.time - st.bastionOnline < 0.6)
           return C('Reinforcements', { step: 'rise', look: H, text: '' });
         const now = { step: 'up', look: midway(tank,H) };
+        const rack = b.weapons.findIndex(w=>w.kind==='missile');
+        const type = rack < 0 ? 'Direct fire' : 'Indirect fire';
+        const index = Math.max(0, rack);
         if (!s.teamSees('player', tank)) return C('Lost sight of the tank', { ...bound(k,W) ? execute() : order(k,W,'Send Kestrel back to the wall.'), ...now });
         if (!attacks(b, tank)) {
           const target = order(b,tank,'Tap the tank to target it.');
           if (target.btn === 'card1') return C('Meet the Artillery', { ...target, step: 'introduce', look: H, frameWith: b,
             description: 'We’ve deployed Bastion to your position. This heavily armored artillery mech excels at striking enemies from long range.' });
-          return C('Indirect fire', { ...now, ...target, ...(target.at === tank && !target.btn && target.text ?
-            { step: 'aimTank', description: 'Bastion can fire rockets over barriers.', frameTarget: true } : {}) });
+          return C(type, { ...now, ...target, ...(target.at === tank && !target.btn && target.text ?
+            { step: 'aimTank', description: rack < 0 ? 'Bastion needs a clear shot. Target the tank to close in.' : 'Bastion can fire rockets over barriers.', frameTarget: true } : {}) });
         }
-        if (v.paused) return C('Indirect fire', { ...execute('Tap Execute to launch missiles.'), ...now });
+        if (v.paused) return C(type, { ...execute(rack < 0 ? 'Tap Execute to engage.' : 'Tap Execute to launch missiles.'), ...now });
         // Leave the approach and first volley unobstructed.
-        if (st.salvo === undefined || s.time <= st.salvo + 2.5) return C('Indirect fire', { text: '', ...now, frameWith: b });
+        if (st.salvo === undefined || s.time <= st.salvo + 2.5) return C(type, { text: '', ...now, frameWith: b });
         return C('Reloading', { ...now, combatTip: true,
-          ...observe('reload','Each weapon reloads between shots. When the pink LRM bar at the bottom fills up, Bastion can fire again.','gun-1-0',10) });
+          ...observe('reload',`Each weapon reloads between shots. When the ${b.weapons[index]?.short ?? 'weapon'} bar fills up, that weapon can fire again.`,`gun-1-${index}`,10) });
       }
       if (part === 6) {
         const crate = st.prize;
@@ -786,12 +796,12 @@ export const TUTS: Record<TutId, TutDef> = {
         const now = { step:'mech', look:midway(b,mech), frameWith:mech };
         if (b.held || b.holdFire) return resume(b);
         if (queued(b)) return proceed('Overcharge','Tap Execute to activate Overcharge.');
-        if (b.fire || b.loop) return attack(b,mech,'Raider Spotted','Bastion can bring its missiles to bear.');
+        if (b.fire || b.loop) return attack(b,mech,'Raider Spotted','Bastion has a clear shot.');
         if (!s.canShoot(b,mech)) {
-          if (attacks(b,mech) || b.path.length && !b.loop) return proceed('Missile Range','Tap Execute to reposition.');
-          return attack(b,mech,'Missile Range',s.tooClose(b,dist(b,mech))
+          if (attacks(b,mech) || b.path.length && !b.loop) return proceed('Weapon Range','Tap Execute to reposition.');
+          return attack(b,mech,'Weapon Range',s.tooClose(b,dist(b,mech))
             ? 'Bastion needs room to fire. Targeting the Raider makes it back up.'
-            : 'Bastion will move into missile range.');
+            : 'Bastion will move into firing range.');
         }
         if (!st.charged && !b.over && s.canUse(b)) {
           if (!only(b)) return select(b,'Raider Spotted','An enemy mech is closing in on Bastion.');
@@ -801,7 +811,7 @@ export const TUTS: Record<TutId, TutDef> = {
         if (v.paused) return C(b.over>0?'Overcharge Active':'Engage the Raider',{
           ...now,...execute('Tap Execute to fire.') });
         if (b.over>0 && st.fast) return C('Overcharge',{ ...now, combatTip:true,
-          ...observe('boost','The pink bar fills faster as Bastion reloads.','gun-1-0') });
+          ...observe('boost','Watch the reload bar fill faster during Overcharge.',`gun-1-${Math.max(0,b.weapons.findIndex(w=>w.loc==='t'))}`) });
         return C('Engage the Raider',{...now,text:''});
       }
       if (boss && st.rearT !== undefined && s.time - st.rearT < 4 && !v.paused && !k.hot)
@@ -869,17 +879,17 @@ export const TUTS: Record<TutId, TutDef> = {
 
   tut1: crossing,
 
-  // 2. Firing arcs: a Bastion refitted with a narrow-arc LRM has to swing to bring it to bear on turrets all around it.
+  // Firing arcs. Track the fitted torso weapon or the first available arm.
   tut2: {
-    id: 'tut2', n: 3, title: 'Swing the guns', teaches: 'Each weapon fires only inside its own arc; narrow arcs on the big guns',
+    id: 'tut2', n: 3, title: 'Swing the guns', teaches: 'Line up your weapons with targets on different sides of Bastion.',
     steps: [
-      'Read the range rings: the yellow autocannon arcs are wide, the pink LRM arc is a thin wedge.',
-      'Attack a turret outside the pink wedge and watch the Bastion turn until the LRM bears.',
-      'Watch the pink cooldown bar. Two turrets sit beyond their own reach, so only the LRM can hit them safely.',
-      'Keep the LRM firing: pick its next target as soon as the last one falls.',
+      'Select Bastion. Each weapon’s wedge shows where it can fire.',
+      'Target a turret outside the wedge. Watch Bastion turn to line up the shot.',
+      'Move closer if the turret is beyond the outer ring.',
+      'Choose the next target as soon as a turret falls.',
     ],
-    hint: 'Your Bastion carries an LRM with a narrow pink arc. Tap a turret to attack it and the Bastion turns to bring it to bear.\nThe two far turrets can\'t reach you, but the LRM can reach them.',
-    squad: [{ c: 'Bastion', at: [14, 9], load: ['lac', 'lac', 'lrm'] }],
+    hint: 'Tap a turret to line up the shot. Watch the firing arc of your torso weapon, or the first arm if the torso is empty.',
+    squad: [{ c: 'Bastion', at: [14, 9], load: [...BASTION_START] }],
     map: () => {
       const B = arena(28, 18, 22);
       B.pad(14, 9, 2);
@@ -896,16 +906,20 @@ export const TUTS: Record<TutId, TutDef> = {
     },
     setup(s) { for (const e of s.enemies) e.group = 'all'; },
     ratio: 3,
-    lesson: { name: 'Keep the LRM busy', target: 'LRM fires at least 70% of the times it could', tip: 'The LRM only fires at your current target. Pick the next target the moment one falls, and keep the far turrets for the LRM.' },
+    lesson: { name: 'Keep firing', target: 'Fire at least 70% of available shots with the torso weapon or first fitted arm', tip: 'Keep a turret in range and select the next one as soon as your target falls.' },
     track(s, st) {
       const b = s.player[0]; if (!b?.alive) return;
-      const lrm = b.weapons.find(w => w.short === 'LRM');
-      if (lrm && !lrm.off && s.enemies.some(e => e.alive && dist(e, b) <= lrm.range && dist(e, b) >= lrm.min)) st.rt = (st.rt ?? 0) + DT * (b.over > 0 ? 2 : 1);
-      for (const ev of s.events) if (ev.e === 'fire' && ev.u === b && ev.w.short === 'LRM') st.lrm = (st.lrm ?? 0) + 1;
+      const gun = b.weapons.find(w => w.loc === 't') ?? b.weapons[0];
+      if (!gun || gun.off) return;
+      if (s.enemies.some(e => e.alive && dist(e, b) <= gun.range && dist(e, b) >= gun.min)) {
+        const cycle = gun.cd / (b.over > 0 ? 2 : 1) + (gun.itemId === PC14.id ? PC14.charge : 0);
+        st.cycles = (st.cycles ?? 0) + DT / cycle;
+      }
+      for (const ev of s.events) if (ev.e === 'fire' && ev.u === b && ev.w === gun) st.fired = (st.fired ?? 0) + 1;
     },
     lessonVal(_s, st) {
-      const could = Math.max(1, Math.floor((st.rt ?? 0) / 6)), p = Math.min(100, pct(st.lrm ?? 0, could));
-      return { v: `${p}% (${st.lrm ?? 0} of ${could})`, ok: p >= 70 };
+      const could = Math.max(1, Math.floor(st.cycles ?? 0)), p = Math.min(100, pct(st.fired ?? 0, could));
+      return { v: `${p}% (${st.fired ?? 0} of ${could})`, ok: p >= 70 };
     },
   },
 
@@ -1017,7 +1031,7 @@ export const TUTS: Record<TutId, TutDef> = {
     steps: [
       'Hits land on a random part: torso 25%, each arm 20%, each leg 17.5%. Focus fire breaks limbs faster.',
       'Put both mechs on one Raider. When its right arm goes, its autocannon goes offline with it.',
-      'Your Warden\'s left arm is nearly gone. When it breaks, the laser goes dark: LAS OFF. Turn so your other guns bear.',
+      'Your Warden\'s left arm is nearly gone. When it breaks, its mounted weapon goes offline. Turn so your other guns bear.',
       'Wrecks are worth more salvage for every limb still attached, so kill fast rather than strip everything.',
     ],
     hint: 'Focus both mechs on one Raider: shooting off its right arm takes its autocannon offline.\nWrecks with more limbs attached are worth more salvage.',
@@ -1178,13 +1192,22 @@ export const TUTS: Record<TutId, TutDef> = {
 export const TUT_LIST = Object.values(TUTS).sort((a, b) => a.n - b.n);
 export const isTut = (id: string): id is TutId => id in TUTS;
 
-// the vignette's own squad, as roster entries (the hangar's mechs are not used)
+// Keep lesson positions, armor and orders. Copy the owned chassis's fitted
+// slots, including empty mounts. Loaners use the mission's issued equipment.
 export function tutSquad(t: TutDef): RosterMech[] { return t.squad.map(squadOf); }
 function squadOf(d: SquadDef): RosterMech {
   const parts = CHASSIS[d.c].parts, armor = {} as Record<Loc, number>;
   for (const l of LOCS) armor[l] = Math.round(parts[l] * (d.armor?.[l] ?? 1));
   const beh = { ...defaultBehavior(d.c) }; if (d.hold) beh.range = 'hold';
-  return { chassis: d.c, loadout: (d.load ?? HARDPOINTS[d.c].stock).slice(), armor, beh };
+  const fitted = campaign().roster.find(m => m.chassis === d.c)?.loadout;
+  return { chassis: d.c, loadout: (fitted ?? d.load ?? HARDPOINTS[d.c].stock).slice(), armor, beh };
+}
+// The guided opening requires each scripted attacker to shoot. Later
+// exercises can still field an unarmed spotter alongside an armed teammate.
+export function trainingRefit(t: TutDef) {
+  const squad = t.id === 'tut0' ? [...t.squad, BASTION] : t.squad;
+  const empty = squad.filter(d => !squadOf(d).loadout.some(Boolean));
+  if (t.coach || empty.length === squad.length) return empty[0]?.c;
 }
 // place the squad where the vignette wants it and note how much salvage there is to win
 export function setupTut(s: Sim, t: TutDef, st: TutState) {
@@ -1258,8 +1281,15 @@ const on = (el: HTMLElement, acts: Record<string, () => void>) => el.addEventLis
 });
 
 // before the fight: what it teaches, the steps, and what earns each star
-export function showBrief(t: TutDef, onGo: () => void, onLeave: () => void) {
+export function showBrief(t: TutDef, onGo: () => void, onLeave: () => void, unarmed?: Chassis) {
   const el = host();
+  if (unarmed) {
+    el.innerHTML = `<div class="card"><h2>${unarmed} needs a weapon</h2>
+      <p>Use Refit in the Bay to equip ${unarmed} before starting this mission.</p>
+      <div class="acts"><button class="go" data-a="leave">Back to hangar</button></div></div>`;
+    on(el, { leave: onLeave });
+    return;
+  }
   if (t.id === 'tut1') {
     el.className = 'arrival crossing-brief';
     el.innerHTML = `<div class="card">

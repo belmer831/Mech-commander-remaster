@@ -38,7 +38,7 @@ const { chromium } = require('playwright');
       else await page.waitForFunction(() => window.game?.scene?.keys.world?.tut && !game.scene.keys.world.briefing);
       await page.evaluate(() => {
         const w = window.game.scene.keys.world;
-        if (w.tut.id === 'tut0') w.sim.salvage = 10;
+        if (w.tut.id === 'tut0') w.sim.salvage = 370;
         w.sim.finish('win');
         w.sim.outro = 0;
         w.settle();
@@ -67,7 +67,7 @@ const { chromium } = require('playwright');
         fits:name.matches('.s3-item') && name.scrollWidth<=name.clientWidth };
     }));
     const symbols = new Map();
-    for (const [id,category] of [['ac','Ballistic'],['plas','Energy'],['lrm','Missile']]) {
+    for (const [id,category] of [['ac','Ballistic'],['las','Energy'],['srm4','Missile']]) {
       const sample = badges.find(b=>b.id===id);
       assert.equal(sample.category,category);
       symbols.set(category,sample.icon);
@@ -78,29 +78,10 @@ const { chromium } = require('playwright');
       assert.ok(b.label.includes(b.category) && b.round && b.aligned && b.fits, b.label);
     }
     const blueprints = page.locator('.s3-record[data-stage=ready]');
-    const rows = await blueprints.evaluateAll(buttons => buttons.map(button => {
-      const name = button.querySelector('.s3-item').getBoundingClientRect();
-      const cost = button.querySelector('.s3-price').getBoundingClientRect();
-      return { text:button.innerText, right:cost.right, gap:cost.left-name.right,
-        offset:Math.abs((name.top+name.bottom-cost.top-cost.bottom)/2) };
-    }));
-    assert.ok(rows.length > 1);
-    for (const row of rows) {
-      assert.doesNotMatch(row.text,/mission|tons/i);
-      assert.ok(row.gap > 0 && row.offset < 1, 'name and cost share one line');
-      assert.equal(row.right,rows[0].right,'costs align at the right edge');
-    }
-    await page.locator('[data-short=true]').first().tap();
-    await checkPreviewFocus();
-    assert.match(await page.innerText('dialog.s3 .s3-requirements'),/1 mission/i);
-    assert.equal(await primary.innerText().then(s=>s.toLowerCase()),'insufficient salvage');
-    assert.equal(await primary.isDisabled(),true);
-    assert.equal(await page.locator('dialog.s3 header b').textContent(),'Lab');
-    assert.equal(await back.textContent(),'Lab');
-    await back.tap();
+    assert.equal(await blueprints.count(),0);
     await page.tap('.s3-locked a');
     await win();
-    assert.equal((await camp()).salvage,10);
+    assert.equal((await camp()).salvage,370);
     await page.tap('#inspect-s3');
     assert.match(await page.innerText('dialog.s3 h1'),/S3 sentry cannon/i);
     assert.equal(await page.locator('dialog.s3 .switch-view').count(),0);
@@ -109,9 +90,28 @@ const { chromium } = require('playwright');
     await page.tap('#hangar');
     await labTab.tap();
     assert.equal(await project.getAttribute('data-stage'),'ready');
-    assert.equal(await project.getAttribute('aria-label'),'Twin drum cannons, Ballistic, 10 salvage');
+    assert.equal(await project.getAttribute('aria-label'),'Twin drum cannons, Ballistic, 180 salvage, 1 mission');
+    assert.deepEqual(await blueprints.evaluateAll(rows=>rows.map(r=>r.dataset.design)),['drum','focus']);
+    assert.equal(await page.locator('[data-design=pc14]').count(),0);
+    const rows = await blueprints.evaluateAll(buttons => buttons.map(button => {
+      const name = button.querySelector('.s3-item').getBoundingClientRect();
+      const cost = button.querySelector('.s3-price').getBoundingClientRect();
+      return {right:cost.right, gap:cost.left-name.right,
+        offset:Math.abs((name.top+name.bottom-cost.top-cost.bottom)/2)};
+    }));
+    for (const row of rows) {
+      assert.ok(row.gap > 0 && row.offset < 1, 'name and cost align');
+      assert.equal(row.right,rows[0].right,'costs align at the right edge');
+    }
+    const laser=page.locator('[data-design=focus]');
+    assert.match(await laser.innerText(), /2 missions/i);
+    await laser.tap();
+    assert.match(await primary.innerText(),/200 salvage/i);
+    assert.match(await page.innerText('dialog.s3 .s3-requirements'),/2 missions/i);
+    await checkPreviewFocus();
+    await back.tap();
     await project.tap();
-    assert.match(await primary.innerText(),/10 salvage/i);
+    assert.match(await primary.innerText(),/180 salvage/i);
     const blueprint = await checkPreviewFocus();
     await page.tap('dialog.s3 .switch-view');
     const fitted = await checkPreviewFocus();
@@ -125,17 +125,22 @@ const { chromium } = require('playwright');
     assert.match(await primary.innerText(),/back to blueprint/i);
     await primary.tap();
     await primary.tap();
-    assert.equal((await camp()).salvage,0);
+    assert.equal((await camp()).salvage,190);
     assert.equal((await camp()).projects.drum,1);
     assert.match(await primary.innerText(), /back to lab/i);
     await primary.tap();
     await page.waitForSelector('.s3-lab [data-design=drum][data-stage=active]');
+    await laser.tap();
+    assert.equal(await primary.isDisabled(),true);
+    assert.equal(await primary.innerText().then(s=>s.toLowerCase()),'insufficient salvage');
+    assert.match(await page.innerText('dialog.s3 .s3-requirements'),/10 short/i);
+    await back.tap();
     await tap('missions');
     assert.equal(await page.locator('[data-a=training]').getAttribute('data-v'),'tut1');
     await tap('training');
     await page.tap('#sbx [data-a=go]');
     await win(false);
-    assert.equal((await camp()).salvage,0);
+    assert.equal((await camp()).salvage,190);
     assert.deepEqual((await camp()).researched,['drum']);
     await page.tap('#sbx [data-a=leave]');
     assert.match(await page.locator('#hud .msg').textContent(),/Open the Lab/);
@@ -161,15 +166,15 @@ const { chromium } = require('playwright');
     await page.tap('[data-a=inspect-weapon][data-v=drum]');
     assert.ok(await view() === weapon, 'reopening an equipped weapon restores its default pose');
     await primary.tap();
-    assert.equal((await camp()).salvage,0);
+    assert.equal((await camp()).salvage,190);
     await page.goto(url);
     await page.waitForSelector('.s3-bay');
     assert.deepEqual(await bastionLoadout(),['drum','drum',before[2]]);
-    assert.equal((await camp()).salvage,0);
+    assert.equal((await camp()).salvage,190);
     await page.goto(url+'?training=first-contact');
     await win();
     assert.equal(await page.locator('#banked').textContent(),'Previously');
-    assert.equal((await camp()).salvage,0);
+    assert.equal((await camp()).salvage,190);
     assert.deepEqual(errors,[]);
     console.log('PASS S3 results, recovery, blueprint, one paid project, repeat win, reveal and two persisted mounts');
   } finally { await browser.close(); }

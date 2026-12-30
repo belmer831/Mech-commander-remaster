@@ -1,4 +1,4 @@
-import { PC14 } from './items';
+import { HARDPOINTS, PC14 } from './items';
 import { boreFrame, chargeSize } from './pc14Charge';
 import { overloadLight, type Contacts } from './pc14Fields';
 import { SLIDE_TIME } from './evade';
@@ -14,7 +14,15 @@ import { preloadHunter, RAIDER, renderer, type HunterRenderer, type ModelKey, ty
 
 const PI = Math.PI;
 const BASTION = 'bastion/h1-07a';
-const pcMount=[null,null,PC14.id];
+// Use the mounted design on the same side in battle and in the Bay. The
+// sim omits empty slots, so resolve by part instead of weapon array order.
+function fieldMounts(u:Unit) {
+  if (u.team !== 'player') return;
+  const hp = HARDPOINTS[u.name];
+  if (!hp) return;
+  const mounts = hp.slots.map(slot=>u.weapons.find(w=>w.loc===slot.loc)?.itemId ?? null);
+  if (mounts.some(id=>id==='focus' || id==='drum' || id===PC14.id)) return mounts;
+}
 const WARLORD = 'warlord/w1';
 const clamp = (x:number) => Math.max(0, Math.min(1,x));
 let serial=0;
@@ -700,6 +708,8 @@ export class Hunter {
       }
     }
   }
+  private mountedWeapons?: Unit['weapons'];
+  private mounts?: (string|null)[];
   battle(sim:Sim,u:Unit,dt:number,face:number,torso:number,deathAge:number,screenScale:number,alpha=1,outside=false) {
     this.intake?.image.setVisible(false);
     if (outside && !this.debris.length && !u.rise && !u.jump) {
@@ -711,6 +721,10 @@ export class Hunter {
     }
     if (this.culled) { this.next=-1; this.lastFace=face; this.culled=false; }
     // One CSS pixel, independent of backing resolution and UI size.
+    if (this.mountedWeapons!==u.weapons) {
+      this.mountedWeapons=u.weapons;
+      this.mounts=fieldMounts(u);
+    }
     const scout=this.light;
     const radius=(scout ? .88 : 1)/(SPR*screenScale);
     if(radius!==this.radius) { this.radius=radius; this.next=-1; }
@@ -744,7 +758,7 @@ export class Hunter {
       const charge=fitted && fitted.charge && u.alive ? chargeFraction(fitted,sim.tick+alpha) : -1;
       const surge=u.overloadUntil ? overloadLight(PC14.overload-(u.overloadUntil-sim.tick-alpha)*DT) : 0;
       const ready=this.paint(dt,rig=>this.articulatedPose(rig,u,face,torso,deathAge,delta,distance,flight),
-        undefined, fitted && (u.alive || !this.fractureRanges.length) ? pcMount : undefined,surge,charge);
+        undefined, u.alive || !this.fractureRanges.length ? this.mounts : undefined,surge,charge);
       if(this.debris.length)this.drawDebris();
       return ready;
     }
@@ -817,6 +831,6 @@ export class Hunter {
       if(!u.weapons.some(w=>w.loc==='t'))rig.hide(id.Dorsal_Launcher_Tilt);
       if(!u.weapons.some(w=>w.loc==='la'))rig.hide(id.L_A2_Laser_Module);
       if(!u.weapons.some(w=>w.loc==='ra'))rig.hide(id.R_Autocannon_Module);
-    });
+    },undefined,this.mounts);
   }
 }

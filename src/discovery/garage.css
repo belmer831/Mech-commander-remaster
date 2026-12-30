@@ -124,6 +124,8 @@ body #hud.s3-garage .s3-record {
 body #hud.s3-garage .s3-record:is(:hover,:active) {background:#1a2a32}
 body #hud .s3-record canvas {width:clamp(47px,15.2vw,70px);flex:none;height:auto;filter:drop-shadow(0 2px 2px #04060880)}
 body #hud .s3-item {flex:1;min-width:0;font-size:16px;line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+body #hud .s3-record[data-stage=ready] .s3-item {white-space:normal}
+body #hud .s3-item small {display:block;margin-top:4px;color:#bacdd2;font-size:13px;font-weight:500}
 body #hud .s3-category {
   display:inline-grid;place-items:center;box-sizing:border-box;flex:none;
   width:23px;height:23px;border-radius:50%;border:1px solid currentColor;

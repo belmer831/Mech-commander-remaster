@@ -1,6 +1,6 @@
 // Campaign state between missions: salvage, the squad's loadouts and damage, research. Saved on the device.
 import { CHASSIS, LOCS, type Loc, type Unit } from './sim';
-import { BASTION_START, ITEMS, HARDPOINTS } from './items';
+import { BASTION_START, FIRST_PROJECTS, FIRST_PROJECT_TARGET, ITEMS, HARDPOINTS } from './items';
 import type { Behavior } from './behavior';
 
 export interface RosterMech { rescued?:boolean; rescueDue?:number; chassis: 'Warden' | 'Kestrel' | 'Bastion'; loadout: (string | null)[]; armor: Record<Loc, number>; beh?: Behavior }
@@ -19,7 +19,7 @@ export const PATCH_FRACTION = 0.3;
 export const ARMOR_PER_SALVAGE = 5;
 
 export function maxArmor(m: RosterMech) { return CHASSIS[m.chassis].parts; }
-// The campaign roster contains owned mechs only. Training supplies its own squad.
+// Training controls squad composition. Owned mechs bring their fitted weapons.
 export const BAY_ORDER = ['Warden', 'Kestrel', 'Bastion'] as const;
 function stockMech(chassis: RosterMech['chassis']): RosterMech {
   const loadout = chassis === 'Bastion' ? [...BASTION_START] : HARDPOINTS[chassis].stock.slice();
@@ -121,9 +121,10 @@ export function serviceArms() {
 }
 
 // The training crew covers any shortfall on damage brought home from training.
-// Keep the S3 haul available until the first project is funded.
+// Protect the choice even when the player repairs before visiting the Lab.
 function repairBudget(c: Campaign) {
-  const reserve = c.s3Banked && !c.projects?.drum && !c.researched.includes('drum') ? ITEMS.drum.research : 0;
+  const funded = FIRST_PROJECTS.some(id => c.projects?.[id] || c.researched.includes(id));
+  const reserve = c.s3Banked && !c.missions && !funded ? FIRST_PROJECT_TARGET : 0;
   return Math.max(0, c.salvage - reserve);
 }
 
@@ -200,7 +201,7 @@ export function restoreFirstContact() {
   let changed = addMechs(c, ['Bastion']);
   if (c.s3Banked === undefined) {
     // Preserve the original one-time grant for pre-Lab saves.
-    if (!c.researched.includes('drum') && !c.projects?.drum) c.salvage += ITEMS.drum.research;
+    if (!FIRST_PROJECTS.some(id => c.researched.includes(id) || c.projects?.[id])) c.salvage += 10;
     c.s3Banked = true;
     changed = true;
   }

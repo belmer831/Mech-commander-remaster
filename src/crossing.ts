@@ -42,7 +42,7 @@ const headed = (u:Unit,p:Point) => near(u.dest ?? u,p) ||
   (!!u.dest && !!u.path.length && !u.loop && !!u.ask && near(u.ask,p));
 const group = (s:Sim,id:string) => s.enemies.find(e=>e.group===id);
 const targeting = (u:Unit,t:Unit) => u.target===t || u.queue?.some(a=>a.k==='attack' && a.t===t);
-const lesson = 'Coordinate a patrol with Bastion’s rockets and escort Warden home.';
+const lesson = 'Coordinate a patrol with Bastion’s covering fire and escort Warden home.';
 
 function arena():GameMap {
   const w=MW,h=MH,n=w*h,ground=new Uint8Array(n),blocked=new Uint8Array(n).fill(1),
@@ -209,7 +209,12 @@ function coach(s:Sim,v:CoachView,_part:number,st:TutState):Coach {
   }
   const only=(u:Unit)=>v.selected.length===1&&v.selected[0]===u;
   const cue=(n:number,props:Partial<Coach>={}):Coach=>{
-    const {title,body,action}=line(n);
+    let {title,body,action}=line(n);
+    if ((n===3 || n===11 || n===26) && !b.weapons.some(weapon=>weapon.itemId==='lrm')) {
+      if (n===3) body='Move Bastion to the ridge to support Kestrel.';
+      if (n===11) body='Bastion will close to firing range while Kestrel keeps moving.';
+      if (n===26) { title='Covering Fire'; body='Move Bastion east to cover the canal road.'; }
+    }
     return {part:n,parts:48,title,text:action??body,description:action?body:undefined,
       combatTip:!action,step:String(n),...props,
       ...(st.phase==='rescue' && v.paused && n>=24 && n<=31
@@ -423,8 +428,8 @@ function coach(s:Sim,v:CoachView,_part:number,st:TutState):Coach {
 
 export const crossing:TutDef={
   id:'tut1',n:2,title:line(1).title,teaches:lesson,steps:[line(1).body],hint:lesson,
-  squad:[{c:'Kestrel',at:start,load:['las','las']},{c:'Bastion',at:[13,29.5],load:[...BASTION_START]}],
-  map:arena,ratio:2,lesson:{name:'Covering fire',target:'Patrol during a missile salvo',tip:'Keep Kestrel moving while Bastion fires.'},
+  squad:[{c:'Kestrel',at:start},{c:'Bastion',at:[13,29.5],load:[...BASTION_START]}],
+  map:arena,ratio:2,lesson:{name:'Covering fire',target:'Patrol while Bastion fires',tip:'Keep Kestrel moving while Bastion fires.'},
   lessonVal:(_s,st)=>({ok:!!st.paired,v:st.paired?'Coordinated':'Missed'}),
   setup(s,st){
     for(const u of s.player){

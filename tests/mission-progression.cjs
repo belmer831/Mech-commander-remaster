@@ -37,7 +37,7 @@ const {chromium} = require('playwright');
       await page.waitForFunction(()=>!game.scene.keys.world.briefing);
       await page.evaluate(outcome=>{
         const w=game.scene.keys.world;
-        if(w.mission==='tut0') w.sim.salvage=10;
+        if(w.mission==='tut0') w.sim.salvage=200;
         if(w.mission==='tut1' && outcome==='win'){
           w.sim.salvage=30;
           const u=w.sim.mech('Warden','player',16,37);
