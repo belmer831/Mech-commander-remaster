@@ -275,6 +275,7 @@ export class World extends Phaser.Scene {
         if(this.mission==='tut1' && !matchMedia('(prefers-reduced-motion: reduce)').matches)flyover(this,start);
         else start();
       }, () => this.ui?.toHangar(), unarmed);
+      if (this.briefing && !unarmed && this.mission === 'tut1') sfx.warden('bridge');
       this.events.once('shutdown', hideBrief);
     } else this.briefing = false;
     if (!practice && !this.tst.reviewed) milestone(this.mission+(this.briefing?'.briefing':resumed?'.resume':'.start'));
@@ -1183,7 +1184,14 @@ export class World extends Phaser.Scene {
   simulationTick(skipping = false) {
     this.sim.step();
     if (!skipping) for (const u of this.sim.units) if (u.team === 'player' && u.kind === 'mech') this.audio.move(u);
-    if (this.tut?.track && !this.sim.result) this.tut.track(this.sim, this.tst);
+    if (this.tut?.track && !this.sim.result) {
+      const before = this.tst.phase;
+      this.tut.track(this.sim, this.tst);
+      // Crossing's rescue transition already checks Kestrel's distance and
+      // the bridge guards. Restoring a checkpoint or rereading a card is silent.
+      if (!skipping && this.mission === 'tut1' && before !== 'rescue' && this.tst.phase === 'rescue')
+        sfx.warden('ruins');
+    }
     // Keep contact history and alerts current even when automatic pausing is off.
     const enemy = this.mission!=='sandbox' && !this.sim.result && !this.sim.map.reveal ? observeContacts(this.sim) : null;
     if (skipping) this.sim.events.length = 0;

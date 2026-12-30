@@ -3,7 +3,7 @@
 // Both radio calls belong to the briefing. Keep the numbered review links stable.
 export const opening = {
   source: 'Warden · Last transmission',
-  message: '“Kestrel, I can see the bridge. I can’t get to it.”',
+  message: '“Pinned down.”',
   objective: 'Find Warden and bring him home.',
   reply: '“Bastion, take the ridge and cover me. I’m going in for Warden.”',
   speaker: 'Kestrel · Squad radio',
@@ -42,7 +42,7 @@ const lines: [string, string, string?][] = [
   /* 18 */ ["Make Contact","Kestrel can cross the bridge while Bastion moves up.","Tap Kestrel to select it."],
   /* 19 */ ["Reach Warden","The blue ring marks Warden, a stranded ally. Send Kestrel across to reach him.","Tap waypoint G beside Warden."],
   /* 20 */ ["Break Through","Bastion will cover Kestrel as it crosses the bridge.","Tap Execute to cross."],
-  /* 21 */ ["Still Standing","“Kestrel, is that you? Been holding this line since dawn. Lost my guns and a leg, but I can walk.”","Tap Warden to take command."],
+  /* 21 */ ["Still Standing","“I can walk.”","Tap Warden to take command."],
   /* 22 */ ["A Long Walk Home","Warden has 10% armor and no working guns. Leave him in the ruins until the road is clear.","Tap Plan to cover Warden."],
   /* 23 */ ["Stay in Cover","That route takes Warden out of hiding. Keep him in the ruins.","Tap Stop to clear Warden’s route."],
   /* 24 */ ["Tanks Incoming","Two tanks are closing in from the east. Leave Warden in the ruins, out of their sight.","Tap Bastion to set up covering fire."],
