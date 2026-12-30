@@ -3,6 +3,7 @@ import { opening } from './launch';
 import { LiftAudio, type LiftPhase } from './liftAudio';
 import { music } from './music';
 import { watchAudio } from './audioRecovery';
+import { WardenRadio, type WardenCall } from './wardenRadio';
 import type Phaser from 'phaser';
 
 export type Cue =
@@ -29,6 +30,7 @@ class SoundEffects {
   private lift = new LiftAudio('machinery');
   enabled = preference();
   private master?: GainNode;
+  private radio?: WardenRadio;
   private context?: AudioContext;
   private loading?: AbortController;
   private decoded = new Set<string>();
@@ -92,8 +94,21 @@ class SoundEffects {
     limiter.attack.value = .003;
     limiter.release.value = .16;
     master.connect(limiter).connect(manager.destination);
+    // Keep speech centered and independent of the combat voice limit.
+    this.radio = new WardenRadio(limiter, active => {
+      master.gain.setTargetAtTime(active ? .34 : .82, ctx.currentTime, active ? .04 : .18);
+      music.setRadio(active);
+    });
+    return () => {
+      this.radio?.stop();
+      this.radio = undefined;
+      master.disconnect();
+      limiter.disconnect();
+    };
+  }
 
-    return () => { master.disconnect(); limiter.disconnect(); };
+  warden(call: WardenCall) {
+    if (this.enabled && !this.away && !document.hidden) this.radio?.call(call);
   }
 
   private cancelLoad() {
@@ -125,6 +140,7 @@ class SoundEffects {
   }
   private online = () => {
     if (this.away || document.hidden || this.context?.state !== 'running') return;
+    this.radio?.online();
     if (this.activation && this.clips.has('power_on')) {
       this.activation = false;
       this.play('power_on', .8);
@@ -226,6 +242,7 @@ class SoundEffects {
   }
 
   stop(resetLift = true) {
+    this.radio?.stop();
     this.tool=undefined;
     this.flyby();
     this.syncPhase('pc_charge',undefined,0);

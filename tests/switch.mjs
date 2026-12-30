@@ -56,7 +56,11 @@ try{
     s.updateVision();
     assert.equal(observeContacts(s),tank);
     const notice=t.coach(s,{paused:true,selected:[]},0,{phase:'air',pauseContact:tank.id});
-    assert.equal(notice.title,'Tank Spotted');
+    assert.equal(notice.title,'Clear the Pad');
+    assert.equal(notice.look,tank);
+    assert.match(notice.description,/southwest tank/);
+    tank.group='east';
+    assert.equal(t.coach(s,{paused:true,selected:[]},0,{phase:'air',pauseContact:tank.id}).title,'Tank Spotted');
     assert.equal(observeContacts(s),null);
   }
   const {s,st,k,w,b,r}=stage();

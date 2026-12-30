@@ -27,6 +27,7 @@ class Music {
   private score?: Score;
   private hangarPosition = 0;
   private panelOpen = false;
+  private radio = false;
   private base?: Layer;
   private battle?: Layer;
   private battleBuffer?: AudioBuffer;
@@ -210,6 +211,11 @@ class Music {
     this.battle.gain.gain.setTargetAtTime(this.engaged ? 1 : 0, beat, fade);
   }
 
+  setRadio(active: boolean) {
+    this.radio = active;
+    this.level();
+  }
+
   private level = () => {
     if (!this.output) return;
     const gain = this.output.gain, now = this.output.context.currentTime;
@@ -217,6 +223,7 @@ class Music {
     if (this.away || document.hidden) gain.setValueAtTime(0, now);
     else if (this.score === 'hangar') gain.setTargetAtTime(this.panelOpen ? .36 : .44, now, .32);
     else if (this.lifting) gain.setTargetAtTime(.035, now, .16);
+    else if (this.radio) gain.setTargetAtTime(.12, now, .04);
     else gain.setTargetAtTime(this.planning ? .29 : .49, now, .22);
   };
 
