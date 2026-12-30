@@ -124,7 +124,7 @@
 .rescue-line{display:flex;align-items:center;justify-content:space-between;gap:4px;flex-wrap:wrap;margin-bottom:3px}
 .rescue-line h2{font-size:1.22rem;color:var(--paper)}
 .rescue-line small{font:.72rem/1.1 S3Label,monospace;text-transform:uppercase;color:var(--gold)}
-.rescue:has(.depot-aid[hidden]) small{display:none}
+.rescue:has(.recovery-bill[hidden]) small{display:none}
 [data-pick=Warden],[data-route=Warden]{--track:#9ccaff}
 .tracks:has([data-route=Warden]:not([hidden])){grid-template-columns:repeat(4,1fr);gap:4px}
 .crossing .track{gap:4px;font-size:.8rem}

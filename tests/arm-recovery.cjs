@@ -24,8 +24,8 @@ const { chromium } = require('playwright');
     await page.waitForSelector('[data-a=missions]');
     const bay = await page.evaluate(() => window.__camp());
     const [hunter, light, heavy] = bay.roster;
-    assert.deepEqual([hunter.armor.la, hunter.armor.ra, hunter.armor.ll], [18, 18, 32]);
-    assert.deepEqual([light.armor.la, light.armor.ra, heavy.armor.la, heavy.armor.t], [14, 45, 0, 0]);
+    assert.deepEqual([hunter.armor.la, hunter.armor.ra, hunter.armor.ll], [0, 0, 32]);
+    assert.deepEqual([light.armor.la, light.armor.ra, heavy.armor.la, heavy.armor.t], [1, 45, 0, 0]);
 
     await page.tap('[data-a=missions]'); await deploy.tap();
     await page.waitForFunction(() => window.game.scene.isActive('world'));
@@ -50,8 +50,8 @@ const { chromium } = require('playwright');
     assert.deepEqual(returned.roster, bay.roster);
     await page.tap('[data-a=missions]'); await deploy.tap();
     await page.waitForFunction(() => window.game.scene.isActive('world') && !window.game.scene.keys.world.resumed);
-    assert.deepEqual(await arms(), [[18, false], [18, false]]);
-    console.log('PASS arm recovery, existing roster, resume and redeployment');
+    assert.deepEqual(await arms(), [[0, true], [0, true]]);
+    console.log('PASS arm damage persists until a paid rebuild, existing roster, resume and redeployment');
   } finally {
     await browser.close();
   }

@@ -337,6 +337,21 @@ body #hud .bay-loadout .vacant {position:relative}
 body #hud .bay-loadout .vacant:before {content:'';display:block;width:40px;margin:14px auto;border-top:1px dashed #789099}
 body #hud.s3-garage .bay-loadout button:not([data-weapon]) {border-style:dashed;background:#17242c;color:#afc3ce}
 body #hud.s3-garage .bay-loadout button:hover {border-color:var(--gold)}
+/* Tint the finished tile once, above the original model and below the labels. */
+body #hud .bay-loadout button:has(.offline-mount) {position:relative;isolation:isolate}
+body #hud .bay-loadout button:has(.offline-mount)::after {
+  content:'';position:absolute;inset:0;z-index:1;border-radius:4px;
+  background:rgb(218 42 44 / 30%);pointer-events:none
+}
+body #hud .bay-loadout button:has(.offline-mount) :is(small,b) {z-index:2}
+body #hud .bay-loadout .offline-mount {
+  position:relative;display:grid;grid-template-columns:minmax(0,1fr);min-width:0;pointer-events:none
+}
+body #hud .offline-mount span:last-child {
+  position:absolute;z-index:2;right:0;bottom:0;
+  background:#190e12ed;color:#ffb4ab;border-radius:2px;
+  padding:2px 4px;font:700 11px/1 S3Head,sans-serif;letter-spacing:.065em;text-transform:uppercase
+}
 body #hud.s3-garage :is(.s3-refit footer, .sheet-return) button.garage-back {
   display:flex;align-items:center;justify-content:center;gap:4px;flex:none;
   text-transform:uppercase;min-height:45px;font:700 18px/1 S3Head,sans-serif;

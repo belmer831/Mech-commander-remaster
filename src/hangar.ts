@@ -8,6 +8,9 @@ import { music } from './music';
 import { sfx } from './sound';
 import { saveTacticalPause, tacticalPausePref } from './tacticalPause';
 import './discovery/garage.css';
+import { line as recoveryLine } from './crossingCopy';
+import { wardenArrival } from './discovery/wardenArrival';
+import './discovery/rebuild.css';
 // The hangar frames the squad above the deck. In portrait, swipe sideways between bays.
 // Phaser draws the space; the menus (repair, refit, research, deploy) are an HTML layer on top, which suits lists and touch.
 import Phaser from 'phaser';
@@ -17,7 +20,7 @@ import { DPR, UIS, UI_SIZES, uiSizePref, saveStore, missionStore } from './world
 import { CHASSIS, LOCS, coolShare, OVERHEAT, type Loc } from './sim';
 import { ITEMS, HARDPOINTS, LOC_NAME, type Item } from './items';
 import {
-  BAY_ORDER, enableExperimentals, campaign, restoreFirstContact, saveCampaign, resetCampaign, unlockMechs, serviceArms, PATCH_FRACTION, repair, patchUp, needsPatch, repairCost, repairCharge, wrecked, maxArmor, loadoutTons, damage, type RosterMech,
+  BAY_ORDER, enableExperimentals, campaign, restoreFirstContact, saveCampaign, resetCampaign, unlockMechs, repairStep, PATCH_FRACTION, repair, patchUp, needsPatch, repairCost, repairCharge, wrecked, maxArmor, loadoutTons, damage, type RosterMech,
 } from './campaign';
 import { loadStars, resetTraining, TUT_LIST } from './tutorials';
 import { openRoostPicker } from './roostPicker';
@@ -36,6 +39,10 @@ const REFIT_MOTION={duration:REFIT_MS,ease:'Sine.easeInOut'};
 let simulatorLinkConsumed = false;
 export class Hangar extends Phaser.Scene {
   private hunter?: Hunter;
+  private lift?:ReturnType<typeof wardenArrival>;
+  private welcome=false;
+  private serviced=false;
+  private lastJob?:{i:number;part?:Loc;rebuilt:boolean};
   private kestrel?: Hunter;
   private bastion?: Hunter;
   static lastPage = 0;
@@ -107,7 +114,10 @@ export class Hangar extends Phaser.Scene {
     if (loadStars().tut0) restoreFirstContact();
     const recovered=campaign().roster.findIndex(m=>m.rescued);
     if(recovered>=0 && !this.open && !this.refit && this.garageTab==='bay')Hangar.lastPage=recovered;
-    const patched = serviceArms();
+    this.lift=undefined;
+    this.serviced=false;
+    this.lastJob=undefined;
+    this.welcome=!!campaign().wardenArrival && recovered>=0 && !this.open && !this.refit && this.garageTab==='bay';
     makeArt(this);
     this.W = this.scale.width / DPR; this.H = this.scale.height / DPR;
     this.tall = this.H > this.W; this.page = Math.min(Hangar.lastPage, campaign().roster.length - 1);
@@ -118,6 +128,7 @@ export class Hangar extends Phaser.Scene {
     this.build();
     this.input.on('pointerdown', (p: Phaser.Input.Pointer) => {
       if (this.open || this.garageTab !== 'bay') return;
+      this.lift?.finish();
       // Let a second finger stroke catch the moving camera at its current position.
       const caught=this.pan?.isPlaying() ?? false;
       if(caught) this.pan?.stop();
@@ -167,10 +178,20 @@ export class Hangar extends Phaser.Scene {
     });
     this.scale.on('resize', this.onResize, this);
     this.events.once('shutdown', () => { this.scale.off('resize', this.onResize, this); this.hud?.remove(); });
-    const inspector = () => coverGame(this.game, this.garageTab!=='bay' || !!document.querySelector('dialog.s3[open]'));
+    const inspector = () => coverGame(this.game, this.open?.kind==='mech' || this.garageTab!=='bay' || !!document.querySelector('dialog.s3[open]'));
     window.addEventListener('bay-inspector', inspector);
     this.events.once('shutdown', () => window.removeEventListener('bay-inspector', inspector));
     this.makeHud();
+    const warden=campaign().roster[recovered];
+    if(warden && this.hunter){
+      this.lift=wardenArrival(this,this.station.pads[BAY_ORDER.indexOf('Warden')],this.hunter,warden,this.tall,this.welcome,()=>{
+        delete campaign().wardenArrival;
+        saveCampaign();
+        this.hud.querySelector('.second-chance')?.classList.add('landed');
+        // Fonts can settle during the lift. Reuse the current bay framing.
+        this.alignPad(true);
+      });
+    }
     if (setup) openRangePanel(() => this.launchSimulator(), undefined, false,
       preset ?? (entry === 'practice' ? 'practice' : 'missions'));
     const showUpdate = () => this.renderUpdate();
@@ -189,8 +210,7 @@ export class Hangar extends Phaser.Scene {
     if (this.garageTab==='bay' && !this.open && labCompletionPending()) {
       notices.push(`Research complete. Open the ${garageLabels.research} to reveal your new weapon.`);
     }
-    if (patched) notices.push(`Arms patched to ${Math.round(PATCH_FRACTION * 100)}% at no charge.`);
-    if (notices.length) this.flash(notices.join(' '));
+    if (notices.length && !this.welcome) this.flash(notices.join(' '));
   }
   onResize() {
     // Phaser also emits RESIZE when polling a shifted canvas after a dialog
@@ -307,6 +327,7 @@ export class Hangar extends Phaser.Scene {
         if (i === this.page && model.bayVisible) bayReady();
       }
     });
+    this.lift?.update(dt,!!roster[this.page]?.rescued && !panning && !this.open && !this.refit);
     // Warm the nearest remaining mech first. Time-slice the first draws,
     // and never prepare the other bays in response to a touch. A failed
     // model with a visible fallback mustn't block the remaining bays.
@@ -496,6 +517,7 @@ export class Hangar extends Phaser.Scene {
   }
   onClick(e: Event) {
     const el = (e.target as HTMLElement).closest('[data-a]') as HTMLElement | null; if (!el || (el as HTMLButtonElement).disabled) return;
+    this.lift?.finish();
     const a = el.dataset.a!, v = el.dataset.v ?? '', c = campaign();
     if (a === 'feedback') return feedback(this.game);
     if (a === 'update') { updates.activate(); return; }
@@ -532,8 +554,15 @@ export class Hangar extends Phaser.Scene {
       confirmRefit(this.hud,this.refit,changed && !!id);
       return;
     }
-    else if (a === 'open') this.open = { kind: 'mech', i: +v };
-    else if (a === 'close') this.open = null;
+    else if (a === 'open') {
+      this.welcome=false;
+      this.open={kind:'mech',i:+v};
+    }
+    else if (a === 'close') {
+      this.open=null;
+      this.lastJob=undefined;
+      if(this.serviced){coverGame(this.game,false);this.scene.restart();return;}
+    }
     else if (a === 'page') { this.goPage(+v); return; }
     else if (a === 'performance') frames.toggle();
     else if (a === 'sfx') sfx.setEnabled(v === 'on');
@@ -541,9 +570,20 @@ export class Hangar extends Phaser.Scene {
     else if (a === 'tactical') saveTacticalPause(v === 'on');
     else if (a === 'settings') { this.refit=undefined; this.open = { kind: 'settings' }; }
     else if (a === 'uisize') { try { localStorage.setItem('mech-ui-size', v); } catch { /* storage blocked */ } window.dispatchEvent(new Event('resize')); this.scene.restart(); return; }
-    else if (a === 'repair') {
-      const [i,l]=v.split(':');
-      repair(c.roster[+i],(l||undefined) as Loc|undefined);
+    else if (a === 'repair' || a === 'rebuild') {
+      const [i,l]=v.split(':'),part=(l||undefined) as Loc|undefined,m=c.roster[+i];
+      const rebuilt=a==='rebuild';
+      if(!m || rebuilt!==repairStep(m,part).rebuild || !repair(m,part))return;
+      this.serviced=true;
+      this.lastJob={i:+i,part,rebuilt};
+      sfx.refit(true);
+      // Keep the same row under the player's finger, even on short displays.
+      const scroll=this.panels.querySelector('.repair-sheet')?.scrollTop??0;
+      this.renderHud();
+      const sheet=this.panels.querySelector<HTMLElement>('.repair-sheet')!;
+      sheet.scrollTop=scroll;
+      sheet.querySelector<HTMLElement>(`button[data-v="${v}"]`)?.focus({preventScroll:true});
+      return;
     }
     else if(a==='replay-crossing'){
       this.garageTab='bay';coverGame(this.game,false);
@@ -613,8 +653,7 @@ export class Hangar extends Phaser.Scene {
       missionStore.set('dustline');
       return this.launchWorld();
     }
-    if (a === 'repair') this.scene.restart(); // re-tint repaired mechs
-    else this.renderHud();
+    this.renderHud();
   }
 
   // armor state of a roster mech, for the plates, tabs and sheet header
@@ -626,14 +665,15 @@ export class Hangar extends Phaser.Scene {
     const mx = maxArmor(m), tot = LOCS.reduce((a, l) => a + mx[l], 0), cur = LOCS.reduce((a, l) => a + m.armor[l], 0), f = cur / tot;
     // A single missing point still costs salvage. Reserve 100% for full armor.
     const percent = cur < tot ? Math.min(99, Math.round(100 * f)) : 100;
-    const cls = wrecked(m) ? 'bad' : cur < tot ? 'warn' : '';
-    const label = wrecked(m) ? 'Wrecked' : cur < tot ? `${percent}% armor` : 'Ready';
+    const cls = wrecked(m) || m.rescued ? 'bad' : cur < tot ? 'warn' : '';
+    const label = wrecked(m) ? 'Wrecked' : m.rescued ? 'Grounded' : cur < tot ? `${percent}% armor` : 'Ready';
     return { f, percent, cls, label, bar: wrecked(m) ? '#ff5a36' : f > 0.6 ? '#8fe388' : '#ffc24a' };
   }
 
   private bayDock() {
     const c=campaign();
     const m=c.roster[this.page], st=this.state(m), cost=repairCharge(m);
+    const welcome=m.rescued && this.welcome ? recoveryLine(47) : undefined;
     const tabs = BAY_ORDER.map(name => {
       const i = c.roster.findIndex(m => m.chassis === name);
       if (i < 0) {
@@ -645,9 +685,12 @@ export class Hangar extends Phaser.Scene {
     return `<section class="dock s3-bay" aria-label="Mech Bay">
       <div class="tabs">${tabs}</div>
       <div class="identity"><b>${m.chassis}</b><span>${CHASSIS[m.chassis].cls}${m.chassis==='Warden'?' · P1 Ranger':''}</span>
-        <strong class="${st.cls}">${st.percent}% armor</strong></div>
+        <strong class="${st.cls}">${m.rescued?'Grounded · ':''}${st.percent}% armor</strong></div>
       <div class="meter"><i style="width:${100*st.f}%;background:${st.bar}"></i></div>
-      ${loadoutStrip(m)}
+      ${welcome?`<div class="arrival-slot">
+        ${loadoutStrip(m)}
+        <section class="second-chance ${c.wardenArrival?'':'landed'}" role="status"><b>${welcome.title}</b><div>${welcome.body}</div><strong>${welcome.action}</strong></section>
+      </div>`:loadoutStrip(m)}
       <div class="bay-actions">
         <button data-a="refit">${glyph('refit')}Refit</button>
         <button data-a="open" data-v="${this.page}">${glyph('repair')}Repair${damage(m)?`<small>${cost?glyph('salvage')+cost:'Free'}</small>`:''}</button>
@@ -691,7 +734,7 @@ export class Hangar extends Phaser.Scene {
       this.hud.querySelector<HTMLElement>(entering?'.mounts [aria-pressed=true]':'[data-a=refit]')?.focus({preventScroll:true});
     }
     this.renderUpdate();
-    coverGame(this.game,(tab!=='bay' && !this.open) || !!document.querySelector('dialog.s3[open]'));
+    coverGame(this.game,this.open?.kind==='mech' || (tab!=='bay' && !this.open) || !!document.querySelector('dialog.s3[open]'));
     if (tab === 'missions' && ['tut0','tut1'].includes(missionAccess().next?.id??'')) warmDesert();
     if (tab==='bay') {
       drawChoices(this.hud);
@@ -790,16 +833,25 @@ export class Hangar extends Phaser.Scene {
         <h3>Campaign</h3><button class="sm" data-a="reset">Start a new campaign</button>${returnBar}</div>`;
     }
     const m = c.roster[o.i], ch = CHASSIS[m.chassis], hp = HARDPOINTS[m.chassis], mx = maxArmor(m), tons = loadoutTons(m), st = this.state(m), all = repairCost(m);
-    const due = repairCharge(m);
-    const allAction = all ? `<button class="fix repair-all" data-a="repair" data-v="${o.i}"
-      aria-label="Repair all · ${due ? due + ' salvage' : 'Free'}" ${due > c.salvage ? 'disabled' : ''}>
-      Repair all<span>${due ? glyph('salvage') + due : 'Free'}</span>
-    </button>` : '<span class="ok">Fully repaired</span>';
-    const armor = LOCS.map(l => {
-      const f = m.armor[l] / mx[l], cost = repairCharge(m, l);
-      return `<div class="line"><span style="width:84px">${LOC_NAME[l]}</span><div class="meter"><i style="width:${f * 100}%;background:${f <= 0 ? '#ff5a36' : f > 0.6 ? '#8fe388' : '#ffc24a'}"></i></div><span class="dim" style="width:56px;text-align:right">${m.armor[l]}/${mx[l]}</span>
-        ${f < 1 ? `<button class="sm fix" style="width:64px" data-a="repair" data-v="${o.i}:${l}" aria-label="Repair ${LOC_NAME[l]} for ${cost} salvage" ${cost > c.salvage ? 'disabled' : ''}>${cost ? glyph('salvage') + cost : 'Free'}</button>` : '<span class="ok" style="width:64px;text-align:center">OK</span>'}</div>`;
+    const due=repairCharge(m), bulk=repairStep(m), job=this.lastJob;
+    const action=(l?:Loc)=>{
+      const {rebuild,cost}=l?repairStep(m,l):bulk;
+      const verb=rebuild?'Rebuild':'Repair', label=l ? verb+' '+LOC_NAME[l]+' for ' : verb+' all · ';
+      return `<button class="fix ${l?'sm':'repair-all'} ${rebuild?'rebuild':''}" data-a="${verb.toLowerCase()}" data-v="${o.i}${l?':'+l:''}"
+        aria-label="${label}${cost?cost+' salvage':'Free'}" ${cost>c.salvage?'disabled':''}>
+        ${verb}${l?'':' all'}<span>${cost?glyph('salvage')+cost:'Free'}</span></button>`;
+    };
+    const armor=LOCS.map(l=>{
+      const hp=m.armor[l],f=hp/mx[l],changed=job?.i===o.i && job.part===l;
+      return `<div class="line part-row ${!hp?'destroyed':''} ${changed?'worked':''}">
+        <span>${LOC_NAME[l]}</span><div class="meter"><i style="width:${f*100}%;background:${f>.6?'#8fe388':'#ffc24a'}"></i></div>
+        <span class="remaining">${hp?Math.ceil(hp)+'/'+mx[l]:'Destroyed'}</span>
+        ${f<1?action(l):'<span class="ok">Repaired</span>'}</div>`;
     }).join('');
+    const feedback=job?.i===o.i && (job.rebuilt
+      ? (job.part ? LOC_NAME[job.part]+' online.' : 'Rebuilt systems online.')+' Repair to restore full armor.'
+      : !all ? m.chassis+' fully repaired.' : '');
+    const instruction=feedback || (bulk.rebuild?`Rebuild restores ${PATCH_FRACTION*100}% armor. Repair brings it to 100%.`:'');
     // live stats for the current fit
     const ws = m.loadout.map(id => id ? ITEMS[id] : null).filter(Boolean) as Item[];
     const dps = ws.reduce((a, i) => a + i.dmg * i.shots / i.cd, 0) * 10, heat = ws.reduce((a, i) => a + i.heat / i.cd, 0) * 10, share = coolShare(m.armor.t / mx.t), cool = Math.round(ch.sink * share * OVERHEAT.passive * 10);
@@ -810,11 +862,14 @@ export class Hangar extends Phaser.Scene {
         <section class="armor">
           <div class="repair-heading"><h3>Armor</h3><span class="dim">${c.salvage} salvage available</span></div>
           ${armor}
-          <div class="repair-total">${allAction}</div>
+          <div class="repair-total">
+            ${bulk.rebuild?`<div class="repair-quote">Full restoration<b>${glyph('salvage')}${due}</b></div>`:''}
+            ${all?action():'<span class="ok">Fully repaired</span>'}</div>
           <div class="repair-notes">
-            ${all > due ? `<div class="dim">${m.rescued ? 'Depot supplies cover' : 'Training crew covers'} ${all - due} salvage</div>` : ''}
+            <div class="job-result" role="status">${instruction}</div>
+            ${all > due ? `<div class="dim">Training crew covers ${all - due} salvage</div>` : ''}
             ${due > c.salvage ? `<div class="warn">${due - c.salvage} more salvage needed for all repairs</div>` : ''}
-            ${wrecked(m) ? '<div class="bad">Repair the torso to deploy this mech.</div>' : share < 0.995 ? `<div class="bad">Cooling at ${Math.round(share * 100)}%. Repair the torso to restore it.</div>` : ''}
+            ${wrecked(m) ? '<div class="bad">Rebuild the torso to deploy this mech.</div>' : share < 0.995 ? `<div class="bad">Cooling at ${Math.round(share * 100)}%. Repair the torso to restore it.</div>` : ''}
           </div>
         </section>
         <section>

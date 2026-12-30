@@ -41,7 +41,7 @@ const {order} = require('./training-progress.cjs');
         const w=game.scene.keys.world;
         if(w.mission==='tut0') w.sim.salvage=200;
         if(w.mission==='tut1' && outcome==='win'){
-          w.sim.salvage=30;
+          w.sim.salvage=120;
           const u=w.sim.mech('Warden','player',16,37);
           for(const [part,hp] of Object.entries({la:0,ra:0,t:12,ll:0,rl:26}))u.parts[part].hp=hp;
           u.hp=38;
@@ -95,7 +95,7 @@ const {order} = require('./training-progress.cjs');
         assert.equal(await recap.locator('[data-route=Bastion]').getAttribute('aria-pressed'), 'false');
         await recap.locator('#exit').tap();
         assert.equal(await page.locator('#sbx [data-a=again]').count(),0);
-        assert.deepEqual(await page.locator('.depot-aid b').allTextContents(), ['52 salvage','17 salvage']);
+        assert.deepEqual(await page.locator('.recovery-bill b').allTextContents(), ['+120','286 salvage']);
       }
       if (n===2) { await tap('next'); continue; }
       if (n===1) await page.tap('#mission-debrief #hangar');
@@ -106,13 +106,28 @@ const {order} = require('./training-progress.cjs');
         assert.equal(await page.locator('.rescue-note, .s3-bay [data-a=replay-crossing]').count(),0);
         assert.equal(await page.locator('.garage-bar .cr').first().textContent(),'2 / 3');
         const salvage=await page.evaluate(()=>__camp().salvage);
+        const framing=()=>page.evaluate(async()=>{
+          await document.fonts.ready;
+          const h=window.game.scene.keys.hangar, c=h.cameras.main;
+          return [c.zoom,c.scrollX,c.scrollY,h.S,document.querySelector('.dock.s3-bay').offsetTop];
+        });
+        await page.waitForSelector('.second-chance.landed',{timeout:60000});
+        const landed=await framing();
         await tap('open');
-        assert.match(await page.innerText('.repair-sheet'), /Depot supplies cover 52 salvage/i);
-        await page.getByRole('button',{name:'Repair all · 17 salvage'}).tap();
+        await page.tap('.repair-sheet button[data-a=close]');
+        assert.deepEqual(await framing(),landed,'recovery prompt must not resize or move the bay');
+        assert.deepEqual(await page.locator('.s3-bay .offline-mount:visible > span:last-child').allTextContents(),['Destroyed','Destroyed']);
+        assert.equal(await page.locator('.s3-bay [data-weapon="srm4"] .offline-mount').count(),0);
+        await tap('open');
+        assert.doesNotMatch(await page.innerText('.repair-sheet'), /Depot supplies/i);
+        await page.getByRole('button',{name:'Rebuild all · 190 salvage'}).tap();
+        assert.equal(await page.evaluate(()=>__camp().roster[0].armor.la),18);
+        await page.getByRole('button',{name:'Repair all · 96 salvage'}).tap();
         await page.getByText('Fully repaired',{exact:true}).waitFor();
-        assert.equal(await page.evaluate(()=>__camp().salvage),salvage-17);
+        assert.equal(await page.evaluate(()=>__camp().salvage),salvage-286);
         await page.tap('.repair-sheet button[data-a=close]');
         await page.waitForSelector('.s3-bay');
+        assert.equal(await page.locator('.s3-bay .offline-mount').count(),0);
         assert.equal(await page.locator('.rescue-note').count(),0);
         assert.equal(await page.locator('.garage-bar .cr').first().textContent(),'3 / 3');
       }

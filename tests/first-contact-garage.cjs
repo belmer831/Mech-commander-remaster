@@ -91,7 +91,7 @@ const assert = require('node:assert/strict');
     }));
     assert.doesNotMatch(await repairs.innerText(), /behavior|rounded up per part/i);
     assert.match(await repairs.innerText(), /cooling at \d+%/i);
-    assert.equal(await page.locator('[data-a=repair][data-v="1:t"]').getAttribute('aria-label'),'Repair Torso for 7 salvage');
+    assert.equal(await page.locator('[data-a=repair][data-v="1:t"]').getAttribute('aria-label'),'Repair Torso for 11 salvage');
     await tap('close');
     await page.reload(); await bay();
     assert.deepEqual(await camp(),after);
@@ -105,10 +105,10 @@ const assert = require('node:assert/strict');
     await page.tap('[data-a=fit][data-v=lrm]');
     await tap('back-bay');
     assert.deepEqual(await camp(),after);
-    await tap('open'); await page.getByRole('button',{name:'Repair all · 10 salvage'}).tap();
+    await tap('open'); await page.getByRole('button',{name:'Repair all · 16 salvage'}).tap();
     await page.getByText('Fully repaired',{exact:true}).waitFor(); await tap('close'); await bay();
     const repaired = await camp();
-    assert.equal(repaired.salvage,360,'charge 7 for the torso and 3 for the leg');
+    assert.equal(repaired.salvage,354,'charge 11 for the torso and 5 for the leg');
     await page.goto(url+'?training=first-contact');
     assert.equal((await play(250)).banked,'Previously');
     assert.deepEqual(await camp(),repaired);
@@ -124,7 +124,7 @@ const assert = require('node:assert/strict');
       await controls.getByRole('button',{name:/back to lab/i}).tap();
       await page.waitForSelector('.s3-lab [data-design=focus][data-stage=active]');
     }
-    assert.equal((await camp()).salvage,160);
+    assert.equal((await camp()).salvage,154);
     assert.equal((await camp()).projects.focus,2);
     // An older untouched starter gets the correct rack without invented
     // salvage or armor. A custom loadout must survive the same migration.
