@@ -597,7 +597,7 @@ export const TUTS: Record<TutId, TutDef> = {
           if (bound(k, crate)) return C('Collect Salvage', { ...focus, ...execute('Tap Execute to collect the salvage.') });
           if (!only(k)) return C('Collect Salvage', { ...focus, text: 'Tap Kestrel to select it.', at: k, btn: 'card0' });
           return C('Collect Salvage', { ...focus, text: 'Tap the gear to collect salvage.', at: crate,
-            description: 'Kestrel picks up salvage by walking over it.', frameTarget: true, pickup: true });
+            description: 'Your mechs collect salvage as they pass nearby.', frameTarget: true, pickup: true });
         }
         if (!gun.alive) return C('Turret down', execute());
         if (!attacks(k, gun)) return C('Out of sight', { ...order(k, A, 'Move to the marker to find the turret.'), ...now });
@@ -1168,7 +1168,7 @@ export const TUTS: Record<TutId, TutDef> = {
     },
     setup(s) { for (const e of grp(s, 'x2')) if (e.kind === 'tank') e.speed = 0; },
     ratio: 2, rearArcs: true,
-    lesson: { name: 'Full sweep', target: 'All three objectives, and at least half the salvage on the map', tip: 'Look for gears at wrecks and in the three corners. Walk over them before you extract; salvage is what research runs on.' },
+    lesson: { name: 'Full sweep', target: 'All three objectives, and at least half the salvage on the map', tip: 'Look for gears at wrecks and in the three corners. Pass near them before extraction to collect salvage for research.' },
     lessonVal(s, st) {
       const done = s.objectives.filter(o => o.kind !== 'extract' && o.done).length, p = pct(s.salvage, st.salvageMax ?? 1);
       return { v: `${done} of 3 objectives, ${p}% of salvage`, ok: done === 3 && p >= 50 };
@@ -1201,14 +1201,14 @@ export function setupTut(s: Sim, t: TutDef, st: TutState) {
   s.map.guidedTerrain = t.n < 3;
   if(t.id!=='tutAir')t.squad.forEach((d, i) => { const u = s.player[i]; if (!u) return; const p = L(d.at[0], d.at[1]); u.x = u.px = p.x; u.y = u.py = p.y; });
   t.setup?.(s, st);
-  if (t.id === 'tut0') startRecord(s, X0, Y0);
+  if (t.id === 'tut0' || t.id === 'tut1') startRecord(s, X0, Y0);
   st.salvageMax = s.enemies.reduce((a, e) => a + s.wreckValue(e, true), 0) + s.crates.reduce((a, c) => a + c.v, 0)
     + s.objectives.filter(o => o.kind === 'hold').length * 120;
   s.updateVision();
 }
 
 // ---- grading ----
-export interface TutResult { recovery?: { covered: number; due: number }; lossTitle?:string; lossHint?:string; retryLabel?:string; review?:boolean; replay?:boolean; banked?: number | null; id: TutId; win: boolean; ratio: number; perfect: boolean; dealt: number; taken: number; salvage: number; salvageMax: number; lesson: { v: string; ok: boolean }; stars: boolean[]; time: number }
+export interface TutResult { recovery?: { due: number }; lossTitle?:string; lossHint?:string; retryLabel?:string; review?:boolean; replay?:boolean; banked?: number | null; id: TutId; win: boolean; ratio: number; perfect: boolean; dealt: number; taken: number; salvage: number; salvageMax: number; lesson: { v: string; ok: boolean }; stars: boolean[]; time: number }
 const STARS_KEY = 'mech-tutorial-stars';
 export function loadStars(): Partial<Record<TutId, number>> { try { const v = JSON.parse(localStorage.getItem(STARS_KEY) ?? '{}'); return v && typeof v === 'object' ? v : {}; } catch { return {}; } }
 export function grade(s: Sim, t: TutDef, st: TutState): TutResult {
@@ -1216,7 +1216,10 @@ export function grade(s: Sim, t: TutDef, st: TutState): TutResult {
   const ratio = s.taken > 0 ? s.dealt / s.taken : s.dealt > 0 ? Infinity : 0;
   const lesson = t.lessonVal(s, st);
   const stars = [win, win && lesson.ok, win && (perfect || ratio >= t.ratio)];
-  return { id: t.id, win, ratio, perfect, dealt: s.dealt, taken: s.taken, salvage: s.salvage, salvageMax: Math.max(st.salvageMax ?? 0, s.salvage), lesson, stars, time: s.endTime || s.time };
+  // The crossing spawns reinforcements in waves. Count the drops left behind at extraction.
+  const salvageMax = t.id === 'tut1' ? s.salvage + s.crates.reduce((n,c) => n + c.v, 0)
+    : Math.max(st.salvageMax ?? 0, s.salvage);
+  return { id: t.id, win, ratio, perfect, dealt: s.dealt, taken: s.taken, salvage: s.salvage, salvageMax, lesson, stars, time: s.endTime || s.time };
 }
 // ---- checkpoints: after a lost fight, start again from st.mark and not from the top ----
 let pending: { id: TutId; mark: Checkpoint } | null = null;
@@ -1335,20 +1338,14 @@ export function hideBrief() { document.getElementById('sbx')?.remove(); }
 // after the fight: damage ratio first, salvage second, then the lesson and the rest
 export function showTutReport(r: TutResult, t: TutDef, acts: { again: () => void; retry?: (() => void) | null; next: (() => void) | null; leave: () => void; breakdown?: () => void }) {
   const el = host(), n = r.stars.filter(Boolean).length;
-  if(t.id==='tut1'){
-    const {title,body,action}=line(46);
+  if(t.id==='tut1' && !r.win){
     const retry=acts.retry??acts.again;
-    const aid = r.win && r.recovery;
-    const repairs = aid ? `<p>The depot crew sent spare armor. Use Repair in the hangar to get Warden ready for deployment.</p>
-      <div class="depot-aid"><span>Depot supplies <b>${aid.covered} salvage</b></span>
-      <span>Your share <b>${aid.due ? aid.due + ' salvage' : 'Free'}</b></span></div>` : '';
     el.className='arrival';
     el.innerHTML=`<div class="card"><div><div class="sector">Training 02 &nbsp; / &nbsp; ${r.stars.map(star).join('')}</div>
-      <h2>${esc(r.win?title:r.lossTitle??'Squad Lost')}</h2></div>
-      <p>${esc(r.win?(r.review?body+' (Review only)':r.replay?'Warden made it home. Your hangar has kept its existing loadout and repairs.':body):r.lossHint??'Keep the squad together and try again.')}</p>
-      ${repairs}
-      <div class="acts">${r.win?'':'<button data-a="leave">Back to hangar</button>'}
-      <button class="go" data-a="${r.win?'leave':'retry'}">${esc(r.win?action!:r.retryLabel??'Retry')}</button></div></div>`;
+      <h2>${esc(r.lossTitle??'Squad Lost')}</h2></div>
+      <p>${esc(r.lossHint??'Keep the squad together and try again.')}</p>
+      <div class="acts"><button data-a="leave">Back to hangar</button>
+      <button class="go" data-a="retry">${esc(r.retryLabel??'Retry')}</button></div></div>`;
     on(el,{again:acts.again,leave:acts.leave,retry});
     return true;
   }

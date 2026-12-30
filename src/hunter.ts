@@ -3,12 +3,13 @@ import { boreFrame, chargeSize } from './pc14Charge';
 import { overloadLight, type Contacts } from './pc14Fields';
 import { SLIDE_TIME } from './evade';
 import { posePixels } from './poseUpload';
-import { type BayPlacement, drawContacts, bayFrame, bayAnchor, bayPixels, rigScale } from './discovery/bay';
+import { lens, type BayPlacement, drawContacts, bayFrame, bayAnchor, bayPixels, rigScale } from './discovery/bay';
 import { swapFrame, moveWeapon, type WeaponSwap, type SwapLight } from './discovery/weaponSwap';
 import { pilotKey } from './discovery/pilot';
 import Phaser from 'phaser';
 import { SPR } from './art';
-import { DT, chargeFraction, type Unit, type Loc, type WKind, type Sim } from './sim';
+import { braceWarden, recoveryState, recoveryYaw, type Recovery } from './discovery/wardenRecovery';
+import { CHASSIS, DT, chargeFraction, type Unit, type Loc, type WKind, type Sim } from './sim';
 import { angDiff } from './iso';
 import { preloadHunter, RAIDER, renderer, type HunterRenderer, type ModelKey, type TriangleRange } from './hunterRenderer';
 
@@ -189,6 +190,8 @@ function modelLoadFailed(key:ModelKey) {
 
 export class Hunter {
   private contacts?: Phaser.GameObjects.Graphics;
+  private contactsDirty=false;
+  private recovery?:Recovery;
   private swap?:WeaponSwap;
   private swapLight?:SwapLight;
   private displayedSlots?:(string|null)[];
@@ -495,7 +498,11 @@ export class Hunter {
       }
       this.rig.reset(); pose(this.rig); this.rig.compose();
       const bay = baySlots ? {
-        slots: baySlots, swap:this.swapLight, tint: this.tint, pilot: this.scene.cache.binary.get(pilotKey),
+        slots:baySlots, swap:this.swapLight, recovery:this.recovery,
+        // Repairs can finish without recreating the bay. Only a wreck should
+        // keep Warden's original sprite tint, even after the last top-off.
+        tint:this.asset==='hunter/d1' && !this.recovery?.wrecked ? 0xffffff : this.tint,
+        pilot:this.scene.cache.binary.get(pilotKey),
         time: this.reduceMotion?.matches ? 0 : this.elapsed + (this.light ? 0 : this.heavy ? 4 : 8)
       } : undefined;
       if (!model.draw(this.rig.world,this.texture,this.radius,this.visibleTriangles,bay,fieldSlots,surge)) return this.keepPose(true);
@@ -515,10 +522,13 @@ export class Hunter {
           this.intake.y=frame.origin.y;
         }
       }
-      if (baySlots && !this.contacts) {
-        this.contacts=this.scene.add.graphics().setDepth(-1.5).setPosition(this.low.x,this.low.y).setScale(rigScale);
+      if (baySlots && (!this.contacts || this.contactsDirty)) {
+        if (!this.contacts) {
+          this.contacts=this.scene.add.graphics().setDepth(-1.5).setPosition(this.low.x,this.low.y).setScale(rigScale);
+          this.low.parentContainer.add(this.contacts).sort('depth');
+        }
         drawContacts(this.contacts,this.asset,this.rig.world,model.id,!!bay?.pilot);
-        this.low.parentContainer.add(this.contacts).sort('depth');
+        this.contactsDirty=false;
       }
       this.failed=0;
       // Respect the stepped rate at rest. A moving scout needs more than
@@ -544,6 +554,17 @@ export class Hunter {
       }
     }
     return true;
+  }
+  // Project the 03C's loose shoulder lead into station-pad coordinates.
+  bayCable(left:boolean){
+    const r=this.rig;
+    if(!this.bay || !r || !this.cached || this.asset!=='hunter/d1')return;
+    const m=r.world,j=r.model.id.Torso_Yaw*16;
+    const x=(left?169:-169)/108, y=-16/108, z=29/108;
+    const axis=(i:number)=>m[j+i]*x+m[j+i+4]*y+m[j+i+8]*z+m[j+i+12];
+    const a=axis(0),b=axis(1),c=axis(2),depth=(c-a)*Math.SQRT1_2/lens.distance;
+    const k=lens.pixelsPerUnit/(1-depth);
+    return {x:(a+c)*Math.SQRT1_2*k,y:-(b-lens.eyeHeight*depth)*k};
   }
   weaponAt(x:number,y:number,slots:(string|null)[],reach:number) {
     if (!this.bay || !this.rig || !this.cached || this.high.texture!==this.texture) return -1;
@@ -584,8 +605,16 @@ export class Hunter {
     }
     if (!this.requested) { this.requested=true; preloadHunter(this.asset); }
     this.paint(dt,rig=>{
-      rig.clip(armor.t<=0?'Collapse':'Hangar',armor.t<=0?84:(this.elapsed*24)%120);
-      rig.yaw(0,yaw);
+      const previous=this.recovery;
+      this.recovery=this.asset==='hunter/d1'
+        ? recoveryState(armor,CHASSIS.Warden.parts,this.reduceMotion?.matches ? 0 : this.elapsed) : undefined;
+      // A rebuild can turn the chassis or change leg compression in place.
+      if (previous?.strain!==this.recovery?.strain || previous?.leftSocket!==this.recovery?.leftSocket ||
+          previous?.rightSocket!==this.recovery?.rightSocket || previous?.wrecked!==this.recovery?.wrecked)
+        this.contactsDirty=true;
+      if (this.recovery?.strain && armor.t>0) braceWarden(rig,this.recovery);
+      else rig.clip(armor.t<=0?'Collapse':'Hangar',armor.t<=0?84:(this.elapsed*24)%120);
+      rig.yaw(0,recoveryYaw(yaw,this.recovery));
       // Chassis proportions and lateral centring belong in world space.
       // Scaling the resolved image would give each rig its own horizon.
       const shift = side * Math.SQRT1_2;

@@ -232,6 +232,7 @@ for(let i=1;i<=+(process.env.N??10);i++){
    assert(!s.player[2].path.length);
    assert.equal(st.secured,3);
    assert(grade(s,t,st).lesson.ok);
+   console.log('Escorted',i,'salvage',s.salvage,'Warden HP',s.player[2].hp);
    won++;successful=result;
  }
  for(const n of beats)touched.add(n);
@@ -243,11 +244,30 @@ assert(!touched.has(23),'The normal path never needs a Warden Stop order');
 // The final checkpoint must reconstruct the living units and their orders,
 // including the disabled equipment and the direction of enemy contact.
 const {s,st}=successful;
+// Replay the same final sample and report creation used by World.settle.
+const {recordPositions,battleReport}=await load('debrief/record');
+recordPositions(s.battle,s,true);
+const score=grade(s,t,st), recap=battleReport(s,score,t.ratio);
+assert.deepEqual(Object.keys(recap.paths),['Kestrel','Bastion','Warden']);
+assert.equal(recap.cells.length,land(field));
+assert.equal(recap.duration,s.endTime);
+assert.equal(score.salvageMax,s.salvage+s.crates.reduce((n,c)=>n+c.v,0));
+assert.equal(recap.foes.length,s.enemies.length);
+const route=recap.paths.Warden;
+assert(route[0][0]>0,'Warden joins at contact');
+assert(Math.hypot(route[0][1]-6.15,route[0][2]-3.5)<.01);
+assert(inside(tile(...route.at(-1).slice(1,3)),zones[2]));
+for(const incoming of [false,true]){
+ const hits=recap.hits.filter(h=>h[7]===incoming);
+ assert.equal(hits.reduce((a,h)=>a+h[5],0),incoming?score.taken:score.dealt);
+ if(!incoming)for(const h of hits)assert(h[6]==='jump'||recap.weapons.some(w=>w.owner===h[3]&&w.id===h[9]));
+}
 assert.equal(st.mark.base,45);
 const again=new Sim(t.map(),tutSquad(t)), restored={};
 setupTut(again,t,restored);
 retryFrom(t.id,st);
 assert(takeCheckpoint(again,t,restored));
+assert.deepEqual(JSON.parse(JSON.stringify(again.battle)),JSON.parse(st.mark.sim).battle);
 assert.equal(restored.phase,'pad');
 assert.equal(restored.radio,false);
 assert.equal(restored.secured,2);
@@ -324,50 +344,58 @@ assert.equal(w.chassis,'Warden');
 assert(w.rescued);
 assert.deepEqual(account.roster.slice(1),before);
 assert.deepEqual(w.armor,c.remainingArmor(s.player[2]));
-c.serviceArms();
+
 assert.equal(w.armor.la,0);
 assert(!new Sim(t.map(),account.roster).player.some(u=>u.name==='Warden'));
 assert.equal(JSON.parse(memory.get('mech-proto-campaign-v1')).roster[0].rescued,true);
 const total=c.repairCost(w);
-const due=Math.floor(total/4);
-assert.deepEqual(quote,{covered:total-due,due});
-assert.equal(c.repairCharge(w),due);
+assert.deepEqual(quote,{due:total});
+assert.equal(c.repairCharge(w),total);
 assert.equal(account.salvage,100);
-assert.equal(JSON.parse(memory.get('mech-proto-campaign-v1')).roster[0].rescueDue,due);
+assert(!c.repair(w),'cannot bypass a shortfall with a bulk action');
+assert.equal(account.salvage,100);
+const frames=c.repairStep(w).cost;
+account.salvage=total;
 assert(c.repair(w));
-assert.equal(account.salvage,100-due);
+assert.equal(account.salvage,total-frames);
+assert.equal(w.armor.la,18);
+assert(!w.rescued && c.damage(w)>0);
+const fielded=new Sim(t.map(),account.roster).player.find(u=>u.name==='Warden');
+assert(fielded && fielded.weapons.every(g=>!g.off));
+assert(c.repair(w));
+assert.equal(account.salvage,0);
 assert.equal(c.damage(w),0);
-assert(!w.rescued);
-assert(new Sim(t.map(),account.roster).player.some(u=>u.name==='Warden'));
 const repaired=structuredClone(account);
 assert(!c.finishCrossing(s));
 assert.deepEqual(account,repaired);
-assert.equal(w.rescueDue,undefined);
 w.armor.la-=10;
-assert.equal(c.repairCharge(w),2,'later damage has normal prices');
+assert.equal(c.repairCharge(w),4,'later damage has normal prices');
 for(const funds of [0, 3, 33, 100]){
   c.resetCampaign();
   const state=c.campaign();
   state.salvage=funds;
-  const aid=c.finishCrossing(s);
-  assert.equal(aid.due,Math.min(due,funds));
+  state.s3Banked=true;
+  assert.equal(c.finishCrossing(s).due,total);
   const rescued=state.roster.find(m=>m.chassis==='Warden');
-  state.salvage+=100;
+  assert.equal(c.repairCharge(rescued),total);
+  state.salvage+=total;
   for(const part of ['ra','t','rl','la','ll']){
-    const price=c.repairCharge(rescued,part),balance=state.salvage;
-    assert(c.repair(rescued,part));
-    assert.equal(balance-state.salvage,price);
+    while(c.repairCost(rescued,part)){
+      const price=c.repairStep(rescued,part).cost,balance=state.salvage;
+      assert(c.repair(rescued,part));
+      assert.equal(balance-state.salvage,price);
+    }
   }
-  assert.equal(state.salvage,funds+100-aid.due,'total matches the original quote');
+  assert.equal(state.salvage,funds,'individual charges match full quote');
   assert(!rescued.rescued && !c.damage(rescued));
 }
-c.resetCampaign();c.campaign().salvage=0;
+c.resetCampaign();
 assert(c.finishCrossing(s));
-assert(c.repair(c.campaign().roster[0]));
+assert(!c.repair(c.campaign().roster[0]));
 assert.equal(c.campaign().salvage,0);
-assert.equal(c.damage(c.campaign().roster[0]),0);
+assert.equal(c.repairCharge(c.campaign().roster[0]),total);
 c.resetCampaign();c.unlockMechs('Warden');
 const current=structuredClone(c.campaign().roster);
 c.finishCrossing(s);
 assert.deepEqual(c.campaign().roster,current);
-console.log('Checkpoint, rescue, damage, repair allowance, replay and existing owners passed.');
+console.log('Checkpoint, rescue, damage, two-stage repair, replay and existing owners passed.');

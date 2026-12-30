@@ -232,8 +232,9 @@ function coach(s:Sim,v:CoachView,_part:number,st:TutState):Coach {
     }
     return {part:n,parts:48,title,text:action??body,description:action?body:undefined,
       combatTip:!action,step:String(n),...props,
-      // Hold on A through Execute. Only the tap marker follows the patrol orders.
+      // Frame each patrol once through Execute. Only the tap marker changes.
       ...(n>=5 && n<=8 ? {look:marks.A,frameWaypoint:marks.B} : {}),
+      ...(n>=28 && n<=31 ? {look:marks.northA,frameWaypoint:marks.northB} : {}),
       ...(st.phase==='rescue' && v.paused && n>=24 && n<=31
         ? {pin:'!',pinAt:tile(eastEntry.x,eastEntry.y)} : {})};
   };
@@ -246,10 +247,6 @@ function coach(s:Sim,v:CoachView,_part:number,st:TutState):Coach {
     : {...card(49,u),text:'Tap '+u.name+' to select it.'};
   const run=(n:number,look?:Point)=>cue(n,{title:'Orders Ready',description:'Your squad is waiting in Plan.',
     text:'Tap Execute to resume.',btn:'mode',combatTip:false,step:'continue',look});
-  const patrolCenter=()=>{
-    const [a=k,b=a]=k.loop??[];
-    return {x:(a.x+b.x)/2,y:(a.y+b.y)/2};
-  };
   const patrol=(north:boolean)=>{
     const [a,end]=north?[marks.northA,marks.northB]:[marks.A,marks.B],n=north?28:5;
     if(!only(k))return card(n-1,k);
@@ -363,13 +360,17 @@ function coach(s:Sim,v:CoachView,_part:number,st:TutState):Coach {
   if(st.phase==='rescue')checkpoint(21);
   if(w.held || (st.phase==='rescue' && (w.path.length || w.queue?.length)))
     return only(w)?cue(23,{btn:'stop',look:w}):card(25,w);
+  const blockade=()=>cue(31,{description:undefined,combatTip:true,step:'blockade',
+    text:'Kestrel is patrolling the far bank. Keep Warden out of the tanks’ sight.'});
   if(st.phase==='rescue'){
+    // Execute unpauses the view before the next tick starts the fight.
+    if(!v.paused && k.loop)return blockade();
     if(!v.paused)return only(w)?mode(22,w):card(21,w);
     if(b.holdFire || b.held)return openFire(b);
     if(!headed(b,marks.D))return only(b)?move(26,marks.D,'D'):{...card(24,b),alert:true,look:tile(8,8),frameWith:b};
     if(!k.loop)return patrol(true);
     if(k.holdFire || k.held)return openFire(k);
-    return mode(31,patrolCenter());
+    return mode(31);
   }
   if(st.phase==='fight'){
     const j=group(s,'flank');
@@ -380,7 +381,7 @@ function coach(s:Sim,v:CoachView,_part:number,st:TutState):Coach {
         description:contact===j?'A Jackal is flanking the bridge from the west. Tactical pause has engaged.':line(32).body};
     if(v.paused)return run(34,j??marks.northB);
     if(st.early)return cue(50,{look:w});
-    if(!j)return cue(31,{description:undefined,text:'Kestrel is patrolling the far bank. Keep Warden out of the tanks’ sight.',combatTip:true,step:'blockade',look:tile(8,7)});
+    if(!j)return blockade();
     return cue(34,{look:tile(6,9)});
   }
   if(st.phase==='bridge'){

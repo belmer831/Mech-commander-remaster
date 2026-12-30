@@ -5,7 +5,7 @@ import type { TutResult } from '../tutorials';
 // restore the exact route up to the checkpoint, including late spawns.
 type Sample = [time: number, x: number, y: number, jumping: number];
 type Hit = [time: number, x: number, y: number, source: string, target: string,
-  damage: number, how: HitHow, incoming: boolean, enemyId?: number];
+  damage: number, how: HitHow, incoming: boolean, enemyId?: number, weaponId?: string];
 export interface BattleRecord {
   origin: { x: number; y: number };
   paths: Record<string, Sample[]>;
@@ -19,10 +19,10 @@ export function startRecord(sim: Sim, x: number, y: number) {
 }
 
 export function recordHit(record: BattleRecord, time: number, target: Unit, amount: number,
-  source: Unit | undefined, name: string, how: HitHow) {
+  source: Unit | undefined, name: string, how: HitHow, weaponId?: string) {
   const incoming = target.team === 'player';
   record.hits.push([time, target.x - record.origin.x, target.y - record.origin.y,
-    name, target.name, amount, how, incoming, incoming ? source?.id : target.id]);
+    name, target.name, amount, how, incoming, incoming ? source?.id : target.id, weaponId]);
 }
 
 export function recordPositions(record: BattleRecord, sim: Sim, last = false) {
@@ -50,8 +50,11 @@ export function battleReport(sim: Sim, grade: TutResult, target: number) {
   });
   const local = <T extends { x: number; y: number }>(p: T) =>
     ({ ...p, x: p.x - origin.x, y: p.y - origin.y });
+  const weapons = sim.player.flatMap(u => u.weapons.map(w => ({
+    owner: u.name, id: w.itemId, name: w.name, kind: w.kind
+  })));
   return {
-    grade, target, duration: grade.time, cells, paths, hits, foes: Object.values(foes),
+    weapons, grade, target, duration: grade.time, cells, paths, hits, foes: Object.values(foes),
     walls: map.walls.map(local), rocks: map.rocks.map(local), bld: map.buildings.map(local),
     zones: (map.approaches ?? []).map(local)
   };

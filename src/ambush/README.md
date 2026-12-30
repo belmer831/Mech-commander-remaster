@@ -6,7 +6,9 @@ Build the game with `npx vite build --mode review`. Open `?training=dead-air` fo
 
 In the game, Start guided uses the issued squad. Take command at the briefing uses the weapons fitted in the Bay. Take command from the in-game menu keeps the current weapons, positions and orders. Enemy sight tiles are visible in Plan only where the squad has live sight of both the enemy and the tile.
 
-The quay and cargo atlas are separate orthographic renders of Dead-Air-Dockyard.blend. The frame anchors are in dockyard.ts. Run `node scripts/warlord-pc14.mjs` to rebuild the Warlord variant from the standard model.
+The quay and cargo atlas are separate orthographic renders of Dead-Air-Soft-Dusk.blend. The 3520 × 2016 plate is centered on (16, 16) at 64 × 32 pixels per tile. The cargo atlas contains the 17 structures and both low cover variants at twice that scale. In art/frames.json, each key is a building footprint (x, y, width, depth) or barrier name. Each entry gives the source rectangle (left, top, width, height) followed by the projected footprint center relative to that crop, in atlas pixels. Run `node tests/dockyard.mjs` to check placement, lighting and taps.
+
+Run `node scripts/warlord-pc14.mjs` to rebuild the Warlord variant from the standard model.
 
 - **Start guided mission** pauses the simulation at each decision. The player taps a command or a marked point on the map. The confirmation button is an alternative for small screens. The squad handles the supporting orders and the second smoke screen on the east road.
 - **Watch the plan** follows the same steps automatically with slow motion during the opening volley.

@@ -2,7 +2,7 @@
  <header class="mast">
   <img data-img="mark" alt="">
   <h1 id="report-title">Break it down</h1>
-  <div class="mission">First Contact<span><svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="13" r="8"/><path d="M12 8v5l3 2M10 2h4"/></svg><time id="clock"></time></span></div>
+  <div class="mission"><b id="mission-name"></b><span><svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="13" r="8"/><path d="M12 8v5l3 2M10 2h4"/></svg><time id="clock"></time></span></div>
   <button id="exit" aria-label="Close and return to results"><svg class="ico" viewBox="0 0 24 24"><path d="M5 5l14 14M19 5 5 19"/></svg></button>
  </header>
  <div class="layout">
@@ -47,6 +47,7 @@
    <div class="tracks" role="group" aria-label="Show routes">
      <button class="track" data-route="Kestrel"><i></i>Kestrel</button>
      <button class="track" data-route="Bastion"><i></i>Bastion</button>
+     <button class="track" data-route="Warden" hidden><i></i>Warden</button>
      <button class="track" data-route="enemies"><i></i>Enemies</button>
     </div>
    <div id="opponent" hidden>
@@ -67,18 +68,19 @@
 <main id="results" aria-labelledby="results-title">
  <div class="victory">
   <div class="stage">
-   <header class="hero-head"><span><img data-img="mark" alt="">Training 01</span><time id="duration"></time></header>
-   <div class="celebrate"><p id="outcome">Mission complete</p><h1 id="results-title">First Contact</h1></div>
+   <header class="hero-head"><span><img data-img="mark" alt=""><b id="training"></b></span><time id="duration"></time></header>
+   <div class="celebrate"><p id="outcome">Mission complete</p><h1 id="results-title"></h1></div>
    <div class="diorama" aria-label="Kestrel and Bastion on the deployment pad">
      <img class="landing" data-img="landing" alt="">
      <span class="hero-unit scout"><img data-img="kestrel" alt="Kestrel"></span>
      <span class="hero-unit heavy"><img data-img="bastion" alt="Bastion"></span>
+     <span class="hero-unit warden" hidden><img data-img="warden" alt="Warden"></span>
    </div>
   </div>
   <div class="outcome-body">
    <section class="goals" aria-label="Mission goals">
-    <div class="criterion"><span>Secure the scrapyard</span><b>Complete</b></div>
-    <div class="criterion"><span>Final wave armor loss under 35%</span><b id="loss"></b></div>
+    <div class="criterion"><span id="objective"></span><b>Complete</b></div>
+    <div class="criterion"><span id="lesson"></span><b id="loss"></b></div>
     <div class="criterion"><span>Reach a <span id="target"></span> damage ratio</span><b id="grade-ratio"></b></div>
    </section>
    <section class="performance" aria-label="Damage summary">
@@ -98,6 +100,19 @@
     <div class="bank">
      <p><span id="project-status">Research unlocked</span><b>Twin Drum Cannons</b></p>
      <p>Salvage banked<b><img data-img="recovered" alt=""><span id="banked"></span></b></p>
+    </div>
+   </section>
+   <section class="rescue" aria-labelledby="rescue-title" hidden>
+    <div class="rescue-head">
+     <img data-img="warden" alt="">
+     <div class="rescue-text">
+      <div class="rescue-line"><h2 id="rescue-title"></h2><small>Repair in hangar</small></div>
+      <p id="rescue-message"></p>
+     </div>
+    </div>
+    <div class="bank recovery-bill" hidden>
+     <p>Salvage banked<b id="haul"></b></p>
+     <p>Full repair<b id="due"></b></p>
     </div>
    </section>
    <button id="hangar">Back to hangar</button>

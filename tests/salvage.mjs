@@ -29,19 +29,19 @@ store.set('mech-proto-mission-v1', 'suspended');
 const state = c.campaign();
 delete legacy.credits;
 delete legacy.last.credits;
-legacy.roster[1].rescueDue = 16;
+delete legacy.roster[1].rescueDue;
 assert.deepEqual(state, legacy);
 assert.deepEqual(JSON.parse(store.get(key)), legacy);
 assert.equal(store.get('mech-proto-mission-v1'),'suspended');
 const [scout] = state.roster;
-assert.equal(c.repairCharge(scout),5);
+assert.equal(c.repairCharge(scout),7);
 assert.equal(c.repairCharge(scout,'la'),2);
 assert.ok(c.repair(scout,'la'));
 assert.equal(state.salvage,14);
 assert.ok(!c.repair(scout,'la'));
-assert.equal(c.repairCharge(scout),3);
+assert.equal(c.repairCharge(scout),5);
 assert.ok(c.repair(scout));
-assert.equal(state.salvage,11);
+assert.equal(state.salvage,9);
 assert.equal(c.damage(scout),0);
 assert.ok(!c.repair(scout));
 
@@ -60,12 +60,12 @@ const team = c.campaign(), m = team.roster[0];
 team.s3Banked=true;
 team.salvage=203;
 Object.assign(m.armor,{la:29,rl:30});
-assert.equal(c.repairCost(m),9);
+assert.equal(c.repairCost(m),15);
 assert.equal(c.repairCharge(m),3);
 assert.equal(c.repairCharge(m,'la')+c.repairCharge(m,'rl'),3);
 assert.ok(c.repair(m,'la') && c.repair(m,'rl'));
 assert.equal(team.salvage,200);
-team.salvage=10;
+team.salvage=16;
 assert.equal(c.damage(m),0);
 c.finishMission('lose',0,[{...m.armor,t:0,ll:15}]);
 const before=structuredClone(team);
@@ -81,3 +81,50 @@ assert.ok(!c.wrecked(m) && !c.patchUp());
 assert.ok(!c.repair(m));
 assert.equal(team.salvage,0);
 console.log('PASS saved balances, depot migration, prices, actual haul, training aid and emergency repairs');
+
+// One uninterrupted pass down the middle lane should collect both shoulders.
+const {module:{Sim}} = await runnerImport('./src/sim.ts',{configFile:false});
+const {module:{makeSandbox}} = await runnerImport('./src/map.ts',{configFile:false});
+function lane(crates) {
+  const map=makeSandbox();
+  return new Sim({...map,spawns:[],sites:[],crates},[]);
+}
+for (const name of ['Kestrel','Warden','Bastion']) {
+  const s=lane([
+    {x:18.5,y:28.5,v:10}, {x:21.5,y:30.0,v:20},
+    {x:24.5,y:26.9,v:30}, {x:27.5,y:30.15,v:40},
+    {x:27.5,y:26.79,v:50}, {x:21.5,y:26.5,v:60},
+  ]);
+  const u=s.mech(name,'player',15.5,28.5);
+  s.orderMove(u,30.5,28.5);
+  for(let i=0;i<400 && u.path.length;i++) {
+    s.step();
+    assert.equal(u.y,28.5,'no detour');
+  }
+  assert.ok(u.x>30);
+  const pickups=s.events.filter(e=>e.e==='salvage');
+  console.log(name,'straight route',pickups.map(e=>e.v),'total',s.salvage);
+  assert.deepEqual(pickups.map(e=>e.v),[10,20,30,40]);
+  assert.equal(s.salvage,100);
+  assert.deepEqual(s.crates.map(c=>c.v),[50,60],'leave drops 1.71 and 2 tiles away');
+}
+{
+  // The existing north wall spans y=22. Vision over cover is not pickup access.
+  const s=lane([{x:24.5,y:21.7,v:10}]);
+  const k=s.mech('Kestrel','player',24.5,23.3);
+  s.updateMission();
+  assert.equal(s.salvage,0,'wall blocks an otherwise reachable pickup');
+  Object.assign(k,{x:22.8,y:21.7});
+  k.jump={};
+  s.updateMission();
+  assert.equal(s.salvage,0,'airborne mechs cannot collect');
+  k.jump=null;
+  s.mech('Bastion','player',26,21.7);
+  s.updateMission();
+  s.updateMission();
+  assert.equal(s.salvage,10);
+  const pickups=s.events.filter(e=>e.e==='salvage');
+  assert.equal(pickups.length,1,'shared pickup awards once');
+  assert.equal(pickups[0].u,k,'first eligible mech at exactly 1.7 tiles');
+}
+console.log('PASS straight pickups, range limit, walls, airborne exclusion and shared collection');
