@@ -13,7 +13,10 @@ export type Panel = Point & {
   rim:Point[]; detached:boolean; grounded:boolean;
   wear:number; resistance:number; strike?:Point;
 };
-export type Damage = { removed:Panel[]; unsupported:number; collapsed:boolean; repaint:boolean; chip?:Point };
+export type Damage = {
+  removed:Panel[]; unsupported:number; collapsed:boolean; repaint:boolean;
+  chip?:Point; failure?:Point;
+};
 export const crackStage=(wear:number)=>Math.min(7,Math.floor(wear*8));
 export const distance2 = (a:Point,b:Point) => (a.x-b.x)**2 + (a.y-b.y)**2;
 
@@ -186,9 +189,18 @@ export class Structure {
       }
     }
     const unsupported=removed.length-direct;
+    let failure:Point|undefined;
     if(this.stress>=this.strength || this.remaining<=this.panels.length*.2){
+      // Preserve the load-bearing damage before detaching the remaining
+      // panels. A stray final round shouldn't reverse the direction of fall.
+      let x=0,y=0,total=0;
+      for(const p of this.panels){
+        const weight=(p.detached?2:p.wear*p.wear)*(1+p.y/this.site.height);
+        x+=p.x*weight;y+=p.y*weight;total+=weight;
+      }
+      failure=total?{x:.15*order.x+.85*x/total,y:.15*order.y+.85*y/total}:order;
       for(const p of this.panels)if(!p.detached)detach(p);
     }
-    return {removed,chip,unsupported,collapsed:!this.standing,repaint:repaint || removed.length>0};
+    return {removed,chip,failure,unsupported,collapsed:!this.standing,repaint:repaint || removed.length>0};
   }
 }

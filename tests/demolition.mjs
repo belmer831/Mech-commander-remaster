@@ -5,6 +5,7 @@ const load=async name=>(await runnerImport('./src/'+name+'.ts',{configFile:false
 const {DemolitionRange,origin}=await load('demolition/range');
 const {Structure}=await load('demolition/fracture');
 const {Debris}=await load('demolition/debris');
+const {sections,project,rotations}=await load('demolition/collapse');
 const {toScreen}=await load('iso');
 const {crossing}=await load('crossing');
 
@@ -123,6 +124,61 @@ for(const kind of ['block','rail','tower']){
     low.hit(low.aim({x:85,y:260}),'energy');
   }
   assert(low.integrity<high.integrity);
+}
+
+// When another gun lands the last hit on the opposite side, the damaged
+// support still determines where the structure begins to give way.
+for(const [kind,w,h] of [['cover',64,86],['block',128,170]]){
+  for(const side of [-1,1]){
+    const fire=(stray=Infinity)=>{
+      const s=target('Corner',0,-200,w,h,{kind});
+      for(let i=0;i<150;i++){
+        const aim={x:w*(.5+(i>=stray?-1:1)*.36*side),y:h*.46};
+        const hit=s.hit(s.aim(aim),'energy',aim);
+        if(hit.collapsed)return {at:i,weak:hit.failure};
+        assert(!hit.failure);
+      }
+      assert.fail('expected a collapse');
+    };
+    const first=fire(),last=fire(first.at);
+    assert(last.at>=first.at && last.at<=first.at+1);
+    assert((last.weak.x-w/2)*side>0);
+  }
+}
+
+// A rigid face starts exactly on the source art. Rotation and scale in the
+// Phaser batch must produce the same pose as the final canvas impression.
+for(const [kind,w,h,corner] of [['cover',64,68,32],['cover',64,86,32],
+    ['block',64,114,32],['block',96,130,32],['block',128,146,32],['block',128,170,64]]){
+  const {site}=target('Collapse',0,-200,w,h,{kind});
+  site.foot.x=site.x+corner;
+  for(const side of [-1,1]){
+    const weak={x:side<0?8:w-8,y:h*.68};
+    const plan=sections(site,weak);
+    assert.deepEqual(plan,sections(site,weak));
+    assert(plan.length>=3 && plan.length<=20);
+    const first=plan.reduce((a,b)=>a.delay<b.delay?a:b);
+    assert.equal(first.face,'wall');
+    assert.equal(first.dir,side);
+    const contact=p=>p.delay+p.duration;
+    const last=Math.max(...plan.map(contact));
+    assert(plan.some(p=>p.face==='roof' && contact(p)===last));
+    assert(last<(kind==='cover'?.76:1.1));
+    for(const p of plan){
+      const start=project(p,0);
+      assert.equal(start.x,p.pivot.x);assert.equal(start.y,p.pivot.y);
+      assert(Math.abs(start.a-1)+Math.abs(start.d-1)+Math.abs(start.c)+Math.abs(start.b)<1e-6);
+      for(const t of [p.delay,contact(p)*.7,contact(p),contact(p)+.05,1.5]){
+        const pose=project(p,t),{inner,outer,sx,sy}=rotations(pose);
+        const ci=Math.cos(inner),co=Math.cos(outer),si=Math.sin(inner),so=Math.sin(outer);
+        assert(Math.abs(pose.a-(co*sx*ci-so*sy*si))<1e-6);
+        assert(Math.abs(pose.b-(so*sx*ci+co*sy*si))<1e-6);
+        assert(Math.abs(pose.c-(-co*sx*si-so*sy*ci))<1e-6);
+        assert(Math.abs(pose.d-(-so*sx*si+co*sy*ci))<1e-6);
+      }
+      assert.deepEqual(project(p,1.5),project(p,600));
+    }
+  }
 }
 
 // A lock ends at the exposed frame. It cannot walk up the face and
@@ -249,4 +305,4 @@ for(const kind of ['tower','rail']){
   assert(reset.map.buildings.every(b=>b.alive && b.hp===b.maxHp));
   assert.equal(reset.breaches,0);
 }
-console.log('Demolition: focused scars, persistent debris, standing frames, separate aim, support loss, retargeting, collision and reset passed.');
+console.log('Demolition: focused scars, persistent debris, standing frames, separate aim, directional collapse, resting poses, retargeting, collision and reset passed.');

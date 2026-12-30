@@ -178,31 +178,84 @@ export function paintDamage(c:Pen,structure:Structure,rooms?:HTMLCanvasElement){
   }
 }
 
-// A low mound of three-face fragments. This becomes part of the static
-// scene when the last dust settles. It never participates in collision.
-export function paintRubble(c:Pen,s:Site){
-  const {width:w,height:h,foot}=s;
-  const rand=rng(w*11+h);
-  const level=Math.min(h,foot.y-s.y),corner=foot.x-s.x;
-  const height=s.kind==='block'?22:10;
-  const stones=Array.from({length:Math.round(w*1.24)},()=>{
-    const x=rand()*w;
-    const depth=s.kind==='block'?Math.min(x,w-x,Math.min(s.building!.w,s.building!.d)*32):0;
-    const y=level-Math.abs(x-corner)*.5-height*(rand()+.18+Math.sin(x/w*Math.PI)*.33)-depth*rand()*.79;
-    return {x,y,size:(.2+.8*rand())*(s.kind==='block'?10:6)};
-  }).sort((a,b)=>a.y-b.y);
-  if(s.kind==='block'){
-    c.fillStyle='#35273285';c.beginPath();c.ellipse(w/2,h-w*.25,w*.48,w*.225,0,0,Math.PI*2);c.fill();
+// A recessed, fractured footing anchors the actual wall and roof fragments.
+// It follows the old tile footprint even on narrow, off-centre depots.
+export function paintRubble(c:Pen,s:Site,weak:Point,plates:(c:Pen)=>void){
+  const {width:w,height:h}=s,corner=s.foot.x-s.x,small=s.kind==='cover';
+  const roll=rng(s.x*113+s.y*199);
+  const edge=(x:number)=>h-Math.abs(x-corner)*.5;
+  const corners=[{x:0,y:edge(0)},{x:w-corner,y:h-w*.5},{x:w,y:edge(w)},{x:corner,y:h}];
+  // A skid of soot follows the footprint, interrupted where each bay tore
+  // off. Avoid leaving a perfect tile outline around a jagged pile.
+  const pad:Point[]=[];
+  for(const [i,p] of corners.entries()){
+    const q=corners[(i+1)%4],n=Math.round(Math.abs(q.x-p.x)/8);
+    for(let j=0;j<n;j++){
+      const t=j/n;
+      pad.push({x:p.x+(q.x-p.x)*t+roll()*7-3,y:p.y+(q.y-p.y)*t+roll()*8-4});
+    }
   }
-  for(const {x,y,size:k} of stones){
-    const light=rand();
-    c.save();c.translate(x,y);c.rotate((rand()-.5)*1.3);c.scale(k,k);
-    c.fillStyle=light<.55?'#292536':'#453646';
-    c.beginPath();c.moveTo(-1,0);c.lineTo(0,.43);c.lineTo(1,0);c.lineTo(.9,.69);
-    c.lineTo(-.05,1.1);c.lineTo(-1,.55);c.closePath();c.fill();
-    c.fillStyle=light<.55?'#685963':light<.89?'#a78277':'#edb38f';
-    c.beginPath();c.moveTo(-1,0);c.lineTo(-.2,-.63);c.lineTo(1,0);c.lineTo(0,.47);c.fill();
-    c.fillStyle=light>.94?'#ff7534':'#584251';
-    c.beginPath();c.moveTo(0,.47);c.lineTo(1,0);c.lineTo(.9,.69);c.lineTo(-.05,1.1);c.fill();c.restore();
+  c.save();c.lineJoin='round';c.beginPath();polygon(c,pad);
+  c.lineWidth=small?8:13;c.strokeStyle='#281b3029';c.stroke();
+  c.lineWidth=small?4:7;c.strokeStyle='#30203261';c.stroke();
+  c.fillStyle='#302535';c.fill();
+  // The roof, broken storeys and remaining sills land where they were seen
+  // during the fall. Cool the colours so live windows don't read as powered.
+  plates(c);
+  c.globalCompositeOperation='source-atop';
+  c.fillStyle=small?'#30233245':'#30233257';c.fillRect(-30,0,w+60,h+30);
+  const soot=c.createRadialGradient(weak.x,edge(weak.x)-13,0,weak.x,edge(weak.x)-13,small?22:40);
+  soot.addColorStop(0,small?'#27192566':'#27192591');soot.addColorStop(1,'#31203100');
+  c.fillStyle=soot;c.fillRect(-30,0,w+60,h+30);
+  c.restore();
+
+  // Broken sill, exposed ends of reinforcing steel and a few chips. Leave
+  // most of the surviving panels visible, particularly the vent covers.
+  for(const dir of [-1,1]){
+    const length=dir<0?corner:w-corner;
+    c.save();c.transform(dir,-.5,0,1,corner,h);
+    for(let x=2;x<length-4;){
+      const size=Math.min(length-x,5+roll()*(small?8:14));
+      const height=1+roll()*(small?3:5);
+      c.fillStyle='#392b3a';c.beginPath();
+      c.moveTo(x,1);c.lineTo(x,-height);c.lineTo(x+size,-height*.55);
+      c.lineTo(x+size-1,1);c.fill();
+      c.beginPath();c.moveTo(x,-height);c.lineTo(x+2,-height-2);
+      c.lineTo(x+size,-height*.55-1.5);c.lineTo(x+size,-height*.55);
+      c.fillStyle=dir<0?'#85645e':'#b2846d';c.fill();
+      if(roll()<.42){
+        c.strokeStyle='#221d29';c.lineWidth=1.4;c.beginPath();
+        c.moveTo(x+2,-height);c.lineTo(x+2,-height-5);
+        c.lineTo(x+roll()*7,-height-8);c.stroke();
+      }
+      x+=size+2+roll()*6;
+    }
+    c.restore();
   }
+
+  // A snapped length of frame and its concrete collar lie across the
+  // impact side. A small prop sheds a short piece of its coloured trim.
+  const x=Math.max(12,Math.min(w-12,weak.x)),dir=x<corner?-1:1;
+  c.save();c.translate(x,edge(x)-(small?5:11));
+  c.scale(dir*(small?.66:1),small?.66:1);
+  c.rotate(-.28-roll()*.43);
+  const length=small?12:15+roll()*11;
+  c.fillStyle='#211c2bb0';c.beginPath();c.ellipse(1,3,length+1,5,0,0,Math.PI*2);c.fill();
+  c.beginPath();c.moveTo(-length*.7,0);c.lineTo(-3,-3);c.lineTo(length,-2);
+  c.lineTo(length-2,1);c.lineTo(-3,1);c.lineTo(-length*.7,4);
+  c.fillStyle='#241e2c';c.fill();
+  c.strokeStyle=small?'#d99349':'#907477';c.lineWidth=1.8;
+  c.beginPath();c.moveTo(-length*.7,0);c.lineTo(-3,-3);c.lineTo(length,-2);c.stroke();
+  for(let i=0;i<(small?2:4);i++){
+    c.save();c.translate((roll()-.5)*length*1.45,roll()*9-4);
+    c.rotate((roll()-.5)*1.7);
+    const size=1.2+roll()*2.8+(i===0?2:0);c.scale(size,size);
+    c.fillStyle='#46323b';c.beginPath();c.moveTo(-1,-.35);c.lineTo(-.87,.7);
+    c.lineTo(.37,.92);c.lineTo(1,.3);c.lineTo(.92,-.42);c.fill();
+    c.fillStyle=i%2?'#976f60':'#c29e86';
+    c.beginPath();c.moveTo(-1,-.35);c.lineTo(.16,-.91);c.lineTo(.92,-.42);
+    c.lineTo(.37,.18);c.lineTo(-.61,.13);c.fill();
+    c.restore();
+  }
+  c.restore();
 }

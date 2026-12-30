@@ -5,6 +5,7 @@ import { desertBuildingShadow } from '../desertArt';
 import { garrisonBuilding, garrisonCover, garrisonTextures } from '../garrisonArt';
 import { toScreen } from '../iso';
 import type { GameMap } from '../map';
+import { Collapse } from './collapse';
 import { Debris } from './debris';
 import { Structure, type Damage, type Panel, type Point, type Site } from './fracture';
 import { interior, paintDamage, paintRubble } from './masonry';
@@ -16,10 +17,9 @@ type Crop={x:number;y:number;width:number;height:number};
 type Surface={
   site:Site;depth:number;atlas:Sheet;crop:Crop;original?:Image;shadow?:Image;
   damage?:Structure;paint?:Phaser.Textures.CanvasTexture;result?:Image;loose?:Panel[];
-  rooms?:HTMLCanvasElement;
+  rooms?:HTMLCanvasElement;failure?:Point;
 };
-type Slab={image:Image;x:number;y:number;dx:number;dy:number;tilt:number;delay:number;scale:number};
-type Fall={texture:Phaser.Textures.CanvasTexture;age:number;slabs:Slab[]};
+type Fall={surface:Surface;motion:Collapse};
 
 // Read only the two small masks, once. There is no full-plate pixel read,
 // per-tap readback from WebGL, or canvas per undamaged background building.
@@ -87,7 +87,7 @@ export class City {
     this.surfaces.sort((a,b)=>b.depth-a.depth);
     scene.events.once('shutdown',()=>{
       for(const s of this.surfaces)if(s.paint)scene.textures.remove(s.paint.key);
-      for(const f of this.falls)scene.textures.remove(f.texture.key);
+      for(const f of this.falls)f.motion.destroy();
     });
   }
 
@@ -108,63 +108,50 @@ export class City {
     const s=this.active.get(target);
     if(!s)return;
     this.debris.hit(s.site,d);
+    if(d.failure)s.failure=d.failure;
     if(!d.collapsed && d.unsupported>=3)(s.loose??=[]).push(...d.removed.slice(-d.unsupported));
     this.dirty.add(s);
   }
-  private texture(s:Surface,fall=false){
+  private texture(s:Surface){
     // Only the struck building is uploaded, never the district. One logical
     // pixel per texel is enough for the larger, already baked skyline.
     const scale=s.original?1.5:1;
-    const tex=this.scene.textures.createCanvas('demolition-'+s.site.name+(fall?'-fall':''),
+    const tex=this.scene.textures.createCanvas('demolition-'+s.site.name,
       Math.ceil(s.site.width*scale),Math.ceil(s.site.height*scale))!;
     tex.setFilter(0);
     tex.context.scale(scale,scale);
     return tex;
   }
   private collapse(s:Surface,loose?:Panel[]){
-    const {site,paint}=s;
-    const {width,height,x,y}=site;
-    const key='demolition-'+site.name+'-fall';
-    // At most one falling snapshot per surface. The final failure takes
-    // precedence over a smaller section already falling from this wall.
-    const old=this.falls.findIndex(f=>f.texture.key===key);
+    // A whole-building failure takes precedence over any falling storeys.
+    const old=this.falls.findIndex(f=>f.surface===s);
     if(old>=0){
       if(loose)return;
-      this.release(old);
+      this.falls.splice(old,1)[0].motion.destroy();
     }
-    const texture=this.texture(s,true),c=texture.context;
-    const final=s.result!;
-    if(loose){
-      c.beginPath();
-      for(const p of loose){
-        c.moveTo(p.rim[0].x,p.rim[0].y);
-        for(const v of p.rim)c.lineTo(v.x,v.y);
-        c.closePath();
-      }
-      c.clip();
-    }
-    if(paint && final.visible)c.drawImage(paint.canvas,0,0,width,height);
-    else drawCrop(c,s);
-    texture.refresh();
-    // A few independent bays buckle on slightly different beats. They all
-    // share the one pre-collapse snapshot, released after the last lands.
-    const slabs:Slab[]=[],n=Math.max(2,Math.ceil(width/45));
-    const scale=width/texture.canvas.width;
-    for(let i=0;i<n;i++){
-      const a=Math.round(i*texture.canvas.width/n),b=Math.round((i+1)*texture.canvas.width/n);
-      texture.add(String(i),0,a,0,b-a,texture.canvas.height);
-      const px=x+(a+b)/2*scale,py=y+height;
-      const image=this.scene.add.image(px,py,texture.key,String(i)).setOrigin(.5,1).setScale(scale).setDepth(s.depth+.1);
-      const dir=(i+.5)/n-.5;
-      slabs.push({image,x:px,y:py,dx:dir*width*(loose?.4:.22),dy:height*(loose?.18:.06),
-        tilt:dir*(loose?.7:.34),delay:(i*7%5)*.034,scale});
-    }
-    this.falls.push({texture,age:0,slabs});
-  }
-  private release(i:number){
-    const [f]=this.falls.splice(i,1);
-    for(const slab of f.slabs)slab.image.destroy();
-    this.scene.textures.remove(f.texture.key);
+    const {site}=s,source=s.paint!,result=s.result!;
+    if(!result.visible)drawCrop(source.context,s);
+    const weak=s.failure??loose?.[0]??{x:site.width/2,y:site.height/2};
+    const motion=new Collapse(this.scene,site,s.depth,source.canvas,weak,loose);
+    this.falls.push({surface:s,motion});
+    if(loose)return;
+
+    // A short padded ground crop can fit the toppled edges and still
+    // discard the empty space where the upper storeys used to be.
+    const pad=24,width=site.width+pad*2,height=site.width*.5+pad+52;
+    const tex=this.scene.textures.createCanvas('demolition-'+site.name+'-ruin',width*2,height*2)!;
+    tex.setFilter(0);
+    tex.context.scale(2,2);
+    tex.context.translate(pad,height-pad-site.height);
+    paintRubble(tex.context,site,weak,c=>motion.rest(c));
+    tex.refresh();
+    result.setTexture(tex.key).setDisplaySize(width,height).setOrigin(0)
+      .setPosition(site.x-pad,site.y+site.height+pad-height).setDepth(-39).setAlpha(0).setVisible(true);
+    s.paint=tex;
+    this.scene.textures.remove(source.key);
+    s.rooms=undefined;
+    s.loose=undefined;
+    this.active.delete(s.damage!);
   }
   private redraw(s:Surface){
     const {site,original,damage}=s;
@@ -173,44 +160,33 @@ export class City {
       s.result=this.scene.add.image(site.x,site.y,s.paint.key).setOrigin(0)
         .setDisplaySize(site.width,site.height).setDepth(s.depth).setVisible(false);
     }
-    const c=s.paint.context;
-    if(!damage!.standing)this.collapse(s);
-    else if(s.loose)this.collapse(s,s.loose);
+    original?.setVisible(false);
+    if(!damage!.standing){
+      this.collapse(s);
+      return;
+    }
+    if(s.loose)this.collapse(s,s.loose);
     s.loose=undefined;
+    const c=s.paint.context;
     c.save();
     c.clearRect(0,0,site.width,site.height);
-    if(damage!.standing){
-      if(original)drawCrop(c,s);
-      if(damage!.breached && site.kind!=='cover')s.rooms??=interior(site);
-      paintDamage(c,damage!,s.rooms);
-      c.globalCompositeOperation='destination-in';
-      drawCrop(c,s);
-    }else{
-      s.rooms=undefined;
-      this.active.delete(damage!);
-      paintRubble(c,site);
-      s.shadow?.setVisible(false);
-      s.result!.setDepth(-39);
-    }
+    if(original)drawCrop(c,s);
+    if(damage!.breached && site.kind!=='cover')s.rooms??=interior(site);
+    paintDamage(c,damage!,s.rooms);
+    c.globalCompositeOperation='destination-in';
+    drawCrop(c,s);
     c.restore();
     s.paint.refresh();
-    original?.setVisible(false);
     s.result!.setVisible(true);
   }
   update(dt:number){
     this.debris.update(dt);
-    for(let i=this.falls.length-1;i>=0;i--){
-      const f=this.falls[i];
-      f.age+=dt;
-      if(f.age>.95){
-        this.release(i);
-        continue;
-      }
-      for(const slab of f.slabs){
-        const t=Math.min(1,Math.max(0,(f.age-slab.delay)/.78)),k=t*t;
-        slab.image.setScale(slab.scale*(1-.11*k),slab.scale*(1-.88*k))
-          .setRotation(slab.tilt*t).setPosition(slab.x+k*slab.dx,slab.y+k*slab.dy)
-          .setAlpha(Math.min(1,(1-t)*5));
+    if(dt)for(let i=this.falls.length-1;i>=0;i--){
+      const {surface,motion}=this.falls[i];
+      if(motion.update(dt,surface.result!,surface.shadow)){
+        motion.destroy();
+        this.falls.splice(i,1);
+        if(!surface.damage!.standing)surface.shadow?.setVisible(false);
       }
     }
     if(!this.dirty.size)return;

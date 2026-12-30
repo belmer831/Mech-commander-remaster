@@ -62,6 +62,7 @@ export class Effects {
   private rand=rng(109);
   private reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
   private rumble=0;
+  private weight=0;
   private delay=0;
   get busy(){return !!(this.live.length || this.trails.length || this.delay);}
   constructor(private scene:Phaser.Scene){
@@ -117,10 +118,11 @@ export class Effects {
     const floor=Math.max(y+7,s.y+s.height-Math.abs(s.foot.x-x)*.5-9);
     const count=Math.min(this.light?4:11,3+d.removed.length);
     for(let i=0;i<count;i++){
-      const p=d.removed[i%d.removed.length];
+      const p=d.removed[Math.floor(i*d.removed.length/count)];
       const vx=(rand()-.5)*160;
       const px=s.x+p.x,py=s.y+p.y;
-      this.bit(i%3?'stone':'glass',px,py,5+rand()*11,1.55,vx,-45-rand()*107,560,Math.max(py+7,floor+rand()*27));
+      this.bit(i%3?'stone':'glass',px,py,5+rand()*11,1.55,vx,-45-rand()*107,560,
+        Math.max(py+7,floor+rand()*27),d.collapsed?.27*i/count:0);
       this.bit('ember',x,y,6+rand()*6,.27+rand()*.46,(rand()-.5)*237,-rand()*207,360);
     }
     this.bit('smoke',x,y,28+rand()*22,.94,12+rand()*14,-32-rand()*26,0,Infinity,.06);
@@ -128,13 +130,21 @@ export class Effects {
     if(d.collapsed || d.unsupported>6){
       sfx.play('component',.75,pan);
       if(d.collapsed){
-        this.delay=.48;this.rumble=pan;
-        const n=this.light?6:14;
+        const small=s.kind==='cover',weak=d.failure?.x??r.point.x;
+        this.delay=small?.34:.64;this.rumble=pan;this.weight=small?.46:.84;
+        const n=this.light?6:small?8:14;
+        // Squeeze dust out along the failing sill. The heavier roof impact
+        // sends a second low wave out across the ground a little later.
         for(let i=0;i<n;i++){
           const k=(i+.5)/n,px=s.x+k*s.width;
-          const py=s.y+s.height-Math.abs(s.foot.x-px)*.5-7;
-          this.bit(i%3?'dust':'smoke',px,py,Math.min(96,s.width*.55)*(.72+rand()*.6),
-            1.12+rand()*.61,(k-.5)*99,-22-rand()*43,0,Infinity,.26+rand()*.42);
+          const py=s.foot.y-Math.abs(s.foot.x-px)*.5-5;
+          const late=i%2===1;
+          const t=(late?this.delay:small?.16:.23)+Math.abs(k-weak/s.width)*.21;
+          const speed=small?35:63;
+          this.bit(late?'dust':'smoke',px,py,(small?36:62)*(late?1.18:.85)*(.8+rand()*.45),
+            (small?.67:.92)+rand()*.31,(k-.5)*speed*(late?2:1),late?3-rand()*14:-13-rand()*25,0,Infinity,t);
+          if(late && !this.light)this.bit('stone',px,py,4+rand()*5,.62,
+            (k-.5)*151,-50-rand()*76,560,py+10+rand()*12,t);
         }
       }
     }
@@ -164,7 +174,7 @@ export class Effects {
     this.ink.fillStyle(0xfffce0).fillCircle(x,y,arc?2.5:1.65);
   }
   update(dt:number){
-    if(this.delay && (this.delay=Math.max(0,this.delay-dt))===0)sfx.play('detonation',.86,this.rumble);
+    if(this.delay && (this.delay=Math.max(0,this.delay-dt))===0)sfx.play('detonation',this.weight,this.rumble);
     this.ink.clear();
     for(let i=this.trails.length-1;i>=0;i--){
       const t=this.trails[i];
