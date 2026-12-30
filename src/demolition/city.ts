@@ -8,6 +8,7 @@ import type { GameMap } from '../map';
 import { Collapse } from './collapse';
 import { Debris } from './debris';
 import { FacadeFires } from './fire';
+import { HotEdges } from './heat';
 import { Structure, type Damage, type Panel, type Point, type Scorch, type Site } from './fracture';
 import { interior, paintDamage, paintRubble, paintStamp } from './masonry';
 import { origin } from './range';
@@ -59,11 +60,15 @@ export class City {
   private readonly falls:Fall[]=[];
   private readonly debris:Debris;
   private readonly fires:FacadeFires;
-  get busy(){return this.falls.length>0 || this.debris.falling || this.fires.active || this.dirty.size>0;}
+  private readonly edges:HotEdges;
+  get busy(){
+    return this.falls.length>0 || this.debris.falling || this.fires.active || this.edges.active || this.dirty.size>0;
+  }
 
-  constructor(private scene:Phaser.Scene,map:GameMap){
+  constructor(private scene:Phaser.Scene,map:GameMap,private plate:HTMLImageElement){
     this.debris=new Debris(scene,map);
     this.fires=new FacadeFires(scene);
+    this.edges=new HotEdges(scene);
     const {kit,skyline}=garrisonTextures;
     scene.textures.get(kit).setFilter(0);
     const street=sheet(scene,kit),sky=sheet(scene,skyline);
@@ -119,7 +124,26 @@ export class City {
       if(!this.dirty.has(s) && !this.stamp(s,d.scorch!))this.dirty.add(s);
       return;
     }
-    this.debris.hit(s.site,d);
+    // Capture the surface before the redraw takes it away. On the perimeter
+    // the atlas provides only coverage. The colour lives on the city plate.
+    if(d.chip || d.removed.length)this.debris.hit(s.site,d,s.depth,(c,x,y,size)=>{
+      const {site}=s;
+      if(!s.original){
+        const sx=this.plate.naturalWidth/2080,sy=this.plate.naturalHeight/1312;
+        const left=site.x-origin.x+1280+x,top=site.y-origin.y+432+y;
+        c.drawImage(this.plate,left*sx,top*sy,size*sx,size*sy,x,y,size,size);
+        c.globalCompositeOperation='destination-in';
+        drawCrop(c,s);
+        c.globalCompositeOperation='source-over';
+      }else drawCrop(c,s);
+      // The loose piece carries some charring, while its broken interior
+      // still reflects the colour of the original panel.
+      if(s.paint){
+        c.globalAlpha=.28;
+        c.drawImage(s.paint.canvas,0,0,site.width,site.height);
+      }
+    });
+    this.edges.breach(target,s,d.removed);
     this.fires.breach(target,s,d.removed);
     if(d.failure)s.failure=d.failure;
     if(!d.collapsed && d.unsupported>=3)(s.loose??=[]).push(...d.removed.slice(-d.unsupported));
@@ -222,6 +246,7 @@ export class City {
   }
   update(dt:number){
     this.debris.update(dt);
+    this.edges.update(dt);
     this.fires.update(dt);
     // Bake any remaining marks when the volley stops or the game pauses.
     for(const [s,batch] of this.fresh)if(!dt || (batch.age+=dt)>.8)this.dirty.add(s);

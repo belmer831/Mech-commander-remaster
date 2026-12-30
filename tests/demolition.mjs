@@ -4,7 +4,8 @@ import {runnerImport} from 'vite';
 const load=async name=>(await runnerImport('./src/'+name+'.ts',{configFile:false})).module;
 const {DemolitionRange,origin}=await load('demolition/range');
 const {Structure}=await load('demolition/fracture');
-const {Debris}=await load('demolition/debris');
+const {Debris,fragmentPose,splitPanel}=await load('demolition/debris');
+const {HotEdges}=await load('demolition/heat');
 const {FacadeFires}=await load('demolition/fire');
 const {sections,project,rotations}=await load('demolition/collapse');
 const {dustWave,rollDust,startDust}=await load('demolition/dust');
@@ -119,43 +120,102 @@ for(const kind of ['block','rail','tower']){
   fire.update(9);assert(!fire.active && !img.visible);
 }
 
-// Debris survives idle time and grows in place. Neither pause nor a long
-// bombardment can spawn unbounded sprites or require per-chip updates.
+// The two halves cover the exact missing panel. Heat traces only surviving
+// sides of the opening, cools with the simulation and never outlives a wall.
+function sprite(x,y,key,name){
+  return {x,y,key,visible:true,frame:{name},setVisible(v){this.visible=v;return this},
+    setOrigin(){return this},setDepth(d){this.depth=d;return this},setRotation(a){this.angle=a;return this},
+    setPosition(x,y){this.x=x;this.y=y;return this},setScale(){return this},setDisplaySize(){return this},
+    setAlpha(a){this.alpha=a;return this},setFrame(n){this.frame.name=n;return this}};
+}
 {
-  const images=[],map=crossing.map(),before=map.blocked.slice();
-  const scene={textures:{exists:()=>true},add:{image(x,y,key,frame){
-    const img={x,y,key,frames:[frame],setFlipX(){return this},setScale(){return this},
-      setDepth(n){this.depth=n;return this},setFrame(n){this.frames.push(n)}};
-    images.push(img);return img;
-  }}};
+  const edges=new HotEdges({textures:{exists:()=>true},add:{image:sprite}});
+  const s=target('Rim',0,-200,160,300,{kind:'block'}),wall={depth:12};
+  function strike(p){
+    const d=s.hit(p,'energy');
+    edges.breach(s,wall,d.removed);
+    return d.removed[0];
+  }
+  const p={x:72,y:136};
+  strike(p);assert(!edges.active);
+  let panel;
+  for(let i=0;i<22 && !panel;i++)panel=strike(p);
+  const area=rim=>rim.reduce((sum,a,i)=>{
+    const b=rim[(i+1)%rim.length];return sum+a.x*b.y-a.y*b.x;
+  },0);
+  for(const side of [0,2,4,6]){
+    const [a,b]=splitPanel(panel,side);
+    assert(Math.abs(area(a)+area(b)-area(panel.rim))<1e-7);
+  }
+  assert.equal(edges.live.length,4);
+  for(const {a,at,b,support} of s.exposedEdges(panel))
+    assert([a,at,b].every(v=>support.rim.includes(v)));
+  const {support,pair}=edges.live[0],img=pair[0],start=img.frame.name;
+  edges.update(0);assert.equal(img.frame.name,start);
+  edges.update(.9);assert.notEqual(img.frame.name,start);
+  edges.update(.9);assert(img.alpha>0 && img.alpha<1);
+  for(let i=0;i<22 && !support.detached;i++)strike(support);
+  assert(support.detached && edges.live.every(e=>!e.support.detached));
+  assert.equal(s.exposedEdges(panel).length,3);
+  edges.update(4);assert(!edges.active && !img.visible);
+  for(let i=0;i<120 && s.standing;i++)strike(s.aim(p));
+  assert(!s.standing && !edges.active);
+}
+
+// Settling uses the same captured texture and final pose as the falling
+// sprite. A missed frame or pause cannot duplicate a landing.
+{
+  const images=[],map=crossing.map(),before=map.blocked.slice(),blits=[];
+  const scene={events:{once(){}},textures:{exists:()=>true,createCanvas(key,width,height){
+    const canvas={key,width,height};
+    const context=new Proxy({drawImage(src){if(src!==canvas)blits.push({src,canvas});}},
+      {get:(o,k)=>o[k]??(()=>{})});
+    return {key,canvas,context,setFilter(){},refresh(){}};
+  }},add:{image(...args){const img=sprite(...args);images.push(img);return img}}};
   const debris=new Debris(scene,map),s=target('Street',0,-200,128,170,{kind:'block'});
+  const source={},paint=c=>c.drawImage(source);
   const p={x:20,y:35};
   for(let i=0;i<18 && !debris.falling;i++){
     const d=s.hit(p,'energy');
-    debris.hit(s.site,d);
+    debris.hit(s.site,d,200,paint);
     assert.equal(debris.falling,!!d.chip);
   }
   assert(debris.falling && !s.breached);
-  debris.update(0);debris.update(.05);assert(!images.length);
+  const {flight:f,slot,pile}=debris.live[0];
+  assert.equal(blits[0].src,source);
+  assert.equal(blits[0].canvas,slot.tex.canvas);
+  assert(Math.hypot(f.from.x-s.site.x-p.x,f.from.y-s.site.y-p.y)<1);
+  const at=t=>fragmentPose(f,t);
+  assert.equal(at(0).y,f.from.y);
+  assert(at(.04).y<f.from.y);
+  assert.equal(at(f.duration).y,f.contact.y);
+  assert(at(f.duration+f.bounce*.3).y<at(f.duration+f.bounce*.3).ground);
+  const rest=at(6);
+  assert.equal(rest.x,f.rest.x);assert.equal(rest.y,f.rest.y);
+  assert.deepEqual(at(6),at(600));
+  debris.update(.05);const prev=slot.image.y;
+  debris.update(0);assert.equal(slot.image.y,prev);assert(!pile.tex);
   debris.update(2);
-  assert.equal(images.length,1);
-  assert(images[0].x<s.site.foot.x && images[0].depth<-30);
-  const drop=(site,point,count)=>{
-    debris.hit(site,{removed:Array(count).fill(point),collapsed:false});
-    debris.update(2);
+  assert(!slot.image.visible && !debris.falling && pile.tex);
+  assert.equal(blits[1].src,slot.tex.canvas);assert.equal(blits[1].canvas,pile.tex.canvas);
+  assert(images.some(i=>i.key===pile.tex.key && i.x<s.site.foot.x && i.depth<-30));
+  const drop=(target,x,n)=>{
+    const piece=target.panels.find(p=>Math.abs(p.x-x)<9 && p.y<65);
+    debris.hit(target.site,{removed:Array(n).fill(piece),collapsed:false},200,paint);
   };
-  for(const n of [1,2,4,100])drop(s.site,p,n);
-  assert(!debris.falling && images.length===1);
-  assert.deepEqual(images[0].frames.map(f=>f.slice(-1)),['1','2','3','4']);
-  drop(s.site,{x:113,y:48},2);
-  assert(images[1].x>s.site.foot.x);
+  drop(s,19,1);
+  assert.equal(debris.live.length,2);assert.equal(debris.live[0].slot,slot);
+  debris.update(2);assert.equal(blits.filter(b=>b.canvas===pile.tex.canvas).length,3);
+  for(let i=0;i<100;i++)drop(s,113,4);
+  assert(debris.live.length<=22);
+  debris.update(2);
+  assert(images.some(i=>i.visible && i.x>s.site.foot.x && i.depth<-30));
   const tower=target('District',130,-300,160,300);
-  drop(tower.site,p,5);
-  assert.equal(images.length,3);
-  assert(images[2].y>tower.site.y+100);
-  const settled=JSON.stringify(images);
+  drop(tower,20,1);assert(debris.falling);
+  assert(debris.live[0].pile.y>tower.site.y+100);debris.update(3);
+  const settled=blits.length;
   debris.update(600);
-  assert.equal(JSON.stringify(images),settled);
+  assert(!debris.falling && blits.length===settled);
   assert.deepEqual(map.blocked,before);
 }
 
@@ -401,4 +461,4 @@ for(const kind of ['tower','rail']){
   assert(reset.map.buildings.every(b=>b.alive && b.hp===b.maxHp));
   assert.equal(reset.breaches,0);
 }
-console.log('Demolition: focused scars, scorch marks, edge fires, persistent debris, standing frames, separate aim, directional collapse, resting poses, retargeting, collision and reset passed.');
+console.log('Demolition: focused scars, scorch marks, cooling edges, edge fires, fragment landings, standing frames, separate aim, directional collapse, resting poses, retargeting, collision and reset passed.');

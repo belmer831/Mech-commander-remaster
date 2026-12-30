@@ -7,7 +7,7 @@ import type { Damage, Point } from './fracture';
 import { endpoint, type Round } from './range';
 
 const bank='garrison-fx';
-const kinds=['flash','blue','stone','glass','ember','dust','smoke'] as const;
+const kinds=['flash','blue','stone','ember','dust','smoke'] as const;
 type Kind=typeof kinds[number];
 type Bit={
   sprite:Phaser.GameObjects.Image;kind:Kind;time:number;life:number;
@@ -43,12 +43,11 @@ function makeBank(scene:Phaser.Scene){
       }
       c.fillStyle=dark?'#695865':'#e3b99b';c.beginPath();c.arc(0,0,17,0,Math.PI*2);c.fill();
     }else{
-      const stone=kind==='stone';
-      c.fillStyle=stone?'#5d4752':'#182840';
+      c.fillStyle='#5d4752';
       c.beginPath();c.moveTo(-28,-12);c.lineTo(15,-23);c.lineTo(26,3);c.lineTo(3,26);c.lineTo(-21,15);c.fill();
-      c.fillStyle=stone?'#b78574':'#487191';
+      c.fillStyle='#b78574';
       c.beginPath();c.moveTo(-28,-12);c.lineTo(4,3);c.lineTo(3,26);c.lineTo(-21,15);c.fill();
-      c.fillStyle=stone?'#ffe0b5':'#8dc5d7';
+      c.fillStyle='#ffe0b5';
       c.beginPath();c.moveTo(-28,-12);c.lineTo(-3,-26);c.lineTo(15,-23);c.lineTo(4,3);c.fill();
     }
     c.restore();
@@ -107,25 +106,14 @@ export class Effects {
     sfx.play(missile?'detonation':'armor',breach?(missile?.64:.48):.35,pan);
     this.bit(r.kind==='energy'?'blue':'flash',x,y,(missile?87:63)*(breach?1:.62),breach?.21:.14);
     if(!breach){
-      // Only the first flake of loose masonry falls before a real breach.
-      if(d.chip){
-        const px=s.x+d.chip.x,py=s.y+d.chip.y;
-        const ground=Math.max(py+6,s.foot.y-Math.abs(s.foot.x-px)*.5+9);
-        this.bit('stone',px,py,8,1.5,(rand()-.5)*38,-74,560,ground);
-      }
       this.bit('dust',x,y,missile?25:17,.36,10,-24);
       for(let i=0;i<(this.light?2:4);i++)
         this.bit('ember',x,y,4+rand()*4,.16+rand()*.24,(rand()-.5)*164,-rand()*114,380);
       return;
     }
-    const floor=Math.max(y+7,s.y+s.height-Math.abs(s.foot.x-x)*.5-9);
+    // Debris carries the actual wall pieces all the way to the street.
     const count=Math.min(this.light?4:11,3+d.removed.length);
     for(let i=0;i<count;i++){
-      const p=d.removed[Math.floor(i*d.removed.length/count)];
-      const vx=(rand()-.5)*160;
-      const px=s.x+p.x,py=s.y+p.y;
-      this.bit(i%3?'stone':'glass',px,py,5+rand()*11,1.55,vx,-45-rand()*107,560,
-        Math.max(py+7,floor+rand()*27),d.collapsed?.27*i/count:0);
       this.bit('ember',x,y,6+rand()*6,.27+rand()*.46,(rand()-.5)*237,-rand()*207,360);
     }
     this.bit('smoke',x,y,28+rand()*22,.94,12+rand()*14,-32-rand()*26,0,Infinity,.06);
@@ -200,7 +188,7 @@ export class Effects {
         b.y=b.ground;b.vy*=-.26;b.vx*=.47;b.spin*=.55;
         b.life=Math.min(b.life,b.time+.37);
       }
-      const gas=b.kind==='dust'||b.kind==='smoke',shard=b.kind==='stone'||b.kind==='glass';
+      const gas=b.kind==='dust'||b.kind==='smoke',shard=b.kind==='stone';
       const alpha=shard?Math.min(1,(1-t)*5):gas?.68*(1-t):1-t*t;
       const size=gas?.32+1.35*Math.sqrt(t):shard?1:1.12-t;
       b.sprite.setVisible(true).setPosition(b.x,b.y).setAlpha(alpha).setScale(size*b.size)

@@ -75,7 +75,7 @@ class Demolition extends Phaser.Scene {
     canvas.style.position='relative';
     canvas.before(plate);
     this.sim=new DemolitionRange();
-    this.city=new City(this,this.sim.map);
+    this.city=new City(this,this.sim.map,plate);
     this.feet=this.add.graphics().setDepth(-30);
     this.marks=this.add.graphics().setDepth(5000);
     this.fx=new Effects(this);

@@ -14,6 +14,7 @@ export type Panel = Point & {
   rim:Point[]; detached:boolean; grounded:boolean;
   wear:number; resistance:number; strike?:Point; scorches?:Scorch[];
 };
+export type CutEdge={a:Point;at:Point;b:Point;support:Panel};
 export type Damage = {
   removed:Panel[]; unsupported:number; collapsed:boolean; repaint:boolean;
   chip?:Point; failure?:Point; scorch?:Scorch;
@@ -154,18 +155,24 @@ export class Structure {
     return old;
   }
 
-  // Return a real exposed joint on the new opening. Prefer the lower sill
-  // so the flame rises into the hole. Never use the outer sprite boundary.
-  exposedEdge(p:Panel){
-    if(!p.detached || !this.standing)return;
+  // A joint exists only between missing and surviving material. Both sides
+  // share the same three vertices. Sills come first for upward flames.
+  exposedEdges(p:Panel){
+    const edges:CutEdge[]=[];
+    if(!p.detached || !this.standing)return edges;
     const i=this.grid.indexOf(p),col=i%this.cols;
-    if(i<0)return;
-    const below=this.grid[i+this.cols],left=col>0?this.grid[i-1]:undefined;
+    if(i<0)return edges;
+    const below=this.grid[i+this.cols],above=this.grid[i-this.cols],left=col>0?this.grid[i-1]:undefined;
     const right=col+1<this.cols?this.grid[i+1]:undefined;
-    for(const [support,j] of [[below,5],[left,7],[right,3]] as const){
+    for(const [support,j] of [[below,5],[left,7],[right,3],[above,1]] as const){
       const at=p.rim[j];
-      if(support && !support.detached && this.site.contains(at.x,at.y))return {at,support};
+      if(support && !support.detached && this.site.contains(at.x,at.y))
+        edges.push({a:p.rim[j-1],at,b:p.rim[(j+1)%8],support});
     }
+    return edges;
+  }
+  exposedEdge(p:Panel){
+    return this.exposedEdges(p).find(e=>e.at!==p.rim[1]);
   }
 
   hit(at:Point,kind:WKind,order=at):Damage|undefined {
