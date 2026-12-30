@@ -3,9 +3,9 @@ import type {Unit} from '../sim';
 import {line} from './airText';
 import type {Coach,TutDef} from '../tutorials';
 import {docks,field,move,xy} from './field';
-import {Exercise,wardenApproach} from './rehearsal';
+import {Exercise,marks} from './rehearsal';
 import {live} from './guide';
-import {CommandLesson} from './commandLesson';
+import {ambushPositions,CommandLesson} from './commandLesson';
 import type {CoachView} from '../tutorials';
 
 export const deadAir:TutDef={
@@ -51,18 +51,29 @@ export class AirMission {
     const {s}=this.ex;
     for(const u of s.player)s.setHoldFire(u,true);
     this.ex.begin();
-    while(!s.result && s.tick<1800 && (at==='smoke'?this.ex.decision()!=='smoke':s.enemies[1].alive))
-      this.ex.tick(true,false);
-    this.lesson=new CommandLesson(this.ex,at==='smoke'?'screen':'stage');
-    if(at==='charge'){
-      // Follow the lesson's approach to the first real lock.
-      this.ex.stage('rockets');
-      this.ex.stage('flank');
-      move(s,s.player[0],...wardenApproach);
-      this.lesson.execute();
-      while(!s.result && s.tick<1800 && !this.lesson.planning){
-        this.ex.tick(false,false);
-        this.lesson.observe();
+    while(!s.result && s.tick<1800 && s.enemies[1].alive)this.ex.tick(true,false);
+    this.lesson=new CommandLesson(this.ex,'stage');
+    if(at!=='ambush'){
+      // Review the same destinations and timing as the player's plan.
+      const [w,k,b]=s.player;
+      const advance=()=>{
+        this.lesson.execute();
+        while(!s.result && s.tick<1800 && !this.lesson.planning){
+          this.ex.tick(false,false);
+          this.lesson.observe();
+        }
+      };
+      for(const u of s.player)s.setHoldFire(u,true);
+      move(s,b,marks.rockets);
+      move(s,k,ambushPositions.flank);
+      move(s,w,ambushPositions.bait);
+      advance();
+      if(at==='smoke'){
+        s.setHoldFire(w,false);
+        s.setHoldFire(b,false);
+        s.useAbility(b);
+        move(s,b,ambushPositions.support);
+        advance();
       }
     }
     s.updateVision();

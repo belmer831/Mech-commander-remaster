@@ -147,7 +147,7 @@
   "jackalFiringRevealsWardenHold": {
     "section": "Jackal",
     "field": "Message",
-    "text": "Firing reveals Warden. Hold Fire lets him move without shooting."
+    "text": "Hold fire until the Jackal comes to us. One early shot could give us away."
   },
   "jackalWestApproach": {
     "section": "Jackal",
@@ -157,7 +157,7 @@
   "jackalFollowTheSouthRoad": {
     "section": "Jackal",
     "field": "Message",
-    "text": "Follow the south road, then turn toward the patrol. Keep the center clear."
+    "text": "Put Warden behind the west barricade. Tap the destination and he’ll find his way there."
   },
   "jackalOneAtATime": {
     "section": "Jackal",
@@ -167,7 +167,7 @@
   "jackalWardenWillDrawThe": {
     "section": "Jackal",
     "field": "Message",
-    "text": "Bastion will cover the road while Warden draws the Jackal out. Watch Warden as he reaches the turn."
+    "text": "Warden will spot for Bastion from cover. Watch for the red line when the Jackal picks a target."
   },
   "jackalTapExecuteToStart": {
     "section": "Jackal",
@@ -182,7 +182,7 @@
   "jackalWatchForTheJackal": {
     "section": "Jackal",
     "field": "Message",
-    "text": "The Jackal patrols the far side of that barricade. We’ll change course at the turn."
+    "text": "Watch the west road. The Jackal should spot Warden at the barricade."
   },
   "jackalTurn": {
     "section": "Jackal",
@@ -257,7 +257,7 @@
   "raiderKestrelNeedsToGet": {
     "section": "Raider",
     "field": "Message",
-    "text": "Let’s hide Kestrel behind the warehouse. Once Warden draws the Raider past, Kestrel gets a clean shot at its back."
+    "text": "Let’s get Kestrel behind the warehouse and let Warden draw the Raider past him. Keep everyone quiet until then."
   },
   "raiderBehindTheWarehouse": {
     "section": "Raider",
@@ -297,7 +297,7 @@
   "raiderMoveAlongTheSouthern": {
     "section": "Raider",
     "field": "Message",
-    "text": "Move along the southern road, then turn north to catch the patrol."
+    "text": "Send Warden straight to the east barricade. The Raider will come down the road to meet him."
   },
   "raiderSetTheTrap": {
     "section": "Raider",
@@ -307,7 +307,7 @@
   "raiderSmoke": {
     "section": "Raider",
     "field": "Message",
-    "text": "The Raider’s following Warden south. Cover the turn with smoke so it loses sight of him."
+    "text": "The Raider’s targeting Warden. Drop smoke on him so it has to come closer for a shot."
   },
   "raiderBlindSpot": {
     "section": "Raider",
@@ -317,12 +317,12 @@
   "raiderFieldOfView": {
     "section": "Raider",
     "field": "Message",
-    "text": "The Raider’s following Warden south. The red tiles show where it can see. Look at the gap behind it."
+    "text": "See the red tiles? That’s where the Raider can see us. Kestrel can jump over the warehouse and land right behind it."
   },
   "planJump": {
     "section": "Raider",
     "field": "Button",
-    "text": "Plan Kestrel’s jump"
+    "text": "Plan the attack"
   },
   "raiderKestrelHidesBehindThe": {
     "section": "Raider",
@@ -337,7 +337,7 @@
   "raiderRedTilesShowWhere": {
     "section": "Raider",
     "field": "Message",
-    "text": "Keep Kestrel on Hold Fire. We want him to land behind the Raider without firing a shot."
+    "text": "Land outside the red tiles, behind the Raider. Kestrel won’t fire in midair."
   },
   "raiderStayQuiet": {
     "section": "Raider",
@@ -357,7 +357,7 @@
   "raiderAmbushReady": {
     "section": "Raider",
     "field": "Heading",
-    "text": "Ambush ready"
+    "text": "Set up the ambush"
   },
   "raiderOneVolley": {
     "section": "Raider",
@@ -447,7 +447,7 @@
   "raiderTheFirstVolleyReveals": {
     "section": "Raider",
     "field": "Message",
-    "text": "The first volley reveals Kestrel."
+    "text": "Watch the red line. Kestrel’s first volley will give him away."
   },
   "raiderWardenAndBastionCover": {
     "section": "Raider",
@@ -507,7 +507,7 @@
   "escortsWardenCanSeeOut": {
     "section": "Escorts",
     "field": "Message",
-    "text": "Put smoke at the bend. Warden can still see out of the cloud and spot targets for Bastion."
+    "text": "Drop smoke on Warden. He can still see out and spot targets for Bastion."
   },
   "escortsReturnFire": {
     "section": "Escorts",
@@ -582,7 +582,7 @@
   "warlordFollowTheOutsideLane": {
     "section": "Warlord",
     "field": "Message",
-    "text": "Follow the outside lane. Stop short of the opening until the cannon turns."
+    "text": "Stage Kestrel behind the stacks. He’ll slip through the gap on foot and save his jets for the escape."
   },
   "warlordGiveItATarget": {
     "section": "Warlord",
@@ -602,7 +602,7 @@
   "warlordTakeTheCenterLane": {
     "section": "Warlord",
     "field": "Message",
-    "text": "Take the center lane to the low wall. The Warlord will turn away from Kestrel."
+    "text": "Send Warden to the low wall. He’ll draw the cannon away from Kestrel."
   },
   "warlordThreeRoutesReady": {
     "section": "Warlord",
@@ -692,7 +692,7 @@
   "warlordBringKestrelThroughThe": {
     "section": "Warlord",
     "field": "Message",
-    "text": "Bring Kestrel through the east gap on Hold Fire. Save the jets for the escape."
+    "text": "Send Kestrel through the east gap. The smoke will break the lock while he moves."
   },
   "warlordGetBehindTheWarlord": {
     "section": "Warlord",
@@ -702,7 +702,7 @@
   "warlordKeepTheLasersSilent": {
     "section": "Warlord",
     "field": "Message",
-    "text": "Keep the lasers silent until Kestrel is unseen and in range."
+    "text": "The stacks block Kestrel’s shot until he clears the gap. Watch the cannon switch targets when he fires."
   },
   "warlordSmokeWorked": {
     "section": "Warlord",
@@ -847,7 +847,7 @@
   "warlordKestrelIsMovingBehind": {
     "section": "Warlord",
     "field": "Message",
-    "text": "Kestrel is moving behind the Warlord."
+    "text": "Kestrel’s coming around behind the Warlord. Watch for the red line to switch."
   },
   "warlordWatchTheRedTetherText": {
     "section": "Warlord",
@@ -902,7 +902,7 @@
   "bonus": {
     "section": "Shared commands",
     "field": "Feedback",
-    "text": "Kestrel’s behind the {enemy} and still unseen. His opening volley will deal 2.5× damage."
+    "text": "Kestrel can open fire now. If he stays unseen until he’s behind the {enemy}, his first volley deals 2.5× damage."
   },
   "sharedPlan": {
     "section": "Shared commands",
@@ -1218,5 +1218,25 @@
     "section": "Demonstration",
     "field": "Message",
     "text": "The satellite ping marks movement. Warden approaches on Hold Fire and falls back as soon as he’s seen."
+  },
+  "sharedSelectAll": {
+    "section": "Shared commands",
+    "field": "Instruction",
+    "text": "Tap Select all."
+  },
+  "raiderVolley": {
+    "section": "Raider",
+    "field": "Heading",
+    "text": "Coordinated fire"
+  },
+  "raiderFireTogether": {
+    "section": "Raider",
+    "field": "Message",
+    "text": "Give the whole squad the order to fire. Warden and Bastion will cover Kestrel’s jump."
+  },
+  "raiderJumpAndFire": {
+    "section": "Raider",
+    "field": "Message",
+    "text": "Warden and Bastion fire first. Watch for Kestrel’s lasers when he lands behind the Raider."
   }
 }

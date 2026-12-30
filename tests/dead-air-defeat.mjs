@@ -12,7 +12,7 @@ function play(index,speed,mode='lesson',offscreen=false,visible=true){
     if(visible)s.playerSees.add(unit);
     s.kill(unit);
   };
-  air.lesson.beat=['screenWest','withdraw','finish'][index];
+  air.lesson.beat=['screenWest','withdraw','escape'][index];
   air.lesson.execute();
   const pans=[],blasts=[];
   const cam={panEffect:{reset(){}},pan(...p){pans.push(p)},width:390*game.RES,height:844*game.RES,
@@ -74,7 +74,7 @@ function play(index,speed,mode='lesson',offscreen=false,visible=true){
     assert.equal(w.coach.part,2);
     assert.equal(w.coach.title,'The Raider is next up.');
     assert.match(w.coach.description,/Kestrel.*warehouse.*Warden/);
-    assert.equal(w.coach.btn,'card1');
+    assert.equal(w.coach.btn,'allbtn');
     console.log('Jackal down at',speed+'×',radio-start,'ms to radio,',w.time.now-radio,'ms to Plan');
     return;
   }
