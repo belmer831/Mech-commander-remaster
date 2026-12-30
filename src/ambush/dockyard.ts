@@ -2,6 +2,11 @@ import type {World} from '../world';
 import type {Building, GameMap} from '../map';
 import {toScreen,OX,OY} from '../iso';
 import {routes} from './field';
+import {landmarks,shots,surveyFrame,SurveyPatrol,tourTime} from './survey';
+import {line} from './airText';
+import {drawCannonCue} from './cannonCue';
+import {spriteFrame} from '../pc14Charge';
+import {PC14} from '../items';
 import atlas from './art/frames.json';
 
 const frames:Record<string,number[]> = atlas;
@@ -124,63 +129,99 @@ function dockHaze(w:World,map:GameMap){
     overlay.setAlpha(.48);
   };
 }
-const ease=(x:number)=>.5-.5*Math.cos(Math.PI*Math.max(0,Math.min(1,x)));
-export function survey(w:World,start:()=>void){
+// Compute this with gameplay bounds enabled. Restoring them after the
+// flyover must leave the exact same framing, even on very tall screens.
+export function squadView(w:World){
+  const cam=w.cameras.main;
+  const squad=w.sim.player.map(u=>toScreen(u.x,u.y));
+  const middle=(v:number[])=>(Math.min(...v)+Math.max(...v))/2;
+  const scroll=cam.getScroll(middle(squad.map(p=>p.x)),middle(squad.map(p=>p.y))-32);
+  return {x:scroll.x+cam.width/2,y:scroll.y+cam.height/2};
+}
+
+export function survey(w:World,start:()=>void,rate:number){
   const air=w.air!,cam=w.cameras.main;
-  const shots=w.sim.enemies.map(u=>toScreen(u.x,u.y)).concat(toScreen(16,15),toScreen(7.5,19.5));
-  const labels=[
-    ['West  /  Jackal','Draw the scout down the west road.'],
-    ['East  /  Raider','The warehouse hides Kestrel’s approach.'],
-    ['Center  /  Warlord','Two arm guns. One PC-14. Break its lock.'],
-    ['Signal lost','The patrols are moving. Find them again.']
-  ];
+  // Use the gameplay scale from World for every shot, including Skip.
+  // centerOn updates midPoint in place, so keep a copy of the actual
+  // briefing view rather than estimating its center from a squad member.
+  const origin={x:cam.midPoint.x,y:cam.midPoint.y};
+  const formation=squadView(w);
+  const points=landmarks.map(pt=>{
+    const p=toScreen(...pt);
+    return {x:p.x,y:p.y-32};
+  }).concat(formation);
+  const patrol=air.survey=new SurveyPatrol();
+  // Tall portrait screens otherwise clamp the northern barricade below center.
+  const bounded=cam.useBounds;
+  cam.useBounds=false;
   const tour=document.createElement('div');
   tour.id='crossing-tour';
+  tour.className='air-tour';
   tour.innerHTML='<div class="tour-heading" role="status"><small></small><strong></strong></div>'+
-    '<div class="tour-footer"><span>Training 03</span><button type="button">Skip flyover »</button></div><i></i>';
+    '<div class="tour-footer"><span>Training 03</span><button type="button"></button></div><i></i>';
+  tour.querySelector('button')!.textContent=line('skipTour');
   document.body.append(tour);
+  const heading=tour.querySelector<HTMLElement>('.tour-heading')!;
   const ink=w.add.graphics().setDepth(200005);
-  const started=performance.now();
+  const boss=patrol.sim.enemies.find(u=>u.weapons.some(w=>w.itemId===PC14.id));
+  const model=boss && w.views.find(v=>v.u.id===boss.id);
+  let previous:number|undefined,t=0,active=true,focus=0;
+  // The rig and sprite position are both updated during World.render.
+  // Draw after that pass so the outline never trails a moving barrel.
+  const highlight=()=>{
+    if(!focus || !boss || !model?.high.visible)return;
+    const frame=model.hunter?.cannonFrame()??spriteFrame(boss.torso);
+    const pixel=cam.width/(cam.zoom*tour.offsetWidth);
+    drawCannonCue(ink,frame,model.high.x,model.high.y,pixel,focus);
+  };
   const clear=()=>{
+    active=false;
     w.events.off('preupdate',tick);
+    w.events.off('postupdate',highlight);
     w.events.off('shutdown',clear);
+    cam.useBounds=bounded;
+    air.survey=undefined;
     tour.remove();ink.destroy();
   };
   const stop=()=>{
+    if(!active)return;
     clear();
     air.sweep=1;
     w.fogV=-1;
-    w.setZoom(.76);
-    cam.centerOn(shots[4].x,shots[4].y);
+    cam.centerOn(formation.x,formation.y);
     start();
   };
   let last=-1;
   const tick=()=>{
-    const t=(performance.now()-started)/1000;
-    if(t>=12){stop();return}
-    const i=Math.min(3,Math.floor(t/3)),a=shots[i],b=shots[i+1],f=ease((t-i*3-1.65)/1.35);
+    // A tab switch should not skip over an entire patrol or its caption.
+    const now=performance.now(),dt=previous===undefined?0:Math.min(.15,(now-previous)/1000);
+    previous=now;
+    t+=dt;
+    if(t>=tourTime){stop();return}
+    patrol.advance(dt*rate);
+    const {i,from,to,blend:f,sweep,opacity,cannon}=surveyFrame(t);
+    focus=cannon;
+    const a=from<0?origin:points[from],b=points[to];
     if(last!==i){
-      tour.querySelector('small')!.textContent=labels[i][0];
-      tour.querySelector('strong')!.textContent=labels[i][1];
+      tour.querySelector('small')!.textContent=shots[i].label;
+      tour.querySelector('strong')!.textContent=shots[i].speech;
       last=i;
     }
-    tour.querySelector('i')!.style.transform='scaleX('+t/12+')';
-    const z=[.92,.92,1.2,.44,.76];
-    w.setZoom(z[i]+f*(z[i+1]-z[i]));
-    cam.centerOn(a.x+f*(b.x-a.x),a.y-32+f*(b.y-a.y));
-    air.sweep=ease((t-8.75)/1.8);
+    heading.style.opacity=String(opacity);
+    tour.querySelector('i')!.style.transform='scaleX('+t/tourTime+')';
+    cam.centerOn(a.x+f*(b.x-a.x),a.y+f*(b.y-a.y));
+    air.sweep=sweep;
     if(air.sweep>0)w.fogV=-1;
     ink.clear();
     for(const [n,route] of routes.entries()){
       const points=route.map(([x,y])=>toScreen(x,y));
-      ink.lineStyle(1.7/w.zoom,0xff9d77,(i===n?.95:.32)*(1-air.sweep));
+      ink.lineStyle(1.7/w.zoom,0xff9d77,(from===n?.95:.32)*(1-air.sweep));
       ink.strokePoints(points,true,true);
-      const p=points[0];
-      ink.strokeEllipse(p.x,p.y,82,41);
     }
   };
   tour.querySelector('button')!.onclick=stop;
   w.events.on('preupdate',tick);
+  w.events.on('postupdate',highlight);
   w.events.once('shutdown',clear);
   tick();
 }

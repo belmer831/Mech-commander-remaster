@@ -115,7 +115,9 @@ const { chromium } = require('playwright');
   // the buttons: tap a weapon to switch it off and on, hold to read its state; the Systems sheet does the same in Plan
   await set(() => { const s = window.game.scene.getScene('world').sim; for (const u of s.player) { u.heat = 20; u.hot = false; u.shutdown = 0; u.held = false; } const u = s.player[0]; u.heat = 80; u.hot = true; u.parts.t.hp = u.parts.t.max * 0.4; });
   const rest = () => p.evaluate(() => window.game.scene.getScene('world').sim.player[0].weapons.map(w => !!w.rest).join());
-  await p.click('#combat [data-cmd=card0]'); await p.waitForTimeout(200); await p.click('#combat [data-cmd=sys]'); await p.waitForTimeout(200); await p.click('#combat [data-cmd=sysgun-1]'); await p.waitForTimeout(200);
+  await p.click('#combat [data-cmd=card0]'); await p.waitForTimeout(200);
+  rec('Squad bar leaves Select all clear', await p.locator('#combat .squadbar [data-cmd=sys]').count() === 0);
+  await p.click('#combat [data-cmd=menu]'); await p.click('#combat [data-cmd=sys]'); await p.waitForTimeout(200); await p.click('#combat [data-cmd=sysgun-1]'); await p.waitForTimeout(200);
   await p.screenshot({ path: '/tmp/guns-sheet.png' }); const sheet = await rest(); await p.click('#combat [data-cmd=close]'); await p.waitForTimeout(150);
   const sub = await p.evaluate(() => document.querySelector('#combat article small').textContent); await p.screenshot({ path: '/tmp/guns-plan.png' });
   rec('Systems sheet switches a weapon off in Plan', sheet === 'false,true,false', sheet + ' ' + sub);

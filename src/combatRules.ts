@@ -1,7 +1,7 @@
 import type { Team, Unit, Loc } from './sim';
 
 export const THREAT = {
-  distance: .5, armor: 3, current: 1, damage: 10, seconds: 6, cap: 8,
+  distance: .5, armor: 3, current: 1.5, damage: 10, seconds: 6, cap: 8,
   // Two to three real rocket hits, rather than one stray splash.
   salvoDamage: 12, salvoSeconds: 1.5,
 } as const;

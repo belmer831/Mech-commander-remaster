@@ -51,8 +51,10 @@ const { chromium } = require('playwright');
   rec('A pip reveals nothing else about the enemy', !a.known, `squad threat memory has it: ${a.known}`);
   await run(30); await p.waitForTimeout(250); await p.screenshot({ path: '/tmp/ping-live.png' });
   await run(60);
+  rec('Scan is still running after 4s', (await st()).live === 1, 'extended scan');
+  await run(80);
   const c = await st();
-  rec('After 4s the scan ends and the pip turns last-known', c.live === 0 && !!c.pip && !c.pip.live, `scans ${c.live}, pip ${JSON.stringify(c.pip)}`);
+  rec('After 8s the scan ends and the pip turns last-known', c.live === 0 && !!c.pip && !c.pip.live, `scans ${c.live}, pip ${JSON.stringify(c.pip)}`);
   await run(100); await p.waitForTimeout(250); await p.screenshot({ path: '/tmp/ping-lastknown.png' });
   // cooldown blocks a second ping
   const blocked = await p.evaluate(() => window.game.scene.getScene('world').sim.usePing(10, 10));
@@ -63,8 +65,10 @@ const { chromium } = require('playwright');
   // Advance the remainder of the 30 s cooldown independently of render speed.
   await run(Math.ceil((await st()).cd * 20));
   const d = await st();
-  rec('Pips fade out after about 24s', d.pips === 0, `pips left ${d.pips}`);
   rec('Recharged after 30s', d.can, `can ping ${d.can}`);
+  await run(60);
+  const faded = await st();
+  rec('Pips fade 24s after the last contact', faded.pips === 0, `pips left ${faded.pips}`);
   await p.evaluate(() => window.game.scene.getScene('world').sim.usePing(20, 20)); await run(700);
   const e = await st();
   rec('Two charges per mission', e.left === 0 && !e.can, `left ${e.left}, can ${e.can}`);

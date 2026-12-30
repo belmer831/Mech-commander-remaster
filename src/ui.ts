@@ -162,7 +162,7 @@ export class UI extends Phaser.Scene {
     this.hintT = this.scale.height > this.scale.width && this.world.mission === 'dustline' ? 0 : 9; this.mode = 'move';
     if(this.world.mission==='sandbox') this.hintT=this.scale.height>this.scale.width && window.innerHeight<640?0:5;
     if (this.world.sim.map.awareness) this.hintT=0;
-    if (this.world.tut) { this.texts.hint.setText(this.world.tut.hint); this.hintT = this.world.briefing ? 0 : 14; }
+    if (this.world.tut) { this.texts.hint.setText(this.world.tut.hint); this.hintT = this.world.briefing || this.world.air?.mode==='free' ? 0 : 14; }
     if (this.world.resumed) { this.hintT = 0; this.toast('Mission resumed where you left off'); }
     t('feedback', 12).setOrigin(0.5);
     t('tactical', 12).setOrigin(0.5);
@@ -202,7 +202,7 @@ export class UI extends Phaser.Scene {
         this.downBtn = null;
         const u = this.abUnit, ping = this.mode === 'ping';
         // The final pointer position can differ from the last move event.
-        const a = u?.ability === 'jump' ? this.world.aimPoint(p) : this.aim;
+        const a = this.world.aimPoint(p);
         this.clearAim();
         if (a && !this.isOver(p.x / DPR, p.y / DPR)) { if (ping) this.world.castPing(a.x, a.y); else if (u) this.world.castAt(u, a.x, a.y); }
         return;
@@ -500,6 +500,9 @@ export class UI extends Phaser.Scene {
   }
   showHint() { if (this.texts?.hint) this.hintT = 14; }
   restart() {
+    // Keep uncoached retries local to this mission. A fresh deployment from
+    // the hangar still uses the regular lesson.
+    if(this.world.air?.start==='free')this.world.nextAirMode??='free';
     if(this.world.mission!=='sandbox'){
       if(!this.world.tst.reviewed)milestone(this.world.mission+'.retry');
       saveStore.clear();
@@ -873,7 +876,15 @@ export class UI extends Phaser.Scene {
           return;
         }
         const nx = w.tres.win && !(w.air&&w.tst.reviewed) ? nextTraining()?.id : undefined;
-        this.report = showTutReport(w.tres, w.tut, { again: () => this.restart(), leave: () => this.toHangar(), breakdown: w.tut.id === 'tut0' && sim.log.length ? () => showBreakdown(sim, a => unitIcon(this.textures, a)) : undefined, retry: !w.tres.win && w.tst.mark ? () => { retryFrom(w.tut!.id, w.tst); this.restart(); } : null, next: nx ? () => { missionStore.set(nx); this.restart(); } : null });
+        const offerReplay=w.tres.win && w.air?.mode==='lesson';
+        this.report = showTutReport(w.tres, w.tut, {
+          solo: offerReplay ? () => { w.nextAirMode='free'; this.restart(); } : undefined,
+          again: () => { if(offerReplay)w.nextAirMode='lesson'; this.restart(); },
+          leave: () => this.toHangar(),
+          breakdown: w.tut.id === 'tut0' && sim.log.length ? () => showBreakdown(sim, a => unitIcon(this.textures, a)) : undefined,
+          retry: !w.tres.win && w.tst.mark ? () => { retryFrom(w.tut!.id, w.tst); this.restart(); } : null,
+          next: nx ? () => { missionStore.set(nx); this.restart(); } : null
+        });
       } else if (!w.tut) this.report = showReport(() => this.restart(), () => this.toHangar(), () => this.configureRange());
     }
     if (fin && !sbEnd && w.paid && !this.report) {

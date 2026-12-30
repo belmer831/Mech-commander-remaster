@@ -187,7 +187,11 @@ for(const mode of ['stationary','enter','leave','behind','dead','airborne','edge
   s.enemyAI(e,[k,b]);assert.equal(e.target,b);
   s.time=3;assert.equal(s.pressure(e,b),2);
   s.time=6;assert.equal(s.pressure(e,b),0);
-  place(k,8.5,y,Math.PI);s.updateVision();s.enemyAI(e,[k,b]);
+  // With pressure gone, a 2.5-tile advantage (1.25 points) used to pull the
+  // lock back immediately. A 3.5-tile advantage still justifies switching.
+  place(k,9,y,Math.PI);s.updateVision();s.enemyAI(e,[k,b]);
+  assert.equal(e.target,b);
+  place(k,8,y,Math.PI);s.updateVision();s.enemyAI(e,[k,b]);
   assert.equal(e.target,k);
 }
 {

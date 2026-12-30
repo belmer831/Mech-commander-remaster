@@ -207,7 +207,7 @@ body #sbx.arrival .acts .go{flex:2}
     top:calc(var(--header) + 96px);
   }
 }
-#combat.basics:not(.powers) .skills,#combat.basics .skills [data-cmd=ping],#combat.basics [data-cmd=beh],#combat.basics [data-cmd=sys] { display:none }
+#combat.basics:not(.powers) .skills,#combat.basics .skills [data-cmd=ping],#combat.basics [data-cmd=beh] { display:none }
 #combat.basics .cmds { grid-template-columns:1fr 1.12fr 2.3fr }
 #combat .shade { top:var(--header); bottom:0; background:#080e1366; display:flex; align-items:flex-start }
 #combat .shade.bottom { align-items:flex-end }
@@ -712,6 +712,9 @@ body #sbx.crossing-brief .go {background:#ffcc70;border-color:#ffcc70;color:#141
 #combat .track .opportunity { bottom:2px }
 
 #combat.dockyard .coach .coach-instruction b:is(.execute,.command,.power) {color:inherit}
+#combat.dockyard .coach:has(>small:empty + .coach-description:last-child){width:fit-content;margin-inline:auto;max-width:calc(100% - 20px);text-align:center}
+#combat.dockyard .coach>small:empty + .coach-description:last-child{margin:9px 16px}
+#combat.dockyard .coach>small:empty{display:none}
 #combat.dockyard .skills .coach-tap {outline:2px solid #ffd25d;outline-offset:2px}
 body #sbx.arrival .air-kit {color:#a5bfcd;line-height:1.4}
 body #sbx.arrival .acts .air-free {flex:1.65}

@@ -1,3 +1,4 @@
+import {line as airLine} from './ambush/airText';
 import { lab, drills, type Drill } from './awareness';
 import { THREAT } from './combatRules';
 import { stateNames, stateOf } from './enemyAwareness';
@@ -132,7 +133,7 @@ export class Portrait {
       </div>`:''}
       <div class="squadbar"><b>SQUAD</b>
         <div class="preview">${button('play','Play or hold forecast')}${tactical?button('compare','Compare shot styles and timeline ticks','<span></span>'):'<span></span>'}</div>
-        ${button('sys','Systems')}${button('allbtn','Select all')}</div>
+        ${button('allbtn','Select all')}</div>
       <div class="squad"></div>
       <div class="cmds">${button('stop','Stop')}${button('pause','Hold Fire')}
         ${button('mode','Execute orders and start time','EXECUTE')}</div>
@@ -247,11 +248,15 @@ export class Portrait {
   private action(id: string) {
     const ui = this.ui, w = this.w;
     if (w.sim.result || w.briefing) return;
-    if(w.air?.guided){
+    if(w.air){
       if(id==='take-command'){this.open('');w.takeCommand();return}
-      if(id===w.coach?.btn){this.open('');w.airInput('button');return}
-      if(id==='mode'&&!w.air.guide.prompt){w.togglePause();return}
-      if(/^(mode|pause|stop|ab[0-2]|ping|allbtn|vent-|attackmove|move|fire|beh|card|goal-)/.test(id))return;
+      if(id==='air-demo'||id==='air-bay'||id==='air-lesson'){
+        this.open('');
+        w.nextAirMode=id==='air-demo'?'demo':id==='air-bay'?'bay':'lesson';
+        ui.restart();
+        return;
+      }
+      if((w.air.mode==='demo'||w.air.defeat||w.coach?.pauseLesson) && /^(pause|stop|ab[0-2]|ping|allbtn|vent-|attackmove|move|fire|beh|card|gun-)/.test(id))return;
     }
     if (w.sim.map.awareness && w.paused) {
       if (id==='compare' || id==='compare-done') {
@@ -402,9 +407,7 @@ export class Portrait {
     // A system gesture can take the previous touch without sending a release.
     this.cancel?.();
     const ui = this.ui, w = this.w, id = el.dataset.cmd ?? '';
-    // During guidance, menu and ability taps still use the phone's pointerup
-    // handler. Suppress only the free drag/long-press shortcuts.
-    const direct=!w.air?.guided;
+    const direct=w.air?.mode!=='demo'&&!w.air?.defeat&&!(w.air&&w.coach?.pauseLesson);
     const card = direct && id.startsWith('card'), track = el.classList.contains('track');
     const gun = direct && id.startsWith('gun-');
     const ping = direct && id === 'ping', unit = direct && id.startsWith('ab') ? w.sim.player[+id.slice(2)] : null;
@@ -477,9 +480,7 @@ export class Portrait {
       }
       if (ping ? !w.sim.canPing() : !unit?.ability || !ABILITY[unit.ability].target || !w.sim.canUse(unit)) return;
       ui.mode = ping ? 'ping' : 'ability'; ui.abUnit = unit; ui.dragCast = true;
-      const offset = p.pointerType === 'touch' && unit?.ability !== 'jump' ? 44 : 0;
-      ui.aim = over !== ui.game.canvas ? null : unit?.ability === 'jump'
-        ? w.jumpAim(p.clientX * RES,p.clientY * RES) : w.pickWorld(p.clientX * RES,(p.clientY-offset)*RES);
+      ui.aim = over !== ui.game.canvas ? null : w.aimAt(p.clientX*RES,p.clientY*RES,p.pointerType==='touch',true);
     };
     const cancel = () => {
       clearTimeout(timer);
@@ -597,10 +598,16 @@ export class Portrait {
       body=this.damageReport(u);
     } else if (this.panel === 'menu') {
       title = w.mission==='sandbox' ? 'Simulator controls' : 'Mission controls';
-      body = sim.map.awareness ? button('intel','Drills and targeting')
+      const systems = ui.sysUnit() && !w.tut?.coach ? button('sys','Systems') : '';
+      body = sim.map.awareness ? systems + button('intel','Drills and targeting')
         +button('attackmove','Attack-move')+button('sfx',sfx.enabled?'Mute sound effects':'Enable sound effects')
         +button('sim-set','Standard simulator')+button('sim-exit','Exit simulator')
-        : (w.air?.guided?button('take-command','Take command'):'')+button('feedback','Submit feedback')
+        : (w.air?`<h4>Training</h4>`+
+          (w.air.mode==='lesson'?button('take-command','Hide coaching'):w.air.mode==='demo'?button('take-command','Take command · practice'):'')+
+          (w.air.mode==='free'?button('air-lesson',airLine('replayGuided')):'')+
+          (w.air.mode!=='demo'?button('air-demo','Watch demonstration · restart'):'')+
+          (w.canRefitAir&&w.air.mode!=='free'?button('air-bay','Restart with Bay loadout'):'')+
+          '<h4>Mission</h4>':'')+systems+button('feedback','Submit feedback')
         + (w.supportsTacticalPause ? `<button data-cmd="tactical" aria-label="Tactical pause" aria-pressed="${w.tacticalPause}">Tactical pause<b class="switch${w.tacticalPause?' on':''}">${w.tacticalPause?'ON':'OFF'}</b></button>` : '')
         + button('move','Move') + button('attackmove','Attack-move')
         + button('beh','AI behavior','AI Behavior') + button('hint','Mission hint') + button('fps',ui.fpsOn?'Hide frame rate':'Show frame rate')
@@ -792,7 +799,7 @@ export class Portrait {
       wipe.style.setProperty('--scan-x',(100*forecastTime(w)/w.fcSpan).toFixed(2)+'%');
       wipe.style.opacity=String(Math.min(1,rewind*9,(1-rewind)*9));
     }
-    const key = String(w.paused) + sim.player.map(u=>u.id).join(',');
+    const key = (w.air?.defeat?'defeat':String(w.paused)) + sim.player.map(u=>u.id).join(',');
     if (key !== this.shapeKey) { this.cancel?.(); this.shapeKey = key; this.roster(); }
     else if (now-this.lastPaint < 33 && !this.cancel) return;
     this.lastPaint = now;
@@ -818,8 +825,11 @@ export class Portrait {
     } else if(w.air){
       const done=goals.filter(o=>o.done).length;
       setText(header.querySelector('b')!,done+' / 3');
-      setText(header.querySelector('strong')!,'Dead Air');
-      setText(header.querySelector('small')!,w.air.guided?['Isolate the Jackal','Ambush the Raider','Destroy the Warlord'][done]??'Crossing secured':'Squad command');
+      setText(header.querySelector('strong')!,airLine('mission'));
+      const down=w.air.liveDefeat??w.air.defeat?.unit;
+      const status=down ? '✓ '+down.name :
+        w.air.mode==='demo'?airLine('practice'):w.air.mode==='lesson'?[airLine('goalWest'),airLine('goalEast'),airLine('goalBoss')][done]??airLine('goalEnd'):airLine('freeMode');
+      setText(header.querySelector('small')!,status);
     } else if(w.mission==='tut1'){
       const leg=w.tst.secured??0, number=w.coach?.part??1;
       const stage=rescueStage(sim.player.length>=3,leg);
@@ -849,7 +859,6 @@ export class Portrait {
     holdFire.toggleAttribute('disabled',!w.live().some(u=>u.weapons.length));
     holdFire.classList.toggle('quiet',held);
     attribute(holdFire, 'aria-label', holdFire.textContent!);
-    this.control('sys').toggleAttribute('hidden', !ui.sysUnit());
     if (this.panel==='menu' && !sim.map.awareness) this.root.querySelector('[data-cmd=beh]')?.toggleAttribute('disabled',!ui.btn('beh').show());
     this.control('allbtn').classList.toggle('active',sim.player.every(u=>!u.alive||w.selected.includes(u)));
     sim.player.forEach((u,i)=>{
@@ -908,7 +917,11 @@ export class Portrait {
     setText(this.find('.readout'),ui.fpsOn?Math.round(ui.game.loop.actualFps)+' fps':'');
     const c = w.coach, coach = this.find('.coach');
     this.root.classList.toggle('pause-lesson',!!c?.pauseLesson);
-    this.find('footer').inert = !!c?.pauseLesson;
+    this.find('footer').inert = !!c?.pauseLesson || !!w.air?.defeat;
+    if(w.air){
+      this.find('.abilities').inert = !!c?.pauseLesson || !!w.air.defeat;
+      this.find('.targeting').inert = !!c?.pauseLesson || !!w.air.defeat;
+    }
     coach.classList.toggle('alert', !!c?.alert);
     coach.classList.toggle('recon', c?.frameWith?.kind === 'tank');
     // Let the first pickup read before the damage report covers the yard.
@@ -917,8 +930,8 @@ export class Portrait {
     this.root.classList.toggle('powers',!!c?.powers ||
       (['tut0','tut1'].includes(w.mission) && !c?.pauseLesson && w.live().some(u=>u.ability)));
     if (c?.text) {
-      const text = c.text.replace(/\b(Execute|Pause|Hold Fire|Open Fire|Vent|Jump Jets|Overcharge)\b/g, cmd => {
-        const style = cmd === 'Execute' ? 'execute' : cmd === 'Jump Jets' || cmd === 'Overcharge' ? 'power' : 'command';
+      const text = c.text.replace(/\b(Execute|Plan|Pause|Stop|Hold Fire|Open Fire|Vent|Jump Jets|Overcharge|Smoke|Sat Ping)\b/g, cmd => {
+        const style = cmd === 'Execute' ? 'execute' : ['Jump Jets','Overcharge','Sat Ping','Smoke'].includes(cmd) ? 'power' : 'command';
         return `<b class="${style}">${cmd}</b>`;
       });
       const body = c.pauseLesson || c.combatTip || c.report || c.systems ? `<p class="coach-description">${c.text}</p>`

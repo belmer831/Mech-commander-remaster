@@ -1,3 +1,4 @@
+import {line as airLine} from './ambush/airText';
 import { deadAir } from './ambush/mission';
 import { onDuty } from './enemyAwareness';
 import { crossing } from './crossing';
@@ -51,7 +52,7 @@ export interface Coach { label?:string; part: number; parts: number; title: stri
   coverCue?: CoverCue; pauseLesson?: boolean; combatTip?: boolean; frameWith?: Unit; frameTarget?: boolean; pickup?: boolean; coverMark?: boolean; groundMark?: 'move' | 'jump';
   pause?: boolean; run?: boolean; look?: { x: number; y: number } }
 // armed: the mech whose ability is waiting for a spot on the map
-export interface CoachView { paused: boolean; selected: Unit[]; armed?: Unit | null }
+export interface CoachView { scanning?: boolean; paused: boolean; selected: Unit[]; armed?: Unit | null }
 
 // every vignette is a small walled arena in the middle of the usual 56x56 grid; layouts below use arena coordinates
 const X0 = 10, Y0 = 14;
@@ -1271,7 +1272,7 @@ const on = (el: HTMLElement, acts: Record<string, () => void>) => el.addEventLis
 });
 
 // before the fight: what it teaches, the steps, and what earns each star
-export function showBrief(t: TutDef, onGo: (ownKit?:boolean) => void, onLeave: () => void, unarmed?: Chassis, ownKit=false) {
+export function showBrief(t: TutDef, onGo: () => void, onLeave: () => void, unarmed?: Chassis) {
   const el = host();
   if (unarmed) {
     el.innerHTML = `<div class="card"><h2>${unarmed} needs a weapon</h2>
@@ -1283,13 +1284,12 @@ export function showBrief(t: TutDef, onGo: (ownKit?:boolean) => void, onLeave: (
   if (t.id==='tutAir') {
     el.className='arrival';
     el.innerHTML=`<div class="card">
-      <div><div class="sector">Training 03 &nbsp; / &nbsp; Dockyard</div><h2>Dead Air</h2></div>
+      <div><div class="sector">Training 03 &nbsp; / &nbsp; Dockyard</div><h2>${esc(t.title)}</h2></div>
       <p>${esc(t.steps[0])}</p>
-      <blockquote class="canal-call"><small>${radioWave()}Warden · Squad radio</small>All three in the open? We won’t last. Let me draw out the escorts one at a time. Then we ambush the Warlord.</blockquote>
-      <div class="sub air-kit">Guided play uses issued weapons.${ownKit?' Take command to use your Bay loadouts without prompts.':''}</div>
-      <div class="acts"><button data-a="leave">Back</button>${ownKit?'<button class="air-free" data-a="own">Take command</button>':''}<button class="go" data-a="go">Start guided</button></div>
+      <blockquote class="canal-call"><small>${radioWave()}Warden · Squad radio</small>${esc(airLine('radio'))}</blockquote>
+      <div class="acts"><button data-a="leave">Back</button><button class="go" data-a="go">${esc(airLine('start'))}</button></div>
     </div>`;
-    on(el,{go:onGo,own:()=>onGo(true),leave:onLeave});
+    on(el,{go:onGo,leave:onLeave});
     return;
   }
   if (t.id === 'tut1') {
@@ -1335,7 +1335,7 @@ export function showBrief(t: TutDef, onGo: (ownKit?:boolean) => void, onLeave: (
 export function hideBrief() { document.getElementById('sbx')?.remove(); }
 
 // after the fight: damage ratio first, salvage second, then the lesson and the rest
-export function showTutReport(r: TutResult, t: TutDef, acts: { again: () => void; retry?: (() => void) | null; next: (() => void) | null; leave: () => void; breakdown?: () => void }) {
+export function showTutReport(r: TutResult, t: TutDef, acts: { again: () => void; solo?: () => void; retry?: (() => void) | null; next: (() => void) | null; leave: () => void; breakdown?: () => void }) {
   const el = host(), n = r.stars.filter(Boolean).length;
   if(t.id==='tut1' && !r.win){
     const retry=acts.retry??acts.again;
@@ -1357,7 +1357,7 @@ export function showTutReport(r: TutResult, t: TutDef, acts: { again: () => void
   const ok = (b: boolean) => `<span class="${b ? 'ok' : 'no'}">${b ? '✓' : '✗'}</span>`;
   el.innerHTML = `<div class="card">
     <div><div class="sub">Training ${t.n}: ${esc(t.title)}</div><h2>${r.win ? 'Complete' : 'Failed'} in ${clock(r.time)} &nbsp;${r.stars.map(star).join('')}</h2></div>
-    ${t.id==='tutAir'&&r.win?'<p>Last car’s across the bridge, Commander. The cannon is scrap.</p>':''}
+    ${t.id==='tutAir'&&r.win?`<div class="air-victory">${esc(airLine('victory'))}${acts.solo?' '+esc(airLine('trySolo')):''}</div>`:''}
     <div class="hero">
       <div class="big"><span>Damage ratio</span><b>${fmtRatio(r)}</b><span>${Math.round(r.dealt)} dealt / ${Math.round(r.taken)} taken · target ${t.ratio.toFixed(1)}x</span></div>
       <div class="sal"><span>Salvage recovered</span><b>${r.salvage} / ${r.salvageMax}</b><div class="meter"><i style="width:${pct(r.salvage, r.salvageMax)}%"></i></div></div>
@@ -1369,9 +1369,14 @@ export function showTutReport(r: TutResult, t: TutDef, acts: { again: () => void
       <div class="row">${ok(r.stars[2])}<span class="nm">Damage ratio of ${t.ratio.toFixed(1)}x or better</span><span class="v">${fmtRatio(r)}</span></div>
     </div>
     ${tips.length ? `<div class="tip">${tips.map(esc).join('<br>')}</div>` : `<div class="sub">${n === 3 ? 'All three stars.' : ''}</div>`}
-    <div class="acts"><button data-a="leave">Back to hangar</button><button data-a="again">Run it again</button>${acts.retry ? '<button class="go" data-a="retry">Retry fight</button>' : acts.next ? '<button class="go" data-a="next">Next mission</button>' : ''}</div>
+    <div class="acts${acts.solo?' air-replay':''}">
+      ${acts.solo?`<button class="go" data-a="solo">${esc(airLine('replaySolo'))}</button>`:''}
+      <button data-a="leave">Back to hangar</button>
+      <button data-a="again">${acts.solo?esc(airLine('replayGuided')):'Run it again'}</button>
+      ${acts.retry ? '<button class="go" data-a="retry">Retry fight</button>' : acts.next ? `<button${acts.solo?'':' class="go"'} data-a="next">Next mission</button>` : ''}
+    </div>
   </div>`;
-  on(el, { again: acts.again, leave: acts.leave, ...(acts.retry ? { retry: acts.retry } : {}), ...(acts.next ? { next: acts.next } : {}) });
+  on(el, { again: acts.again, leave: acts.leave, ...(acts.solo ? { solo: acts.solo } : {}), ...(acts.retry ? { retry: acts.retry } : {}), ...(acts.next ? { next: acts.next } : {}) });
   // opens on top of this sheet, which stays as it is underneath
   el.querySelector('[data-b="breakdown"]')?.addEventListener('click', () => acts.breakdown?.());
   return true;

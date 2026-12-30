@@ -334,6 +334,12 @@ export class Hunter {
     return true;
   }
   muzzle(kind:WKind,slot?:number) { return this.cached && renderer(this.asset)===this.rig?.model ? this.rig?.muzzle(kind,slot) : undefined; }
+  // Project the actual displayed pose, including the walk and torso yaw.
+  cannonFrame() {
+    const rig=this.rig;
+    if(this.asset!==COMMANDER || !this.cached || !rig || this.high.texture!==this.texture)return;
+    return boreFrame(rig.world,rig.model.id.Missile_Bay);
+  }
   // World applies movement and lift after sampling the rig. Move the field
   // with the final sprite and keep foreground mechs and scenery above both.
   placeCharge() {
@@ -386,6 +392,9 @@ export class Hunter {
   // The enemy rig stops ticking when it leaves vision. Drop detached parts
   // rather than leaving them suspended in unexplored ground.
   leaveVision() {
+    // The charge is a separate image. Hidden units skip battle() entirely.
+    this.intake?.image.setVisible(false);
+    this.paintedCharge=-1;
     for (const d of this.debris) {
       d.image.destroy();
       this.scene.textures.remove(d.texture.key);

@@ -142,7 +142,7 @@ void main(){
   pixel=vec4(tint.rgb*a,a);
 }`;
 
-// A single instanced draw against the just-rendered Bastion depth buffer.
+// A single instanced draw against the firing mech's own depth buffer.
 // The output is its own sprite so it cannot enlarge the mech's tap target.
 export class ChargePass {
   private vao:WebGLVertexArrayObject;

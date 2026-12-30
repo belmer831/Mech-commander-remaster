@@ -6,7 +6,7 @@ const {deploy,drillMap,drillSquad,drills}=await load('awareness');
 const {THREAT}=await load('combatRules');
 const runs=Number(process.argv[2]??100);
 if(!Number.isSafeInteger(runs)||runs<1)throw Error('Supply a positive number of seeds.');
-const horizon=25, reversal=1.5;
+const horizon=25, reversal=1.5, previousRetention=1;
 const eligible=(s,e,t)=>t?.alive && s.hasContact(e,t) && s.dist(e,t)<e.maxRange+3;
 const current=(s,e)=>{
   const t=e.target??e.aim;
@@ -22,7 +22,7 @@ function measure(drill,cap,retention=THREAT.current) {
     s.seed=Math.imul(i+1,0x9e3779b1)>>>0;
     deploy(s,drill);
     s.pressureCap=cap; // No opening damage. The control changes only this simulation.
-    // Test extra preference for keeping the current target in this run only.
+    // Keep the previous weight available as a comparison for these seeds.
     if(retention!==THREAT.current){
       const score=s.targetScore.bind(s);
       s.targetScore=(e,t)=>score(e,t)-(e.target===t?retention-THREAT.current:0);
@@ -71,5 +71,5 @@ function measure(drill,cap,retention=THREAT.current) {
     bastionPct:bothTicks?+(100*bastionTicks/bothTicks).toFixed(1):null};
 }
 console.log(JSON.stringify({horizon,reversal,results:Object.keys(drills).flatMap(d=>[
-  measure(d,THREAT.cap),measure(d,0),measure(d,THREAT.cap,1.5)
+  measure(d,THREAT.cap),measure(d,0),measure(d,THREAT.cap,previousRetention)
 ])},null,2));
