@@ -3,7 +3,7 @@
 // Both radio calls belong to the briefing. Keep the numbered review links stable.
 export const opening = {
   source: 'Warden · Last transmission',
-  message: '“Pinned down.”',
+  message: '“Pinned down. Please help.”',
   objective: 'Find Warden and bring him home.',
   reply: '“Bastion, take the ridge and cover me. I’m going in for Warden.”',
   speaker: 'Kestrel · Squad radio',
