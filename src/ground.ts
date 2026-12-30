@@ -3,7 +3,7 @@
 import type Phaser from 'phaser';
 import type { Unit, Weapon } from './sim';
 import { HW, HH, lerpAng, toScreen } from './iso';
-import { drawSelection, legHeading, rimLayout, rimRadius, type Rim } from './commandRing';
+import { drawSelection, guideWidth, legHeading, rimLayout, rimRadius, type Rim } from './commandRing';
 
 type Graphics = Phaser.GameObjects.Graphics;
 type Point = { x: number; y: number };
@@ -44,11 +44,12 @@ function envelope(g: Graphics, c: Point, heading: number, w: Weapon, px: number,
   const color = colors[w.kind];
   const base = inner ? Math.min(.88, intensity*1.14) : intensity;
   const alpha = base + (.96 - base) * pulse;
-  // Keep the actual range stationary when a shot is fired. Only its ink changes.
-  g.lineStyle((1 + .65*pulse)*px, color, alpha);
+  // Match targeting lines throughout the shot. Firing only brightens the arc.
+  const width = guideWidth * px;
+  g.lineStyle(width, color, alpha);
   planeArc(g,c,outer,start,end);
   if (inner) {
-    g.lineStyle(px,color,alpha*.88);
+    g.lineStyle(width,color,alpha*.88);
     planeArc(g,c,inner,start,end);
   }
   if (full) return;
@@ -59,12 +60,12 @@ function envelope(g: Graphics, c: Point, heading: number, w: Weapon, px: number,
     const outerPt = polar(c,outer,angle);
     const innerPt = polar(c,inner || Math.min(tile,outer),angle);
     if (inner || inspect) {
-      g.lineStyle(px,color,inner ? alpha*.84 : .27);
+      g.lineStyle(width,color,inner ? alpha*.84 : .27);
       g.lineBetween(innerPt.x,innerPt.y,outerPt.x,outerPt.y);
     }
     const tick = Math.min(7*px,(outer - inner)/3);
     const a = polar(c,outer - tick,angle);
-    g.lineStyle(1.15*px,color,Math.min(1,alpha+.18));
+    g.lineStyle(width,color,Math.min(1,alpha+.18));
     g.lineBetween(a.x,a.y,outerPt.x,outerPt.y);
     if (inner) {
       const b = polar(c,inner + tick,angle);

@@ -44,7 +44,7 @@ const pen={
 };
 // At the rightmost point the projected radial width equals the screen width.
 close(guideWidth,1.42);
-assert(ringWidth>guideWidth && ringWidth<guideWidth*1.1);
+close(ringWidth,2);
 for (const px of [.5,1,1.8]) {
   fills.length=0;
   drawSelection(pen,{x:0,y:0},rimLayout(43,px,[]),px);

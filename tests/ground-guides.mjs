@@ -5,6 +5,7 @@ import { runnerImport } from 'vite';
 
 const load = async name => (await runnerImport('./src/' + name + '.ts', { configFile: false })).module;
 const { GroundGuides } = await load('ground');
+const { guideWidth } = await load('commandRing');
 const { Routes } = await load('routes');
 const { toScreen, toWorld } = await load('iso');
 const close = (a, b) => assert.ok(Math.abs(a-b) < 1e-6, a + ' != ' + b);
@@ -60,7 +61,7 @@ for (const face of [0,Math.PI/4,-Math.PI/2,2.97]) {
     assert.equal(render(face,[{...gun,min:0}],px).ticks.length,2);
     for (const [i,r] of [gun.range,gun.min].entries()) {
       const { path, width } = g.paths[i];
-      close(width/px,1);
+      close(width/px,guideWidth);
       for (const p of path) close(distance(p,origin),r);
       for (const sign of [-1,1]) {
         const p = sign < 0 ? path[0] : path.at(-1);
@@ -70,6 +71,7 @@ for (const face of [0,Math.PI/4,-Math.PI/2,2.97]) {
     }
     const inspected = render(face,[gun],px,true);
     assert.equal(inspected.ticks.length,6);
+    for (const arc of inspected.paths) close(arc.width/px,guideWidth);
     for (const tick of inspected.ticks) {
       for (const p of tick) assert.ok(distance(origin,p) >= gun.min-1e-6);
     }
@@ -91,11 +93,13 @@ for (const [previous,torso,blend,heading] of [[0,Math.PI/2,.5,Math.PI/4],[3,-3,.
 }
 const full = render(0,[{...gun,arc:Math.PI,min:0}]);
 assert.equal(full.ticks.length,0);
+close(full.paths[0].width,guideWidth);
 close(distance(full.paths[0].path[0],full.paths[0].path.at(-1)),0);
 const before = render(0,[gun]).paths[0];
 gun.t = 3;
 const fired = render(0,[gun]).paths[0];
 assert.ok(fired.alpha > before.alpha);
+close(fired.width,guideWidth);
 assert.deepEqual(fired.path,before.path);
 assert.equal(render(0,[gun]).paths[0].alpha,before.alpha);
 

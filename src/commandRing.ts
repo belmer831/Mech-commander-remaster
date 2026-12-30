@@ -8,8 +8,8 @@ export type Threat = {angles:number[]; alpha:number; flare?:number};
 type Span = { start: number; end: number };
 const quarter = Math.PI / 2, turn = 4 * quarter, slope = HH / HW;
 export const sky = 0x8bd8ff, ink = 0x142126;
-// Give the unit rims slightly more weight without changing tethers or ticks.
-export const guideWidth = 1.42, ringWidth = 1.54, guideOutline = 2.7, railStep = 6;
+// Unit rings carry more weight than weapon arcs, tethers and facing ticks.
+export const guideWidth = 1.42, ringWidth = 2, guideOutline = 2.7, railStep = 6;
 export const coverRails = (level:CoverLvl) => level>=2 ? 2 : level ? 1 : 0;
 export const threatRed = 0xff514b;
 
