@@ -21,7 +21,7 @@ export const marks = {
   northA:tile(3.55,7.1), northB:tile(8.5,7.1), S:tile(3.45,12.3),
   H:tile(5.5,22.25), scout:tile(8.45,17.45), support:tile(3,17.5), flank:tile(3.1,25.1),
 };
-// The desert renderer draws the deck around playerStart. Its painted inner
+// The extraction deck is centered on playerStart. Its painted inner
 // circle is the loading area. A tap anywhere on the deck targets its center.
 const start:[number,number]=[6.5,28.4];
 export const pad={...tile(...start), radius:1.72, deck:2.6};
@@ -47,9 +47,10 @@ const lesson = 'Coordinate a patrol with Bastion’s covering fire and escort Wa
 function arena():GameMap {
   const w=MW,h=MH,n=w*h,ground=new Uint8Array(n),blocked=new Uint8Array(n).fill(1),
     height=new Uint8Array(n),island=new Uint8Array(n);
-  const map:GameMap = {w,h,ground,blocked,height,island,theme:'desert',noDrop:true,
+  const map:GameMap = {w,h,ground,blocked,height,island,theme:'garrison',noDrop:true,
     buildings:[],props:[],rocks:[],walls:[],sites:[],playerStart:{x:pad.x,y:pad.y},
     spawns:[{type:'turret',...tile(9,6),group:'gate'}],
+    // Preserve the procedural crossing as a fallback if the city art fails to load.
     desert:{key:'crossing-4',lanes:[
         [5,12,18,12],[5,12,5,7],[5,7,19,7],[10,4,18,4],[-4,1,12,1],
         [-4,12,5,12],[13,31,13,12],[9,29,5,13],[4,19,19,19],

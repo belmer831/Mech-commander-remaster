@@ -32,7 +32,8 @@ export class RoostView {
   draw(u:Unit,now:number,visible:boolean){
     this.bay.img.setVisible(visible);
     if(!visible)return;
-    const age=u.launchAt!==undefined?now-u.launchAt:u.reloadAt===undefined?-1:now-u.reloadAt+ROOST.interval;
+    // Hold the lift at the top until dispatch actually hands off the craft.
+    const age=u.launchAt!==undefined?Math.min(ROOST.clear-.001,now-u.launchAt):u.reloadAt===undefined?-1:now-u.reloadAt+ROOST.interval;
     const frame=!u.alive?-2:age<0||age>=ROOST.seal?-1:Math.floor(age*40);
     this.bay.draw(frame,c=>{
       c.save();c.translate(0,64);paintRoost(c,now,age,u.alive);c.restore();
@@ -50,7 +51,41 @@ function sparks(g:G,p:Point,age:number){
   g.fillStyle(0xff7c21,k).fillCircle(p.x,p.y,k*16);
   g.fillStyle(0xffdf83,k).fillCircle(p.x,p.y,k*k*11);
 }
+// Presentation only. A lost contact can briefly fade at its last observed
+// position, but never supplies hit testing, movement or fresh damage data.
+type Bar=Point & {width:number;lastSeen:number;alpha:number;fill:number;hp:number};
+class ContactBars {
+  private readonly bars=new Map<number,Bar>();
+  private previous=0;
+  observe(id:number,now:number,x:number,y:number,width:number,hp:number){
+    const bar=this.bars.get(id);
+    if(bar)Object.assign(bar,{x,y,lastSeen:now,hp});
+    else this.bars.set(id,{x,y,width,lastSeen:now,hp,fill:hp,alpha:0});
+  }
+  draw(g:G,now:number,origin:Point,zoom:number,res:number){
+    const elapsed=Math.max(0,now-this.previous);
+    this.previous=now;
+    // Snap edges to backing pixels so a subpixel bob doesn't change thickness.
+    const h=Math.round(Math.max(3*zoom,2*res)),edge=Math.max(1,Math.round(zoom));
+    for(const [id,b] of this.bars){
+      const lost=now-b.lastSeen;
+      if(lost===0){
+        b.alpha=Math.min(1,b.alpha+(b.alpha ? elapsed : Math.min(40,elapsed))/120);
+        b.fill=Math.max(b.hp,b.fill-elapsed/120);
+      }else if(lost>50){
+        b.alpha-=Math.min(elapsed,lost-50)/140;
+        if(b.alpha<=0){this.bars.delete(id);continue}
+      }
+      const width=Math.round(Math.max(b.width*zoom,18*res));
+      const x=origin.x+Math.round((b.x-origin.x)*zoom-width/2)/zoom;
+      const y=origin.y+Math.round((b.y-origin.y)*zoom)/zoom;
+      g.fillStyle(0x281614,.92*b.alpha).fillRect(x-edge/zoom,y-edge/zoom,(width+2*edge)/zoom,(h+2*edge)/zoom);
+      g.fillStyle(0xff5b43,b.alpha).fillRect(x,y,Math.round(width*b.fill)/zoom,h/zoom);
+    }
+  }
+}
 export class WingView {
+  private readonly bars=new ContactBars();
   private readonly sky:G;
   private readonly pool:ReturnType<typeof surface>[]=[];
   private readonly targets=new Map<Hummingbird,Point>();
@@ -63,8 +98,14 @@ export class WingView {
     }
     return best;
   }
-  draw(w:World,ground:G){
-    const s=w.sim,wing=s.wing!,g=this.sky.clear(),dt=w.paused?0:w.acc,t=s.time+dt;
+  draw(w:World,ground:G,hud:G,res:number,cards?:ReadonlySet<Unit>){
+    const s=w.sim,wing=s.wing!,g=this.sky.clear(),dt=w.acc,t=s.time+dt;
+    const now=w.time.now;
+    for(const u of s.enemies){
+      if(u.kind!=='roost'||!u.alive||cards?.has(u)||!w.seen(u))continue;
+      const p=toScreen(u.x,u.y);
+      this.bars.observe(u.id,now,p.x,p.y-58,40,u.hp/u.maxHp);
+    }
     this.targets.clear();
     let i=0;
     for(const d of wing.drones){
@@ -89,8 +130,7 @@ export class WingView {
         g.lineStyle(3,0x411814).strokeCircle(q.x,q.y,34);
         g.lineStyle(1.7,0xff7054).strokeCircle(q.x,q.y,34);
       }
-      g.fillStyle(0x281614).fillRect(q.x-16,q.y-26,32,5);
-      g.fillStyle(0xff5b43).fillRect(q.x-15,q.y-25,30*d.hp/H3.hp,3);
+      this.bars.observe(d.id,now,q.x,q.y-42,30,d.hp/H3.hp);
     }
     for(;i<this.pool.length;i++)this.pool[i].img.setVisible(false);
     for(const a of wing.rounds){
@@ -109,5 +149,6 @@ export class WingView {
       }
       if(a.hit)g.fillStyle(color,.8).fillCircle(p.x,p.y,5);
     }
+    this.bars.draw(hud,now,w.toWorldPx(0,0),w.cameras.main.zoom,res);
   }
 }

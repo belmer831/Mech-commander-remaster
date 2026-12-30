@@ -4,7 +4,7 @@ import { hummingbird } from './roostArt';
 import { glyph } from './discovery/details';
 import './roostPicker.css';
 
-type ReturnToTest={cancel:()=>void; setup:()=>void; active?:RoostBuild; inProgress:boolean};
+type ReturnToTest={cancel:()=>void; setup?:()=>void; active?:RoostBuild; inProgress:boolean};
 
 // Compact front elevations distinguish the light, medium and heavy chassis.
 function silhouette(id:RoostBuild){
@@ -36,7 +36,7 @@ export function openRoostPicker(start:()=>void,back?:ReturnToTest){
     <div class="flight-list">${roostIds.map(id=>row(id,!!back && back.active===id)).join('')}</div>
     <button type="button" data-squad>${glyph('sandbox')}${canFieldSquad()?'Use my garage squad':'Use the training squad'}</button>
     <p class="flight-note">${hasResults?'Results show the last completed run for each loadout.':'Test loadouts leave your garage unchanged.'}</p></section>
-    ${back?'<footer><button data-more>Simulator setup</button><button data-cancel>Back</button></footer>':''}`;
+    ${back?`<footer>${back.setup?'<button data-more>Simulator setup</button>':''}<button data-cancel>Back</button></footer>`:''}`;
   const ctx=dialog.querySelector('canvas')!.getContext('2d');
   if(ctx){
     ctx.translate(130,85);ctx.scale(3.2,4.2);
@@ -51,7 +51,7 @@ export function openRoostPicker(start:()=>void,back?:ReturnToTest){
     const b=(e.target as Element).closest('button');
     if(!b)return;
     if(back && b.hasAttribute('data-cancel')){close();back.cancel();return;}
-    if(back && b.hasAttribute('data-more')){close();back.setup();return;}
+    if(back?.setup && b.hasAttribute('data-more')){close();back.setup();return;}
     const solo=roostIds.find(id=>id===b.dataset.build);
     if(!solo&&!b.hasAttribute('data-squad'))return;
     const next=missionExercise('roost');

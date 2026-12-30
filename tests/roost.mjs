@@ -107,3 +107,42 @@ assert.equal(leader.focus,other.id,'switch when the original target is lost');
 run(resumed,2.5);
 assert.ok(resumed.shots.enemy>0);
 console.log('Roost doors, launch, orbit, map edges, retargeting, AA, burst, cap, interruption and restore passed');
+
+// Exercise the actual wing renderer with a recording HUD and no WebGL dependency.
+const {WingView}=await load('roostView');
+const scene=setup();
+run(scene,3.6);
+const bird=scene.wing.drones[0],pilot=scene.player[0];
+Object.assign(bird,{x:pilot.x-3,y:pilot.y-3});
+const noop=new Proxy({},{get:()=>()=>noop});
+const origin={x:14.3,y:1.2},zoom=1.17;
+const world={sim:scene,acc:0,time:{now:0},toWorldPx:()=>origin,cameras:{main:{zoom}},
+  live:()=>[pilot],seen:()=>false,events:noop,add:noop,
+  textures:{createCanvas:()=>({context:noop,refresh(){}})}};
+const view=new WingView(world);
+function barAt(now){
+  world.time.now=now;
+  let alpha,bar;
+  const hud={fillStyle(_,a){alpha=a;return this},fillRect(x,y,width,height){bar={x,y,width,height,alpha}}};
+  view.draw(world,noop,hud,2);
+  return bar;
+}
+const first=barAt(100);
+assert.ok(first.alpha>0 && first.alpha<1);
+const steady=barAt(220);
+assert.equal(steady.alpha,1);
+for(const n of [steady.height,steady.width,steady.x-origin.x,steady.y-origin.y])
+  assert.ok(Math.abs(n*zoom-Math.round(n*zoom))<1e-6,'bar edges align to device pixels');
+assert.equal(view.pick(steady,100),bird);
+pilot.torso=Math.PI/4;
+bird.x-=1;bird.hp/=2;
+assert.deepEqual(barAt(240),steady,'brief loss must not flash or reveal movement or damage');
+assert.equal(view.pick(steady,100),undefined,'a fading contact cannot be targeted');
+pilot.torso=-Math.PI*.75;
+assert.equal(barAt(260).alpha,1,'no second pop on reacquisition');
+assert.ok(barAt(380).width<steady.width);
+pilot.torso=Math.PI/4;
+const fading=barAt(500);
+assert.ok(fading.alpha>0 && fading.alpha<1);
+assert.equal(barAt(600),undefined);
+console.log('Roost health bars, fractional zoom, lost contact and reacquisition passed');

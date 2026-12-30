@@ -47,6 +47,11 @@ w.simulationTick();
 assert.equal(w.sim.player.length,3);
 assert.equal(w.tst.phase,'rescue');
 assert.deepEqual(calls,['ruins']);
+// The radio reinforces just the last words of the written exchange.
+const card=w.tut.coach(w.sim,{paused:false,selected:[k]},20,w.tst);
+assert.equal(card.part,21);
+assert.equal(card.description,'“Kestrel, is that you? Been holding this line since dawn. Lost my guns and a leg, but I can walk.”');
+assert.equal(card.text,'Tap Warden to take command.');
 for(let i=0;i<15;i++)w.simulationTick();
 const skip=scenario();
 Object.assign(skip.sim.player[0],marks.G);
