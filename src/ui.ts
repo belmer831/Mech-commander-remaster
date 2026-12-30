@@ -860,16 +860,16 @@ export class UI extends Phaser.Scene {
     // (once the world has recorded the run, which can be a frame after the result)
     if (sbEnd && !this.report && w.paid) {
       if (w.tut && w.tres) {
-        if (w.tut.id === 'tut0' && w.tres.win && sim.battle) {
-          if(!w.tst.reviewed)milestone('debrief');
-          const close = showDebrief(sim, w.tres, w.tut.ratio, () => this.toHangar());
+        if (w.tres.win && sim.battle) {
+          if (w.tut.id === 'tut0' && !w.tst.reviewed) milestone('debrief');
+          const reviewHangar = import.meta.env.MODE === 'review' && w.tut.id === 'tut1' && w.tres.review;
+          const close = showDebrief(sim, w.tres, w.tut, () => {
+            if (reviewHangar) location.assign('?training=crossing&beat=47');
+            else this.toHangar();
+          });
           this.events.once('shutdown', close);
           coverGame(this.game,true);
           this.report = true;
-          return;
-        }
-        if(import.meta.env.MODE==='review' && w.tut.id==='tut1' && w.tres.review && w.tres.win){
-          this.report=showTutReport(w.tres,w.tut,{again:()=>this.restart(),leave:()=>location.assign('?training=crossing&beat=47'),next:null});
           return;
         }
         const nx = w.tres.win && !(w.air&&w.tst.reviewed) ? nextTraining()?.id : undefined;

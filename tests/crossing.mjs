@@ -243,11 +243,30 @@ assert(!touched.has(23),'The normal path never needs a Warden Stop order');
 // The final checkpoint must reconstruct the living units and their orders,
 // including the disabled equipment and the direction of enemy contact.
 const {s,st}=successful;
+// Replay the same final sample and report creation used by World.settle.
+const {recordPositions,battleReport}=await load('debrief/record');
+recordPositions(s.battle,s,true);
+const score=grade(s,t,st), recap=battleReport(s,score,t.ratio);
+assert.deepEqual(Object.keys(recap.paths),['Kestrel','Bastion','Warden']);
+assert.equal(recap.cells.length,land(field));
+assert.equal(recap.duration,s.endTime);
+assert.equal(score.salvageMax,s.salvage+s.crates.reduce((n,c)=>n+c.v,0));
+assert.equal(recap.foes.length,s.enemies.length);
+const route=recap.paths.Warden;
+assert(route[0][0]>0,'Warden joins at contact');
+assert(Math.hypot(route[0][1]-6.15,route[0][2]-3.5)<.01);
+assert(inside(tile(...route.at(-1).slice(1,3)),zones[2]));
+for(const incoming of [false,true]){
+ const hits=recap.hits.filter(h=>h[7]===incoming);
+ assert.equal(hits.reduce((a,h)=>a+h[5],0),incoming?score.taken:score.dealt);
+ if(!incoming)for(const h of hits)assert(h[6]==='jump'||recap.weapons.some(w=>w.owner===h[3]&&w.id===h[9]));
+}
 assert.equal(st.mark.base,45);
 const again=new Sim(t.map(),tutSquad(t)), restored={};
 setupTut(again,t,restored);
 retryFrom(t.id,st);
 assert(takeCheckpoint(again,t,restored));
+assert.deepEqual(JSON.parse(JSON.stringify(again.battle)),JSON.parse(st.mark.sim).battle);
 assert.equal(restored.phase,'pad');
 assert.equal(restored.radio,false);
 assert.equal(restored.secured,2);

@@ -116,6 +116,18 @@ try {
       t.track(s,st);
       assert.deepEqual(s.units.find(u=>u.name==='Bastion').weapons.map(w=>w.itemId),['drum','lrm']);
     }
+    if(t.id==='tut1'){
+      // Mixed refits must survive the interval between launching a salvo and impact.
+      const target=s.enemies[0];
+      s.random=()=>.5;
+      for(const mech of s.player){
+        mech.x=target.x;
+        mech.y=target.y+2;
+        for(const weapon of mech.weapons)s.fire(mech,weapon,target.x,target.y,target);
+      }
+      for(let i=0;i<60;i++)for(const p of s.projs)if(!p.done)s.moveProj(p);
+      assert.deepEqual(new Set(s.battle.hits.map(h=>h[9])),new Set(['focus','las','drum','lrm']));
+    }
     if(t.id==='tut2'){
       const b=s.player[0];
       const target=s.enemies[0];

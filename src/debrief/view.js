@@ -6,14 +6,28 @@ const clock=t=>Math.floor(t/60)+':'+String(Math.floor(t%60)).padStart(2,'0');
 const icon=(body,c='')=>'<svg class="ico '+c+'" aria-hidden="true" viewBox="0 0 24 24">'+body+'</svg>';
 const closeIcon=icon('<path d="M5 5l14 14M19 5 5 19"/>');
 const strikeIcon=icon('<path d="M3 12h17m-7-6 7 6-7 6"/>');
-const buckets = [
- {id:'lasers',name:'Twin lasers',owner:'Kestrel',color:'#8de3ff',art:'<path d="M3 14 14 3l4 4L7 18ZM5 12l4 4M12 20l9-9M17 20l4-4M3 5l3 3M7 2v2M2 9h2"/>'},
- {id:'lrm',name:'Long-range missiles',owner:'Bastion',color:'#ff9cc1',art:'<path d="m5 13 7-7q3-3 9-3 0 6-3 9l-7 7-6-6ZM12 6l6 6M6 12H2l5-5h4M12 18v4l5-5v-4M3 21l4-4M2 17l2-2m3 7 2-2"/>'},
- {id:'jump',name:'Jump impact',owner:'Kestrel',color:'#ffc260',art:'<path d="M6 3h12v7l-6 4-6-4zM3 8l-1 4 5 5m14-9 1 4-5 5M3 21l9-3 9 3M9 7h6"/>'}
-];
-// Tutorial-specific. Kestrel only mounts two matching lasers. Bastion only fires the LRM.
-// These are the fixed tutorial loadouts, independent of campaign refits.
-const weaponOf=h=>h[7]?null:h[6]==='jump'?'jump':h[3]==='Kestrel'?'lasers':'lrm';
+const crossing=d.grade.id==='tut1';
+const weaponStyles = {
+ energy:{color:'#8de3ff',art:'<path d="M3 14 14 3l4 4L7 18ZM5 12l4 4M12 20l9-9M17 20l4-4M3 5l3 3M7 2v2M2 9h2"/>'},
+ missile:{color:'#ff9cc1',art:'<path d="m5 13 7-7q3-3 9-3 0 6-3 9l-7 7-6-6ZM12 6l6 6M6 12H2l5-5h4M12 18v4l5-5v-4M3 21l4-4M2 17l2-2m3 7 2-2"/>'},
+ ballistic:{color:'#b3e298',art:'<path d="m3 15 5 5L21 7l-5-5ZM6 12l5 5M14 4l5 5M2 18l4 4"/>'}
+};
+const jump={id:'jump',name:'Jump impact',owner:'Kestrel',color:'#ffc260',art:'<path d="M6 3h12v7l-6 4-6-4zM3 8l-1 4 5 5m14-9 1 4-5 5M3 21l9-3 9 3M9 7h6"/>'};
+// Group matching arms together, but keep different refits on the same mech distinct.
+const key=(owner,id)=>owner+'-'+id;
+const weaponOf=h=>h[7]?null:h[6]==='jump'?'jump':h[9]?key(h[3],h[9]):'other';
+const buckets=[];
+for(const w of d.weapons){
+ const id=key(w.owner,w.id);
+ if(!w.id||buckets.some(b=>b.id===id))continue;
+ const style=weaponStyles[w.kind];
+ const color=buckets.some(b=>b.color===style.color)?['#c5afff','#ffd5a9','#8fe4af'][buckets.length%3]:style.color;
+ const twin=d.weapons.filter(o=>o.id===w.id&&o.owner===w.owner).length===2;
+ const name=twin&&w.id==='las'?'Twin lasers':twin&&w.id==='drum'?'Twin drum cannons':w.name;
+ buckets.push({art:style.art,color,id,name,owner:w.owner});
+}
+buckets.push(jump);
+if(d.hits.some(h=>weaponOf(h)==='other'))buckets.push({...weaponStyles.ballistic,id:'other',owner:'Squad',name:'Other damage'});
 const mechs=Object.keys(d.paths);
 const out=d.hits.filter(h=>!h[7]),inc=d.hits.filter(h=>h[7]),given=add(out),received=add(inc);
 const rear=add(out.filter(h=>h[6]==='behind')),pct=n=>Math.round(n*100/(given||1))+'%';
@@ -42,7 +56,9 @@ const summary=()=>{
  $('.recap').innerHTML='<p>Damage ratio<b>'+ratio+'</b></p><p class="dealt">Dealt<b>'+fmt(given)+'</b></p><p class="taken">Taken<b>'+fmt(received)+'</b></p>';
 };
 let unit='Squad',weapon='',taken=received>0,by='mech',clusters=[],selected=0;
-const xy=(x,y,z=0)=>[217+(x-y)*6.9,29+(x+y)*4-z],rnd=p=>p.map(a=>+a.toFixed(2)),pt=(...x)=>rnd(xy(...x)).join(',');
+const xy=crossing?(x,y,z=0)=>[245+(x-y)*6.45,33+(x+y)*4-z]
+                 :(x,y,z=0)=>[217+(x-y)*6.9,29+(x+y)*4-z];
+const rnd=p=>p.map(a=>+a.toFixed(2)),pt=(...x)=>rnd(xy(...x)).join(',');
 function shape(x,y,w=1,h=1,z=0){return [pt(x,y,z),pt(x+w,y,z),pt(x+w,y+h,z),pt(x,y+h,z)].join(' ')}
 function slab(x,y,w,h,z,top,edge){
 return '<polygon points="'+shape(x,y,w,h)+'" fill="#0b151b"/><polygon points="'+[pt(x,y+h),pt(x+w,y+h),pt(x+w,y),pt(x+w,y,z),pt(x+w,y+h,z),pt(x,y+h,z)].join(' ')+'" fill="#243942" stroke="'+edge+'" stroke-width=".65"/><polygon points="'+shape(x,y,w,h,z)+'" fill="'+top+'" stroke="'+edge+'" stroke-width=".8"/>'}
@@ -55,14 +71,22 @@ for(const q of d.zones)map+='<polygon points="'+shape(q.x,q.y,2,2)+'" fill="#293
 for(const r of d.rocks)map+=slab(r.x,r.y,.95,.95,3,'#304650','#54717a');
 for(const q of d.walls)map+=slab(q.x,q.y,1,1,q.h===2?5:2,q.h===2?'#75919a':'#44616a',q.h===2?'#acc4c5':'#90aab2');
 for(const q of d.bld)map+=slab(q.x,q.y,q.w,q.d,9,'#4a6470','#8ca5a9');
-map+='<polygon points="'+shape(11.8,13.8,2.4,2.4)+'" fill="#14252e" stroke="#96afb2" stroke-width="1" stroke-dasharray="2 1"/>';
 function label(text,x,y,ax,ay,align='start'){const [a,b]=xy(ax,ay);return '<path d="M'+a+' '+b+' L'+(align==='start'?x-5:x+5)+' '+(y-3)+'" stroke="#819ba5" stroke-width=".7" fill="none"/><text x="'+x+'" y="'+y+'" font-size="13" text-anchor="'+align+'" font-family="S3Label,monospace" fill="#c0d4db">'+text+'</text>'}
-map+=label('GATE A',98,49,-1,10,'end')+label('LIFT',284,222,13,15)+label('WALL',148,28,4,9.5,'end');
-map+=slab(19.28,14.78,1.44,1.44,3,'#476574','#b0c5ca')+label('TURRET',313,194,20,15.5);
-const allyColors={Kestrel:'#69f3c7',Bastion:'#ffcc61'};
+if(crossing){
+ map+='<polygon points="'+shape(3,8,4,3)+'" fill="#6b9ba5" fill-opacity=".28" stroke="#99bdc9"/>';
+ const [cx,cy]=xy(6.5,28.4);
+ map+='<ellipse cx="'+cx+'" cy="'+cy+'" rx="16" ry="10" fill="#14252e" stroke="#a8cccb" stroke-dasharray="3 2"/>';
+ map+=label('RUINS',314,25,6.15,3.5)+label('BRIDGE',137,53,5,9.5,'end');
+ map+=label('DEPOT',82,96,4.55,19.8,'end')+label('PAD',45,201,6.5,28.4,'end');
+}else{
+ map+='<polygon points="'+shape(11.8,13.8,2.4,2.4)+'" fill="#14252e" stroke="#96afb2" stroke-width="1" stroke-dasharray="2 1"/>';
+ map+=label('GATE A',98,49,-1,10,'end')+label('LIFT',284,222,13,15)+label('WALL',148,28,4,9.5,'end');
+ map+=slab(19.28,14.78,1.44,1.44,3,'#476574','#b0c5ca')+label('TURRET',313,194,20,15.5);
+}
+const allyColors={Kestrel:'#69f3c7',Bastion:'#ffcc61',Warden:'#9ccaff'};
 const enemyColor='#e6a6ff';
 const moved=d.foes.filter(f=>f.path.length>1).length;
-const routes={Kestrel:true,Bastion:true,enemies:false};
+const routes={...Object.fromEntries(mechs.map(m=>[m,true])),enemies:false};
 let hostile='all';
 const enemyLabel=f=>{
  const others=d.foes.filter(m=>m.name===f.name);
@@ -266,7 +290,7 @@ function render(){
  const rows=new Map();
  for(const h of focus.hits){
   const id=sourceOf(h),source=sources().find(s=>s.id===id);
-  const a=by==='weapon'?(id==='lrm'?'Missiles':source.name):h[3],b=h[4],key=id+'|'+a+'|'+b;
+  const a=by==='weapon'?(h[9]==='lrm'?'Missiles':source.name):h[3],b=h[4],key=id+'|'+a+'|'+b;
   if(!rows.has(key))rows.set(key,{a,b,color:source.color,num:0});
   rows.get(key).num+=h[5];
  }

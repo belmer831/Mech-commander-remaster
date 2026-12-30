@@ -170,9 +170,6 @@ body #sbx.arrival{padding-bottom:max(20px,var(--control-bottom));background:line
 body #sbx.arrival .card{background:#101a20fa;border-top:3px solid #f6c471;gap:12px;max-width:430px;padding:18px}
 body #sbx.arrival h2{margin:4px 0 0;font-size:28px;line-height:1.1}
 body #sbx.arrival p{color:#dbe5ea;text-wrap:pretty;margin:0;font-size:16px;font-weight:500;line-height:1.4}
-body #sbx.arrival .depot-aid{display:flex;gap:10px;justify-content:space-between;flex-wrap:wrap;padding:12px;background:#1b2a32;border-radius:6px;color:#cddce3}
-body #sbx.arrival .depot-aid b{display:block;color:#91edc5;font-size:20px}
-body #sbx.arrival .depot-aid span:last-child b{color:#ffd25d}
 body #sbx.arrival .acts{margin-top:5px}
 body #sbx.arrival .acts .go{flex:2}
 #combat .coach:has(.clock)>small{padding-right:55px}

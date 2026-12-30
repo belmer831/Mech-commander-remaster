@@ -1201,7 +1201,7 @@ export function setupTut(s: Sim, t: TutDef, st: TutState) {
   s.map.guidedTerrain = t.n < 3;
   if(t.id!=='tutAir')t.squad.forEach((d, i) => { const u = s.player[i]; if (!u) return; const p = L(d.at[0], d.at[1]); u.x = u.px = p.x; u.y = u.py = p.y; });
   t.setup?.(s, st);
-  if (t.id === 'tut0') startRecord(s, X0, Y0);
+  if (t.id === 'tut0' || t.id === 'tut1') startRecord(s, X0, Y0);
   st.salvageMax = s.enemies.reduce((a, e) => a + s.wreckValue(e, true), 0) + s.crates.reduce((a, c) => a + c.v, 0)
     + s.objectives.filter(o => o.kind === 'hold').length * 120;
   s.updateVision();
@@ -1216,7 +1216,10 @@ export function grade(s: Sim, t: TutDef, st: TutState): TutResult {
   const ratio = s.taken > 0 ? s.dealt / s.taken : s.dealt > 0 ? Infinity : 0;
   const lesson = t.lessonVal(s, st);
   const stars = [win, win && lesson.ok, win && (perfect || ratio >= t.ratio)];
-  return { id: t.id, win, ratio, perfect, dealt: s.dealt, taken: s.taken, salvage: s.salvage, salvageMax: Math.max(st.salvageMax ?? 0, s.salvage), lesson, stars, time: s.endTime || s.time };
+  // The crossing spawns reinforcements in waves. Count the drops left behind at extraction.
+  const salvageMax = t.id === 'tut1' ? s.salvage + s.crates.reduce((n,c) => n + c.v, 0)
+    : Math.max(st.salvageMax ?? 0, s.salvage);
+  return { id: t.id, win, ratio, perfect, dealt: s.dealt, taken: s.taken, salvage: s.salvage, salvageMax, lesson, stars, time: s.endTime || s.time };
 }
 // ---- checkpoints: after a lost fight, start again from st.mark and not from the top ----
 let pending: { id: TutId; mark: Checkpoint } | null = null;
@@ -1335,20 +1338,14 @@ export function hideBrief() { document.getElementById('sbx')?.remove(); }
 // after the fight: damage ratio first, salvage second, then the lesson and the rest
 export function showTutReport(r: TutResult, t: TutDef, acts: { again: () => void; retry?: (() => void) | null; next: (() => void) | null; leave: () => void; breakdown?: () => void }) {
   const el = host(), n = r.stars.filter(Boolean).length;
-  if(t.id==='tut1'){
-    const {title,body,action}=line(46);
+  if(t.id==='tut1' && !r.win){
     const retry=acts.retry??acts.again;
-    const aid = r.win && r.recovery;
-    const repairs = aid ? `<p>The depot crew sent spare armor. Use Repair in the hangar to get Warden ready for deployment.</p>
-      <div class="depot-aid"><span>Depot supplies <b>${aid.covered} salvage</b></span>
-      <span>Your share <b>${aid.due ? aid.due + ' salvage' : 'Free'}</b></span></div>` : '';
     el.className='arrival';
     el.innerHTML=`<div class="card"><div><div class="sector">Training 02 &nbsp; / &nbsp; ${r.stars.map(star).join('')}</div>
-      <h2>${esc(r.win?title:r.lossTitle??'Squad Lost')}</h2></div>
-      <p>${esc(r.win?(r.review?body+' (Review only)':r.replay?'Warden made it home. Your hangar has kept its existing loadout and repairs.':body):r.lossHint??'Keep the squad together and try again.')}</p>
-      ${repairs}
-      <div class="acts">${r.win?'':'<button data-a="leave">Back to hangar</button>'}
-      <button class="go" data-a="${r.win?'leave':'retry'}">${esc(r.win?action!:r.retryLabel??'Retry')}</button></div></div>`;
+      <h2>${esc(r.lossTitle??'Squad Lost')}</h2></div>
+      <p>${esc(r.lossHint??'Keep the squad together and try again.')}</p>
+      <div class="acts"><button data-a="leave">Back to hangar</button>
+      <button class="go" data-a="retry">${esc(r.retryLabel??'Retry')}</button></div></div>`;
     on(el,{again:acts.again,leave:acts.leave,retry});
     return true;
   }
