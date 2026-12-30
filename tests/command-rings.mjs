@@ -4,7 +4,7 @@ const load = async name => (await runnerImport('./src/'+name+'.ts',{configFile:f
 const {bearing,drawSelection,drawThreat,legHeading,rimLayout,threats,threatRed,guideWidth,ringWidth,sky,railStep}=await load('commandRing');
 const {drawIntent}=await load('intentOverlay');
 const {fireLane,stopAtCover,drawCoverStop}=await load('fireLane');
-const {splitSector,coverAt,exposedThreats}=await load('commandRing');
+const {splitSector,coverAt,exposedThreats,ink}=await load('commandRing');
 const {drawForecastFire}=await load('forecastFire');
 const {commandStatus}=await load('commandStatus');
 const {toScreen}=await load('iso');
@@ -209,6 +209,30 @@ sim.playerSees.clear();
 assert.equal(sample().size,0);
 assert.equal(lanes.size,0);
 assert.equal(lines.length,0);
+// The only red sectors belong to the lock. Turning a hull or turret must
+// never reveal a rear sector, even on a paused, visible tank.
+sim.playerSees.add(e);
+view.fcClock=0;
+view.fcHold=true;
+u.order='idle'; u.target=null;
+view.outlook.salvos=[];
+for(const kind of ['tank','mech']) {
+  e.kind=kind;
+  view.outlook.shifts=[{t:0,enemy:e.id,target:u.id}];
+  const sectors=()=>{
+    fills.length=0;
+    sample();
+    return fills.slice();
+  };
+  const locked=sectors();
+  assert.deepEqual(locked.map(f=>f.tint).filter(color=>color!==ink),[threatRed,threatRed]);
+  for(let i=0;i<8;i++) {
+    e.face=i*tau/8; e.torso=-e.face;
+    assert.deepEqual(sectors(),locked);
+  }
+  view.outlook.shifts=[];
+  assert.deepEqual(sectors(),[]);
+}
 const held={holdFire:true,shutdown:1.2,ventFrom:80};
 assert.equal(commandStatus(held).text,'VENT 2s');
 held.shutdown=0;

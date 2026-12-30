@@ -3,6 +3,7 @@ import type { Unit } from './sim';
 import { linked, station } from './radar';
 import { toScreen } from './iso';
 import { rimRadius } from './commandRing';
+import type { StatusBox } from './commandStatus';
 import './targetCards.css';
 import { awarenessAt } from './intentOverlay';
 import { stateNames } from './enemyAwareness';
@@ -35,7 +36,7 @@ function makeCard() {
   return el;
 }
 
-function paint(el:HTMLElement, w: World, u: Unit) {
+function paint(el:HTMLElement, w: World, u: Unit, label:string) {
   const armor=pct(u.hp/u.maxHp), aim=u.aim?.alive ? u.aim : u.target?.alive ? u.target : null;
   const states=u.weapons.map(gun=>{
     const blocked=!!aim && !gun.off && !gun.rest && w.sim.shotStatus(u,gun,aim)!=='ok';
@@ -44,15 +45,14 @@ function paint(el:HTMLElement, w: World, u: Unit) {
   });
   const assisted=linked(w.sim.units,u);
   const overload=u.overloadUntil ? ((u.overloadUntil-w.sim.tick)*DT).toFixed(1) : '';
-  const state=u.kind==='radar' ? null : awarenessAt(w,u);
-  const label=u.kind==='radar' ? '' : state ? stateNames[state] : 'Out of sight';
-  const key=JSON.stringify([u.name,armor,states,assisted,overload,state]);
+  const key=JSON.stringify([u.name,armor,states,assisted,overload,label]);
   if (el.dataset.paint===key) return;
   el.dataset.paint=key;
   el.classList.toggle('assisted',assisted);
   el.classList.toggle('overload',!!overload);
-  el.dataset.state=state??'';
-  el.querySelector('small')!.textContent=label;
+  // Retain awareness for assistive technology. Only a lost contact needs
+  // a separate card message, since it no longer has a visible badge.
+  el.querySelector('small')!.textContent=label==='Out of sight' ? label : '';
   el.setAttribute('aria-label',u.name+' '+armor+(label?' · '+label:'')+(overload?' · System overload '+overload+'s':'')+(assisted?' · Radar linked':''));
   el.querySelector('strong')!.textContent=u.name;
   el.querySelector('b')!.textContent=armor;
@@ -79,7 +79,7 @@ function paint(el:HTMLElement, w: World, u: Unit) {
 export class TargetCards {
   private nodes=new Map<Unit,HTMLElement>();
   clear() { for (const el of this.nodes.values()) el.remove(); this.nodes.clear(); }
-  draw(w:World,alpha:number,uis:number,res:number) {
+  draw(w:World,alpha:number,uis:number,res:number,badges:StatusBox[]=[]) {
     const shown=new Set<Unit>();
     if (!w.paused || w.briefing || w.sim.result) { this.clear(); return shown; }
     const targets=designated(w.sim.player);
@@ -87,7 +87,10 @@ export class TargetCards {
     const cam=w.cameras.main, scale=cam.zoom/res, ui=w.ui;
     const top=ui.portrait ? ui.portrait.lossNoticeTop()*uis : 98*uis;
     const bottom=ui.stackTop*uis-(ui.portrait?40:6), right=cam.width/res;
-    const occupied:Box[]=[], units:Box[]=[];
+    const occupied:Box[]=badges.map(b=>({
+      x:(b.x-cam.worldView.x)*scale-2,y:(b.y-cam.worldView.y)*scale-2,
+      w:b.w*scale+4,h:b.h*scale+4
+    })), units:Box[]=[];
     const points=new Map<Unit,{x:number;y:number;roof:number}>();
     for(const u of w.sim.units) {
       if(!u.alive || u.rise || !w.seen(u)) continue;
@@ -102,8 +105,11 @@ export class TargetCards {
     }
     // Try above the hull, then alongside or below it. Displaced cards retain a short leader.
     for(const [u,{x,y,roof}] of [...points].sort((a,b)=>a[1].y-b[1].y)) {
-      const height=u.kind==='radar'?54:69;
-      if(bottom-top<height || right<width+8) break;
+      const tracks=u.kind!=='radar' && u.kind!=='roost' && !u.overloadUntil;
+      const state=tracks ? awarenessAt(w,u) : null;
+      const label=state ? stateNames[state] : tracks ? 'Out of sight' : '';
+      const height=label==='Out of sight' ? 69 : 54;
+      if(bottom-top<height || right<width+8) continue;
       let best:Box|undefined, cost=Infinity;
       const above=roof-height-9;
       for(const dy of [above,roof-8,y+16,above-height-6,y+height+22]){
@@ -120,7 +126,7 @@ export class TargetCards {
       shown.add(u);
       let el=this.nodes.get(u);
       if(!el){el=makeCard();document.body.appendChild(el);this.nodes.set(u,el);}
-      paint(el,w,u);
+      paint(el,w,u,label);
       el.style.transform='translate('+Math.round(left)+'px,'+Math.round(up)+'px)';
       const ax=clamp(x,left+5,left+width-5), ay=clamp((roof+y)/2,up,up+height);
       const tx=clamp(ax,x-14,x+14), ty=clamp(ay,roof,y+2);
