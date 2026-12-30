@@ -28,9 +28,9 @@ const {module:game}=await runnerImport('./src/world.ts',{
 });
 const {World,Sim,setupTut,tutSquad,TUTS,marks,RecoveryFlight,toScreen,UIS}=game;
 
-// Play the actual opening orders. Count camera requests even if a second pan
+// Play both sets of patrol orders. Count camera requests even if a second pan
 // would finish at the same tile, and allow the coach panel to change height.
-function openingPatrol(width,height,size,fast=false){
+function patrolView(north,width,height,size,fast=false){
   Object.assign(window,{innerWidth:width,innerHeight:height});
   globalThis.localStorage={getItem:key=>key==='mech-ui-size'?String(size):null};
   game.updateScale();
@@ -38,53 +38,77 @@ function openingPatrol(width,height,size,fast=false){
   setupTut(sim,tut,tst);
   tst.radio=false;
   const [k,b]=sim.player, pans=[];
-  sim.plan(b,{k:'move',...marks.R});
+  const start=north?28:5;
+  const waypoints=north?{A:marks.northA,B:marks.northB}:marks;
+  if(north){
+    for(const enemy of sim.enemies){enemy.alive=false;enemy.hp=0;}
+    Object.assign(k,marks.G);
+    Object.assign(b,marks.F);
+    tst.phase='crossing';
+    tut.track(sim,tst);
+    assert.equal(tst.phase,'rescue');
+  }
+  sim.plan(b,{k:'move',...(north?marks.D:marks.R)});
   const cam={width:width*game.RES,height:height*game.RES,scrollX:0,scrollY:0,panEffect:{isRunning:false},
     pan(x,y){pans.push({x,y});this.midPoint={x,y};this.scrollX=x-this.width/2;this.scrollY=y-this.height/2;}};
   const w=Object.assign(Object.create(World.prototype),{mission:'tut1',sim,tut,tst,selected:[k],
     paused:true,cameras:{main:cam},zoom:.76,time:{now:0},planned:new Set(),markers:[],contacts:{poseAt(){}},planner:{cancel(){}}});
-  const ui={mode:'move',toast(){},stackTop:(height-200)/game.UIS,portrait:{coachBottom:()=>tst.part===6?197:180}};
+  const ui={mode:'move',toast(){},stackTop:(height-200)/game.UIS,portrait:{coachBottom:()=>tst.part===start+1?197:180}};
   Object.defineProperty(w,'ui',{value:ui});
   function settle(){
     w.time.now+=110;
     w.updateCoach();
     w.updateCoach();
   }
-  for(const [part,label] of [[5,'A'],[6,'B'],[7,'A']]){
+  for(const [index,label] of ['A','B','A'].entries()){
+    const part=start+index;
     w.updateCoach();
     if(!fast)settle();
     assert.equal(w.coach.part,part);
     assert.equal(w.coach.label,label);
-    assert.deepEqual(w.coach.at,marks[label]);
+    assert.deepEqual(w.coach.at,waypoints[label]);
     const p=toScreen(w.coach.at.x,w.coach.at.y),origin=w.toWorldPx(0,0);
     const x=(p.x-origin.x)*w.zoom*game.UIS,y=(p.y-origin.y)*w.zoom*game.UIS;
     if(!fast){
-      assert.equal(pans.length,1,'keep the opening view at step '+part);
+      assert.equal(pans.length,1,'keep the patrol view at step '+part);
       assert(x>=32 && x<=width-32 && y>=ui.portrait.coachBottom()+56 && y<=ui.stackTop*game.UIS-40,
         'waypoint '+label+' clears the HUD on '+width+'×'+height);
     }
     w.tap(x*game.RES,y*game.RES);
   }
   w.updateCoach();settle();
-  assert.equal(w.coach.part,8);
+  assert.equal(w.coach.part,start+3);
   assert.equal(w.coach.btn,'mode');
   assert(k.loop);
-  w.togglePause();w.updateCoach();settle();
-  assert.equal(w.coach.step,'advance');
+  assert.equal(pans.length,1,'stay on the patrol when Execute appears');
+  w.togglePause();
+  w.updateCoach(); // The display updates before the first simulation tick.
+  if(north){
+    assert.equal(w.coach.step,'blockade');
+    tut.track(sim,tst);
+    assert.equal(tst.phase,'fight');
+  }
+  settle();
+  assert.equal(w.coach.step,north?'blockade':'advance');
   assert.equal(pans.length,1,'one pan from the first waypoint through Execute');
-  const a=toScreen(marks.A.x,marks.A.y);
+  const a=toScreen(waypoints.A.x,waypoints.A.y);
   if(size===1)assert.equal(pans[0].x,a.x,'center A when both marks fit');
-  sim.contactHistory.seen.push(sim.enemies[0].id);
+  if(north){
+    w.setPaused(true);
+    tst.pauseContact=sim.enemies.find(e=>e.group==='lead').id;
+  }else sim.contactHistory.seen.push(sim.enemies[0].id);
   w.updateCoach();settle();
   assert.equal(pans.length,2,'the next contact resumes camera guidance');
 }
-for(const size of [0.8,1,1.2])openingPatrol(390,844,size);
-openingPatrol(375,667,1);
-openingPatrol(320,568,1);
-openingPatrol(390,844,1,true);
+for(const north of [false,true]){
+  for(const size of [0.8,1,1.2])patrolView(north,390,844,size);
+  patrolView(north,375,667,1);
+  patrolView(north,320,568,1);
+  patrolView(north,390,844,1,true);
+}
 delete globalThis.localStorage;
 game.updateScale();
-console.log('PASS  Opening patrol and Execute keep one camera view until turret contact');
+console.log('PASS  Both Kestrel patrols keep one view through Execute until the next contact');
 
 function scenario(){
   const tut=TUTS.tut1,sim=new Sim(tut.map(),tutSquad(tut)),tst={};
