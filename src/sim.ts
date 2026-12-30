@@ -177,6 +177,7 @@ export const OUTRO_S = 2.6;
 // how long the ground hatch takes: the doors open, the lift comes up, the mech steps clear of the lock
 export const RISE = { open: 1.4, lift: 3.4, lock: 0.7, get secs() { return this.open + this.lift + this.lock; } };
 export const LANDING_RADIUS = 1.4;
+const SALVAGE_RADIUS = 1.7;
 export const AMBUSH = 2.5, CONTACT_MEMORY = 5;
 export const REAR = 1.75, REAR_ARC = Math.PI * 2 / 3;
 export interface Proj {
@@ -2177,7 +2178,9 @@ export class Sim {
   updateMission() {
     const live = this.player.filter(u => u.alive && !u.jump);
     for (const c of this.crates) {
-      const m = live.find(u => Math.hypot(u.x - c.x, u.y - c.y) < 1.3);
+      // Check the path to the item itself, without the walking hull's clearance.
+      const m = live.find(u => this.dist(u, c) <= SALVAGE_RADIUS &&
+        clearLine(this.map, u.x, u.y, c.x, c.y, 0));
       if (m) { this.salvage += c.v; this.events.push({ e: 'salvage', u: m, v: c.v, x: c.x, y: c.y, sourceId: c.sourceId }); c.v = 0; }
     }
     this.crates = this.crates.filter(c => c.v > 0);

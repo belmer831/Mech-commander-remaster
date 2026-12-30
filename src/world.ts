@@ -1850,7 +1850,7 @@ export class World extends Phaser.Scene {
     }
     return covered;
   }
-  // The gear can be collected from 1.3 tiles away. Keep its value over the
+  // A nearby mech can collect the gear in passing. Keep its value over the
   // pickup, clear of the coach that opens immediately after the first one.
   rewardUntil = 0;
   private salvageReward(x: number, y: number, value: number) {
