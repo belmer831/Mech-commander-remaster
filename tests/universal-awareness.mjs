@@ -5,7 +5,9 @@ const load=async name=>(await runnerImport('./src/'+name+'.ts',{configFile:false
 const {Sim,CONTACT_MEMORY,AMBUSH}=await load('sim');
 const {TUT_LIST,tutSquad,setupTut}=await load('tutorials');
 const {MISSIONS}=await load('map');
-const {makeRange,missionExercise,scenarios}=await load('range');
+const {makeRange,missionExercise,scenarios,courses}=await load('range');
+const {drills,drillMap,drillSquad}=await load('awareness');
+const {stateOf,SEARCH_SECONDS}=await load('enemyAwareness');
 const {copyForPlan}=await load('intent');
 const {Planner}=await load('planner');
 const {lockAt}=await load('intentOverlay');
@@ -19,6 +21,73 @@ const maps=[
   ...Object.entries(MISSIONS).map(([id,map])=>[id,()=>new Sim(map())]),
   ...Object.keys(scenarios).map(id=>[id,()=>new Sim(makeRange(missionExercise(id)))]),
 ];
+// Use each level's own defenders, including stationary guns, scripted tanks,
+// patrols and live practice waves. Control sight with one removable wall.
+const encounters=[
+  ...maps,
+  ...Object.keys(courses).map(course=>['Free practice · '+course,()=>new Sim(makeRange({
+    course,trial:true,live:true,fog:true,targets:['turret','tank','Raider'],
+  }))]),
+  ...Object.keys(drills).map(id=>['Drill · '+id,()=>new Sim(drillMap(id),drillSquad(id))]),
+];
+let defenders=0;
+for (const [name,create] of encounters) {
+  const s=create();
+  for (const wave of s.map.rangeWaves?.slice(1)??[]) for (const sp of wave) s.spawn(sp);
+  const guards=s.enemies.filter(e=>e.kind!=='radar' && e.alive);
+  assert(guards.length,name);
+  s.map.blocked.fill(0); s.map.height.fill(0); s.smokes=[];
+  const k=s.mech('Kestrel','player',20.5,20.5);
+  const wall=height=>{
+    for(let y=18;y<=22;y++) {
+      const i=y*s.map.w+23;
+      s.map.height[i]=height;
+      s.map.blocked[i]=height?1:0;
+    }
+  };
+  for (const e of guards) {
+    const label=name+' / '+e.name;
+    defenders++;
+    s.units=[k,place(e,26.5,20.5,Math.PI)];
+    wall(3);
+    s.updateVision(false);
+    const check=(state)=>{
+      assert.equal(stateOf(e),state,label);
+      if(state!=='engaged') {
+        assert(!e.target && !e.aim && !e.lock && !s.canTarget(e,k),label);
+      }
+      if(!e.speed)assert.deepEqual([e.x,e.y,e.path.length],[26.5,20.5,0],label);
+    };
+    const tick=seconds=>{ s.time+=seconds; s.updateVision(false); s.think(e); };
+    check('unaware');
+    s.fire(k,k.weapons[0],k.x,k.y+3,null);
+    tick(.05); check('suspicious');
+    tick(3); check('unaware');
+    const ally=s.spawn({type:'Raider',group:e.group,x:22.5,y:20.5});
+    s.updateVision(false); s.think(ally);
+    assert.equal(ally.target?.id,k.id,label);
+    tick(.05); check('alert');
+    assert(s.enemySees.has(k) && !s.hasContact(e,k),label);
+    tick(2); check('searching');
+    wall(0);
+    e.torso=Math.PI;
+    tick(.05); check('engaged');
+    assert.equal(e.target?.id,k.id,label);
+    wall(3);
+    ally.alive=false;
+    tick(.05); check('searching');
+    const lead={...e.awareness.lead};
+    k.y+=2;
+    tick(5); check('searching');
+    assert(s.unseen(k),label);
+    assert.deepEqual(e.awareness.lead,lead,label);
+    tick(SEARCH_SECONDS-5); check('unaware');
+    assert.equal(e.awareness.lead,undefined,label);
+    k.y-=2;
+  }
+}
+console.log('PASS all five states on',defenders,'defenders in',encounters.length,'missions, scenarios and drills');
+
 // Retain each real map's flags, callbacks and mission data. Isolate an open
 // lane for the same sight, fire and memory checks in every encounter.
 function fixture(create) {

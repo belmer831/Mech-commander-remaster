@@ -13,7 +13,7 @@ export function exposedAt(sim: Sim, p: Point) {
 export function detection(sim: Sim, u: Unit) {
   return {
     seen: sim.teamSees('enemy',u),
-    locked: sim.enemies.some(e => e.alive && e.active && sim.teamSees('enemy',u) && (e.target??e.aim)?.id===u.id && sim.teamSees('player',e)),
+    locked: sim.enemies.some(e => e.alive && e.active && sim.hasContact(e,u) && (e.target??e.aim)?.id===u.id && sim.teamSees('player',e)),
   };
 }
 

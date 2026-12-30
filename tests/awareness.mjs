@@ -468,12 +468,20 @@ for(const d of ['maneuver','ambush','rescue','crossfire']) {
   s.think(e);
   assert.equal(e.target,null);
   assert.equal(e.aim,null);
-  assert.deepEqual([e.fp.x,e.fp.y],[start.x,start.y]);
+  assert.equal(e.awareness.state,'searching');
+  const point=()=>[e.awareness.lead.x,e.awareness.lead.y];
+  assert.deepEqual(point(),[start.x,start.y]);
   b.x=20;s.time=4.95;s.updateVision();s.think(e);
-  assert.equal(e.fp.x,start.x);
+  assert.deepEqual(point(),[start.x,start.y]);
   s.time=5.1;s.updateVision();s.think(e);
-  assert.equal(e.fp,null);assert.equal(e.path.length,0);
+  assert.ok(!s.remembered(b) && !s.canTarget(e,b));
+  assert.equal(e.awareness.state,'searching');
+  assert.deepEqual(point(),[start.x,start.y]);
   assert.ok(!s.canTarget(e,k));
+  s.time=20.1;s.updateVision();s.think(e);
+  assert.equal(e.awareness.state,'unaware');
+  assert.equal(e.awareness.lead,undefined);
+  assert.equal(e.fp,null);
 }
 {
   const {s,e,k,b}=setup();

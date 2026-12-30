@@ -124,9 +124,13 @@ function run(seed0,auto=true,delay=0){
         const {target,aim}=west,seen=s.enemySees.has(evac);
         west.target=west.aim=null;
         assert.notEqual(t.coach(s,v,53,st).part,53,'Sighting alone does not establish a target');
+        const spotted=west.spotted;
         west.target=evac;s.enemySees.add(evac);
+        west.spotted=[k.id];
+        assert.notEqual(t.coach(s,v,53,st).step,'west-warden','An ally sighting alone cannot confer a lock');
+        west.spotted=[k.id,evac.id];
         assert.equal(t.coach(s,v,53,st).step,'west-warden');
-        west.target=target;west.aim=aim;if(!seen)s.enemySees.delete(evac);
+        west.target=target;west.aim=aim;west.spotted=spotted;if(!seen)s.enemySees.delete(evac);
       }
     }
     if(st.phase==='rescue' && v.paused && c.part>=24 && c.part<=31){

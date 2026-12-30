@@ -1,3 +1,4 @@
+import { stateOf, type EnemyState } from './enemyAwareness';
 import { toScreen } from './iso';
 import { threatRadius } from './ground';
 import { forecastOpacity, posAt, rewindProgress } from './forecast';
@@ -9,6 +10,20 @@ type P={x:number;y:number};
 type Clock=Pick<World,'sim'|'paused'|'outlook'|'fcClock'|'fcSpan'|'fcHold'>;
 type Field=Clock & Pick<World,'ground'|'fc'|'alpha'>;
 const red=0xff514b, ink=0x190f17;
+
+// The label and the tether use the same forecast clock. Never expose a lost contact.
+export function awarenessAt(view:Clock,e:Unit):EnemyState|null {
+  const forecast=view.paused && view.outlook;
+  if (!forecast || rewindProgress(view)) return stateOf(e);
+  const clock=Math.min(view.fcClock,view.fcSpan);
+  if (clock>forecast.end+1e-8) return null;
+  let state:EnemyState|null=stateOf(e);
+  for (const change of forecast.awareness) {
+    if (change.t>clock+1e-8) break;
+    if (change.enemy===e.id) state=change.state;
+  }
+  return state;
+}
 
 // The squad readout and the line always use the same live or projected lock.
 export function lockAt(view:Clock, e:Unit) {
