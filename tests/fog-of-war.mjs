@@ -12,7 +12,7 @@ for(const t of TUT_LIST) {
   setupTut(s,t,{});
   assert.equal(s.shroud,t.n>=3,t.title);
   if(s.shroud)assert(s.explored.includes(0)&&s.vis.includes(1),t.title);
-  if(t.n===3) {
+  if(t.id==='tut2') {
     const st={}, m=s.player[0];
     assert(s.canPing());
     m.torso=Math.PI/2;

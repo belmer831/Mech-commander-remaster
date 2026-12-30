@@ -15,6 +15,7 @@ export function missionAccess() {
 const objectives: Record<TutId, string> = {
   tut0: 'Take command of Kestrel and scout the scrapyard.',
   tut1: 'Coordinate Kestrel and Bastion to bring a stranded Warden home.',
+  tutAir: 'Hunt the patrols and ambush the Warlord before it reaches the crossing.',
   tut2: 'Turn Bastion to line up shots on the turrets.',
   tut3: 'Use cover to stop a tank assault and protect your flank.',
   tut4: 'Use the wall to shield your squad as you take out two tanks.',

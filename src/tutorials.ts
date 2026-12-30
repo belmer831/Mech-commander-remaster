@@ -1,7 +1,8 @@
+import { deadAir } from './ambush/mission';
 import { onDuty } from './enemyAwareness';
 import { crossing } from './crossing';
 import { line, opening, radioWave } from './crossingCopy';
-// Training: ten short staged fights, each teaching one system the game runs on. Every vignette is graded the way a
+// Training: guided missions and short staged fights, each teaching one system the game runs on. Every vignette is graded the way a
 // mission is: damage ratio (damage dealt to enemy forces per damage the squad sustained) first, then salvage recovered,
 // then the vignette's own lesson metric. Three stars: complete it, hit the lesson metric, beat the ratio target.
 // Winning First Contact for the first time brings salvage and damage back to the garage.
@@ -16,7 +17,7 @@ import { defaultBehavior } from './behavior';
 import { campaign, type RosterMech } from './campaign';
 import { ensureReportCss } from './sandboxReport';
 
-export type TutId = 'tut0' | 'tut1' | 'tut2' | 'tut3' | 'tut4' | 'tut5' | 'tut6' | 'tut7' | 'tut8' | 'tut9';
+export type TutId = 'tut0' | 'tut1' | 'tutAir' | 'tut2' | 'tut3' | 'tut4' | 'tut5' | 'tut6' | 'tut7' | 'tut8' | 'tut9';
 type Chassis = 'Warden' | 'Kestrel' | 'Bastion';
 interface SquadDef { c: Chassis; at: [number, number]; load?: (string | null)[]; armor?: Partial<Record<Loc, number>>; hold?: boolean }
 // per-run scratch a vignette's tracker keeps (first shots, wakes, ability pay-offs...)
@@ -861,10 +862,11 @@ export const TUTS: Record<TutId, TutDef> = {
   },
 
   tut1: crossing,
+  tutAir: deadAir,
 
   // Firing arcs. Track the fitted torso weapon or the first available arm.
   tut2: {
-    id: 'tut2', n: 3, title: 'Swing the guns', teaches: 'Line up your weapons with targets on different sides of Bastion.',
+    id: 'tut2', n: 4, title: 'Swing the guns', teaches: 'Line up your weapons with targets on different sides of Bastion.',
     steps: [
       'Black terrain is unexplored. Gray terrain is out of sight. Scout for four turrets.',
       'Select Bastion. Each weapon’s wedge shows where it can fire.',
@@ -909,7 +911,7 @@ export const TUTS: Record<TutId, TutDef> = {
 
   // 3. Cover: hold a line of barricades and a wall against a push, then a flanker from the west.
   tut3: {
-    id: 'tut3', n: 4, title: 'Hold the line', teaches: 'Cover only works from one side, and how much it hides depends on chassis size',
+    id: 'tut3', n: 5, title: 'Hold the line', teaches: 'Cover only works from one side, and how much it hides depends on chassis size',
     steps: [
       'Stand beside a shared edge. Corners give no bonus. Each protected edge covers a quarter turn.',
       'Put the Kestrel (Light) behind a barricade, and the Warden and Bastion against the wall, where they fire over it.',
@@ -951,7 +953,7 @@ export const TUTS: Record<TutId, TutDef> = {
 
   // 4. Walls and heights: a wall with one gap. Hug the wall and fire over it; missiles arc over anything.
   tut4: {
-    id: 'tut4', n: 5, title: 'Over the wall', teaches: 'Walls block movement and shots, unless you hug them; missiles arc over',
+    id: 'tut4', n: 6, title: 'Over the wall', teaches: 'Walls block movement and shots, unless you hug them; missiles arc over',
     steps: [
       'Two dug-in tanks cover the only gap in the wall. Going through it is a killing ground.',
       'Move the Warden right up against the wall. A Medium mech hugging a wall fires over it with its arms.',
@@ -987,7 +989,7 @@ export const TUTS: Record<TutId, TutDef> = {
 
   // 5. Flanking: the flank drill as a lesson. One mech holds the target's attention, the other hits its back.
   tut5: {
-    id: 'tut5', n: 6, title: 'Hammer and anvil', teaches: `Hits from behind a mech do ${REAR}x damage; enemies turn toward whoever they fight`,
+    id: 'tut5', n: 7, title: 'Hammer and anvil', teaches: `Hits from behind a mech do ${REAR}x damage; enemies turn toward whoever they fight`,
     steps: [
       'The Warlord faces west. Its rear arc is the orange outline behind it.',
       'The Warden is the anvil: attack from the front, from cover, so the Warlord turns to face it.',
@@ -1011,7 +1013,7 @@ export const TUTS: Record<TutId, TutDef> = {
 
   // 6. Hit locations: focus fire strips limbs and their weapons; a lost arm on your own mech takes its gun offline.
   tut6: {
-    id: 'tut6', n: 7, title: 'Disarm', teaches: 'Limbs and their weapons can be shot off; losing a leg slows you down',
+    id: 'tut6', n: 8, title: 'Disarm', teaches: 'Limbs and their weapons can be shot off; losing a leg slows you down',
     steps: [
       'Hits land on a random part: torso 25%, each arm 20%, each leg 17.5%. Focus fire breaks limbs faster.',
       'Put both mechs on one Raider. When its right arm goes, its autocannon goes offline with it.',
@@ -1041,7 +1043,7 @@ export const TUTS: Record<TutId, TutDef> = {
 
   // 7. Reading the enemy: a lance walks a loop between you and a data core. Time the gap and slip past it.
   tut7: {
-    id: 'tut7', n: 8, title: 'Slip the patrol', teaches: 'Wake rings, patrol loops, and that waking one enemy wakes its whole lance',
+    id: 'tut7', n: 9, title: 'Slip the patrol', teaches: 'Wake rings, patrol loops, and that waking one enemy wakes its whole lance',
     steps: [
       'Use the satellite ping (end of the bottom row) on the middle of the map to see the patrol as plain pips.',
       'The dashed red rings show how close you can get before an enemy wakes. Waking one Raider wakes its whole lance.',
@@ -1080,7 +1082,7 @@ export const TUTS: Record<TutId, TutDef> = {
 
   // 8. Abilities: smoke the gap, jump the wall, overcharge into the Warlord's back.
   tut8: {
-    id: 'tut8', n: 9, title: 'Smoke, jump, overcharge', teaches: 'The three chassis abilities, aimed with a live preview, combined into one push',
+    id: 'tut8', n: 10, title: 'Smoke, jump, overcharge', teaches: 'The three chassis abilities, aimed with a live preview, combined into one push',
     steps: [
       'Two turrets cover the only gap in the wall. Drag the Warden\'s Smoke onto the gap: nothing sees or shoots through it for 12 s.',
       'Walk the Bastion through the gap inside the smoke.',
@@ -1125,7 +1127,7 @@ export const TUTS: Record<TutId, TutDef> = {
 
   // 9. Capstone: three objectives in three corners, any two to open extraction, every system in play.
   tut9: {
-    id: 'tut9', n: 10, title: 'Three corners', teaches: 'Everything at once: you pick the order',
+    id: 'tut9', n: 11, title: 'Three corners', teaches: 'Everything at once: you pick the order',
     steps: [
       'Three objectives, one in each corner. Any two open extraction back at the landing pad; all three is the lesson star.',
       'Northwest: a comms mast behind barricades and a turret. Use the walls and your missiles.',
@@ -1189,6 +1191,7 @@ function squadOf(d: SquadDef): RosterMech {
 // The guided opening requires each scripted attacker to shoot. Later
 // exercises can still field an unarmed spotter alongside an armed teammate.
 export function trainingRefit(t: TutDef) {
+  if(t.id==='tutAir')return; // Issued kit for the synchronized ambush.
   const squad = t.id === 'tut0' ? [...t.squad, BASTION] : t.squad;
   const empty = squad.filter(d => !squadOf(d).loadout.some(Boolean));
   if (t.coach || empty.length === squad.length) return empty[0]?.c;
@@ -1196,7 +1199,7 @@ export function trainingRefit(t: TutDef) {
 // place the squad where the vignette wants it and note how much salvage there is to win
 export function setupTut(s: Sim, t: TutDef, st: TutState) {
   s.map.guidedTerrain = t.n < 3;
-  t.squad.forEach((d, i) => { const u = s.player[i]; if (!u) return; const p = L(d.at[0], d.at[1]); u.x = u.px = p.x; u.y = u.py = p.y; });
+  if(t.id!=='tutAir')t.squad.forEach((d, i) => { const u = s.player[i]; if (!u) return; const p = L(d.at[0], d.at[1]); u.x = u.px = p.x; u.y = u.py = p.y; });
   t.setup?.(s, st);
   if (t.id === 'tut0') startRecord(s, X0, Y0);
   st.salvageMax = s.enemies.reduce((a, e) => a + s.wreckValue(e, true), 0) + s.crates.reduce((a, c) => a + c.v, 0)
@@ -1266,13 +1269,25 @@ const on = (el: HTMLElement, acts: Record<string, () => void>) => el.addEventLis
 });
 
 // before the fight: what it teaches, the steps, and what earns each star
-export function showBrief(t: TutDef, onGo: () => void, onLeave: () => void, unarmed?: Chassis) {
+export function showBrief(t: TutDef, onGo: (ownKit?:boolean) => void, onLeave: () => void, unarmed?: Chassis, ownKit=false) {
   const el = host();
   if (unarmed) {
     el.innerHTML = `<div class="card"><h2>${unarmed} needs a weapon</h2>
       <p>Use Refit in the Bay to equip ${unarmed} before starting this mission.</p>
       <div class="acts"><button class="go" data-a="leave">Back to hangar</button></div></div>`;
     on(el, { leave: onLeave });
+    return;
+  }
+  if (t.id==='tutAir') {
+    el.className='arrival';
+    el.innerHTML=`<div class="card">
+      <div><div class="sector">Training 03 &nbsp; / &nbsp; Dockyard</div><h2>Dead Air</h2></div>
+      <p>${esc(t.steps[0])}</p>
+      <blockquote class="canal-call"><small>${radioWave()}Warden · Squad radio</small>All three in the open? We won’t last. Let me draw out the escorts one at a time. Then we ambush the Warlord.</blockquote>
+      <div class="sub air-kit">Guided play uses issued weapons.${ownKit?' Take command to use your Bay loadouts without prompts.':''}</div>
+      <div class="acts"><button data-a="leave">Back</button>${ownKit?'<button class="air-free" data-a="own">Take command</button>':''}<button class="go" data-a="go">Start guided</button></div>
+    </div>`;
+    on(el,{go:onGo,own:()=>onGo(true),leave:onLeave});
     return;
   }
   if (t.id === 'tut1') {
@@ -1346,6 +1361,7 @@ export function showTutReport(r: TutResult, t: TutDef, acts: { again: () => void
   const ok = (b: boolean) => `<span class="${b ? 'ok' : 'no'}">${b ? '✓' : '✗'}</span>`;
   el.innerHTML = `<div class="card">
     <div><div class="sub">Training ${t.n}: ${esc(t.title)}</div><h2>${r.win ? 'Complete' : 'Failed'} in ${clock(r.time)} &nbsp;${r.stars.map(star).join('')}</h2></div>
+    ${t.id==='tutAir'&&r.win?'<p>Last car’s across the bridge, Commander. The cannon is scrap.</p>':''}
     <div class="hero">
       <div class="big"><span>Damage ratio</span><b>${fmtRatio(r)}</b><span>${Math.round(r.dealt)} dealt / ${Math.round(r.taken)} taken · target ${t.ratio.toFixed(1)}x</span></div>
       <div class="sal"><span>Salvage recovered</span><b>${r.salvage} / ${r.salvageMax}</b><div class="meter"><i style="width:${pct(r.salvage, r.salvageMax)}%"></i></div></div>

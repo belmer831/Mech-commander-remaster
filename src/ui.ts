@@ -233,7 +233,7 @@ export class UI extends Phaser.Scene {
         this.mode === 'ability' && this.abUnit?.ability === 'jump' && !this.dragCast) this.aim = null;
     else this.clearAim();
     // Guided steps use the HTML coach for Continue and other required actions.
-    if (this.world.sim.map.awareness || this.H > this.W || this.world.sim.map.watchRadar || this.world.mission === 'tut0' || this.world.mission === 'tut1') {
+    if (this.world.air || this.world.sim.map.awareness || this.H > this.W || this.world.sim.map.watchRadar || this.world.mission === 'tut0' || this.world.mission === 'tut1') {
       for (const t of Object.values(this.texts)) t.setVisible(false);
       this.portrait = new Portrait(this);
     }
@@ -872,7 +872,7 @@ export class UI extends Phaser.Scene {
           this.report=showTutReport(w.tres,w.tut,{again:()=>this.restart(),leave:()=>location.assign('?training=crossing&beat=47'),next:null});
           return;
         }
-        const nx = w.tres.win ? nextTraining()?.id : undefined;
+        const nx = w.tres.win && !(w.air&&w.tst.reviewed) ? nextTraining()?.id : undefined;
         this.report = showTutReport(w.tres, w.tut, { again: () => this.restart(), leave: () => this.toHangar(), breakdown: w.tut.id === 'tut0' && sim.log.length ? () => showBreakdown(sim, a => unitIcon(this.textures, a)) : undefined, retry: !w.tres.win && w.tst.mark ? () => { retryFrom(w.tut!.id, w.tst); this.restart(); } : null, next: nx ? () => { missionStore.set(nx); this.restart(); } : null });
       } else if (!w.tut) this.report = showReport(() => this.restart(), () => this.toHangar(), () => this.configureRange());
     }

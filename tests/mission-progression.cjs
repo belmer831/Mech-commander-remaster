@@ -2,6 +2,7 @@
 // Serve dist at URL or localhost:4173, then run node tests/mission-progression.cjs.
 const assert = require('node:assert/strict');
 const {chromium} = require('playwright');
+const {order} = require('./training-progress.cjs');
 
 (async () => {
   const browser = await chromium.launch({executablePath:process.env.CHROME});
@@ -17,23 +18,24 @@ const {chromium} = require('playwright');
     const open = async n => {
       await tap('missions');
       await page.waitForSelector('.s3-missions');
-      assert.deepEqual(await modes.evaluateAll(nodes=>nodes.map(el=>el.disabled)),[n<10]);
+      assert.deepEqual(await modes.evaluateAll(nodes=>nodes.map(el=>el.disabled)),[n<order.length]);
       assert.ok(await page.isEnabled(".s3-missions button[data-a=sandbox]"));
-      if (n===10) return;
+      if (n===order.length) return;
       const card=page.locator('.training-card');
-      assert.equal(await card.locator('small').textContent(),'Mission '+(n+1)+' of 10');
-      assert.equal(await card.locator('button').getAttribute('data-v'),'tut'+n);
+      assert.equal(await card.locator('small').textContent(),'Mission '+(n+1)+' of '+order.length);
+      assert.equal(await card.locator('button').getAttribute('data-v'),order[n]);
       assert.equal(await page.locator('.training-replay').count(),0);
       if(n===0) assert.equal(await card.locator('b').textContent(),'First Contact');
+      if(n===2) assert.equal(await card.locator('b').textContent(),'Dead Air');
       if(n===1) assert.equal(await card.locator('b').textContent(),'Pinned at the Crossing');
     };
     const run = async (n,result,fromTab=true) => {
       if(fromTab) await tap('training');
       await page.waitForSelector('#sbx [data-a=go]');
       assert.equal(await page.locator('#sbx .tl').count(),0);
-      assert.equal(await page.evaluate(()=>game.scene.keys.world.mission),'tut'+n);
+      assert.equal(await page.evaluate(()=>game.scene.keys.world.mission),order[n]);
       await tap('go');
-      if(n===1 && await page.locator('#crossing-tour button').count()) await page.click('#crossing-tour button');
+      if((n===1 || n===2) && await page.locator('#crossing-tour button').count()) await page.click('#crossing-tour button');
       await page.waitForFunction(()=>!game.scene.keys.world.briefing);
       await page.evaluate(outcome=>{
         const w=game.scene.keys.world;
@@ -47,7 +49,7 @@ const {chromium} = require('playwright');
         w.sim.finish(outcome); w.sim.outro=0; w.settle();
       },result);
       await page.waitForSelector(n===0 && result==='win'?'#mission-debrief #hangar':'#sbx [data-a=leave]');
-      assert.equal(await page.locator('#sbx [data-a=next]').count(), Number(n>1 && n<9 && result==='win'));
+      assert.equal(await page.locator('#sbx [data-a=next]').count(), Number(n>1 && n<order.length-1 && result==='win'));
     };
     const owned = () => page.evaluate(()=>__camp().roster.map(m=>m.chassis));
     await page.goto(url);
@@ -69,7 +71,7 @@ const {chromium} = require('playwright');
     await open(1);
     assert.deepEqual(await owned(),['Kestrel','Bastion']);
     console.log('PASS first win, loss, reload and lock');
-    for(let n=1;n<10;n++) {
+    for(let n=1;n<order.length;n++) {
       await run(n,'win',n!==3);
       assert.deepEqual(await owned(),['Warden','Kestrel','Bastion']);
       if (n===1) {
@@ -97,19 +99,19 @@ const {chromium} = require('playwright');
       }
       await open(n+1);
     }
-    console.log('PASS next briefing, all 10 missions and unlock');
+    console.log('PASS next briefing, all training missions and unlock');
     await page.reload();
-    await open(10);
+    await open(order.length);
     await page.selectOption('.training-replay select','tut4');
     await tap('training');
     await page.waitForSelector('#sbx [data-a=go]');
     assert.equal(await page.evaluate(()=>game.scene.keys.world.mission),'tut4');
     await tap('leave');
-    await open(10);
+    await open(order.length);
     await tap('sandbox');
     await page.waitForFunction(()=>game.scene.keys.world?.mission==='sandbox');
     await page.evaluate(()=>game.scene.keys.ui.toHangar());
-    await open(10);
+    await open(order.length);
     await tap('deploy');
     await page.waitForFunction(()=>game.scene.keys.world?.mission==='dustline');
     assert.deepEqual(await page.evaluate(()=>game.scene.keys.world.sim.player.map(u=>u.name)),['Warden','Kestrel','Bastion']);

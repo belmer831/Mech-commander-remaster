@@ -14,7 +14,8 @@ const ONLY = process.argv[2];
   const ids = ONLY ? [ONLY] : ['tut1', 'tut2', 'tut3', 'tut4', 'tut5', 'tut6', 'tut7', 'tut8', 'tut9'];
   // 1. each vignette opens as the next mission, shows its brief, opens in Plan on Start, and only runs on Execute
   for (const id of ids) {
-    await require('./training-progress.cjs')(p, Number(id.slice(3)));
+    const progress = require('./training-progress.cjs');
+    await progress(p, progress.order.indexOf(id));
     await p.click('[data-a=missions]'); await p.click('[data-a="training"]');
     await p.waitForSelector('#sbx [data-a=go]');
     const before = await p.evaluate(() => { const W = window.game.scene.getScene('world'); return { m: W.mission, t: W.sim.time, brief: !!document.querySelector('#sbx [data-a="go"]'), n: W.sim.enemies.length, sal: W.tst.salvageMax }; });
