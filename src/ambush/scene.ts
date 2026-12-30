@@ -59,7 +59,7 @@ export function record(s:Sim){
 }
 // The flyover draws a separate survey layer. It cannot set contact history,
 // spend a ping or allow players to fire at reports from the briefing.
-export function paint(s:Sim,fly:number,selected:Unit|undefined,aim:string,paused:boolean,mark:Mark|undefined,zoom:number,report:ContactReport){
+export function paint(s:Sim,fly:number,selected:Unit|undefined,aim:string,paused:boolean,mark:Mark|undefined,report:ContactReport){
   const overview=fly<0,playing=fly>=1,sweep=Math.max(0,Math.min(1,(fly-.82)/.18));
   const visible=(u:Unit)=>u.team==='player'||s.playerSees.has(u)||(!playing&&u.y/rows>=sweep);
   if(!overview&&!playing){
@@ -68,10 +68,10 @@ export function paint(s:Sim,fly:number,selected:Unit|undefined,aim:string,paused
     const i=stops.findIndex(t=>t[0]>fly),a=stops[i-1],b=stops[i],f=.5-.5*Math.cos(Math.PI*(fly-a[0])/(b[0]-a[0]));
     const mix=(n:number)=>a[n]+(b[n]-a[n])*f;
     view(mix(1),mix(2),mix(3));
-  }else view(19.5*U,21*U,zoom);
+  }else view(W/2,H/2,1);
   // Give the target enough touch area even when viewing the complete yard.
   const ring=mark?.radius??0;
-  const radius=25/Math.sqrt(zoom),accent='#ffd25d';
+  const radius=25,accent='#ffd25d';
   const isSelf=mark&&selected&&Math.hypot(selected.x-mark.at[0],selected.y-mark.at[1])<1.9;
   if(mark){
     const off=isSelf?radius*2.45:0;
@@ -140,10 +140,6 @@ export function paint(s:Sim,fly:number,selected:Unit|undefined,aim:string,paused
     if(u.jump)g+=circle(x,y,22,sky,ink,2);
     let body=mech(u.name,u.torso,1.21+height*.5);
     if(playing){
-      if(zoom>1.4&&u.team==='player'&&u.name[0]!==mark?.id){
-        const shift=u.name==='Kestrel'?47:u.name==='Bastion'?43:-43;
-        if(u.y<24 || u.name!=='Kestrel')body+=trans(shift,0,circle(0,0,13,mint,ink,1.8)+label(0,7,u.name[0],mint,19));
-      }
       body+=box(-22,-38,44,6,ink,1)+box(-22,-38,44*u.hp/u.maxHp,6,c,1);
       if(u.overloadUntil||u.shutdown)body+=circle(0,0,25,gold,'#ffcc7730',3);
     }
