@@ -74,7 +74,8 @@ import { frames } from './performance';
 import { Routes } from './routes';
 import { GroundGuides } from './ground';
 import { drawSelection, drawThreat, legHeading, rimLayout, rimRadius, type Rim, type Threat } from './commandRing';
-import { commandStatus, drawStatus } from './commandStatus';
+import { commandStatus, drawStatus, interceptionStatus, interceptionMs } from './commandStatus';
+import { interceptionPlan } from './interceptionPlan';
 import { CoverGuide } from './coverGuide';
 import { CoverOverlay } from './coverOverlay';
 import { detection, drawEye, exposedAt } from './visibility';
@@ -150,7 +151,7 @@ const MOVE_PX = 10;
 
 interface Bld { index:number; shadow?:Phaser.GameObjects.Image; img: Phaser.GameObjects.Image; b: Building; x: number; y: number; top: number; base: number; bx: number; l: number; r: number }
 interface PropV { p: Prop; img: Phaser.GameObjects.Image; down: boolean }
-interface View { commandLabel?: Phaser.GameObjects.Text; roost?:RoostView; awarenessLabel?: Phaser.GameObjects.Text; overloadLabel?: Phaser.GameObjects.Text; reactor?: CombatReactor; wreckMasked?: boolean; hunter?: Hunter; tank?: TankView; jets?: Phaser.GameObjects.Graphics; u: Unit; shadow: Phaser.GameObjects.Image; low: Phaser.GameObjects.Image; high: Phaser.GameObjects.Image; smokeT: number; recoilAt?: number; dieAt?: number; pit?: Phaser.GameObjects.Graphics }
+interface View { screenUntil?:number; screenLabel?:Phaser.GameObjects.Text; commandLabel?: Phaser.GameObjects.Text; roost?:RoostView; awarenessLabel?: Phaser.GameObjects.Text; overloadLabel?: Phaser.GameObjects.Text; reactor?: CombatReactor; wreckMasked?: boolean; hunter?: Hunter; tank?: TankView; jets?: Phaser.GameObjects.Graphics; u: Unit; shadow: Phaser.GameObjects.Image; low: Phaser.GameObjects.Image; high: Phaser.GameObjects.Image; smokeT: number; recoilAt?: number; dieAt?: number; pit?: Phaser.GameObjects.Graphics }
 type Gesture = 'none' | 'pending' | 'pan' | 'pinch' | 'path' | 'place' | 'aim';
 
 // seconds a freshly destroyed limb smokes heavily before settling to a thin wisp
@@ -1499,6 +1500,10 @@ export class World extends Phaser.Scene {
         if((ev.e==='wake'||ev.e==='rear'||ev.e==='land'||ev.e==='vent'||ev.e==='limb') && !this.seen(ev.u))continue;
       }
       this.audio.event(ev);
+      if(ev.e==='screened' && (ev.u.team==='player'||this.seen(ev.u))){
+        const view=this.views.find(v=>v.u===ev.u);
+        if(view)view.screenUntil=this.fxNow+interceptionMs;
+      }
       if(ev.e==='intercept'){
         const view=this.views.find(v=>v.u===ev.u);
         view?.hunter?.fire(ev.w.kind,ev.w.loc==='ra'?1:0);
@@ -2481,6 +2486,7 @@ export class World extends Phaser.Scene {
       const visible=u.alive && v.high.visible && (u.team!=='enemy' || this.seen(u));
       v.awarenessLabel?.setVisible(false);
       v.commandLabel?.setVisible(false);
+      v.screenLabel?.setVisible(false);
       if(v.overloadLabel && (!visible || !u.overloadUntil)) {
         v.overloadLabel.destroy();
         v.overloadLabel=undefined;
@@ -2547,13 +2553,29 @@ export class World extends Phaser.Scene {
     this.switches?.draw(this,gg,BASE_SPEED*this.speed,1/(this.zoom*UIS));
     if(this.recovery){tg.clear();return;}
     const tags: {x:number; y:number; half:number}[]=[];
+    const screens=interceptionPlan(this);
     this.drawFocus(focus,a);
     if (hint) {
       const q = toScreen(hint.x, hint.y), up = ('hp' in hint ? 78 : 26) + Math.abs(Math.sin(this.time.now / 260)) * 10;
       tg.fillStyle(0xffc24a, 1); tg.fillTriangle(q.x - 13, q.y - up - 16, q.x + 13, q.y - up - 16, q.x, q.y - up);
     }
     for (const v of this.views) {
-      const u = v.u; if (!u.alive || u.rise) continue;
+      const u = v.u;
+      const caught=(v.screenUntil??0)>this.fxNow;
+      const plan=caught?undefined:screens.get(u.id);
+      if((caught || plan) && (u.team==='player'||this.seen(u))){
+        const k=1/(this.zoom*UIS);
+        const pos=plan??{x:u.px+(u.x-u.px)*a,y:u.py+(u.y-u.py)*a};
+        const p=toScreen(pos.x,pos.y);
+        const stack=u.alive && !drill && u.team==='player' && !u.jump && !u.overloadUntil &&
+          commandStatus(u) && Math.hypot(u.x-pos.x,u.y-pos.y)<1;
+        const label=v.screenLabel ??= this.add.text(0,0,'',{
+          fontFamily:'"Chakra Petch", system-ui, sans-serif',fontSize:'11px',fontStyle:'bold',
+          color:'#131d23',resolution:RES
+        }).setOrigin(.5).setDepth(250001);
+        drawStatus(tg,label,interceptionStatus(plan?.chance),p.x,p.y+rimRadius(u,k)/2+(stack?43:20)*k,k);
+      }
+      if (!u.alive || u.rise) continue;
       if (cardUnits?.has(u) || (this.sim.map.watchRadar && u.kind==='radar')) continue;
       if (u.team === 'enemy' && ((!u.active && u.hp === u.maxHp) || !this.seen(u))) continue;
       const s = toScreen(u.px + (u.x - u.px) * a, u.py + (u.y - u.py) * a);

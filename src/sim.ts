@@ -1,5 +1,5 @@
 // Fixed-tick simulation. No Phaser here, so it stays deterministic and easy to snapshot later.
-import { THREAT, enemyRadius, friendlyRadius, reserve, shieldingHeavy, type Reservation } from './combatRules';
+import { THREAT, enemyRadius, friendlyRadius, reserve, firstInterceptor, unitSize, shotHeight, HIT_ODDS, type Reservation } from './combatRules';
 import { alarm, incomingSalvo, searchSalvo, engageContact, gunshot, investigate, onDuty, type EnemyMind } from './enemyAwareness';
 import { ROOST, advanceWing, dispatchH3, lockH3, newWing, shootH3, visibleH3, type Wing, type Hummingbird } from './roost';
 import { advanceRaid, airDistance, airSpotted, intercept, landingSite, shootAir, type Raid, type SwitchDrone } from './airRaid';
@@ -60,7 +60,7 @@ export type Pip = { x: number; y: number; t: number };
 export type Loc = 'la' | 'ra' | 't' | 'll' | 'rl';
 export const LOCS: Loc[] = ['la', 'ra', 't', 'll', 'rl'];
 // chance a hit lands on torso, left arm, right arm, left leg, right leg
-export const HIT_ODDS = [0.25, 0.2, 0.2, 0.175, 0.175];
+export { HIT_ODDS };
 // Cover. How much of a unit an obstacle hides depends on the obstacle's height (1 barricade, 2 wall or boulder, 3 building)
 // and how tall the unit stands (1 Light mechs, tanks and turrets; 2 Medium; 3 Heavy). Direct-fire hits that would land on a
 // hidden part strike the obstacle instead; arms show above everything a Medium or Heavy can fire over.
@@ -191,7 +191,7 @@ export interface Proj {
   sx: number; sy: number; tx: number; ty: number; t: number; dur: number; delay: number;
   dmg: number; splash: number; arc: number; done: boolean; src?: number;
   // a direct-fire shell aimed at a unit: which unit, and the part it will strike if it lands on it
-  tgt?: number; loc?: Loc; ambush?: boolean;
+  tgt?: number; loc?: Loc; ambush?: boolean; heightRoll?: number;
   // The firing arm is independent of the target location, even on a miss.
   sourceArm?: number;
   // Rare missile guidance failure; the renderer uses the same committed destination.
@@ -202,6 +202,7 @@ export interface Proj {
 export type Ev =
   | { e:'roost'; u:Unit }
   | { e:'strafe'; x:number; y:number }
+  | { e:'screened'; u:Unit; protectedId:number }
   | { e:'intercept'; u:Unit; w:Weapon }
   | { e:'air'; cue:'impact'|'down'|'warning'|'crash'; x:number }
   | { e: 'thrust'; u: Unit; slide: Slip }
@@ -1588,7 +1589,7 @@ export class Sim {
     return this.coverHeight(cx,cy) ? {x:cx,y:cy} : null;
   }
   // how tall a unit stands against cover: 1 Light mechs, tanks and turrets; 2 Medium; 3 Heavy
-  size(u: { kind?: Kind; cls?: string }) { return u.kind === 'mech' ? (u.cls === 'Heavy' ? 3 : u.cls === 'Medium' ? 2 : 1) : 1; }
+  size(u: { kind?: Kind; cls?: string }) { return unitSize(u); }
   // direct-fire line from u standing at (x, y) to t, counting both units' heights for walls they stand against
   lof(u: Unit, x: number, y: number, t: Unit) { return this.los(x, y, t.x, t.y, 2, this.size(u), this.size(t)); }
   // the cover t has against a shot from (sx, sy): the obstacle beside it on that side, and which of its parts it hides
@@ -1618,8 +1619,8 @@ export class Sim {
     return this.sides(Math.floor(u.x), Math.floor(u.y), this.size(u)).some(l => l > 0) ? { lvl: 0, flank: true } : null;
   }
   // where a hit lands: torso 25%, each arm 20%, each leg 17.5%
-  rollLoc(): Loc {
-    const roll = this.random(), order: Loc[] = ['t', 'la', 'ra', 'll', 'rl'];
+  rollLoc(roll=this.random()): Loc {
+    const order: Loc[] = ['t', 'la', 'ra', 'll', 'rl'];
     let acc = 0; for (let i = 0; i < 5; i++) { acc += HIT_ODDS[i]; if (roll < acc) return order[i]; }
     return 't';
   }
@@ -1950,12 +1951,12 @@ export class Sim {
       }
       // A hit on a part the cover hides still strikes the cover.
       const cov = unit ? this.coverInfo(unit, u.x, u.y) : null;
-      const loc = this.rollLoc(), blocked = !!cov && cov.parts.includes(loc);
+      const roll=this.random(), loc = this.rollLoc(roll), blocked = !!cov && cov.parts.includes(loc);
       const particle=w.itemId===PC14.id;
       const hit = (particle || this.random() < (assisted ? RELAY.beamHit : .9)) && !blocked;
       let ex = hit ? t.x : t.x + (this.random() - 0.5) * 1.6, ey = hit ? t.y : t.y + (this.random() - 0.5) * 1.6;
       if (blocked) { ex = cov!.x + 0.5; ey = cov!.y + 0.5; }
-      const shield = hit && unit && shieldingHeavy(this.units,u.team,unit.id,u.x,u.y,ex,ey);
+      const shield = hit && unit && firstInterceptor(this.units,u.team,unit,u.x,u.y,ex,ey,shotHeight(loc,roll));
       if (shield) { ex=shield.x; ey=shield.y; }
       this.events.push({ e: 'beam', particle, armor: hit && !!unit, x1: u.x, y1: u.y, x2: ex, y2: ey, hit, team: u.team });
       this.shots[u.team]++; if (hit && unit) this.hits[u.team]++;
@@ -1963,6 +1964,7 @@ export class Sim {
       if (hit && unit) {
         const victim=shield ? shield.unit : unit;
         this.hurt(victim, w.dmg, u.x, u.y, u.team, loc, u, !shield && ambush, w.itemId);
+        if(shield)this.events.push({e:'screened',u:victim,protectedId:unit.id});
         this.struck(victim, u);
         if (particle && victim.alive && victim.kind==='mech' && !this.result) {
           victim.overloadUntil=this.tick+PC14.overload*TICK;
@@ -2007,9 +2009,10 @@ export class Sim {
         }
       }
       // each shell is headed for one part of the target; one headed for a part the cover hides smacks into the cover
-      let loc: Loc | undefined;
+      let loc: Loc | undefined, heightRoll:number|undefined;
       if (unit && w.kind !== 'missile') {
-        const cov = this.coverInfo(unit, u.x, u.y); loc = this.rollLoc();
+        const cov = this.coverInfo(unit, u.x, u.y), roll=this.random();
+        loc=this.rollLoc(roll); heightRoll=shotHeight(loc,roll);
         const blocked = !!cov && cov.parts.includes(loc);
         if (u.team === 'enemy' && unit.team === 'player') { this.cov.shots++; if (blocked) this.cov.blocked++; }
         if (blocked) { tx = cov!.x + 0.5; ty = cov!.y + 0.5; loc = undefined; }
@@ -2026,7 +2029,7 @@ export class Sim {
         id: this.nid++, kind: w.kind, team: u.team, x: u.x, y: u.y, px: u.x, py: u.y, z: 0, pz: 0,
         sx: u.x, sy: u.y, tx, ty, t: 0, dur: Math.hypot(tx - u.x, ty - u.y) / speed * (sidewinder ? 1.16 : 1), delay,
         ambush, dmg: w.dmg, splash: w.kind === 'missile' ? 0.7 : 0.5, arc: w.kind === 'missile' ? 1.4 + this.random() * 0.6 : 0, done: false, src: u.id,
-        tgt: loc ? unit!.id : undefined, loc,
+        tgt: loc ? unit!.id : undefined, loc, heightRoll,
         threat: unit?.team==='player' && u.team==='enemy' && (loc || w.kind==='missile')
           ? {id:unit.id,x:unit.x,y:unit.y} : undefined,
         sidewinder, assisted:assisted || undefined,
@@ -2046,11 +2049,13 @@ export class Sim {
     // Resolve the first interposing hull before the endpoint splash loop.
     // Keep the original aim on the fire event, but credit exactly one actual victim.
     if (p.kind==='ballistic' && p.tgt!=null) {
-      const shield=shieldingHeavy(this.units,p.team,p.tgt,x0,y0,p.x,p.y,true);
+      const intended=this.units.find(o=>o.id===p.tgt);
+      const shield=intended && firstInterceptor(this.units,p.team,intended,x0,y0,p.x,p.y,p.heightRoll??.90,true);
       if (shield) {
         const target=shield.unit, source=this.units.find(o=>o.id===p.src);
         p.done=true; p.x=p.tx=shield.x; p.y=p.ty=shield.y;
         this.hurt(target,p.dmg,p.sx,p.sy,p.team,p.loc,source,false,p.weaponId);
+        this.events.push({e:'screened',u:target,protectedId:p.tgt});
         if (source) this.struck(target,source);
         this.shots[p.team]++; this.hits[p.team]++;
         if (p.assisted) { this.radarFire.shots++; this.radarFire.hits++; }
@@ -2070,6 +2075,9 @@ export class Sim {
     let hit = false, struckUnit = false, target: Unit | undefined;
     for (const u of this.units) {
       if (!u.alive || u.rise || u.team === p.team) continue;
+      // The swept test already resolved every intervening mech. Do not let a
+      // near miss get a second chance through the endpoint's splash radius.
+      if (p.kind==='ballistic' && p.tgt!=null && u.kind==='mech' && u.id!==p.tgt) continue;
       if (Math.hypot(u.x - p.x, u.y - p.y) <= p.splash) {
         // missiles drop in from above: a unit hugging a wall or building on that side takes less
         const dmg = p.kind === 'missile' && (this.coverInfo(u, p.sx, p.sy)?.h ?? 0) >= 2 ? p.dmg * (1 - MISSILE_COVER) : p.dmg;
