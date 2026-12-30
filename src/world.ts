@@ -1,6 +1,7 @@
 import { canIntercept } from './airRaid';
 import { SwitchView } from './switchView';
-import { drawIntent, Handoffs } from './intentOverlay';
+import { stateNames } from './enemyAwareness';
+import { awarenessAt, drawIntent, Handoffs } from './intentOverlay';
 import { drawForecastFire, pulseOrigins } from './forecastFire';
 import { type Outlook } from './intent';
 import { lab, drillMap, drillSquad, deploy } from './awareness';
@@ -140,7 +141,7 @@ const MOVE_PX = 10;
 
 interface Bld { index:number; shadow?:Phaser.GameObjects.Image; img: Phaser.GameObjects.Image; b: Building; x: number; y: number; top: number; base: number; bx: number; l: number; r: number }
 interface PropV { p: Prop; img: Phaser.GameObjects.Image; down: boolean }
-interface View { overloadLabel?: Phaser.GameObjects.Text; reactor?: CombatReactor; wreckMasked?: boolean; hunter?: Hunter; tank?: TankView; jets?: Phaser.GameObjects.Graphics; u: Unit; shadow: Phaser.GameObjects.Image; low: Phaser.GameObjects.Image; high: Phaser.GameObjects.Image; smokeT: number; recoilAt?: number; dieAt?: number; pit?: Phaser.GameObjects.Graphics }
+interface View { awarenessLabel?: Phaser.GameObjects.Text; overloadLabel?: Phaser.GameObjects.Text; reactor?: CombatReactor; wreckMasked?: boolean; hunter?: Hunter; tank?: TankView; jets?: Phaser.GameObjects.Graphics; u: Unit; shadow: Phaser.GameObjects.Image; low: Phaser.GameObjects.Image; high: Phaser.GameObjects.Image; smokeT: number; recoilAt?: number; dieAt?: number; pit?: Phaser.GameObjects.Graphics }
 type Gesture = 'none' | 'pending' | 'pan' | 'pinch' | 'path' | 'place' | 'aim';
 
 // seconds a freshly destroyed limb smokes heavily before settling to a thin wisp
@@ -1539,7 +1540,7 @@ export class World extends Phaser.Scene {
             ease:'Quad.Out',duration:370,onComplete:()=>dust.destroy()});
         }
         this.puffs(s.x, s.y, 4, 0x8a8174); this.sparks(s.x, s.y, 0xffd07a, 6); this.cameras.main.shake(160, 0.005);
-      } else if (ev.e === 'wake' && ev.u.team === 'enemy') {
+      } else if (ev.e === 'wake' && ev.u.team === 'enemy' && this.seen(ev.u)) {
         this.mark(ev.u.x, ev.u.y, 0xff5a36);
       }
     }
@@ -2295,6 +2296,7 @@ export class World extends Phaser.Scene {
     for (const v of this.views) {
       const u=v.u;
       const visible=u.alive && v.high.visible && (u.team!=='enemy' || this.seen(u));
+      v.awarenessLabel?.setVisible(false);
       if(v.overloadLabel && (!visible || !u.overloadUntil)) {
         v.overloadLabel.destroy();
         v.overloadLabel=undefined;
@@ -2358,6 +2360,7 @@ export class World extends Phaser.Scene {
     if(this.mission==='tut1')this.crossingField?.draw(this,gg,tg,1/(this.zoom*UIS));
     this.switches?.draw(this,gg,BASE_SPEED*this.speed,1/(this.zoom*UIS));
     if(this.recovery){tg.clear();return;}
+    const tags: {x:number; y:number; half:number}[]=[];
     this.drawFocus(focus,a);
     if (hint) {
       const q = toScreen(hint.x, hint.y), up = ('hp' in hint ? 78 : 26) + Math.abs(Math.sin(this.time.now / 260)) * 10;
@@ -2381,6 +2384,23 @@ export class World extends Phaser.Scene {
       tg.fillStyle(0x000000, 0.6); tg.fillRect(s.x - w / 2 - 1, y - 1, w + 2, 5);
       const f = u.hp / u.maxHp;
       tg.fillStyle(u.team === 'player' ? (f > 0.35 ? 0x8fe388 : 0xffc24a) : 0xff5a36); tg.fillRect(s.x - w / 2, y, w * f, 3);
+      // The red tether already communicates a live lock. Only call out the
+      // intermediate states here, with all five available on a target card.
+      const state=u.team==='enemy' && !u.overloadUntil && awarenessAt(this,u);
+      if (state && state!=='engaged' && state!=='unaware') {
+        const label=v.awarenessLabel ??= this.add.text(0,0,'',{
+          fontFamily:'"Chakra Petch", system-ui, sans-serif',fontSize:'12px',fontStyle:'bold',
+          backgroundColor:'#172029',color:'#ffd487',padding:{x:5,y:1},resolution:RES
+        }).setOrigin(.5,1).setDepth(250000);
+        const k=1/this.zoom;
+        label.setText(stateNames[state]).setScale(k);
+        // Nearby patrol members often reach the same tile together.
+        const half=label.width*k/2, gap=(label.height+2)*k;
+        let top=y-4*k;
+        while (tags.some(t=>Math.abs(t.x-s.x)<t.half+half+2*k && Math.abs(t.y-top)<gap-.01)) top-=gap;
+        tags.push({x:s.x,y:top,half});
+        label.setPosition(s.x,top).setVisible(true);
+      }
       if (drill) {
         // Put selection and explicit attack orders beside armor. The squad
         // tracks already carry sight, lock counts and the ambush window.
@@ -2395,8 +2415,7 @@ export class World extends Phaser.Scene {
         const k=1/(this.zoom*UIS);
         signalBadge(tg,s.x-w/2-12*k,y+1.5,k,radarTime);
       }
-      // Sight and target commitment are independent. A lock can persist
-      // after breaking sight. Only a visible observer can disclose a lock.
+      // Only a visible observer with a personal contact can disclose a lock.
       if (u.team==='player' && !this.sim.map.watchRadar) {
         const {seen,locked}=detection(this.sim,u);
         const k=1/(this.zoom*UIS), cy=y+1.5;

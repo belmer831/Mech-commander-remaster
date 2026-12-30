@@ -148,7 +148,7 @@ function track(s:Sim,st:TutState){
     let jackal=group(s,'flank');
     if(!jackal && (!lead.alive || !wing.alive)){
       jackal=s.spawn({type:'Jackal',...tile(.65,12.4),group:'flank',tough:.65});
-      jackal.independentContact=true; jackal.active=true; jackal.face=jackal.torso=0;jackal.retreatT=1e6;
+      jackal.independentContact=true; jackal.active=true; jackal.face=jackal.torso=0;jackal.fixedRoute=true;
       s.orderMove(jackal,14.5,25.55);
       for(const wp of jackal.weapons)wp.dmg=6;
       s.updateVision();

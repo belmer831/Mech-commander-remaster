@@ -1,3 +1,4 @@
+import { stateOf, type EnemyState } from './enemyAwareness';
 import { DT, Sim, type Unit, type WKind } from './sim';
 import { planDuration, type Forecast } from './forecast';
 
@@ -5,15 +6,16 @@ type Point={x:number;y:number};
 export type Intent={ t:number; enemy:number; target:number; from:Point; to:Point; why:string };
 export type Window={ t:number; actor:number; enemy:number; from:Point; to:Point; held:boolean };
 export type Salvo={ t:number; actor:number; target:number|null; kind:WKind; from:Point; to:Point };
-export type Outlook={ shifts:Intent[]; openings:Window[]; salvos:Salvo[]; end:number };
+type AwarenessChange={ t:number; enemy:number; state:EnemyState | null };
+export type Outlook={ awareness:AwarenessChange[]; shifts:Intent[]; openings:Window[]; salvos:Salvo[]; end:number };
 const pos=(u:Point)=>({x:u.x,y:u.y});
 
 export function targetOf(s:Sim,e:Unit) {
   const t=e.target??e.aim;
-  return e.alive && !e.rise && s.playerSees.has(e) && t?.alive && s.enemySees.has(t) ? t : undefined;
+  return e.alive && !e.rise && s.playerSees.has(e) && t?.alive && s.hasContact(e,t) ? t : undefined;
 }
 export function reason(s:Sim,e:Unit,t:Unit) {
-  const others=[...s.enemySees].filter(u=>u.alive && u!==t && s.dist(e,u)<e.maxRange+3);
+  const others=[...s.enemySees].filter(u=>s.hasContact(e,u) && u.alive && u!==t && s.dist(e,u)<e.maxRange+3);
   if (!others.length) return 'Only contact in reach';
   const alt=others.sort((a,b)=>s.targetScore(e,a)-s.targetScore(e,b))[0];
   const best=[
@@ -39,7 +41,7 @@ export function projectPlan(s:Sim, plans:readonly Pick<Forecast,'end'>[]):Outloo
   // With no playback, only show what is ready on the very next tick, at the origin.
   const cues=<T extends {t:number}>(items:T[])=>end ? items.filter(a=>a.t<=end)
     : items.filter(a=>a.t===DT).map(a=>({...a,t:0}));
-  return {end,shifts:view.shifts.filter(a=>a.t<=end),openings:cues(view.openings),salvos:cues(view.salvos)};
+  return {end,awareness:view.awareness.filter(a=>a.t<=end),shifts:view.shifts.filter(a=>a.t<=end),openings:cues(view.openings),salvos:cues(view.salvos)};
 }
 
 // Use the real tick and shot checks on an isolated copy. Only project contacts
@@ -55,11 +57,18 @@ export function project(s:Sim, duration=LOOKAHEAD):Outlook {
   s.reinforced=true;
   s.updateVision(false);
   const shifts:Intent[]=[], openings:Window[]=[], salvos:Salvo[]=[];
+  const awareness:AwarenessChange[]=[], states=new Map<number,EnemyState|null>();
   const lastShot=new Map<number,Salvo>();
   const previous=new Map<number,number>();
   let t=0;
   function sample() {
     for (const e of visible) {
+      // Suppress state changes behind fog, even during a paused forecast.
+      const state=e.alive && s.playerSees.has(e) ? stateOf(e) : null;
+      if (states.get(e.id)!==state) {
+        states.set(e.id,state);
+        awareness.push({enemy:e.id,state,t});
+      }
       const f=targetOf(s,e), id=f?.id??0;
       if (previous.get(e.id)!==id && (id || previous.get(e.id))) {
         shifts.push({enemy:e.id,target:id,t,from:pos(e),to:pos(f??e),why:f?reason(s,e,f):'Lost contact'});
@@ -92,7 +101,7 @@ export function project(s:Sim, duration=LOOKAHEAD):Outlook {
     sample();
   }
   // Keep the last lock valid between the final whole tick and the route end.
-  return {shifts,openings,salvos,end:s.result || !visible.length ? t : limit};
+  return {awareness,shifts,openings,salvos,end:s.result || !visible.length ? t : limit};
 }
 
 export function copyForPlan(s:Sim) {

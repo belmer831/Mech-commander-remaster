@@ -3,9 +3,11 @@ import type { Unit } from './sim';
 import { linked, station } from './radar';
 import { toScreen } from './iso';
 import './targetCards.css';
+import { awarenessAt } from './intentOverlay';
+import { stateNames } from './enemyAwareness';
 import { DT } from './sim';
 
-const width = 116, height = 54;
+const width = 116;
 type Box = { x: number; y: number; w: number; h: number };
 const clamp = (n: number, lo: number, hi: number) => Math.max(lo, Math.min(hi,n));
 const overlap = (a: Box,b: Box) => Math.max(0,Math.min(a.x+a.w,b.x+b.w)-Math.max(a.x,b.x))
@@ -28,7 +30,7 @@ export function designated(players: Unit[]) {
 function makeCard() {
   const el=document.createElement('div');
   el.className='target-card';
-  el.innerHTML='<header><strong></strong><b></b></header><div><i></i></div><footer></footer>';
+  el.innerHTML='<header><strong></strong><b></b></header><div><i></i></div><small></small><footer></footer>';
   return el;
 }
 
@@ -41,12 +43,16 @@ function paint(el:HTMLElement, w: World, u: Unit) {
   });
   const assisted=linked(w.sim.units,u);
   const overload=u.overloadUntil ? ((u.overloadUntil-w.sim.tick)*DT).toFixed(1) : '';
-  const key=JSON.stringify([u.name,armor,states,assisted,overload]);
+  const state=u.kind==='radar' ? null : awarenessAt(w,u);
+  const label=u.kind==='radar' ? '' : state ? stateNames[state] : 'Out of sight';
+  const key=JSON.stringify([u.name,armor,states,assisted,overload,state]);
   if (el.dataset.paint===key) return;
   el.dataset.paint=key;
   el.classList.toggle('assisted',assisted);
   el.classList.toggle('overload',!!overload);
-  el.setAttribute('aria-label',u.name+' '+armor+(overload?' · System overload '+overload+'s':'')+(assisted?' · Radar linked':''));
+  el.dataset.state=state??'';
+  el.querySelector('small')!.textContent=label;
+  el.setAttribute('aria-label',u.name+' '+armor+(label?' · '+label:'')+(overload?' · System overload '+overload+'s':'')+(assisted?' · Radar linked':''));
   el.querySelector('strong')!.textContent=u.name;
   el.querySelector('b')!.textContent=armor;
   el.querySelector('i')!.style.width=armor;
@@ -91,6 +97,7 @@ export class TargetCards {
     }
     // Try above the hull, then alongside or below it. Displaced cards retain a short leader.
     for(const [u,{x,y,roof}] of [...points].sort((a,b)=>a[1].y-b[1].y)) {
+      const height=u.kind==='radar'?54:69;
       if(bottom-top<height || right<width+8) break;
       let best:Box|undefined, cost=Infinity;
       const above=roof-height-9;

@@ -56,7 +56,7 @@ export interface GameMap {
   // Range vehicles use attack orders and tanks expose rear armor.
   lockOn?: boolean;
 }
-// enemy placements: type, position, group (a group wakes together), optional patrol route
+// enemy placements: type, position, group (shares sightings by radio), optional patrol route
 export interface Spawn { network?: string; satelliteOf?: string; tankClass?: 'Light'|'Heavy'; type: 'radar' | 'turret' | 'tank' | 'Raider' | 'Warlord' | 'Jackal'; x: number; y: number; group: string; patrol?: { x: number; y: number }[]; tough?: number }
 // mission sites: destroy buildings, hold a spot, or extract
 // kill: take down every enemy of one group (the site follows them around)

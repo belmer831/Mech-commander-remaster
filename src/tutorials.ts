@@ -1,3 +1,4 @@
+import { onDuty } from './enemyAwareness';
 import { crossing } from './crossing';
 import { line, opening, radioWave } from './crossingCopy';
 // Training: ten short staged fights, each teaching one system the game runs on. Every vignette is graded the way a
@@ -190,12 +191,12 @@ function landingSpot(s: Sim, k: Unit, tank: Unit) {
 // Send reinforcements to the hatch, a fixed objective. Once they have a
 // contact, ordinary threat selection decides which mech to engage.
 function advanceToHatch(s: Sim, enemy: Unit) {
-  if (enemy.target && s.teamSees('enemy',enemy.target)) {
+  if (enemy.target && s.hasContact(enemy,enemy.target)) {
     if (s.lof(enemy,enemy.x,enemy.y,enemy.target)) standOff(enemy,enemy.target);
     return;
   }
   const hatch=L(...FIRST.hatch);
-  if (!s.enemySees.size && enemy.investigating==null && !enemy.path.length && dist(enemy,hatch)>1.5 && (enemy.repath-=DT)<=0) {
+  if (onDuty(enemy) && !enemy.path.length && dist(enemy,hatch)>1.5 && (enemy.repath-=DT)<=0) {
     s.orderMove(enemy,hatch.x,hatch.y);
     enemy.repath=1;
   }
@@ -257,7 +258,7 @@ function finale(s: Sim, st: TutState) {
   const up = grp(s, 'wave').filter(e => e.alive);
   // If the yard is empty, sweep fixed checkpoints instead of waiting at
   // the entry or using a hidden player's position as a destination.
-  for (const e of up) if (!s.enemySees.size && e.investigating==null && !e.path.length && !e.approach && e.speed) {
+  for (const e of up) if (onDuty(e) && !e.path.length && !e.approach && e.speed) {
     // Include the southern approach. Kestrel can still be there after
     // the flank, beyond the sight of a patrol confined to the hatch.
     const sweep=[L(...FIRST.hatch),L(...FIRST.a),L(12.5,24.5),L(14.5,5.5),L(6.5,11.5)];

@@ -78,7 +78,7 @@ export function deploy(s:Sim,d:Drill) {
   place(e,e.x,e.y,d==='rescue'?k:b,1.1);
   if (r) place(r,r.x,r.y,k,1.2);
   s.updateVision();
-  for (const foe of s.enemies) s.enemyAI(foe,[...s.enemySees]);
+  for (const foe of s.enemies) s.enemyAI(foe,s.player.filter(p=>s.hasContact(foe,p)));
   if (d==='maneuver') {
     // Normal, editable opening orders. The solver determines all lock changes.
     s.orderMove(k,32.5,29.5);
