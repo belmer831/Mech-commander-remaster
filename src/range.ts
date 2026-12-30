@@ -116,7 +116,6 @@ export function stageRingReview(sim:Sim) {
   sim.updateVision();
   lead.post={x:lead.x,y:lead.y};
   sim.orderAttack(lead,raider);
-  sim.setHoldFire(lead,true);
   for (const enemy of [raider,tank]) {
     sim.enemyAI(enemy,sim.player.filter(u=>sim.hasContact(enemy,u)));
   }
@@ -125,7 +124,7 @@ export function stageRingReview(sim:Sim) {
 export function instructions(c:Exercise) {
   if(c.mission==='roost' && c.solo==='missiles')return 'Missiles can’t hit H3s. Target the Roost to stop launches.';
   if(c.fieldTest) return 'Tap Execute. Bastion will close in and charge the PC‑14.';
-  if(c.rings) return 'Tap a target to switch. Open Fire, then Execute.';
+  if(c.rings) return 'Tap the tank to switch targets. Hold Fire stops your blue line.';
   if(c.watch) return 'Stripes boost enemy aim. Tap a station to toggle it.';
   if(c.mission) return scenarios[c.mission].tip;
   if(c.live && c.targets.includes('radar')) return 'Enemies on striped tiles lead moving targets and shoot more accurately.';
@@ -162,7 +161,7 @@ export function makeRange(c:Exercise):GameMap {
   const flank=c.course==='flank', cover=c.course==='cover', custom=!c.mission;
   const relay=c.mission==='radar', roost=c.mission==='roost';
   if(c.rings) {
-    wall(29,30,1);
+    wall(29,30,2);
     pair(31,25,2); pair(32,25,2);
     pair(34,28,1);
   } else if(roost){

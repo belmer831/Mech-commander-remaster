@@ -32,9 +32,9 @@ const assert = require('node:assert/strict');
         g.clear = () => { window.lines = cur; window.targetArcs = arcs; cur = []; arcs = 0; return clear(); };
         g.fillStyle = (c,a) => { tint=c; return fill(c,a); };
         g.fillPoints = (pts,...args) => {
-          // The target is disarmed, so the rim has four uninterrupted quarters.
+          // The target is disarmed, so the rim has one uninterrupted arc.
           // Match projected radius at the target, ignoring friendly selection.
-          if (tint===0x8bd8ff && pts.length>2) {
+          if (tint===0x8bd8ff && pts.length>4) {
             const v=w.views.find(v=>v.u===E).low;
             const distances=pts.map(p=>Math.hypot(p.x-v.x,2*(p.y-v.y)));
             if (Math.max(...distances)-Math.min(...distances)<12) arcs++;
@@ -80,7 +80,7 @@ const assert = require('node:assert/strict');
       await page.waitForFunction(i=>W.attackEnd(W.sim.player[i],-1),i);
       const a = await state(i);
       assert.equal(a.red.length,0);
-      assert.equal(a.arcs,4,'active attack has one segmented rim');
+      assert.equal(a.arcs,1,'active attack has one continuous rim');
       assert(a.order === 'attack' && a.target, 'the tap is an attack order'); assert(a.end, 'the walk is shown'); assert.equal(a.path, 0, 'the preview leaves the mech alone');
       if (process.env.SHOT) { await page.evaluate(i => { const v = W.views.find(q => q.u === W.sim.player[i]).low, e = W.views.find(q => q.u === E).low; W.cameras.main.centerOn((v.x + e.x) / 2, (v.y + e.y) / 2); }, i); await page.waitForTimeout(2300); await page.screenshot({ path: `${process.env.SHOT}-walk${i}.png` }); }
       const r = await settle(i); near(a.end, r, 0.8, `mech ${i} walks to its marker`);
@@ -92,7 +92,7 @@ const assert = require('node:assert/strict');
     await page.waitForFunction(()=>W.attackEnd(W.sim.player[0],0));
     const q = await state(0);
     assert.equal(q.q, 0, 'the attack is queued'); assert(q.end, 'the queued walk is shown');
-    assert.equal(q.red.length,0); assert.equal(q.arcs,4,'queued order marks the target'); assert.equal(q.dashes, 0, 'no weapon status line to the target either');
+    assert.equal(q.red.length,0); assert.equal(q.arcs,1,'queued order marks the target'); assert.equal(q.dashes, 0, 'no weapon status line to the target either');
     if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}-queued.png` });
     near(q.end, await settle(0), 0.8, 'queued attack walks to its marker');
     console.log('PASS  Queued attack: rim, no red line, walk shown and true');
@@ -112,7 +112,7 @@ const assert = require('node:assert/strict');
     });
     await page.tap('[data-cmd=allbtn]'); await page.waitForTimeout(100);
     const g = await page.evaluate(async () => { W.sim.player.forEach(u => { W.sim.orderAttack(u, E); W.planned.add(u); }); const t = performance.now(); W.fcT = 0; await new Promise(r => setTimeout(r, 500)); return W.sim.player.map((u, i) => W.attackEnd(u, -1) ?? { x: u.x, y: u.y }); });
-    assert.equal((await state(0)).arcs,4,'squad shares one target rim');
+    assert.equal((await state(0)).arcs,1,'squad shares one target rim');
     for (const [i, p] of g.entries()) for (const o of g.slice(i + 1)) assert(Math.hypot(p.x - o.x, p.y - o.y) > 0.8, 'squadmates get different spots');
     if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}-squad.png` });
     console.log('PASS  Squad attack: a spot each', JSON.stringify(g.map(p => [p.x.toFixed(1), p.y.toFixed(1)])));

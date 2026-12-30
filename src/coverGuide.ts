@@ -2,7 +2,7 @@ import type { CoverCue } from './tutorials';
 import type { CoverPen } from './coverOverlay';
 import type { Sim, Unit, CoverLvl } from './sim';
 import { toScreen } from './iso';
-import type { Rim } from './commandRing';
+import { coverRails, guideOutline, guideWidth, ink, railStep, type Rim } from './commandRing';
 import { planeArc, polar } from './ground';
 
 type Point = { x: number; y: number };
@@ -11,7 +11,7 @@ type DepthLayer = (y: number) => Graphics;
 type Sector = { start: number; end: number; level: CoverLvl };
 type Bearing = { angle: number; level: CoverLvl; live: boolean; missile: boolean; highlight: boolean };
 type Shot = { source: Point; time: number; missile: boolean };
-const tau = Math.PI*2, rotate = Math.PI/4, ink = 0x142126;
+const tau = Math.PI*2, rotate = Math.PI/4;
 const colors = [0xff886f,0xffcf7e,0x94e6bf,0x94e6bf];
 
 // One 90-degree sector per shared edge. Preserve a fully dashed
@@ -26,8 +26,6 @@ export function coverSectors(sim: Sim, p: Point, size: number): Sector[] {
   return sides.map((level,i)=>({start:i*tau/4-rotate,end:(i+1)*tau/4-rotate,level}));
 }
 
-const rails = (level: CoverLvl) => level===3 ? 2 : level ? 1 : 0;
-
 function perimeter(g: Graphics, c: Point, sectors: Sector[], r: number, px: number, opacity: number, layer?: DepthLayer, emphasis=0, integrated=false) {
   for (const s of sectors) {
     const start=s.start+(integrated?0:rotate), end=s.end+(integrated?0:rotate);
@@ -38,27 +36,25 @@ function perimeter(g: Graphics, c: Point, sectors: Sector[], r: number, px: numb
         const a=polar(c,r,start+(i+.3)*(end-start)/n);
         const b=polar(c,r,start+(i+.7)*(end-start)/n);
         const stroke=layer?.((a.y+b.y)/2) ?? g;
-        stroke.lineStyle(1.25*px,0xffad92,.72*opacity);
+        stroke.lineStyle(guideWidth*px,0xffad92,.72*opacity);
         stroke.lineBetween(a.x,a.y,b.x,b.y);
       }
       continue;
     }
-    // On the live ring, weight distinguishes partial cover, and only a
-    // full block earns two rails. The common layout already made the cuts.
+    // Additional protection gets a second concentric line of the same weight.
     const gap=integrated ? 0 : .033;
-    const width=(integrated ? [0,1.65,3.35,2.35][s.level] : s.level===2 ? 2.45 : 1.7)+emphasis*2;
-    const color=integrated ? 0x90ff79 : colors[s.level];
-    for (let i=0; i<rails(s.level); i++) {
-      const radius=r+i*5*px;
+    const color=emphasis>.7 ? 0xc7ffb7 : 0x90ff79;
+    for (let i=0; i<coverRails(s.level); i++) {
+      const radius=r+i*railStep*px;
       // A shallow arc still spans both near and far ground. Use short,
       // contiguous strokes so its depth follows the actual projected ground.
       const lo=start+gap, hi=end-gap, count=layer ? Math.ceil((hi-lo)/.18) : 1;
       for (let j=0;j<count;j++) {
         const a=lo+(hi-lo)*j/count, b=lo+(hi-lo)*(j+1)/count;
         const stroke=layer?.(polar(c,radius,(a+b)/2).y) ?? g;
-        stroke.lineStyle((width+1.8)*px,ink,.67*opacity);
+        stroke.lineStyle(guideOutline*px,ink,.8*opacity);
         planeArc(stroke,c,radius,a,b);
-        stroke.lineStyle(width*px,color,opacity);
+        stroke.lineStyle(guideWidth*px,color,opacity);
         planeArc(stroke,c,radius,a,b);
       }
     }
@@ -70,14 +66,14 @@ function arrow(g: Graphics, c: Point, b: Bearing, r: number, px: number, opacity
   const scale=b.highlight ? 1.55 : 1;
   const color=b.missile ? 0xff9ebd : colors[b.level];
   // A protected shot meets the obstacle. An exposed one passes the dashed edge.
-  const tip=r+(b.level && !b.missile ? rails(b.level)*5+1 : -5)*px;
+  const tip=r+(b.level && !b.missile ? coverRails(b.level)*railStep+1 : -5)*px;
   for (let i=0;i<(b.live ? 2 : 1);i++) {
     const at=tip+i*8*px*scale;
     const p=polar(c,at,angle), l=polar(c,at+9*px*scale,angle-6.5*px*scale/(at+9*px*scale));
     const h=polar(c,at+9*px*scale,angle+6.5*px*scale/(at+9*px*scale));
-    for (const [width,tint,a] of [[3.7,ink,.72],[b.live ? 2 : 1.4,color,b.live ? 1 : .92]]) {
+    for (const [width,tint,a] of [[guideOutline,ink,.8],[guideWidth,color,b.live ? 1 : .92]]) {
       const stroke=layer?.((p.y+l.y+h.y)/3) ?? g;
-      stroke.lineStyle(width*px*scale,tint,a*opacity); stroke.beginPath();
+      stroke.lineStyle(width*px,tint,a*opacity); stroke.beginPath();
       stroke.moveTo(l.x,l.y); stroke.lineTo(p.x,p.y); stroke.lineTo(h.x,h.y); stroke.strokePath();
     }
   }

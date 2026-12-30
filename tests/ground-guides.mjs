@@ -38,9 +38,13 @@ function render(face, weapons, px=1, inspect=false, torso=face, previous=torso, 
   return g;
 }
 
+function tickTip(g) {
+  const [,l,r]=g.polygons.at(-1);
+  return {x:(l.x+r.x)/2,y:(l.y+r.y)/2};
+}
 for (const face of [0,Math.PI/4,-Math.PI/2,2.97]) {
   const base = render(face,[]);
-  const tip = base.polygons.at(-1)[0];
+  const tip = tickTip(base);
   close(Math.atan2(tip.y-origin.y,tip.x-origin.x),face);
   for (const px of [.5,1,1.8]) {
     const g = render(face,[gun,{...gun},{...gun,off:true,range:11},{...gun,rest:true,min:0}],px);
@@ -75,7 +79,7 @@ for (const face of [0,Math.PI/4,-Math.PI/2,2.97]) {
 // the interpolated torso, including across the +/- pi seam.
 for (const [previous,torso,blend,heading] of [[0,Math.PI/2,.5,Math.PI/4],[3,-3,.5,Math.PI]]) {
   const g=render(0,[gun],1,false,torso,previous,blend);
-  close(g.polygons.at(-1)[0].y,origin.y);
+  close(tickTip(g).y,origin.y);
   for (const [i,r] of [gun.range,gun.min].entries()) {
     const path=g.paths[i].path;
     for (const sign of [-1,1]) {

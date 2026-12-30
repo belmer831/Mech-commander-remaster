@@ -4,6 +4,7 @@ import { RoostView, WingView } from './roostView';
 import { canIntercept } from './airRaid';
 import { SwitchView } from './switchView';
 import { stateNames } from './enemyAwareness';
+import type { AttackLanes } from './fireLane';
 import { awarenessAt, drawIntent, Handoffs } from './intentOverlay';
 import { drawForecastFire, pulseOrigins } from './forecastFire';
 import { type Outlook } from './intent';
@@ -55,7 +56,7 @@ import { POST_TEXTURE, RadarField, RELAY_BASE, RELAY_TEXTURE, dishFrame, signalB
 import { exercise, makeRange, practiceSquad, stageRingReview } from './range';
 import { installRange, rangeWall } from './rangeArt';
 import { MISSIONS, type MissionId, type Building, type Prop } from './map';
-import { Sim, DT, chargeFraction, Unit, ABILITY, LANDING_RADIUS, SMOKE, REAR_ARC, PING, PING_COL, RISE, coolShare } from './sim';
+import { Sim, DT, chargeFraction, Unit, ABILITY, LANDING_RADIUS, SMOKE, PING, PING_COL, RISE, coolShare } from './sim';
 import type { UI } from './ui';
 import { recordRun } from './sandboxReport';
 import { preloadDrums } from './discovery';
@@ -2330,25 +2331,15 @@ export class World extends Phaser.Scene {
         }
       }
     }
-    // enemy mechs' rear arcs (hits from there do extra damage): an outline behind each one in view, shown in Plan and in the sandbox
-    if (!drill && (this.paused || this.mission === 'sandbox' || this.tut?.rearArcs || this.coach?.rear)) for (const e of this.sim.enemies) {
-      if (!e.alive || !this.sim.hasRear(e) || !this.seen(e)) continue;
-      const ex = e.px + (e.x - e.px) * a, ey = e.py + (e.y - e.py) * a, back = e.torso + Math.PI, half = Math.PI - REAR_ARC, R = 1.6;
-      const pt = (ang: number, r: number) => toScreen(ex + Math.cos(ang) * r, ey + Math.sin(ang) * r);
-      if (this.coach?.rear) { gg.fillStyle(0xffb050, 0.16 + 0.12 * Math.sin(this.time.now / 200)); gg.beginPath(); const c0 = pt(back, 0); gg.moveTo(c0.x, c0.y); for (let k = 0; k <= 12; k++) { const q = pt(back - half + 2 * half * k / 12, R); gg.lineTo(q.x, q.y); } gg.closePath(); gg.fillPath(); }
-      gg.lineStyle(2, 0xffb050, 0.85); gg.beginPath();
-      for (let k = 0; k <= 12; k++) { const q = pt(back - half + 2 * half * k / 12, R); if (k) gg.lineTo(q.x, q.y); else gg.moveTo(q.x, q.y); }
-      gg.strokePath();
-      for (const sd of [-1, 1]) { const q0 = pt(back + sd * half, 0.6), q1 = pt(back + sd * half, R); gg.lineStyle(1.5, 0xffb050, 0.6); gg.lineBetween(q0.x, q0.y, q1.x, q1.y); }
-    }
     const focused = this.live();
     const deferred = drill ? [] : focused.filter(u=>!u.jump && !u.rise);
-    const threats = this.canalOverview ? new Map<Unit,Threat>() : drawIntent(this,1/(this.zoom*UIS),this.handoffs,dt,deferred);
+    const lanes:AttackLanes=new Map();
+    const threats = this.canalOverview ? new Map<Unit,Threat>() : drawIntent(this,1/(this.zoom*UIS),this.handoffs,dt,deferred,lanes);
     this.routes.draw(1 / (this.zoom * UIS));
     if (this.paused && !this.sim.result) {
       const pixel=1/(this.zoom*UIS);
-      if (this.fcSpan) drawForecastFire(this,pixel,drill ? lab.shotStyle : undefined);
-      if (this.justRewound) pulseOrigins(gg,this.sim.player,this.fcClock,pixel);
+      if (this.fcSpan) drawForecastFire(this,pixel,drill ? lab.shotStyle : undefined,lanes);
+      if (this.justRewound && this.fc.some(f=>f.end>0)) pulseOrigins(gg,this.sim.player,this.fcClock,pixel);
     }
     // Only explicit attack orders get the matching blue rim. Auto-aim can change without a player command.
     const assigned = new Set<Unit>();

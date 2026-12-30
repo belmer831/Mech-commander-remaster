@@ -7,7 +7,9 @@ type Pen = Pick<CoverPen,'fillStyle'|'fillPoints'>;
 export type Threat = {angles:number[]; alpha:number; flare?:number};
 type Span = { start: number; end: number };
 const quarter = Math.PI / 2, turn = 4 * quarter, slope = HH / HW;
-const sky = 0x8bd8ff, ink = 0x0a1a25;
+export const sky = 0x8bd8ff, ink = 0x142126;
+export const guideWidth = 1.42, guideOutline = 2.7, railStep = 6;
+export const coverRails = (level:CoverLvl) => level>=2 ? 2 : level ? 1 : 0;
 export const threatRed = 0xff514b;
 
 export function rimRadius(u:Unit, px:number) {
@@ -41,39 +43,51 @@ export function threats(angles:readonly number[]):Span[] {
 }
 
 // Trim in angle space. All seams are radial, including at the 0/2pi cut.
-export function rimLayout(radius:number, px:number, incoming:readonly number[], heading?:number, sides:CoverLvl[]=[]) {
-  const unit=px/radius, gap=Math.min(.235,7*unit);
-  const cuts=threats(incoming);
-  let pointer;
-  if (heading!==undefined) {
-    const half=Math.min(.31,10*unit);
-    const aligned=incoming.some(a=>Math.cos(a-heading)>Math.cos(.36+half+gap));
-    // Keep a head-on lock intact. Its blue pointer nests on the inner edge.
-    pointer={heading,half,radius:aligned ? radius-10*px : radius};
-    if (!aligned) {
-      const angle=(heading%turn+turn)%turn;
-      cuts.push({start:angle-half,end:angle+half});
-    }
+type Piece = Span & {level:CoverLvl};
+export type Rim = {radius:number;segments:Piece[];pointer?:{heading:number;radius:number}};
+export function rimLayout(radius:number,px:number,incoming:readonly number[],heading?:number,sides:CoverLvl[]=[]):Rim {
+  const red=threats(incoming);
+  const wrap=(a:number)=>(a%turn+turn)%turn;
+  const underFire=(a:number)=>red.some(s=>wrap(a-s.start)<=s.end-s.start);
+  const grade=(a:number)=>sides[Math.floor(wrap(a)/quarter)%4]??0;
+  const region=(a:number)=>underFire(a)?-1:grade(a);
+  // Each cut belongs to a real transition. Join equal neighbors, including
+  // the two sides of the 0/360 seam, before trimming a single pixel.
+  const stops=[0,quarter,2*quarter,3*quarter,...red.flatMap(s=>[wrap(s.start),wrap(s.end)])]
+    .sort((a,b)=>a-b).filter((a,i,array)=>!i||a-array[i-1]>1e-8);
+  const changes=stops.filter(a=>region(a-1e-7)!==region(a+1e-7));
+  if(!changes.length)changes.push(0);
+  const segments:Piece[]=[];
+  // Use the projected arc length so even near the shallow ends of the
+  // ellipse the visible gap stays about two layout pixels wide.
+  const space=(a:number)=>2.45*px/(radius*Math.hypot(Math.sin(a),slope*Math.cos(a)));
+  for(let i=0;i<changes.length;i++){
+    const a=changes[i], b=changes[i+1]??changes[0]+turn;
+    if(underFire((a+b)/2))continue;
+    const level=grade((a+b)/2);
+    const trim=(angle:number,neighbor:number)=>neighbor<0 || (!level && neighbor>0) ? space(angle)
+      : level && neighbor>0 && neighbor!==level ? space(angle)*.5 : 0;
+    const start=a+trim(a,region(a-1e-7)),end=b-trim(b,region(b+1e-7));
+    if(end-start>1.5*px/radius)segments.push({start,end,level});
   }
-  const segments:(Span & {level:CoverLvl})[]=[];
-  for (let i=0;i<4;i++) {
-    let pieces=[{start:i*quarter+gap/2,end:(i+1)*quarter-gap/2}];
-    for (const cut of cuts) for (const offset of [-turn,0,turn]) {
-      const lo=cut.start+offset-gap, hi=cut.end+offset+gap;
-      if (lo>=(i+1)*quarter || hi<=i*quarter) continue;
-      const next:Span[]=[];
-      for (const {start,end} of pieces) {
-        if (start<lo) next.push({start,end:Math.min(lo,end)});
-        if (end>hi) next.push({start:Math.max(hi,start),end});
-      }
-      pieces=next;
-    }
-    for(const span of pieces) if(span.end-span.start>4*unit) segments.push({...span,level:sides[i]??0});
-  }
+  // A tick continues the rim outwards. Where the heading meets a colored
+  // span, start at the far side of that span so the status stays intact.
+  const level=heading===undefined?0:region(heading);
+  const offset=level>=2 ? railStep*px : 0;
+  const pointer=heading===undefined?undefined:{heading,radius:radius+offset};
   return {radius,segments,pointer};
 }
 
-export type Rim = ReturnType<typeof rimLayout>;
+function tick(g:Pen,c:Point,r:number,a:number,px:number) {
+  const x=Math.cos(a),y=slope*Math.sin(a),len=Math.hypot(x,y);
+  const dx=x*px/len,dy=y*px/len;
+  const p=point(c,r,a), v=(s:number,t:number)=>({x:p.x+s*dx-t*dy,y:p.y+s*dy+t*dx});
+  for (const width of [guideOutline,guideWidth]) {
+    const w=width/2, end=7.5;
+    g.fillStyle(width===guideWidth ? sky : ink,width===guideWidth ? 1 : .8);
+    g.fillPoints([v(0,-w),v(end,-w),v(end,w),v(0,w)],true);
+  }
+}
 
 function point(c:Point,r:number,a:number) {
   return {x:c.x+Math.cos(a)*r,y:c.y+Math.sin(a)*r*slope};
@@ -97,27 +111,17 @@ export function drawThreat(g:Pen,c:Point,r:number,px:number,{angles,alpha,flare=
                            layer?:(y:number)=>Pen) {
   for (const arc of threats(angles)) {
     const pen=layer?.(point(c,r,(arc.start+arc.end)/2).y) ?? g;
-    band(pen,c,r,arc,5.8*px,ink,.94*alpha);
-    band(pen,c,r,arc,3.5*px,threatRed,alpha);
-    if (flare>0) band(pen,c,r,arc,3*px,0xffdfcb,alpha*flare);
+    band(pen,c,r,arc,guideOutline*px,ink,.8*alpha);
+    band(pen,c,r,arc,guideWidth*px,threatRed,alpha);
+    if (flare>0) band(pen,c,r,arc,guideWidth*px,0xffdfcb,alpha*flare);
   }
 }
 
 export function drawSelection(g:Pen,c:Point,rim:Rim,px:number) {
   for (const segment of rim.segments) {
     if (segment.level) continue; // Green sectors use the terrain-aware cover layer.
-    band(g,c,rim.radius,segment,5.2*px,ink,.97);
-    band(g,c,rim.radius,segment,2.9*px,sky,1);
+    band(g,c,rim.radius,segment,guideOutline*px,ink,.8);
+    band(g,c,rim.radius,segment,guideWidth*px,sky,1);
   }
-  if (!rim.pointer) return;
-  const {radius,heading,half}=rim.pointer;
-  // Cut the pointer from the same annulus. Its base follows the inner arc,
-  // with two swept shoulders converging at the projected heading.
-  for (const pad of [1.25,0]) {
-    const w=half+pad*px/radius;
-    const pts=[point(c,radius+(8+pad)*px,heading)];
-    for (let i=0;i<=12;i++) pts.push(point(c,radius-(4+pad)*px,heading+w*(1-i/6)));
-    g.fillStyle(pad ? ink : sky,1);
-    g.fillPoints(pts,true);
-  }
+  if (rim.pointer) tick(g,c,rim.pointer.radius,rim.pointer.heading,px);
 }
