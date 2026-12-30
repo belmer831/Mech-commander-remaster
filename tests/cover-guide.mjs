@@ -111,7 +111,7 @@ for (const px of [.5,1,1.8]) for (const cls of ['Light','Medium','Heavy']) {
 const enemy=(id,x)=>({id,x,y:10.5,alive:true,team:'enemy',weapons:[{kind:'energy',range:7,min:0}]});
 const right=enemy(1,16.5), left=enemy(2,4.5);
 sim.units=[right,left];
-function arrows(selected=true, occupied=true) {
+function arrows(selected=true, occupied=true, cue) {
   let color,path;
   const result=[];
   const g={
@@ -126,10 +126,10 @@ function arrows(selected=true, occupied=true) {
       }
     }
   };
-  guide.draw(g,sim,u,u,1,37,selected,!occupied);
+  guide.draw(g,sim,u,u,1,37,selected,!occupied,undefined,u,cue);
   return result;
 }
-guide.fired(sim,left,u,false);
+guide.fired(sim,left,u);
 assert.deepEqual(arrows(),[]); // No fog leak
 sim.playerSees=new Set(sim.enemies);
 const guarded=[1,0x94e6bf], open=[-1,0xff886f];
@@ -137,14 +137,23 @@ assert.deepEqual(arrows(),[guarded,open]);
 height[207]=3;
 assert.deepEqual(arrows(),[guarded]); // unrelated building blocks the flanker
 height[207]=0;
-guide.fired(sim,right,u,false);
-guide.fired(sim,left,u,false);
-assert.deepEqual(arrows(false),[guarded,guarded,open,open]);
-assert.deepEqual(arrows(true,false),[guarded,open]); // no incoming shots drawn at the future destination
+right.target=u;
+assert.deepEqual(arrows(),[open], 'a lock is already marked by the red line and arc');
+assert.deepEqual(arrows(true,false),[guarded,open], 'movement previews retain single cover hints');
+delete right.target;
+assert.deepEqual(arrows(true,true,{id:right.id,time:sim.time}),[open], 'review does not recreate a shot marker');
+guide.fired(sim,right,u);
+guide.fired(sim,left,u);
+assert.deepEqual(arrows(false),[], 'no shot chevrons on unselected units');
+assert.deepEqual(arrows(),[], 'no shot chevrons during crossfire');
+assert.deepEqual(arrows(true,false),[guarded,open]);
 sim.time+=1.2;
 assert.deepEqual(arrows(false),[]);
-guide.fired(sim,right,u,true);
-assert.deepEqual(arrows(false),[[1,0xff9ebd],[1,0xff9ebd]]);
+assert.deepEqual(arrows(),[guarded,open]);
+right.weapons[0].kind='missile';
+guide.fired(sim,right,u);
+assert.deepEqual(arrows(false),[], 'no missile chevrons');
+assert.deepEqual(arrows(),[open]);
 // Production renderer routes strokes to their actual projected ground depth.
 height.fill(0); height[wall]=2;
 const depths=[];

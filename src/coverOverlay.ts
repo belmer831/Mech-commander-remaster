@@ -89,7 +89,7 @@ export class CoverOverlay {
   begin(c:Point, radius:number, px:number) {
     this.layers.clear();
     this.ready=false;
-    // Covers rails, double live-fire chevrons and their stroke widths.
+    // Leave room for both cover rails and the outer planning hints.
     const w=Math.ceil((radius+44*px+4)*2/16)*16;
     const h=Math.ceil((radius+44*px+4)/16)*16;
     this.rect={x:Math.floor(c.x-w/2),y:Math.floor(c.y-h/2),width:w,height:h};

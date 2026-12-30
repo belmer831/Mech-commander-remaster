@@ -33,6 +33,8 @@ for (const automatic of [true,false]) {
   assert.ok(!tank.target && !tank.awareness.lead.id,'impact gives a direction, not a lock');
   for (let i=0;i<100 && tank.awareness.state==='alert';i++) tick();
   assert.equal(tank.awareness.state,'searching');
+  // A salvo can start the search on impact, before the first movement tick.
+  for (let i=0;i<60 && tank.alive && s.dist(tank,post)<=1;i++) tick();
   assert.ok(s.dist(tank,post)>1 && s.dist(tank,b)<s.dist(post,b),'tank advances toward the launch bearing');
   for (let i=0;i<1600 && tank.alive;i++) tick();
   assert.equal(st.prize?.sourceId,tank.id);
@@ -63,6 +65,8 @@ for (const automatic of [true,false]) {
   assert.doesNotMatch(tip.text,/tactical pause/);
   for (let i=0;i<101;i++) tick();
   assert.equal(coach().title,'Incoming Fire');
+  assert.match(coach().text,/red line.*green arcs/i);
+  assert.doesNotMatch(coach().text,/arrow/i);
 }
 console.log('PASS  mobile heavy tank, salvage and separate discovery and cover tips');
 

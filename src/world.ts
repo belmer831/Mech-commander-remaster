@@ -1514,7 +1514,7 @@ export class World extends Phaser.Scene {
       if(ev.e==='avoided') this.evadeFX.miss(ev.u,ev.projectile,ev.boosted,this.sim.time);
       if (ev.e === 'fire') {
         const u = ev.u;
-        if (!this.sim.map.awareness) this.coverGuide.fired(this.sim,u,ev.target,ev.w.kind === 'missile');
+        if (!this.sim.map.awareness) this.coverGuide.fired(this.sim,u,ev.target);
         firing = this.views.find(v => v.u === u);
         arm = ev.w.itemId===PC14.id ? 2 : ev.w.loc === 'ra' ? 1 : 0;
         firing?.hunter?.fire(ev.w.kind, arm);

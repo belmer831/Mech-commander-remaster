@@ -41,8 +41,8 @@ export interface TutDef {
 // one instruction on screen: which part of the lesson it belongs to, what to tap (a spot or unit on the map, or a button),
 // and, when a new part (or a new step within it) begins, whether to stop or run time and where to turn the camera.
 // point: a part of the squad bar to look at, not tap; shield: keep this mech's cover visible; powers: show the selected mechs' ability buttons; heat: enable Vent; select: pick this mech when the step begins; free: the player is on their own (no panel unless there is text, and the objective pins show); pin: show the pin of this objective, though it has not started; clock: seconds to show next to the title; next: a button in the panel itself; report: show this mech's damage
-// Keep the actual firing position with the lesson, including when stepping through review snapshots.
-export type CoverCue = 'arc' | { id: number; x: number; y: number; time: number };
+// Review snapshots retain the shooter and time for the incoming-fire lesson.
+export type CoverCue = 'arc' | { id: number; time: number };
 export interface Coach { label?:string; part: number; parts: number; title: string; text: string; step?: string; at?: { x: number; y: number }; btn?: string; point?: string; shield?: Unit; powers?: boolean; heat?: boolean; free?: boolean; pin?: string; clock?: number; select?: Unit; next?: { label: string; plan?: boolean; go: () => void };
   alert?: boolean;
   pinAt?: { x: number; y: number }; // temporary approach marker, independent of the objective's position
@@ -331,7 +331,7 @@ export const TUTS: Record<TutId, TutDef> = {
       if (!gun.alive) st.loot ??= crateOf(gun); if (!tank.alive) st.prize ??= crateOf(tank);
       for (const ev of s.events) {
         if (ev.e === 'fire' && ev.target === k && (ev.u === st.one || ev.u === st.two) && s.teamSees('player', ev.u)) {
-          st.coverShot = { id: ev.u.id, x: ev.u.x, y: ev.u.y, time: s.time };
+          st.coverShot = { id: ev.u.id, time: s.time };
         }
         if (ev.e === 'risen' && ev.u === s.player[1]) st.bastionOnline = s.time;
         if (ev.e === 'fire' && ev.u === s.player[1]) st.salvo ??= s.time;
@@ -709,14 +709,14 @@ export const TUTS: Record<TutId, TutDef> = {
         const shot = st.coverShot;
         // Wait for a visible shot aimed at the scout, whether or not it hits.
         if (shot?.id === one!.id && (s.time - shot.time <= 1.15 || st.observations.incoming !== undefined)) {
-          const tip = observe('incoming','Arrows show where fire is coming from. A green arrow means Kestrel has cover in that direction. Red means it’s exposed.',undefined,5);
+          const tip = observe('incoming','Follow the red line to see who is targeting Kestrel. The green arcs show which side the barricade protects.',undefined,5);
           return explain('Incoming Fire',tip.text,shot);
         }
         return C('Behind the Barricade', { ...now, ...execute() });
       }
       if (part === 8) {
         // Give the move on sight, while the player can still plan it before
-        // the first shot. Only describe a red arrow if one has actually appeared.
+        // the first shot.
         if (!two || !s.teamSees('player',two)) return C('Tank down', execute());
         const spot = shelter(s,two), hid = covered(s,k,two);
         const now = { step: 'flank', select: k, look: midway(spot,two), shield: k };
@@ -726,7 +726,7 @@ export const TUTS: Record<TutId, TutDef> = {
           const exposed = shot?.id === two.id && s.time - shot.time <= 1.15 && !s.coverInfo(k,two.x,two.y)?.lvl;
           return C(exposed && !v.paused ? 'Switch Sides' : 'Second Tank Spotted', { ...now, ...move, ...(move.at === spot && !move.btn && move.text ? {
             frameTarget: true, coverMark: true, coverCue: exposed ? shot : undefined,
-            description: exposed ? 'The red arrow means Kestrel has no cover against the second tank.' : 'A second tank is approaching from Kestrel’s unprotected side.'
+            description: exposed ? 'The second tank has a clear shot at Kestrel.' : 'A second tank is approaching from Kestrel’s unprotected side.'
           } : {}) });
         }
         return C('Switch Sides', { ...now, ...execute(hid ? 'Tap Execute to continue.' : 'Tap Execute to move Kestrel into cover.') });
@@ -915,9 +915,9 @@ export const TUTS: Record<TutId, TutDef> = {
       'Stand beside a shared edge. Corners give no bonus. Each protected edge covers a quarter turn.',
       'Put the Kestrel (Light) behind a barricade, and the Warden and Bastion against the wall, where they fire over it.',
       'A barricade hides nothing on a Heavy chassis, so the Bastion belongs on the wall.',
-      'A Jackal circles to the west. Watch for red arrows on your exposed side and move behind cover.',
+      'A Jackal circles to the west. Watch for a red line from your exposed side and move behind cover.',
     ],
-    hint: 'Drag each mech to cover. Arrows point in from threats. Double arrows mark incoming shots.\nOne green line protects the legs. Two protect the torso too. Tall enough walls block direct fire.',
+    hint: 'Drag each mech to cover. Red lines show who is targeting each mech.\nOne green line protects the legs. Two protect the torso too. Tall enough walls block direct fire.',
     squad: [{ c: 'Kestrel', at: [13, 16] }, { c: 'Warden', at: [15, 16] }, { c: 'Bastion', at: [17, 16] }],
     map: () => {
       const B = arena(30, 19, 23);
