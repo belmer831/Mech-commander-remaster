@@ -512,7 +512,8 @@ export class World extends Phaser.Scene {
       const img=this.add.image(q.x, q.y + 8, siteKey(this, 'core')).setOrigin(0.5, 0.75).setDepth(q.y);
       if(sim.shroud)this.rocks.push({img,x:o.x,y:o.y});
     }
-    this.demolition=destructible ? new MissionCity(this) : undefined;
+    this.demolition=destructible && (sim.savedDistrict || sim.player.some(u=>u.fire?.surface) ||
+      sim.projs.some(p=>p.surface)) ? new MissionCity(this) : undefined;
     this.props = map.props.map(p => {
       const s = toScreen(p.x, p.y);
       const key = p.kind === 'barrier' || p.kind === 'truck' ? `${p.kind}_${p.rot ? 1 : 0}` : p.kind;
@@ -934,7 +935,12 @@ export class World extends Phaser.Scene {
     const mode = this.ui.mode; this.ui.mode = 'move';
     if (u && u.team === 'enemy') { this.targetEnemy(u); return; }
     if (mode === 'fire') {
-      if(this.demolition?.assign(sel,this.toWorldPx(sx,sy)))return;
+      // The existing location command is the sole entry point. Unit taps
+      // and last-known contacts have already resolved above.
+      if(this.district?.length && this.sim.map.theme==='garrison'){
+        this.demolition??=new MissionCity(this);
+        if(this.demolition.assign(sel,this.toWorldPx(sx,sy)))return;
+      }
       const bl = this.buildingAtScreen(sx, sy);
       this.command('fire', bl ? { x: bl.b.x + bl.b.w / 2, y: bl.b.y + bl.b.d / 2 } : this.pickWorld(sx, sy));
       return;

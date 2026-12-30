@@ -33,11 +33,12 @@
   width:min(540px,calc(100% - var(--left) - var(--right)));display:grid;gap:7px;
 }
 #demolition .dm-target {
-  display:flex;align-items:center;justify-content:center;justify-self:center;gap:9px;min-height:36px;
+  display:flex;align-items:center;justify-content:center;justify-self:center;gap:9px;min-height:44px;
   padding:9px 16px;position:relative;overflow:hidden;background:#071927ee;color:#eef5fa;
   box-shadow:0 3px 9px #06152445;border-radius:6px;font-size:14px;text-align:center;
 }
 #demolition .dm-target svg{width:17px;height:17px;color:#ffcc7d;flex-shrink:0}
+#demolition .dm-target[aria-pressed=true]{background:#402b14;border-color:#ffcc7d;color:#ffcc7d}
 #demolition .dm-target i {position:absolute;left:0;bottom:0;height:3px;background:#ffb864}
 #demolition .dm-squad {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
 #demolition .dm-squad button {
@@ -89,7 +90,7 @@
 @media(orientation:landscape) and (max-height:540px) {
   #demolition .dm-dock{width:min(72%,480px);left:var(--left);transform:none}
   #demolition .dm-camera {top:auto;bottom:max(8px,var(--control-bottom));transform:none}
-  #demolition .dm-target {justify-self:start;min-height:29px;padding:5px 10px;font-size:13px}
+  #demolition .dm-target {justify-self:start;min-height:40px;padding:5px 10px;font-size:13px}
   #demolition .dm-actions {display:flex;flex-direction:column;gap:4px;position:absolute;left:calc(100% + 5px);bottom:0}
   #demolition .dm-actions div {display:none}
   #demolition .dm-actions button {min-height:42px;min-width:76px;font-size:14px;gap:3px}

@@ -120,8 +120,8 @@ export class City {
     }
     return s.damage;
   }
-  find(key:string|Building){
-    const s=this.surfaces.find(q=>q.site.name===key || q.site.building===key);
+  find(key:string){
+    const s=this.surfaces.find(q=>q.site.name===key);
     if(s)return this.activate(s);
   }
   restore(target:Structure){
@@ -130,13 +130,17 @@ export class City {
     this.redraw(s);
     if(!target.standing)this.update(10);
   }
-  pick(p:Point){
+  surfaceAt(p:Point){
     for(const s of this.surfaces){
       const {x,y,contains}=s.site;
-      if(s.damage && !s.damage.standing)continue;
+      if(s.site.building?.alive===false || s.damage && !s.damage.standing)continue;
       if(!contains(p.x-x,p.y-y))continue;
-      return {target:this.activate(s),point:{x:p.x-x,y:p.y-y}};
+      return s;
     }
+  }
+  pick(p:Point){
+    const s=this.surfaceAt(p);
+    if(s)return {target:this.activate(s),point:{x:p.x-s.site.x,y:p.y-s.site.y}};
   }
   mark(target:Structure,d:Damage){
     if(!d.repaint && !d.scorch)return;

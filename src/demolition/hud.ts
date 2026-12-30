@@ -35,6 +35,14 @@ export class HUD {
   private lastSelection=-2;
   private lastPause=false;
   private resetUntil=0;
+  private armed=false;
+
+  get targeting(){return this.armed;}
+  set targeting(value:boolean){
+    this.armed=value;
+    this.get('aim').setAttribute('aria-pressed',String(value));
+    this.timer=0;
+  }
 
   constructor(action:(id:string)=>void){
     this.root.id='demolition';
@@ -49,7 +57,7 @@ export class HUD {
       <div class="dm-camera">${button('map','View whole city')}${button('center','Find selected mechs')}
         ${button('plus','Zoom in')}${button('minus','Zoom out')}</div>
       <div class="dm-dock">
-        <div class="dm-target">${icon('aim')}<span role="status"></span><i></i></div>
+        <button class="dm-target" data-id="aim" aria-label="Target location" aria-pressed="false">${icon('aim')}<span role="status"></span><i></i></button>
         <div class="dm-squad">
         ${lineup.map((m,i)=>`<button data-id="${i}" style="--accent:#${m.color.toString(16)}">
           <canvas width="168" height="168" aria-hidden="true"></canvas>
@@ -68,6 +76,7 @@ export class HUD {
       const id=(e.target as Element).closest('button')?.dataset.id;
       if(!id)return;
       if(id==='reset' && performance.now()>this.resetUntil){
+        this.targeting=false;
         this.resetUntil=performance.now()+2600;
         this.note('Tap reset again to rebuild the city',2.6);
         action('wake');return;
@@ -113,11 +122,10 @@ export class HUD {
     write(this.count,String(sim.breaches));
     const p=focus?.integrity;
     const percent=p?Math.max(1,Math.floor(p*100)):0;
-    const show=!this.timer && p!==undefined;
-    const hint=this.timer?this.message:show?
+    const show=!this.armed && !this.timer && p!==undefined;
+    const hint=this.armed?'Tap a structure  ·  Cancel ×':this.timer?this.message:show?
       focus!.target.site.name+'  ·  '+focus!.stage+'  ·  '+percent+'%':
-      paused?'Plan orders, then press play':sim.locks.size?'Tap another spot to redirect fire':
-      'Tap a building to fire or a street to move';
+      'Target location';
     write(this.hint,hint);
     const width=show?percent+'%':'0%';
     if(width!==this.bar.style.width)this.bar.style.width=width;

@@ -196,7 +196,7 @@ export class Structure {
     return this.exposedEdges(p).find(e=>e.at!==p.rim[1]);
   }
 
-  hit(at:Point,kind:WKind,order=at,incidentalLoss?:number):Damage|undefined {
+  hit(at:Point,kind:WKind,order=at):Damage|undefined {
     const power=kind==='energy'?12:kind==='missile'?8:7;
     const radius=(kind==='energy'?55:kind==='missile'?78:62)*Math.min(1,this.pitch/12);
     const removed:Panel[]=[];
@@ -240,10 +240,7 @@ export class Structure {
     if(this.backdrop)return {removed,chip,scorch,unsupported:0,collapsed:false,repaint:repaint || removed.length>0};
 
     const foundation=this.breached && at.y>this.site.height*.75;
-    // Incidental fire uses the mission's normal hit point damage. Deliberate
-    // fire works through the wall and can undermine a foundation.
-    this.stress=incidentalLoss===undefined?this.stress+power*(foundation?1.4:1):
-      Math.max(this.stress,this.strength*incidentalLoss);
+    this.stress+=power*(foundation?1.4:1);
     const direct=removed.length;
     if(direct){
       this.supports();

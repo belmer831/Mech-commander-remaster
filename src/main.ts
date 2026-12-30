@@ -29,7 +29,7 @@ function readSafe() {
 async function start() {
   setupPlaytest(()=>game);
   const query = new URLSearchParams(location.search);
-  const demolition = query.get('sim') === 'demolition';
+  const demolition = import.meta.env.MODE==='review' && query.get('sim') === 'demolition';
   let density = RES, lowerDetail = false;
   const smokeLab = import.meta.env.MODE === 'smoke';
   const deadAir = query.get('training')==='dead-air' && (import.meta.env.MODE==='review' || !!tut.loadStars().tut1);

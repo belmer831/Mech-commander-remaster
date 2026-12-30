@@ -95,8 +95,7 @@ class Demolition extends Phaser.Scene {
       this.fx.impact(r,d);
       if(this.focus?.target===r.target && !this.focus.integrity){
         this.focus=undefined;
-        this.hud.note(d.collapsed?r.target.site.name+' down · Tap another target':
-          r.target.integrity?'Frame exposed · Aim at another section':'Frame exposed · Tap another target',2);
+        this.hud.note(d.collapsed?r.target.site.name+' down':'Frame exposed',2);
       }
     };
     this.hud=new HUD(id=>this.action(id));
@@ -204,20 +203,21 @@ class Demolition extends Phaser.Scene {
     window.addEventListener('keydown',e=>{
       if(e.repeat || e.target instanceof HTMLButtonElement && e.key===' ')return;
       const id:Record<string,string>={'1':'0','2':'1','3':'2','4':'all',' ':'pause','Escape':'stop',f:'center',m:'map',s:'speed',p:'fps'};
-      if(id[e.key]){e.preventDefault();this.action(id[e.key]);}
+      if(id[e.key]){e.preventDefault();this.action(e.key==='Escape' && this.hud.targeting?'aim':id[e.key]);}
     },{signal});
   }
   private get squad(){return this.selected<0?this.sim.units:[this.sim.units[this.selected]];}
   private choose(i:number){
+    this.hud.targeting=false;
     this.selected=i;
     this.focus=i<0?undefined:this.sim.locks.get(this.sim.units[i]);
-    this.hud.note('',0);
   }
   private action(id:string){
     this.wake();
     if(id==='exit'){location.assign('?hangar=1');return;}
     if(id==='reset'){this.scene.restart();return;}
     if(id==='wake')return;
+    if(id==='aim')this.hud.targeting=!this.hud.targeting;
     if(id==='sound'){sfx.setEnabled(!sfx.enabled);this.hud.sound();}
     if(id==='fps'){frames.reset();frames.toggle();}
     if(id==='speed'){this.slow=!this.slow;this.hud.speed(this.slow);}
@@ -225,6 +225,7 @@ class Demolition extends Phaser.Scene {
     if(id==='all')this.choose(this.selected<0?1:-1);
     if(/^[012]$/.test(id))this.choose(Number(id));
     if(id==='stop'){
+      this.hud.targeting=false;
       for(const u of this.squad)this.sim.orderStop(u);
       this.focus=undefined;
       this.hud.note('Orders cleared',1);
@@ -256,8 +257,10 @@ class Demolition extends Phaser.Scene {
     const mech=this.views.findIndex(v=>
       Math.abs(v.at.x-p.x)<21*chassisScale(v.u.cls) && v.at.y-p.y<57*chassisScale(v.u.cls) && v.at.y-p.y>-7);
     if(mech>=0){this.choose(mech);sfx.play('select');return;}
-    const picked=this.city.pick(p);
-    if(picked){
+    if(this.hud.targeting){
+      this.hud.targeting=false;
+      const picked=this.city.pick(p);
+      if(!picked){this.hud.note('No structure there');return;}
       if(!this.sim.assign(this.squad,picked.target,picked.point)){
         this.hud.note('Exposed frame · Aim at an intact wall',1.8);
         return;
@@ -265,10 +268,11 @@ class Demolition extends Phaser.Scene {
       this.focus=this.sim.locks.get(this.squad[0]);this.hud.note('',0);
       sfx.play('execute',.6);return;
     }
+    if(this.city.surfaceAt(p))return;
     const at=toWorld(p.x,p.y),map=this.sim.map;
     if(at.x<0||at.y<0||at.x>=map.w||at.y>=map.h||map.blocked[Math.floor(at.y)*map.w+Math.floor(at.x)])return;
     this.sim.move(this.squad,at);
-    this.focus=undefined;this.hud.note('Moving · Tap a structure to fire',1.2);
+    this.focus=undefined;this.hud.note('Moving',1.2);
     sfx.play('select');
   }
 

@@ -1,6 +1,6 @@
 import { bounds, tile } from '../crossing';
 import { toScreen, toWorld } from '../iso';
-import { rng, type Building } from '../map';
+import { rng } from '../map';
 import type { Sim, Unit, WKind } from '../sim';
 import type { Damage, FractureState, Point, Site, Structure } from './fracture';
 
@@ -49,13 +49,14 @@ export function clearBarrier(sim:Sim,site:Site){
 // persistent link to a particular surface in a unit order is plain data.
 export class FacadeCombat {
   private readonly altered=new Map<string,Structure>();
-  constructor(private sim:Sim,private find:(key:string|Building)=>Structure|undefined,
-    private paint:(hit:Contact,d:Damage,incidental:boolean)=>void){}
+  constructor(private sim:Sim,private find:(key:string)=>Structure|undefined,
+    private paint:(hit:Contact,d:Damage)=>void){}
 
   assign(units:Unit[],target:Structure,point:Point){
     const {site}=target;
     const at=target.aim(point);
-    if(!at || !site.contains(point.x,point.y))return false;
+    if(!at || !site.contains(point.x,point.y) || site.building?.alive===false ||
+      !units.length || units.some(u=>u.team!=='player' || !u.alive))return false;
     const marker=endpoint({target,point:at});
     for(const u of units){
       const p=bearing(site,point,u);
@@ -73,28 +74,12 @@ export class FacadeCombat {
   }
   impact(shot:FacadeShot,kind:WKind){
     const target=this.find(shot.name);
-    if(!target?.standing)return;
+    if(!target?.standing || target.site.building?.alive===false)return;
     const d=target.hit(shot.point,kind,shot.order);
     if(!d)return;
     const b=target.site.building;
     if(b)this.sim.hitBuilding(b.x,b.y,Math.max(0,b.hp-b.maxHp*target.integrity),'player');
-    this.apply({target,kind,point:shot.point},d,false);
-  }
-  // Catch stray shots on street buildings without changing damage to units
-  // or letting incidental hits demolish tutorial barriers.
-  incidental(b:Building,x:number,y:number,dmg:number,kind:WKind){
-    const target=this.find(b);
-    if(!target?.standing)return dmg;
-    const pos=toScreen(x,y),s=target.site;
-    const point=target.aim({x:pos.x-s.x,y:pos.y-s.y-55});
-    if(!point)return dmg;
-    const d=target.hit(point,kind,point,1-Math.max(0,b.hp-dmg)/b.maxHp);
-    if(!d)return dmg;
-    this.apply({target,kind,point},d,true);
-    return d.collapsed?b.hp:dmg;
-  }
-  private apply(hit:Contact,d:Damage,incidental:boolean){
-    const {target}=hit,{site}=target;
+    const {site}=target;
     this.altered.set(site.name,target);
     if(d.collapsed && site.kind==='cover')clearBarrier(this.sim,site);
     if(d.removed.length)for(const u of this.sim.player){
@@ -104,10 +89,15 @@ export class FacadeCombat {
       if(at)lock.marker=endpoint({target,point:at});
       else this.sim.orderStop(u);
     }
-    this.paint(hit,d,incidental);
+    this.paint({target,kind,point:shot.point},d);
   }
   save():DistrictState|undefined{
-    if(this.altered.size)return Object.fromEntries([...this.altered].map(([key,t])=>[key,t.save()]));
+    if(!this.altered.size)return;
+    // A legacy building collapse has its own saved rubble and no live wall.
+    const saved:DistrictState={};
+    for(const [key,t] of this.altered)
+      if(!t.standing || t.site.building?.alive!==false)saved[key]=t.save();
+    return Object.keys(saved).length?saved:undefined;
   }
   restore(state:DistrictState,redraw:(s:Structure)=>void){
     for(const [name,data] of Object.entries(state)){

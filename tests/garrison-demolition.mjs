@@ -23,8 +23,8 @@ function rescue(save){
   const barrier=structure('Barrier','cover',toScreen(13,44),64,86);
   const tower=structure('Tower','tower',toScreen(6,41),180,280);
   const impacts=[];
-  const find=key=>[block,barrier,tower].find(t=>key===t.site.name||key===t.site.building);
-  const combat=s.facades=new FacadeCombat(s,find,(hit,d,incidental)=>impacts.push({...hit,d,incidental}));
+  const find=key=>[block,barrier,tower].find(t=>key===t.site.name);
+  const combat=s.facades=new FacadeCombat(s,find,(hit,d)=>impacts.push({...hit,d}));
   if(s.savedDistrict)combat.restore(s.savedDistrict,()=>{});
   const run=(until,limit=900)=>{
     while(!until() && limit-->0){s.step();s.events.length=0;}
@@ -96,15 +96,48 @@ const at={x:64,y:48};
   assert(!b.fire);
 }
 {
-  const {s,k,block,combat,building,impacts}=rescue();
-  assert(s.hitBuilding(13.5,41.5,7,'enemy','ballistic'));
-  assert(impacts[0].incidental);
+  // Even with the facade renderer attached, ordinary building damage,
+  // blast chains and shots aimed at coordinates cannot start demolition.
+  const {s,k,b,block,combat,building,impacts}=rescue();
+  assert(!combat.assign([s.enemies[0]],block,at));
+  assert(!combat.assign([],block,at));
+  assert(s.hitBuilding(13.5,41.5,7,'enemy'));
   assert.equal(building.hp,building.maxHp-7);
+  s.explode(building.x+building.w/2,building.y+building.d/2,1,5,'player');
+  assert.equal(building.hp,building.maxHp-12);
+  assert(combat.assign([k],block,at));
+  s.orderStop(k);
+  assert(!k.fire);
   assert(combat.assign([k],block,at));
   s.orderFire(k,17.5,41.5);
   assert(!k.fire.surface && !k.fire.b);
-  assert(s.hitBuilding(13.5,41.5,building.hp,'enemy','missile'));
-  assert(!block.standing && !building.alive && impacts.at(-1).d.collapsed);
-  assert(!s.facades.find('Missing'));
+  s.fire(k,k.weapons.find(w=>w.kind==='energy'),k.fire.x,k.fire.y,null);
+  assert(s.events.some(e=>e.e==='beam' && !e.surface));
+  s.orderFire(b,13.5,41.5);
+  assert.equal(b.fire.b,building);
+  s.fire(b,b.weapons.find(w=>w.kind==='missile'),b.fire.x,b.fire.y,null);
+  assert(s.projs.length && s.projs.every(p=>!p.surface));
+  assert(s.hitBuilding(13.5,41.5,building.hp,'enemy'));
+  assert(!building.alive && !combat.assign([k],block,at));
+  assert.equal(impacts.length,0);
+  assert.equal(block.integrity,1);
+  assert.equal(combat.save(),undefined);
+  assert(!('district' in JSON.parse(s.save())));
 }
-console.log('Garrison rescue: shot placement, heat, targeting, checkpoints, movement, terrain, forecasts and incidental hits passed.');
+{
+  // A previously targeted facade does not subscribe to later hits.
+  const {s,k,block,combat,impacts,run}=rescue();
+  assert(combat.assign([k],block,at));
+  run(()=>impacts.length>0);
+  const before=block.save(), count=impacts.length;
+  const enemy=s.enemies[0];
+  s.orderAttack(k,enemy);
+  assert(!k.fire);
+  s.fire(k,k.weapons.find(w=>w.kind==='energy'),enemy.x,enemy.y,enemy);
+  assert(!s.events.some(e=>e.e==='beam' && e.surface));
+  assert(s.hitBuilding(13.5,41.5,5,'player'));
+  assert(s.hitBuilding(13.5,41.5,5,'enemy'));
+  assert.equal(impacts.length,count);
+  assert.deepEqual(block.save(),before);
+}
+console.log('Garrison rescue: explicit targeting, ordinary orders, crossfire, heat, saves, movement, terrain and forecasts passed.');

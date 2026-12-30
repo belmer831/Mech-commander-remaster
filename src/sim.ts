@@ -1050,7 +1050,7 @@ export class Sim {
     // fire
     this.reload(u, u.over > 0 ? 2 : 1);
     for (const w of u.weapons) {
-      if (spot && u.fire!==spot) break; // a previous beam demolished its target
+      if (spot?.surface && u.fire!==spot) break; // a previous beam demolished its target
       const status=tgt && w.t<=0 ? this.shotStatus(u,w,tgt) : undefined;
       if (!tgt || status!=='ok') {
         // An idle PC-14 cannot fire on release until its charge completes.
@@ -1926,7 +1926,9 @@ export class Sim {
     const t = { x: txx, y: tyy };
     const d = this.dist(u, t);
     const assisted = unit && unit.team!==u.team && linked(this.units,u);
-    const lock=!unit && u.fire?.surface;
+    // Only a player's deliberate surface order can tag a shot. A unit
+    // target, an ordinary coordinate or an accidental collision never can.
+    const lock=!unit && u.team==='player' && u.order==='attack' && u.fire?.surface;
     if (w.kind === 'energy') {
       if (lock) {
         const surface=this.facades?.shot(lock,w.kind,u.id);
@@ -1955,7 +1957,7 @@ export class Sim {
           for (const gun of unit.weapons) gun.charge=undefined;
         }
       }
-      else this.hitBuilding(ex, ey, w.dmg, u.team,w.kind);
+      else this.hitBuilding(ex, ey, w.dmg, u.team);
       return;
     }
     // At most one wandering rocket per salvo. Preserve the normal spread for
@@ -2006,7 +2008,8 @@ export class Sim {
         ty=Math.max(0,Math.min(this.map.h-.001,ty+lead.y));
       }
       this.projs.push({
-        surface, weaponId: this.battle && u.team === 'player' ? w.itemId : undefined,
+        ...(surface ? { surface } : {}),
+        weaponId: this.battle && u.team === 'player' ? w.itemId : undefined,
         id: this.nid++, kind: w.kind, team: u.team, x: u.x, y: u.y, px: u.x, py: u.y, z: 0, pz: 0,
         sx: u.x, sy: u.y, tx, ty, t: 0, dur: Math.hypot(tx - u.x, ty - u.y) / speed * (sidewinder ? 1.16 : 1), delay,
         ambush, dmg: w.dmg, splash: w.kind === 'missile' ? 0.7 : 0.5, arc: w.kind === 'missile' ? 1.4 + this.random() * 0.6 : 0, done: false, src: u.id,
@@ -2047,7 +2050,7 @@ export class Sim {
     if (p.assisted) { this.radarFire.shots++; if(struckUnit)this.radarFire.hits++; }
     const ix = Math.floor(p.x), iy = Math.floor(p.y);
     const obstacleHeight = ix >= 0 && iy >= 0 && ix < this.map.w && iy < this.map.h ? this.map.height[iy * this.map.w + ix] : 0;
-    if (this.hitBuilding(p.x, p.y, p.dmg, p.team,p.kind)) hit = true;
+    if (this.hitBuilding(p.x, p.y, p.dmg, p.team)) hit = true;
     if (p.kind === 'missile') this.markBlast(p.x, p.y);
     this.events.push({ e: 'impact', x: p.x, y: p.y, hit, kind: p.kind, projectile: p, target, obstacleHeight });
     avoided(this,p,hit,obstacleHeight);
@@ -2073,10 +2076,9 @@ export class Sim {
   }
 
   // anything that lands on a building's tile chips at it; at zero it collapses into walkable rubble
-  hitBuilding(x: number, y: number, dmg: number, from: Team, kind?: WKind) {
+  hitBuilding(x: number, y: number, dmg: number, from: Team) {
     const b = this.buildingAt(Math.floor(x), Math.floor(y));
     if (!b) return false;
-    if (kind && this.facades) dmg=this.facades.incidental(b,x,y,dmg,kind);
     b.hp -= dmg;
     if(this.shroud && footprint(this,b)===2)
       this.observedHP[this.map.buildings.indexOf(b)]=Math.max(0,b.hp);
@@ -2265,7 +2267,7 @@ export class Sim {
     for (const b of this.map.buildings) {
       if (!b.alive) continue;
       const cx = b.x + b.w / 2, cy = b.y + b.d / 2;
-      if (Math.hypot(cx - x, cy - y) < rad + 0.5) this.hitBuilding(cx, cy, dmg, from, 'missile');
+      if (Math.hypot(cx - x, cy - y) < rad + 0.5) this.hitBuilding(cx, cy, dmg, from);
     }
   }
 

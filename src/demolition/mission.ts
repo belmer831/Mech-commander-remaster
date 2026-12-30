@@ -6,8 +6,7 @@ import { FacadeCombat } from './combat';
 import { Effects } from './effects';
 import type { Point, Structure } from './fracture';
 
-// Bind only on the Garrison map. Do not read masks or allocate particle
-// sprites on a normal rescue until the first order or actual building hit.
+// Constructed on an explicit Force Fire tap or when restoring a previous order.
 export class MissionCity {
   private city?:City;
   private fx?:Effects;
@@ -15,12 +14,11 @@ export class MissionCity {
 
   constructor(private world:World){
     const {sim}=world;
-    this.combat=sim.facades=new FacadeCombat(sim,key=>this.surfaces().find(key),(hit,d,incidental)=>{
+    this.combat=sim.facades=new FacadeCombat(sim,key=>this.surfaces().find(key),(hit,d)=>{
       this.surfaces().mark(hit.target,d);
       if(d.collapsed)this.retire(hit.target);
-      // Ordinary crossfire has its own hit FX. BattleSound owns gun and
-      // projectile audio in the mission, including delayed rack launches.
-      if(!incidental || d.removed.length)(this.fx??=new Effects(world)).impact(hit,d,false);
+      // BattleSound already owns gun and projectile audio in the mission.
+      (this.fx??=new Effects(world)).impact(hit,d,false);
     });
     if(sim.savedDistrict){
       this.combat.restore(sim.savedDistrict,target=>{
