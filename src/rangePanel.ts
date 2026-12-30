@@ -91,7 +91,9 @@ export function openRangePanel(start:()=>void, cancel:()=>void=()=>{}, running=f
       </div>
       <div class="sim-form">
         <div class="sim-missions">
-          <div role="group" aria-label="Choose a mission" class="sim-list">${scenarioIds.map(missionRow).join('')}</div>
+          <div role="group" aria-label="Choose a mission" class="sim-list">${scenarioIds.map(missionRow).join('')}
+            ${running?'':'<button data-demolition><i><i></i></i><span><b>Garrison Mile</b><small>Demolition range · Free play</small></span><span class="sim-record">Launch</span></button>'}
+          </div>
           <div class="sim-brief" aria-live="polite"></div>
         </div>
         <div class="sim-practice">
@@ -185,6 +187,7 @@ export function openRangePanel(start:()=>void, cancel:()=>void=()=>{}, running=f
   dialog.addEventListener('click',e=>{
     const b=(e.target as Element).closest('button');
     if(!b||b.disabled)return;
+    if(b.hasAttribute('data-demolition')){ location.assign('?sim=demolition');return; }
     if(b.hasAttribute('data-back'))return goBack();
     if(b.hasAttribute('data-run') || b.hasAttribute('data-watch')) {
       const next=config();
