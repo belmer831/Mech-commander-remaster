@@ -2,6 +2,7 @@ import type { World } from './world';
 import type { Unit } from './sim';
 import { linked, station } from './radar';
 import { toScreen } from './iso';
+import { rimRadius } from './commandRing';
 import './targetCards.css';
 import { awarenessAt } from './intentOverlay';
 import { stateNames } from './enemyAwareness';
@@ -94,6 +95,9 @@ export class TargetCards {
       const x=(q.x-cam.worldView.x)*scale, y=(q.y-cam.worldView.y)*scale;
       const roof=y-scale*(u.kind==='radar'&&!u.satelliteOf?84:u.kind!=='mech'?58:u.cls==='Heavy'?121:90);
       units.push({x:x-24,y:roof,w:48,h:y-roof+10});
+      // A card clear of the sprite can still hide the facing or lock at its feet.
+      const r=rimRadius(u,uis/scale)*scale+4;
+      units.push({x:x-r,y:y-r/2,w:2*r,h:r});
       if(targets.has(u) && x>=0 && x<=right && y>=top && roof<bottom) points.set(u,{x,y,roof});
     }
     // Try above the hull, then alongside or below it. Displaced cards retain a short leader.
@@ -103,7 +107,7 @@ export class TargetCards {
       let best:Box|undefined, cost=Infinity;
       const above=roof-height-9;
       for(const dy of [above,roof-8,y+16,above-height-6,y+height+22]){
-        for(const dx of [0,-64,64,-121,121]){
+        for(const dx of [0,-64,64,-84,84,-121,121,right/2-x]){
           const box={x:clamp(x-width/2+dx,4,right-width-4),y:clamp(dy,top,bottom-height),w:width,h:height};
           if(occupied.some(b=>overlap(b,box))) continue;
           const score=Math.hypot(box.x+width/2-x,box.y-above)+units.reduce((v,b)=>v+overlap(box,b)*4,0);

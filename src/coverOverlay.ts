@@ -15,6 +15,7 @@ export interface CoverPen {
   closePath(): void;
   fillStyle(c: number, a?: number): void;
   fillCircle(x: number, y: number, r: number): void;
+  fillPoints(points: Point[], close?:boolean): void;
 }
 type Surface = { img: Image; unit: boolean; clip?: Point[] };
 type Bounds = { x: number; y: number; width: number; height: number };
@@ -34,6 +35,11 @@ function pen(ctx: CanvasRenderingContext2D): CoverPen {
     lineBetween(ax,ay,bx,by) { ctx.beginPath(); ctx.moveTo(ax,ay); ctx.lineTo(bx,by); ctx.stroke(); },
     closePath() { ctx.closePath(); },
     fillStyle(c,a=1) { ctx.fillStyle=rgba(c,a); },
+    fillPoints(points) {
+      ctx.beginPath();
+      for (const p of points) ctx.lineTo(p.x,p.y);
+      ctx.closePath(); ctx.fill();
+    },
     fillCircle(x,y,r) { ctx.beginPath(); ctx.arc(x,y,r,0,2*Math.PI); ctx.fill(); },
   };
 }

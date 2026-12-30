@@ -729,7 +729,7 @@ export class Portrait {
     setText(sub, warning || locks || (rested.length===1 ? `${rested[0].short} off` : rested.length ? `${rested.length} guns off` : '') || (w.sim.sticking(u) && w.sim.atPost(u) ? 'In cover' : status));
     sub.classList.toggle('alert', !!warning && u.alive);
     setText(card.querySelector('b')!, pct(frac));
-    card.style.setProperty('--hp',health(frac));
+    card.style.setProperty('--hp',frac>=1?'#77ff63':health(frac));
     card.querySelector<HTMLElement>('.armor i')!.style.width = pct(frac);
     card.querySelector<HTMLElement>('.heat i')!.style.width = pct(u.alive?u.heat/OVERHEAT.full:0);
     card.querySelector('.heat')!.classList.toggle('hot',u.alive && (!!u.hot || u.shutdown > 0));

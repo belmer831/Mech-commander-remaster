@@ -5,6 +5,7 @@ import { runnerImport } from 'vite';
 
 const load = async name => (await runnerImport('./src/' + name + '.ts', { configFile: false })).module;
 const { GroundGuides } = await load('ground');
+const { guideWidth } = await load('commandRing');
 const { Routes } = await load('routes');
 const { toScreen, toWorld } = await load('iso');
 const close = (a, b) => assert.ok(Math.abs(a-b) < 1e-6, a + ' != ' + b);
@@ -12,9 +13,9 @@ const distance = (p,q) => Math.hypot(p.x-q.x, p.y-q.y);
 
 function capture() {
   let line, path;
-  const paths = [], ticks = [], triangles = [], ellipses = [];
+  const paths = [], ticks = [], polygons = [], ellipses = [];
   return {
-    paths, ticks, triangles, ellipses,
+    paths, ticks, polygons, ellipses,
     setDepth() { return this; },
     lineStyle(width, color, alpha) { line = { width, color, alpha }; },
     beginPath() { path = []; },
@@ -22,8 +23,8 @@ function capture() {
     lineTo(x,y) { path.push(toWorld(x,y)); },
     strokePath() { paths.push({ ...line, path }); },
     lineBetween(x,y,u,v) { ticks.push([toWorld(x,y),toWorld(u,v)]); },
-    fillStyle() {}, strokeTriangle() {}, fillEllipse() {}, fillPoints() {},
-    fillTriangle(x,y) { triangles.push(toWorld(x,y)); },
+    fillStyle() {}, strokeTriangle() {}, fillEllipse() {}, fillPoints(pts) { polygons.push(pts.map(p=>toWorld(p.x,p.y))); },
+    fillTriangle() {},
     strokeEllipse(x,y,w,h) { ellipses.push([w,h]); },
   };
 }
@@ -34,13 +35,17 @@ const guides = new GroundGuides();
 function render(face, weapons, px=1, inspect=false, torso=face, previous=torso, blend=1) {
   const g = capture();
   const u = {...origin, px:origin.x, py:origin.y, face, pface:face, torso, ptorso:previous, weapons};
-  guides.draw(g,u,1,blend,.3,px,inspect,false);
+  guides.draw(g,u,blend,.3,px,inspect,false);
   return g;
 }
 
+function tickTip(g) {
+  const [,l,r]=g.polygons.at(-1);
+  return {x:(l.x+r.x)/2,y:(l.y+r.y)/2};
+}
 for (const face of [0,Math.PI/4,-Math.PI/2,2.97]) {
   const base = render(face,[]);
-  const tip = base.triangles[0];
+  const tip = tickTip(base);
   close(Math.atan2(tip.y-origin.y,tip.x-origin.x),face);
   for (const px of [.5,1,1.8]) {
     const g = render(face,[gun,{...gun},{...gun,off:true,range:11},{...gun,rest:true,min:0}],px);
@@ -56,7 +61,7 @@ for (const face of [0,Math.PI/4,-Math.PI/2,2.97]) {
     assert.equal(render(face,[{...gun,min:0}],px).ticks.length,2);
     for (const [i,r] of [gun.range,gun.min].entries()) {
       const { path, width } = g.paths[i];
-      close(width/px,1);
+      close(width/px,guideWidth);
       for (const p of path) close(distance(p,origin),r);
       for (const sign of [-1,1]) {
         const p = sign < 0 ? path[0] : path.at(-1);
@@ -66,6 +71,7 @@ for (const face of [0,Math.PI/4,-Math.PI/2,2.97]) {
     }
     const inspected = render(face,[gun],px,true);
     assert.equal(inspected.ticks.length,6);
+    for (const arc of inspected.paths) close(arc.width/px,guideWidth);
     for (const tick of inspected.ticks) {
       for (const p of tick) assert.ok(distance(origin,p) >= gun.min-1e-6);
     }
@@ -75,7 +81,7 @@ for (const face of [0,Math.PI/4,-Math.PI/2,2.97]) {
 // the interpolated torso, including across the +/- pi seam.
 for (const [previous,torso,blend,heading] of [[0,Math.PI/2,.5,Math.PI/4],[3,-3,.5,Math.PI]]) {
   const g=render(0,[gun],1,false,torso,previous,blend);
-  close(g.triangles[0].y,origin.y);
+  close(tickTip(g).y,origin.y);
   for (const [i,r] of [gun.range,gun.min].entries()) {
     const path=g.paths[i].path;
     for (const sign of [-1,1]) {
@@ -87,11 +93,13 @@ for (const [previous,torso,blend,heading] of [[0,Math.PI/2,.5,Math.PI/4],[3,-3,.
 }
 const full = render(0,[{...gun,arc:Math.PI,min:0}]);
 assert.equal(full.ticks.length,0);
+close(full.paths[0].width,guideWidth);
 close(distance(full.paths[0].path[0],full.paths[0].path.at(-1)),0);
 const before = render(0,[gun]).paths[0];
 gun.t = 3;
 const fired = render(0,[gun]).paths[0];
 assert.ok(fired.alpha > before.alpha);
+close(fired.width,guideWidth);
 assert.deepEqual(fired.path,before.path);
 assert.equal(render(0,[gun]).paths[0].alpha,before.alpha);
 

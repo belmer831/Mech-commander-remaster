@@ -1,4 +1,6 @@
 import { posAt, rewindProgress } from './forecast';
+import { highlightLane, type AttackLanes } from './fireLane';
+import { guideOutline, guideWidth } from './commandRing';
 import { toScreen } from './iso';
 import { slope, threatRadius } from './ground';
 import type { Outlook, Salvo } from './intent';
@@ -10,6 +12,19 @@ type Field=Pick<World,'ground'|'fc'|'fcClock'|'fcSpan'|'fcHold'|'paused'|'sim'|'
 const cyan=0x74edff, ink=0x09242c;
 // Measured on the plan clock. These durations never feed back into combat.
 const diamond={travel:.21,release:.06}, comparison={travel:.29,release:.09};
+
+// A route can bring a mech into firing range partway through a forecast.
+// Pair that shot with its current opponent even if the live unit is far away.
+export function forecastOpponent(w:Field,actor:Unit) {
+  if (!w.paused || !w.outlook || !w.fcSpan || rewindProgress(w)) return;
+  let id:number|null|undefined;
+  for (const shot of w.outlook.salvos) {
+    const age=w.fcClock-shot.t;
+    if (age<-1e-8) break;
+    if (shot.actor===actor.id && age<diamond.travel+diamond.release-1e-8) id=shot.target;
+  }
+  return id==null ? undefined : w.sim.enemies.find(e=>e.id===id);
+}
 
 export const shotStyles={A:'Chevrons',B:'Ladder',C:'Diamond',D:'Wedge'} as const;
 export type ShotStyle=keyof typeof shotStyles;
@@ -69,7 +84,7 @@ function trace(g:Field['ground'],from:Point,to:Point,startRadius:number,endRadiu
   }
   if (style==='C') {
     // A single open cursor slides on a hairline made of short dashes.
-    for (const [width,color,opacity] of [[2.7,ink,.7],[1.35,cyan,.8]]) {
+    for (const [width,color,opacity] of [[guideOutline,ink,.7],[guideWidth,cyan,.8]]) {
       g.lineStyle(width*size,color,alpha*opacity);
       for (let i=0;i<count;i++) {
         const d=start+i*step;
@@ -125,7 +140,7 @@ function trace(g:Field['ground'],from:Point,to:Point,startRadius:number,endRadiu
   }
 }
 
-export function drawForecastFire(w:Field,k:number,style:ShotStyle=defaultShotStyle) {
+export function drawForecastFire(w:Field,k:number,style:ShotStyle=defaultShotStyle,lanes?:AttackLanes) {
   if (!w.paused || !w.outlook || rewindProgress(w)) return;
   const {salvos}=w.outlook;
   const {travel,release}=style==='C' ? diamond : comparison;
@@ -147,6 +162,13 @@ export function drawForecastFire(w:Field,k:number,style:ShotStyle=defaultShotSty
     if (!actor?.alive || actor.holdFire) continue;
     const enemy=shot.target===null ? undefined : w.sim.enemies.find(u=>u.id===shot.target);
     if (shot.target!==null && (!enemy?.alive || !w.sim.playerSees.has(enemy))) continue;
+    const phase=Math.max(0,Math.min(1,age/travel));
+    const alpha=Math.min(1,(travel+release-age)/release);
+    const shotLane=lanes?.get(actor);
+    if (style===defaultShotStyle && shotLane && shotLane.enemy===enemy) {
+      highlightLane(w.ground,shotLane.lane,k,phase,0xe0faff,alpha);
+      continue;
+    }
     const route=w.fc.find(f=>f.u===actor);
     // Use the launch-time footprint even if the marker has since moved or
     // is jumping. Aim at the visible contact's feet, never its future tile.
@@ -154,8 +176,6 @@ export function drawForecastFire(w:Field,k:number,style:ShotStyle=defaultShotSty
     const foot=(u:Unit)=>toScreen(u.px+(u.x-u.px)*w.alpha,u.py+(u.y-u.py)*w.alpha);
     const from=source?toScreen(source.x,source.y):foot(actor);
     const to=enemy?foot(enemy):toScreen(shot.to.x,shot.to.y);
-    const phase=Math.max(0,Math.min(1,age/travel));
-    const alpha=Math.min(1,(travel+release-age)/release);
     trace(w.ground,from,to,route?8*k:threatRadius(actor,k),enemy?threatRadius(enemy,k):0,k,phase,alpha,style);
   }
 }

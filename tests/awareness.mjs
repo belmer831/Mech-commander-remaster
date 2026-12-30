@@ -22,45 +22,61 @@ function setup(d='ambush') {
   return {s,k:s.player[0],b:s.player[1],e:s.enemies[0],r:s.enemies[1]};
 }
 const forecast=s=>project(fromPlan(structuredClone(copyForPlan(s))));
-// Record actual world-layer strokes, excluding the dark keylines.
+// Check the projected center line of each painted annular sector. Inner
+// vertices are emitted in reverse order, paired with the outer vertices.
+function arcRadius(points,center) {
+  const radii=points.slice(0,points.length/2).map(({x,y},i)=>{
+    const other=points.at(-1-i);
+    return Math.hypot((x+other.x)/2-center.x,y+other.y-2*center.y);
+  });
+  return radii;
+}
 function captureThreats(view,pixel=1) {
-  const tips=[],rings=[],lines=[];
+  const tips=[],lines=[],arcs=[],strokes=[],lanes=new Map();
   const ground={
     lineStyle(w,c){this.red=c===0xff514b;return this},
-    strokeEllipse(x,y,w,h){if(this.red)rings.push({x,y,w,h})},
-    lineBetween(x,y,tx,ty){if(this.red)lines.push({x,y,tx,ty})},
+    lineBetween(x,y,tx,ty){if(this.red)strokes.push({x,y,tx,ty})},
     fillStyle(c){this.red=c===0xff514b;return this},
-    fillTriangle(x,y){if(this.red)tips.push({x,y})},
+    fillPoints(points){if(this.red)arcs.push(points)},
   };
-  drawIntent({alpha:1,...view,ground,top:new Proxy({},{get(){assert.fail('Threats must not draw over units')}})},pixel);
-  assert.equal(lines.length,tips.length);
+  drawIntent({alpha:1,...view,ground,top:new Proxy({},{get(){assert.fail('Threats must not draw over units')}})},pixel,undefined,0,[],lanes);
   const locked=view.sim.enemies.map(e=>[e,lockAt(view,e)]).filter(([,u])=>u);
   const targets=[...new Set(locked.map(([,u])=>u))];
   const ordered=[...locked.map(([e])=>e),...targets];
-  assert.equal(rings.length,ordered.length);
-  rings.forEach(({w,h},i)=>{
-    const radius=Math.max(16*pixel,36*chassisScale(ordered[i].cls));
-    assert.deepEqual([w,h],[2*radius,radius],'Ring dimensions follow the chassis at every range');
+  const rings=ordered.map(u=>{
+    const a=view.alpha??1;
+    const route=view.paused&&view.outlook&&view.fc.find(f=>f.u===u);
+    const pos=route?posAt(route,Math.min(view.fcClock,view.fcSpan,route.end)):
+      {x:u.px+(u.x-u.px)*a,y:u.py+(u.y-u.py)*a};
+    const c=toScreen(pos.x,pos.y);
+    const radius=Math.max(26*pixel,43*chassisScale(u.cls));
+    return {x:c.x,y:c.y-(pos.air??0)*40,w:2*radius,h:radius};
   });
-  const radial=(c,x,y)=>Math.hypot((x-c.x)*2/c.w,(y-c.y)*2/c.h);
-  for(const [i,{x,y,tx,ty}] of lines.entries()){
-    const source=rings[i];
-    const target=rings[locked.length+targets.indexOf(locked[i][1])];
-    const dx=target.x-source.x, dy=target.y-source.y;
-    const distance=Math.hypot(dx,dy);
-    const gap=distance*(1-(source.w+target.w)/(2*Math.hypot(dx,2*dy)));
-    const start=radial(source,x,y),end=radial(target,tx,ty);
-    if(gap>=Math.min(distance/2,15*pixel)) {
-      assert.ok(Math.abs(start-1)<1e-6 && Math.abs(end-1)<1e-6,'Clear arrows must meet both rims');
-    } else {
-      assert.ok(start<=1 && end<=1,'Only the arrow may move inside either rim');
-      assert.ok(Math.hypot(tx-x,ty-y)>=Math.min(distance/2,15*pixel)-1e-6,'Short arrows remain legible');
+  const onRim=(points,c)=>arcRadius(points,c).every(r=>Math.abs(r-c.h)<1e-6);
+  for(const c of rings)assert.ok(arcs.some(p=>onRim(p,c)),'Every locked unit has a sector on its own rim');
+  for(const arc of arcs)assert.ok(rings.some(c=>onRim(arc,c)),'No stray lock sectors');
+  for(const [i,[enemy,unit]] of locked.entries()){
+    const source=rings[i],target=rings[locked.length+targets.indexOf(unit)];
+    const dx=target.x-source.x,dy=target.y-source.y,distance=Math.hypot(dx,dy);
+    if(distance<1e-6)continue;
+    const [line,left,right]=strokes.splice(0,3);
+    const {x,y,tx,ty}=line;
+    lines.push(line);
+    assert.equal(left.x,right.x);assert.equal(left.y,right.y);
+    tips.push({x:left.x,y:left.y});
+    const length=Math.hypot(tx-x,ty-y),minimum=Math.min(12*pixel,distance*.5);
+    assert.ok(length>=minimum-1e-6);
+    const radial=(c,a,b)=>Math.hypot(a-c.x,2*(b-c.y))/c.h;
+    for(const r of [radial(source,x,y),radial(target,tx,ty)]){
+      if(length>minimum+1e-6)assert.ok(Math.abs(r-1)<1e-6,'Clear tethers meet the rims');
+      else assert.ok(r<=1+1e-6,'Short tethers can enter overlapping footprints');
     }
-    const offset=(a,b)=>Math.abs((a-source.x)*dy-(b-source.y)*dx)/Math.hypot(dx,dy);
-    assert.ok(offset(x,y)<1e-6 && offset(tx,ty)<1e-6,'Both ends must lie on the center-to-center axis');
+    const offset=(a,b)=>((b-source.y)*dx-(a-source.x)*dy)/distance;
+    const shift=lanes.get(unit)?.enemy===enemy?2.7*pixel:0;
+    for(const d of [offset(x,y),offset(tx,ty),offset(left.x,left.y)])assert.ok(Math.abs(d-shift)<1e-6);
     assert.ok((tx-x)*dx+(ty-y)*dy>0,'The shaft must point toward the target');
-    assert.deepEqual(tips[i],{x:tx,y:ty});
   }
+  assert.equal(strokes.length,0);
   return {tips,rings,lines};
 }
 const redTips=(view,pixel)=>captureThreats(view,pixel).tips;
@@ -185,9 +201,21 @@ const centers=view=>captureThreats(view).rings.map(({x,y})=>({x,y}));
     view.fcClock=clock;
     const rings=[],streaks=[],ground={
       lineStyle(w,c,a){this.color=c;this.a=a;return this},
-      strokeEllipse(x,y,w,h){rings.push({x,y,w,h,color:this.color,alpha:this.a})},
+      fillPoints(points){
+        if(this.color!==0xff514b && this.color!==0xffdfcb)return;
+        const units=[e,k,b];
+        const unit=units.find(u=>{
+          const f=fc.find(route=>route.u===u);
+          const pos=f ? posAt(f,Math.min(clock,f.end,view.fcSpan)) : u;
+          const center=toScreen(pos.x,pos.y);
+          center.y-=(pos.air??0)*40;
+          return arcRadius(points,center).every(r=>Math.abs(r-43*chassisScale(u.cls))<1e-6);
+        });
+        assert.ok(unit,'Handoff flare stays on a chassis rim');
+        rings.push({w:86*chassisScale(unit.cls),color:this.color,alpha:this.a});
+      },
       lineBetween(x,y,tx,ty){if(this.color===0xffebdf)streaks.push({x,y,tx,ty})},
-      fillStyle(){return this},fillTriangle(){},
+      fillStyle(c,a){this.color=c;this.a=a;return this},
     };
     drawIntent({...view,ground},1,changes,dt);
     return {rings,streaks};
@@ -197,13 +225,13 @@ const centers=view=>captureThreats(view).rings.map(({x,y})=>({x,y}));
   const flash=sample(.7);
   assert.equal(lockAt(view,e),k);
   assert.ok(flash.rings.some(c=>c.color===0xff514b && c.alpha<1),'Previous lock fades');
-  assert.equal(flash.rings[0].w,before.rings.at(-1).w,'Fading target keeps its diameter');
+  assert.equal(flash.rings[1].w,before.rings.at(-1).w,'Fading target keeps its diameter');
   const tail=sample(.75,.08).streaks[0];
   assert.ok(tail.tx>flash.streaks[0].tx,'Pulse travels toward Kestrel');
   const flare=sample(.8,.08).rings.find(c=>c.color===0xffdfcb && c.alpha>.85);
   assert.ok(flare,'Target rim flares');
   assert.equal(flare.w,flash.rings.at(-1).w,'A lock highlight never scales the ring');
-  assert.equal(sample(.86,.09).rings.length,4);
+  assert.equal(sample(.86,.09).rings.length,2);
   view.fcHold=true;
   assert.equal(sample(4.3).streaks.length,0);
   assert.equal(lockAt(view,e),b);
@@ -281,7 +309,7 @@ const centers=view=>captureThreats(view).rings.map(({x,y})=>({x,y}));
     const from=screen(e), tip=tips[0], dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
     assert.ok(dist(tip,p)<dist(from,p) && dist(tip,from)<dist(from,p));
     if (who.id) assert.equal(lockAt({...view,fcClock:clock},e),who);
-    else assert.equal(result.rings[1].w,72*chassisScale(k.cls),'Projected Kestrel keeps its footprint');
+    else assert.equal(result.rings[1].w,86*chassisScale(k.cls),'Projected Kestrel keeps its footprint');
   };
   for(const [clock,who] of [[0,b],[.69,b],[.7,k],[2.74,k],[2.75,b],[7.64,b],[0,b]])check(clock,who);
   assert.deepEqual(redTips({...view,fcClock:10.9}),[],'Rewind suppresses end-state threats');
