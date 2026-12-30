@@ -1,4 +1,5 @@
 import { lab, drills, type Drill } from './awareness';
+import { THREAT } from './combatRules';
 import { stateNames, stateOf } from './enemyAwareness';
 import { reason, targetOf } from './intent';
 import { lockAt } from './intentOverlay';
@@ -568,9 +569,9 @@ export class Portrait {
         const rows=sim.enemies.filter(e=>e.alive && sim.playerSees.has(e)).map(e=>{
           const t=targetOf(sim,e);
           const scores=sim.player.filter(u=>u.alive && sim.hasContact(e,u)).map(f=>{
-            const damage=sim.pressure(e,f),lock=f===e.target?1.5:0;
+            const damage=sim.pressure(e,f),lock=f===e.target?THREAT.current:0;
             return `<div class="score-line"><strong>${f.name} · ${sim.targetScore(e,f).toFixed(1)}</strong>
-              <small>${sim.dist(e,f).toFixed(1)} distance + ${(6*f.hp/f.maxHp).toFixed(1)} armor${lock?' − 1.5 focus':''}${damage?' − '+damage.toFixed(1)+' damage':''}</small></div>`;
+              <small>${(THREAT.distance*sim.dist(e,f)).toFixed(1)} distance + ${(THREAT.armor*f.hp/f.maxHp).toFixed(1)} armor${lock?' - '+lock+' focus':''}${damage?' - '+damage.toFixed(1)+' damage':''}</small></div>`;
           }).join('');
           return `<h4>${e.name} · ${stateNames[stateOf(e)]}${t?' → '+t.name+' · '+reason(sim,e,t):''}</h4>${scores}`;
         }).join('');
@@ -582,9 +583,9 @@ export class Portrait {
           <h4>At the start of the plan</h4>
           ${rows||'<p>No enemy in sight.</p>'}
           ${predicted?'<h4>Projected changes</h4>'+predicted:''}
-          <p>The lowest score draws fire. Every 20 damage you deal to that enemy in the last 3 seconds lowers your score by one.</p>
+          <p>The lowest score draws fire. Every ${THREAT.damage} damage you deal lowers your score by one. That effect fades over ${THREAT.seconds} seconds.</p>
           <h4>Damage bonus limit</h4>
-          <div class="choices">${[3,5,Infinity].map(n=>button('pressure-'+n,n===Infinity?'Uncapped':String(n))).join('')}</div>
+          <div class="choices">${[3,5,THREAT.cap,Infinity].map(n=>button('pressure-'+n,n===Infinity?'Uncapped':String(n))).join('')}</div>
           <p>Enemies see ahead and two tiles behind them. The red arrow and squad lock count follow the preview. Red ticks mark incoming locks. A mint diamond marks an ambush opportunity.</p>
           <p>An undetected rear attack deals ×2.5 damage on your first direct-fire salvo. Firing reveals you, even on a miss. Stay out of sight for five seconds to regain surprise.</p>
           <p>Hold Fire keeps your mech moving. Stop clears its route. Drag a time track to inspect the forecast.</p></div>`;

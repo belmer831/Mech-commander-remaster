@@ -115,7 +115,8 @@ export class Exercise {
       case 2: if(!j.alive)return 'east';break;
       case 5:
         if(!r.alive)return 'deploy';
-        if(!this.eastJump&&r.y>=25.5&&s.canUse(k))return 'eastJump';
+        // Let the Raider clear the landing pad before Kestrel crosses its sight line.
+        if(!this.eastJump&&r.y>=27&&s.canUse(k))return 'eastJump';
         if(this.eastJump&&this.eastShot<0&&!k.jump&&s.canAmbush(k,r)&&s.dist(k,r)<6&&s.lof(k,k.x,k.y,r))return 'eastFire';
         break;
       case 6: if(h.spotted?.includes(w.id))return 'launch';break;
@@ -184,16 +185,16 @@ export class Exercise {
         if(s.playerSees.has(h)&&k.y<18&&h.y>16){move(s,k,[24.5,14.5],[18.5,14.5]);this.next()}
         break;
       case 5:
-        if(!this.eastAway&&this.eastShot>=0&&s.time-this.eastShot>=.45){
+        if(!this.eastAway&&this.eastShot>=0&&s.time-this.eastShot>=.2){
           move(s,k,marks.retreat);this.eastAway=true;
         }
         break;
       case 6:
         // Shift along the barricade as the patrol returns. Start Bastion's
         // approach before contact so his cannons join the opening barrage.
-        if(this.shiftAt<0 && age>=Math.round(18.15*TICK)){
+        if(this.shiftAt<0 && age>=17*TICK){
           this.shiftAt=s.tick;
-          move(s,w,[19.5,24.5]);
+          move(s,w,[19.25,24.5]);
         }
         if(this.shiftAt>=0&&s.tick-this.shiftAt===2*TICK)move(s,b,[18.5,29.5],[18.5,25.5],[19.5,24.5]);
         break;

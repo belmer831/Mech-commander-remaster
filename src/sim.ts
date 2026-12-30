@@ -1,5 +1,6 @@
 // Fixed-tick simulation. No Phaser here, so it stays deterministic and easy to snapshot later.
-import { alarm, engageContact, gunshot, investigate, onDuty, type EnemyMind } from './enemyAwareness';
+import { THREAT, enemyRadius, friendlyRadius, reserve, shieldingHeavy, type Reservation } from './combatRules';
+import { alarm, incomingSalvo, searchSalvo, engageContact, gunshot, investigate, onDuty, type EnemyMind } from './enemyAwareness';
 import { ROOST, advanceWing, dispatchH3, lockH3, newWing, shootH3, visibleH3, type Wing, type Hummingbird } from './roost';
 import { advanceRaid, airDistance, airSpotted, intercept, landingSite, shootAir, type Raid, type SwitchDrone } from './airRaid';
 import { recordHit, recordPositions, type BattleRecord } from './debrief/record';
@@ -146,7 +147,7 @@ export interface Unit {
   spotted?: number[];
   awareness?: EnemyMind;
   volley?: { target:number; until:number; weapons:number[] };
-  pressure?: { at:number; attacker:number; amount:number }[];
+  pressure?: { at:number; attacker:number; amount:number; indirect?:boolean }[];
   hitBy?: number; hitT?: number;
   // Current enemy lock. Cleared as soon as the contact drops.
   lock?: number;
@@ -167,8 +168,7 @@ export function legTurn(face: number, heading: number, watch: Unit['watch'], gai
 export const LEG_SLACK = 0.5;
 // how far past its missiles' minimum range a mech steps back when its target is too close for them (tiles)
 export const STEP_BACK = 0.75;
-// two mechs can't stand closer than BODY; a spot this close to a squadmate's (CLASH) counts as the same one
-const BODY = 0.9, CLASH = 0.8;
+const spacing = (a:Unit, b:Unit) => friendlyRadius(a) + friendlyRadius(b);
 // how far from a frozen facing point (an enemy no longer in sight) a unit walks before its torso returns to its legs
 export const FACE_RELEASE = 10;
 // hits from behind a mech (more than REAR_ARC radians off where its torso points) do REAR times the damage
@@ -277,7 +277,7 @@ export class Sim {
   scars: { x: number; y: number; hits: number }[] = [];
   time = 0; nid = 1; objectives: Objective[] = []; salvage = 0; crates: Crate[] = []; reinforced = false; smokes: { x: number; y: number; r: number; t: number }[] = []; result: null | 'win' | 'lose' = null; outro = 0; endTime = 0;
   // the end screen shows once the outro has played out
-  pressureCap = 5;
+  pressureCap: number = THREAT.cap;
   // Repeatable exercises. The planner inherits this state without consuming live rolls.
   private seed=43;
   private random() {
@@ -413,7 +413,7 @@ export class Sim {
     const c = CHASSIS[name];
     const parts = Object.fromEntries(LOCS.map(l => [l, { hp: c.parts[l], max: c.parts[l] }])) as Record<Loc, Part>;
     const hp = LOCS.reduce((a, l) => a + c.parts[l], 0);
-    const u = this.add('mech', team, name, x, y, { hp, speed: c.speed, turn: c.turn, arc: 1.9, radius: 0.45, weapons: c.weapons() as Weapon[], sink: c.sink, cls: c.cls });
+    const u = this.add('mech', team, name, x, y, { hp, speed: c.speed, turn: c.turn, arc: 1.9, radius: enemyRadius(c.cls), weapons: c.weapons() as Weapon[], sink: c.sink, cls: c.cls });
     u.parts = parts; u.ability = c.ability as Ability | null;
     if (team === 'player') u.beh = defaultBehavior(name);
     u.face = team === 'player' ? 0 : Math.PI; u.pface = u.torso = u.ptorso = u.face;
@@ -592,40 +592,40 @@ export class Sim {
   private parked(u: Unit) { return !u.jump && (!u.path.length || !!u.held || u.shutdown > 0 || (u.order === 'attackmove' && !u.moving && !!u.aim)); }
   // give every player mech its own spot to end on
   spread() {
-    const us = this.player.filter(u => u.alive), taken: { x: number; y: number }[] = [], movers: { u: Unit; n: number }[] = [];
+    const us = this.player.filter(u => u.alive), taken: Reservation[] = [], movers: { u: Unit; n: number }[] = [];
     for (const u of us) {
       const st = this.lastStop(u);
       if (st) movers.push({ u, n: st.askN ?? 0 });
       else if (this.routed(u)) movers.push({ u, n: u.askN ?? 0 });
-      else if (u.jump) taken.push({ x: u.jump.tx, y: u.jump.ty });
-      else if (!u.loop?.length) taken.push(u.path.length ? u.path[u.path.length - 1] : u.post ?? u);
+      else if (u.jump) taken.push(reserve(u,{ x: u.jump.tx, y: u.jump.ty }));
+      else if (!u.loop?.length) taken.push(reserve(u,u.path.length ? u.path[u.path.length - 1] : u.post ?? u));
     }
     movers.sort((a, b) => a.n - b.n);
     for (const { u } of movers) {
       const st = this.lastStop(u);
       // a squadmate still standing on the end of the route when the mech is nearly there is in the way, wherever it is off to later
       if (this.routed(u)) {
-        const ask = u.ask ?? u.dest!, near = this.dist(u, ask) < 3 ? us.filter(o => o !== u && this.parked(o)) : [];
+        const ask = u.ask ?? u.dest!, near = this.dist(u, ask) < 3 ? us.filter(o => o !== u && this.parked(o)).map(o=>reserve(o,o)) : [];
         const to = this.ownSpot(u, ask, st ? near : [...taken, ...near], u.dest!);
         if (this.dist(to, u.dest!) > 0.05) this.endAt(u, to);
       }
       // A planned jump already reserves its previewed pad. Walking rules may
       // move it across the range limit or bias it toward cover.
       if (st?.k === 'move') { const to = this.ownSpot(u, st.ask ?? st, taken, st); if (this.dist(to, st) > 0.05) { st.ask ??= { x: st.x, y: st.y }; st.x = to.x; st.y = to.y; } }
-      taken.push(st ? { x: st.x, y: st.y } : { x: u.dest!.x, y: u.dest!.y });
+      taken.push(reserve(u, st ?? u.dest!));
     }
   }
   // ask itself, or the nearest tile to it that is clear of every spot in taken: on the same side of any wall, in cover if the
   // spot asked for was, and on the mech's own side of it. now = the spot it has at present, kept unless another is clearly
   // better, so it doesn't change its mind on the way.
-  private ownSpot(u: Unit, ask: { x: number; y: number }, taken: { x: number; y: number }[], now: { x: number; y: number } = ask) {
+  private ownSpot(u: Unit, ask: { x: number; y: number }, taken: Reservation[], now: { x: number; y: number } = ask) {
     const foes = this.opposing(u);
-    if (!taken.some(o => this.dist(o, ask) < CLASH) && !this.occupied(u,ask.x,ask.y,foes)) return ask;
+    if (!taken.some(o => this.dist(o, ask) < friendlyRadius(u) + o.clearance - 1e-6) && !this.occupied(u,ask.x,ask.y,foes)) return ask;
     const m = this.map, ax = Math.floor(ask.x), ay = Math.floor(ask.y), size = this.size(u), cover = this.hasCover(ask, size);
     let best = ask, bs = 1e9;
     for (let y = ay - 4; y <= ay + 4; y++) for (let x = ax - 4; x <= ax + 4; x++) {
       const c = { x: x + 0.5, y: y + 0.5 };
-      if (isBlocked(m, x, y) || isHot(m, x, y) || taken.some(o => this.dist(o, c) < BODY) || this.occupied(u,c.x,c.y,foes)) continue;
+      if (isBlocked(m, x, y) || isHot(m, x, y) || taken.some(o => this.dist(o, c) < friendlyRadius(u) + o.clearance - 1e-6) || this.occupied(u,c.x,c.y,foes)) continue;
       const s = this.dist(c, ask) + (clearLine(m, ask.x, ask.y, c.x, c.y) ? 0 : 5) + (cover && !this.hasCover(c, size) ? 0.2 : 0) + 0.01 * this.dist(c, u) - (this.dist(c, now) < 0.05 ? 0.3 : 0);
       if (s < bs) { bs = s; best = c; }
     }
@@ -635,7 +635,7 @@ export class Sim {
   // getting any closer, it walks round them; if that doesn't work either and it is nearly there, it stops where it is.
   private unjam(u: Unit) {
     const mates = this.player.filter(o => o !== u && o.alive && this.parked(o));
-    if (!this.routed(u) || this.parked(u) || !mates.some(o => this.dist(o, u) < BODY + 0.1)) { if (u.jam) u.jam.t = this.time; return; }
+    if (!this.routed(u) || this.parked(u) || !mates.some(o => this.dist(o, u) < spacing(u,o) + 0.1)) { if (u.jam) u.jam.t = this.time; return; }
     let left = 0, at: { x: number; y: number } = u; for (const p of u.path) { left += this.dist(at, p); at = p; }
     const j = u.jam ??= { left, t: this.time, n: 0 };
     if (left < j.left - 0.15) { j.left = left; j.t = this.time; return; }
@@ -649,7 +649,7 @@ export class Sim {
       for (const k of i) m.blocked[k] = 0;
       if (ok) { u.path = path; u.dest = ends.pop()!; u.wps = ends; j.left = 1e9; return; }
     }
-    if (this.dist(u, u.dest!) < 3) { const p = this.ownSpot(u, { x: u.x, y: u.y }, mates); u.wps = []; u.ask = { x: p.x, y: p.y }; this.endAt(u, p); j.left = 1e9; }
+    if (this.dist(u, u.dest!) < 3) { const p = this.ownSpot(u, { x: u.x, y: u.y }, mates.map(o=>reserve(o,o))); u.wps = []; u.ask = { x: p.x, y: p.y }; this.endAt(u, p); j.left = 1e9; }
   }
   // move the end of a mech's route, keeping its waypoints
   private endAt(u: Unit, to: { x: number; y: number }) {
@@ -762,19 +762,19 @@ export class Sim {
   private jumpPad(u: Unit, from: { x: number; y: number }, x: number, y: number, landing = false) {
     const range = ABILITY.jump.range;
     const foes = landing ? this.units.filter(o => o.team !== u.team && o.alive && !o.jump && !o.rise) : this.opposing(u);
-    const taken: { x: number; y: number }[] = [];
+    const taken: Reservation[] = [];
     for (const o of this.player) {
       if (o.id === u.id || !o.alive) continue;
       if (landing) {
-        if (!o.jump) taken.push(o);
+        if (!o.jump) taken.push(reserve(o,o));
       } else if (!o.loop?.length) {
         const end = o.jump ? { x: o.jump.tx, y: o.jump.ty } : o.path[o.path.length - 1] ?? o.post ?? o;
-        taken.push(this.lastStop(o) ?? end);
+        taken.push(reserve(o,this.lastStop(o) ?? end));
       }
     }
     const clear = (px: number, py: number) =>
       clearLine(this.map, px, py, px, py) && !this.occupied(u, px, py, foes) &&
-      !taken.some(o => Math.hypot(px - o.x, py - o.y) < BODY);
+      !taken.some(o => Math.hypot(px - o.x, py - o.y) < friendlyRadius(u) + o.clearance - 1e-6);
     if (clear(x, y)) return { x, y, ok: true };
 
     // Reject distant substitutes at aim time. If a unit ran under us mid-flight,
@@ -1667,13 +1667,19 @@ export class Sim {
     } else this.markContact(u);
     return ambush;
   }
-  pressure(u:Unit,f:Unit) {
+  pressureFrom(u:Unit,id:number) {
     let sum=0;
-    for (const h of u.pressure??[]) if (h.attacker===f.id && this.time-h.at < 3-1e-8) sum+=h.amount;
-    return Math.min(this.pressureCap,sum/20);
+    for (const hit of u.pressure ?? []) {
+      if (hit.attacker!==id) continue;
+      const age=this.time-hit.at;
+      if (age<THREAT.seconds-1e-8) sum+=hit.amount*(1-age/THREAT.seconds);
+    }
+    return Math.min(this.pressureCap,sum/THREAT.damage);
   }
+  pressure(u:Unit,f:Unit) { return this.pressureFrom(u,f.id); }
   targetScore(u:Unit,f:Unit) {
-    return this.dist(u,f)+6*f.hp/f.maxHp-(f===u.target?1.5:0)-this.pressure(u,f);
+    return THREAT.distance*this.dist(u,f)+THREAT.armor*f.hp/f.maxHp
+      -(f===u.target?THREAT.current:0)-this.pressure(u,f);
   }
   // Shared by real enemy spotting and the visible-observers-only plan preview.
   enemyCanSee(e: Unit, p: {x:number;y:number}) {
@@ -1742,13 +1748,13 @@ export class Sim {
   private onAdjacentPad(idle: Unit, mover: Unit) {
     if (idle.team !== 'player' || idle.order !== 'idle' || idle.path.length || !this.routed(mover)) return false;
     const gap = this.dist(idle, mover.dest!);
-    return gap >= BODY && gap < 1.5;
+    return gap >= spacing(idle,mover) - 1e-6 && gap < 1.5;
   }
   // gently push overlapping walkers apart so a squad doesn't stack on one tile
   separate() {
     const ms = this.units.filter(u => u.alive && u.speed > 0 && !u.jump && !u.rise);
     for (let i = 0; i < ms.length; i++) for (let j = i + 1; j < ms.length; j++) {
-      const a = ms[i], b = ms[j], dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy) || 0.01, min = 0.9;
+      const a = ms[i], b = ms[j], dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy) || 0.01, min = spacing(a,b);
       if (a.team !== b.team || d >= min) continue;
       const k = (min - d) * 0.25 / d;
       const free = (x: number, y: number) => !this.map.blocked[Math.floor(y) * this.map.w + Math.floor(x)];
@@ -1805,7 +1811,7 @@ export class Sim {
     const wp = u.path[0];
     const dx = wp.x - u.x, dy = wp.y - u.y, d = Math.hypot(dx, dy);
     // the end of the route is close enough once a squadmate standing beside it is what keeps the mech off it
-    const there = d < 0.25 && u.path.length === 1 && this.units.some(o => o !== u && o.alive && o.team === u.team && this.parked(o) && this.dist(o, u) < BODY + 0.02);
+    const there = d < 0.25 && u.path.length === 1 && this.units.some(o => o !== u && o.alive && o.team === u.team && this.parked(o) && this.dist(o, u) < spacing(u,o) + 0.02);
     // A walk aimed just inside cover must cross the tile boundary before
     // the arrival tolerance can finish it. A squadmate can still block it.
     const arrived = d < 0.08 && (u.path.length > 1 ||
@@ -1847,9 +1853,13 @@ export class Sim {
 
   enemyAI(u: Unit, foes: Unit[]) {
     const near = foes.reduce<Unit | null>((b, f) => (!b || this.dist(u, f) < this.dist(u, b) ? f : b), null);
-    const t=near && this.lockTarget(u,foes,near);
-    if (t) engageContact(this,u,foes,t);
-    else investigate(this,u);
+    const searching=searchSalvo(this,u,foes);
+    if (searching && !u.approach) return;
+    const t=searching ? u.target : near && this.lockTarget(u,foes,near);
+    if (!searching) {
+      if (t) engageContact(this,u,foes,t);
+      else investigate(this,u);
+    }
 
     // Authored vehicle routes take priority over movement, never over visibility.
     if (u.active && u.kind==='tank' && u.approach) {
@@ -1892,7 +1902,7 @@ export class Sim {
     }
   }
 
-  // enemy mechs: patrol until contact, then focus the weakest player mech in reach, pull back once when badly hurt
+  // Enemy mechs pursue the selected contact and pull back once when badly hurt.
   lanceAI(u: Unit, pick: Unit, near: Unit) {
     // A disarmed training target must not chase a missile-only squad forever
     // inside its minimum range. It still has to be destroyed to clear the wave.
@@ -1945,16 +1955,19 @@ export class Sim {
       const hit = (particle || this.random() < (assisted ? RELAY.beamHit : .9)) && !blocked;
       let ex = hit ? t.x : t.x + (this.random() - 0.5) * 1.6, ey = hit ? t.y : t.y + (this.random() - 0.5) * 1.6;
       if (blocked) { ex = cov!.x + 0.5; ey = cov!.y + 0.5; }
+      const shield = hit && unit && shieldingHeavy(this.units,u.team,unit.id,u.x,u.y,ex,ey);
+      if (shield) { ex=shield.x; ey=shield.y; }
       this.events.push({ e: 'beam', particle, armor: hit && !!unit, x1: u.x, y1: u.y, x2: ex, y2: ey, hit, team: u.team });
       this.shots[u.team]++; if (hit && unit) this.hits[u.team]++;
       if (assisted) { this.radarFire.shots++; if(hit)this.radarFire.hits++; }
       if (hit && unit) {
-        this.hurt(unit, w.dmg, u.x, u.y, u.team, loc, u, ambush, w.itemId);
-        this.struck(unit, u);
-        if (particle && unit.alive && unit.kind==='mech' && !this.result) {
-          unit.overloadUntil=this.tick+PC14.overload*TICK;
-          unit.moving=false;
-          for (const gun of unit.weapons) gun.charge=undefined;
+        const victim=shield ? shield.unit : unit;
+        this.hurt(victim, w.dmg, u.x, u.y, u.team, loc, u, !shield && ambush, w.itemId);
+        this.struck(victim, u);
+        if (particle && victim.alive && victim.kind==='mech' && !this.result) {
+          victim.overloadUntil=this.tick+PC14.overload*TICK;
+          victim.moving=false;
+          for (const gun of victim.weapons) gun.charge=undefined;
         }
       }
       else this.hitBuilding(ex, ey, w.dmg, u.team);
@@ -2026,9 +2039,25 @@ export class Sim {
   moveProj(p: Proj) {
     if (p.delay > 0) { p.delay -= DT; return; }
     if (p.t === 0) this.events.push({ e: 'launch', projectile: p });
+    const x0=p.x, y0=p.y;
     p.t += DT;
     const k = Math.min(1, p.t / p.dur);
     p.x = p.sx + (p.tx - p.sx) * k; p.y = p.sy + (p.ty - p.sy) * k; p.z = 4 * p.arc * k * (1 - k);
+    // Resolve the first interposing hull before the endpoint splash loop.
+    // Keep the original aim on the fire event, but credit exactly one actual victim.
+    if (p.kind==='ballistic' && p.tgt!=null) {
+      const shield=shieldingHeavy(this.units,p.team,p.tgt,x0,y0,p.x,p.y,true);
+      if (shield) {
+        const target=shield.unit, source=this.units.find(o=>o.id===p.src);
+        p.done=true; p.x=p.tx=shield.x; p.y=p.ty=shield.y;
+        this.hurt(target,p.dmg,p.sx,p.sy,p.team,p.loc,source,false,p.weaponId);
+        if (source) this.struck(target,source);
+        this.shots[p.team]++; this.hits[p.team]++;
+        if (p.assisted) { this.radarFire.shots++; this.radarFire.hits++; }
+        this.events.push({e:'impact',x:p.x,y:p.y,hit:true,kind:p.kind,projectile:p,target,obstacleHeight:0});
+        return;
+      }
+    }
     if (k < 1) return;
     p.done = true;
     if (p.surface) {
@@ -2044,7 +2073,7 @@ export class Sim {
       if (Math.hypot(u.x - p.x, u.y - p.y) <= p.splash) {
         // missiles drop in from above: a unit hugging a wall or building on that side takes less
         const dmg = p.kind === 'missile' && (this.coverInfo(u, p.sx, p.sy)?.h ?? 0) >= 2 ? p.dmg * (1 - MISSILE_COVER) : p.dmg;
-        const s = p.src != null ? this.units.find(o => o.id === p.src) : undefined; this.hurt(u, dmg, p.sx, p.sy, p.team, u.id === p.tgt ? p.loc : undefined, s, p.ambush && u.id===p.tgt, p.weaponId); if (s) this.struck(u, s); hit = true; struckUnit = true; target = u; if (p.kind !== 'missile') break; }
+        const s = p.src != null ? this.units.find(o => o.id === p.src) : undefined; this.hurt(u, dmg, p.sx, p.sy, p.team, u.id === p.tgt ? p.loc : undefined, s, p.ambush && u.id===p.tgt, p.weaponId, p.kind==='missile'); if (s) this.struck(u, s); hit = true; struckUnit = true; target = u; if (p.kind !== 'missile') break; }
     }
     this.shots[p.team]++; if (struckUnit) this.hits[p.team]++;
     if (p.assisted) { this.radarFire.shots++; if(struckUnit)this.radarFire.hits++; }
@@ -2117,7 +2146,7 @@ export class Sim {
     this.log.push({ s, by, to: who(u), how, n });
   }
   // a weapon hit: extra damage from behind, and a tally of what the squad deals
-  hurt(u: Unit, n: number, sx: number, sy: number, from: Team, loc?: Loc, src?: Unit, ambush=false, weaponId?: string) {
+  hurt(u: Unit, n: number, sx: number, sy: number, from: Team, loc?: Loc, src?: Unit, ambush=false, weaponId?: string, missile=false) {
     if (!u.alive || this.result) return;
     const rear = ambush || this.fromRear(u, sx, sy);
     if (rear) { n *= ambush ? AMBUSH : REAR; this.events.push({ e: 'rear', u, n, src, ambush }); }
@@ -2126,8 +2155,10 @@ export class Sim {
     this.onHurt?.(u, n, sx, sy, from);
     this.damage(u, n, loc, from==='player' ? {x:sx,y:sy} : undefined);
     if (src && src.team!==u.team && before>u.hp) {
-      u.pressure=(u.pressure??[]).filter(h=>this.time-h.at<3);
-      u.pressure.push({attacker:src.id,at:this.time,amount:before-u.hp});
+      u.pressure=(u.pressure??[]).filter(h=>this.time-h.at<THREAT.seconds);
+      const indirect=missile && u.team==='enemy' && !this.hasContact(u,src);
+      u.pressure.push({attacker:src.id,at:this.time,amount:before-u.hp,indirect});
+      if (indirect) incomingSalvo(this,u,src.id,{x:sx,y:sy});
     }
   }
   // A blast covers the whole chassis. Share it across surviving armor, with
@@ -2386,6 +2417,7 @@ export class Sim {
     this.units = d.units;
     const byId = new Map(this.units.map(u => [u.id, u]));
     for (const u of this.units as (Unit & { target: unknown; aim: unknown })[]) {
+      if (u.kind==='mech') u.radius=enemyRadius(u.cls);
       if (u.turn) u.torsoTurn = u.turn * TRAVERSE_RATIO; // refresh pre-lead saves
       // Older Crossing saves used a long retreat timer for the scripted flanker.
       if (u.independentContact && u.retreatT>1e5) { u.fixedRoute=true; u.retreatT=0; }
@@ -2399,7 +2431,7 @@ export class Sim {
     }
     // In-progress missions serialize weapon stats and the chassis reach derived from them.
     for (const u of this.units) {
-      const old=u.weapons.filter(w=>w.short===ITEMS.lrm.short && w.range===13);
+      const old=u.weapons.filter(w=>w.short===ITEMS.lrm.short && w.range!==ITEMS.lrm.range);
       if (!old.length) continue;
       for (const w of old) w.range=ITEMS.lrm.range;
       u.maxRange=Math.max(...u.weapons.map(w=>w.range));

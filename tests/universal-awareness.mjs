@@ -164,13 +164,13 @@ for(const [name,create] of [maps[0],maps[TUT_LIST.length],maps.at(-1)]) {
   e.torso=Math.PI/2; s.updateVision();
   assert(s.enemySees.has(k) && s.enemySees.has(b));
   s.hurt(e,100,k.x,k.y,k.team,'t',k);
-  assert.equal(s.pressure(e,k),5);
+  assert.equal(s.pressure(e,k),8);
   s.enemyAI(e,[k,b]);assert.equal(e.target?.id,k.id,name);
   const saved=s.save();
   const restored=create();assert(restored.load(saved));
   const enemy=restored.units.find(a=>a.id===e.id);
   const actor=restored.units.find(a=>a.id===k.id);
-  assert.equal(restored.pressure(enemy,actor),5);
+  assert.equal(restored.pressure(enemy,actor),8);
   assert.equal(enemy.target,actor);
   const old=JSON.parse(saved);
   for(const u of old.units) {
@@ -181,6 +181,8 @@ for(const [name,create] of [maps[0],maps[TUT_LIST.length],maps.at(-1)]) {
   const loaded=restored.units.find(a=>a.id===e.id);
   assert(!loaded.target && !loaded.lock);
   assert(!restored.enemySees.has(restored.units.find(a=>a.id===k.id)));
+  s.time+=3;
+  assert.equal(s.pressure(e,k),5);
   s.time+=3;
   assert.equal(s.pressure(e,k),0);
   planner.destroy();

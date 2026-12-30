@@ -1,4 +1,5 @@
 import type { Sim, Unit } from './sim';
+import { THREAT } from './combatRules';
 import { isBlocked, isHot } from './path';
 
 export const stateNames = {
@@ -18,6 +19,8 @@ export interface EnemyMind {
   sightings: Record<number,Clue>;
   lead?: Clue;
   broadcast?: Clue;
+  // ID is for comparing damage and recognizing a newly spotted attacker only.
+  barrage?: {attacker:number; clue:Clue; started:boolean};
   next: number;
   waitUntil?: number;
 }
@@ -59,7 +62,7 @@ function direction(s:Sim,u:Unit,source:Point):Clue {
 }
 function cue(s:Sim,u:Unit,lead:Clue,state:'suspicious'|'alert') {
   const m=mind(u);
-  if (m.state==='engaged' || (state==='suspicious' && m.state!=='unaware')) return;
+  if (m.barrage || m.state==='engaged' || (state==='suspicious' && m.state!=='unaware')) return;
   wake(s,u,m);
   m.state=state;
   m.lead={...lead};
@@ -94,6 +97,74 @@ export function alarm(s:Sim,u:Unit,source?:Point) {
   report(s,u,lead);
 }
 
+// Rockets reveal the bearing of the launch, never the gunner's range or
+// current position. Group actual impacts, including partial cover and misses.
+export function incomingSalvo(s:Sim,u:Unit,attacker:number,origin:Point) {
+  if (s.map.passive || !u.alive || u.kind==='radar' || u.kind==='roost') return;
+  const m=mind(u), old=m.barrage;
+  if (old?.attacker===attacker) {
+    // The other rockets in this volley refresh the timer without restarting a path.
+    if (s.time-old.clue.time<THREAT.salvoSeconds) { old.clue.time=s.time; m.lead=old.clue; return; }
+  }
+  let damage=0;
+  for (const h of u.pressure??[]) {
+    if (h.indirect && h.attacker===attacker && s.time-h.at<=THREAT.salvoSeconds) damage+=h.amount;
+  }
+  const incoming=s.pressureFrom(u,attacker);
+  if (damage<THREAT.salvoDamage || incoming<=0 ||
+      (u.target && s.hasContact(u,u.target) && s.pressure(u,u.target)>incoming) ||
+      (old && s.pressureFrom(u,old.attacker)>incoming)) return;
+  wake(s,u,m);
+  const clue=direction(s,u,origin);
+  m.barrage={attacker,clue,started:false};
+  m.state='searching';
+  m.lead=clue;
+  m.next=0;
+  m.waitUntil=undefined;
+}
+
+// Movement follows the bearing while the guns keep a separate visible contact.
+// Fixed defenses and authored routes can scan but must keep their assigned post.
+export function searchSalvo(s:Sim,u:Unit,foes:Unit[]) {
+  const m=u.awareness, threat=m?.barrage;
+  if (!m || !threat) return false;
+  const {attacker,clue}=threat;
+  const pressure=s.pressureFrom(u,attacker);
+  const current=u.target && foes.includes(u.target) ? u.target : null;
+  if (foes.some(f=>f.id===attacker) || s.time-clue.time>=THREAT.seconds-1e-8 ||
+      pressure<=0 || (current && s.pressure(u,current)>pressure)) {
+    m.barrage=undefined;
+    // Don't abort a charged shot just because the legs have finished searching.
+    if (current) {
+      m.state='engaged';
+      if (threat.started && !fixed(u) && !u.flee) {
+        u.path=[]; u.dest=null; u.repath=0;
+        u.order=u.kind==='mech'||s.map.lockOn ? 'attack' : 'idle';
+      }
+    }
+    // Ordinary contact search can continue if there is nobody left to engage.
+    return false;
+  }
+  const aim=current ?? (foes.length ? s.lockTarget(u,foes,foes.reduce((a,b)=>s.dist(u,a)<s.dist(u,b)?a:b)) : null);
+  if (!threat.started && !u.flee) {
+    threat.started=true;
+    if (!fixed(u)) {
+      // A short probe beyond a wall lets normal pathfinding take a corner.
+      let dest:Point=clue;
+      for (let d=5;d>=2.5;d-=.5) {
+        const p=along(u,clue.heading,d);
+        if (!isBlocked(s.map,Math.floor(p.x),Math.floor(p.y)) && !isHot(s.map,p.x,p.y)) {dest=p;break;}
+      }
+      s.orderMove(u,dest.x,dest.y);
+    }
+  }
+  investigate(s,u);
+  u.target=aim;
+  u.lock=aim?.id;
+  if (aim) s.engage(u,aim);
+  return true;
+}
+
 // Keep last sightings by mech. Only the selected contact drives this unit's pursuit.
 export function engageContact(s:Sim,u:Unit,foes:Unit[],target:Unit) {
   const m=mind(u);
@@ -114,6 +185,7 @@ export function engageContact(s:Sim,u:Unit,foes:Unit[],target:Unit) {
 }
 
 function standDown(s:Sim,u:Unit,m:EnemyMind) {
+  m.barrage=undefined;
   m.state='unaware';
   m.lead=m.broadcast=undefined;
   m.sightings={};
@@ -151,7 +223,7 @@ function probe(s:Sim,u:Unit,m:EnemyMind,lead:Clue) {
   }
 }
 
-// Called without any live target. Look toward the clue, then scan past it while moving.
+// Look toward a clue and scan as we move. A salvo response can override gun facing.
 export function investigate(s:Sim,u:Unit) {
   const m=u.awareness;
   if (!m?.lead) return;

@@ -1,3 +1,4 @@
+import { THREAT } from './combatRules';
 import { stateOf, type EnemyState } from './enemyAwareness';
 import { DT, Sim, type Unit, type WKind } from './sim';
 import { planDuration, type Forecast } from './forecast';
@@ -20,9 +21,9 @@ export function reason(s:Sim,e:Unit,t:Unit) {
   const alt=others.sort((a,b)=>s.targetScore(e,a)-s.targetScore(e,b))[0];
   const best=[
     [s.pressure(e,t)-s.pressure(e,alt),'Recent damage'],
-    [6*(alt.hp/alt.maxHp-t.hp/t.maxHp),'Weaker armor'],
-    [s.dist(e,alt)-s.dist(e,t),'Closer target'],
-    [t===e.target?1.5:0,'Already engaged'],
+    [THREAT.armor*(alt.hp/alt.maxHp-t.hp/t.maxHp),'Weaker armor'],
+    [THREAT.distance*(s.dist(e,alt)-s.dist(e,t)),'Closer target'],
+    [t===e.target?THREAT.current:0,'Already engaged'],
   ] as const;
   return [...best].sort((a,b)=>b[0]-a[0])[0][1];
 }

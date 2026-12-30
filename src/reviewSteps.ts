@@ -1,4 +1,4 @@
-import { crossing, marks, zones } from './crossing';
+import { crossing, marks, tile, zones } from './crossing';
 import type { Coach, TutState } from './tutorials';
 import { toScreen } from './iso';
 import type { World } from './world';
@@ -182,6 +182,48 @@ export function openCoverReview(w: World) {
   const k = w.sim.player[0], point = toScreen(k.x,k.y);
   w.cameras.main.centerOn(point.x,point.y);
   if (reviewAt === 'damage') w.ui.portrait.showDamage();
+}
+
+// Review checkpoint on the canal road. Rescue and reinforcement triggers, enemy
+// targeting and all shots use the mission rules. Only the opening setup is staged.
+export function stageBastionReview(s:Sim,st:TutState) {
+  const [k,b]=s.player;
+  const place=(u:Unit,p:{x:number;y:number},angle=0)=>{
+    u.x=u.px=p.x; u.y=u.py=p.y;
+    u.face=u.pface=u.torso=u.ptorso=angle;
+  };
+  for(const e of s.enemies){e.hp=0;e.alive=false;}
+  place(k,marks.SOS);
+  Object.assign(st,{phase:'crossing',reviewed:true,radio:false,intercepted:0});
+  crossing.track!(s,st);
+  place(k,tile(6.9,7.1));
+  place(b,tile(8.6,7.1));
+  // The damaged scout draws the nearer tank's fire on this short patrol.
+  for(const part of Object.values(k.parts!))part.hp*=.6;
+  k.hp*=.6;
+  const west=tile(5.7,7.1);
+  s.orderMove(k,west.x,west.y);
+  s.loopHere(k);
+  crossing.track!(s,st);
+  const lead=s.enemies.find(e=>e.group==='lead')!, wing=s.enemies.find(e=>e.group==='wing')!;
+  place(lead,tile(11.9,6.9),Math.PI);
+  place(wing,wing.approach!,Math.PI);
+  s.updateVision();
+  s.orderAttack(b,wing);
+  for(const tank of [lead,wing])s.enemyAI(tank,s.player.filter(p=>s.hasContact(tank,p)));
+  s.events.length=0;
+}
+
+export function bastionCoach(w:World):Coach|undefined {
+  const s=w.sim, count=w.tst.intercepted;
+  if(count===undefined || w.tst.phase!=='fight' || s.enemies.some(e=>e.group==='flank'))return;
+  const fresh=!s.tick;
+  return {part:31,parts:48,step:w.paused?'screenPlan':'screenLive',free:true,
+    title:count ? `Bastion intercepted ${count} ${count===1?'shot':'shots'}` : 'Shield Kestrel',
+    description:fresh?'Kestrel has 60% armor. Bastion can block shells from the near tank while firing at the far one.':undefined,
+    text:w.paused?'Tap Execute or change the orders.':'Watch the red targeting line and both armor bars.',
+    btn:w.paused?'mode':undefined,combatTip:!w.paused,
+    ...(fresh?{look:tile(9.6,7.1),frameWith:s.player[1],select:s.player[1]}:{})};
 }
 
 // Enter via the normal rescue and depot triggers. Review never awards salvage.

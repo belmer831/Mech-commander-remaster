@@ -209,7 +209,11 @@ const centers=view=>captureThreats(view).rings.map(({x,y})=>({x,y}));
   assert.equal(lockAt(view,e),b);
   view.fcHold=false;
   assert.equal(sample(4.31).streaks.length,0);
-  assert.equal(sample(5.7).streaks.length,1);
+  // With the longer memory the lock stays on Bastion. Scrub back before
+  // the handoff and replay the same transition to test forward animation.
+  view.fcHold=true; sample(4.1); view.fcHold=false;
+  assert.equal(sample(4.11).streaks.length,0);
+  assert.equal(sample(4.25).streaks.length,1);
   assert.equal(sample(.01).streaks.length,0,'Rewind is not a new lock');
   assert.equal(sample(.71).streaks.length,1);
   s.playerSees.delete(e);
@@ -279,15 +283,15 @@ const centers=view=>captureThreats(view).rings.map(({x,y})=>({x,y}));
     if (who.id) assert.equal(lockAt({...view,fcClock:clock},e),who);
     else assert.equal(result.rings[1].w,72*chassisScale(k.cls),'Projected Kestrel keeps its footprint');
   };
-  for(const [clock,who] of [[0,b],[.69,b],[.7,k],[3.79,k],[3.8,b],[10.2,b],[0,b]])check(clock,who);
+  for(const [clock,who] of [[0,b],[.69,b],[.7,k],[2.74,k],[2.75,b],[7.64,b],[0,b]])check(clock,who);
   assert.deepEqual(redTips({...view,fcClock:10.9}),[],'Rewind suppresses end-state threats');
-  assert.equal(lockAt({...view,fcHold:true,fcClock:10.9},e),b);
+  assert.equal(lockAt({...view,fcHold:true,fcClock:7.64},e),b);
+  assert.equal(lockAt({...view,fcHold:true,fcClock:10.9},e),undefined,'Contact was lost before the end');
   // A moving contact follows the same playhead as its route ghost.
   view.fc=[{u:k,end:3,segs:[{ax:k.x,ay:k.y,bx:k.x+3,by:k.y,t0:0,t1:3}]}];
   check(1,{x:k.x+1,y:k.y});check(2,{x:k.x+2,y:k.y});
   assert.deepEqual(redTips({...view,fcClock:2,paused:false}),redTips({...view,fcClock:0}));
-  outlook.shifts.push({t:4,enemy:e.id,target:0});
-  assert.deepEqual(captureThreats({...view,fcClock:4}),{tips:[],rings:[],lines:[]});
+  assert.deepEqual(captureThreats({...view,fcClock:7.65}),{tips:[],rings:[],lines:[]});
   check(1,{x:k.x+1,y:k.y});
   console.log('Automatic and scrubbed targeting, moving ghosts, looping and lost contact passed');
 }
@@ -417,7 +421,7 @@ for(const d of ['maneuver','ambush','rescue','crossfire']) {
     assert.equal(ambushes[0][0],Math.round(plan.openings[0].t/DT));
     assert.deepEqual(ambushes.map(a=>a[2]),[15*AMBUSH,15*AMBUSH]);
     assert.deepEqual(changes.slice(0,2),[[0,3,2],[14,3,1]]);
-  } else if(d==='rescue') assert.deepEqual(changes.slice(0,2),[[0,3,1],[66,3,2]]);
+  } else if(d==='rescue') assert.deepEqual(changes.slice(0,2),[[0,3,1],[26,3,2]]);
   else assert.equal(plan.openings.length,0);
   console.log(d, 'forecast matched execution',JSON.stringify(changes),JSON.stringify(ambushes));
 }
@@ -486,11 +490,12 @@ for(const d of ['maneuver','ambush','rescue','crossfire']) {
 {
   const {s,e,k,b}=setup();
   s.hurt(e,120,b.x,b.y,b.team,'t',b);
-  for(const [cap,expected] of [[3,3],[5,5],[Infinity,6]]) {
+  for(const [cap,expected] of [[3,3],[8,8],[Infinity,12]]) {
     s.pressureCap=cap;assert.equal(s.pressure(e,b),expected);
   }
   assert.equal(s.pressure(e,k),0);
-  s.time=3;assert.equal(s.pressure(e,b),0);
+  s.time=3;assert.equal(s.pressure(e,b),6);
+  s.time=6;assert.equal(s.pressure(e,b),0);
 }
 {
   const {s,e,k,b}=setup();
@@ -514,7 +519,7 @@ for(const d of ['maneuver','ambush','rescue','crossfire']) {
 }
 {
   const {s,b}=setup('rescue');
-  for(const [cap,at] of [[3,undefined],[5,3.3],[Infinity,3.3]]) {
+  for(const [cap,at] of [[2,undefined],[8,1.3],[Infinity,1.3]]) {
     s.pressureCap=cap;
     const shift=forecast(s).shifts.find(a=>a.target===b.id);
     assert.equal(shift && Number(shift.t.toFixed(1)),at);
