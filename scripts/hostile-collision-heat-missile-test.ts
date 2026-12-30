@@ -83,9 +83,12 @@ for (const torso of [1, .5]) {
   assert(sim.ventHeat(u), 'vent failed to activate');
   const duration = u.shutdown;
   const startX = u.x;
+  if (torso === 1) assert(Math.abs(duration - 3) < 1e-6, 'undamaged vent should last three seconds');
   assert(Math.abs(duration - OVERHEAT.ventSecs * u.sink / sim.cooling(u)) < 1e-6, 'vent duration');
-  for (let tick=0; tick<200 && u.shutdown>0; tick++) {
+  const ventTicks = Math.ceil(duration / DT - 1e-9);
+  for (let tick=0; tick<ventTicks; tick++) {
     const before = u.heat;
+    assert(u.shutdown > 0, 'vent ended early');
     sim.step();
     assert(u.x === startX && u.heat <= before && u.heat >= 0, 'vent motion or heat');
   }

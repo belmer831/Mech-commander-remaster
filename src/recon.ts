@@ -57,12 +57,16 @@ export function outlineAt(last:Sighting,time:number) {
 
 // A marker is a ground order shortcut, never a unit or a new selection mode.
 // Coordinates are world pixels. Labels have no hit box.
+export function pinDistance(at:{x:number;y:number},point:{x:number;y:number},zoom:number) {
+  const p=toScreen(at.x,at.y), dx=(point.x-p.x)*zoom,dy=(point.y-p.y)*zoom;
+  return Math.min(Math.hypot(dx,dy+21),Math.hypot(dx,dy));
+}
+
 export function reportAt(reports:Map<number,Sighting>,point:{x:number;y:number},zoom:number) {
   let nearest:Sighting|undefined, best=Infinity;
   for(const last of reports.values()) {
     if(last.lostAt===undefined)continue;
-    const p=toScreen(last.x,last.y), dx=(point.x-p.x)*zoom,dy=(point.y-p.y)*zoom;
-    const d=Math.min(Math.hypot(dx,dy+21),Math.hypot(dx,dy));
+    const d=pinDistance(last,point,zoom);
     if(d<=14 && d<best){best=d;nearest=last;}
   }
   return nearest;

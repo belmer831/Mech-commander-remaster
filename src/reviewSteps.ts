@@ -91,6 +91,7 @@ function follow(w: World, c: Coach) {
     if (c.next.plan) w.setPaused(true);
     c.next.go();
   } else if (c.btn === 'mode') w.togglePause();
+  else if (c.btn?.startsWith('vent-')) ui.emergencyVent([s.player[+c.btn.slice(5)]]);
   else if (c.btn?.startsWith('card')) { ui.clearAim(); ui.onCard(+c.btn.slice(4)); }
   else if (c.btn?.startsWith('ab')) ui.onAbility(+c.btn.slice(2));
   else if (c.btn === 'pause' || c.btn === 'stop') ui.cmd(c.btn);

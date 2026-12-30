@@ -28,6 +28,8 @@ const assert = require('node:assert/strict');
         return s.player.map(u => Object.fromEntries(Object.entries(u.parts).map(([k,v]) => [k,v.hp])));
       },{salvage,reviewed});
       await page.waitForSelector('#mission-debrief #hangar');
+      assert.equal(await page.locator('#mission-debrief .finds').isVisible(),!reviewed,
+        'Only skipped review runs omit the S3 and banked salvage panel');
       assert.match(await page.locator('#found').textContent(),new RegExp('^'+salvage+' '));
       const banked = await page.locator('#banked').textContent();
       await page.tap('#hangar'); await bay();

@@ -6,10 +6,10 @@ import { approachSpawn, FIRST_CONTACT_INLETS } from '../src/desertLayout';
 const assert=(ok:unknown,msg:string)=>{if(!ok)throw new Error(msg);};
 const t=TUTS.tut0,m=t.map(),s=new Sim(m,tutSquad(t));setupTut(s,t,{});
 const O=(x:number,y:number)=>({x:x+10,y:y+14});
-const points=[[8,25],[12,20],[20,15.5],[8.5,10.2],[6.5,.5],[13,15],[13.5,5.5],[15.5,5.5],[20.5,1.5],[1.5,6.5],[15.5,6.5],[15.5,15.5],[21,23.5],[17.6,11.8],[1.5,26],[-.5,9.5],[13,25],[4,25.5],[20.5,25.5],[1.5,12],[-1.5,10.5],[-.5,9.5]];
+const points=[[8,25],[12,20],[20,15.5],[8.5,10.2],[6.5,.5],[13,15],[13.5,5.5],[15.5,5.5],[20.5,1.5],[1.5,6.5],[15.5,7.5],[16.5,14.5],[21,23.5],[17.6,11.8],[1.5,26],[-.5,9.5],[13,25],[4,25.5],[20.5,25.5],[1.5,12],[-1.5,10.5],[-.5,9.5]];
 assert(m.island&&m.theme==='desert','first contact uses the desert island');
 const crossing=TUTS.tut1.map();
-assert(crossing.island && crossing.theme==='desert' && crossing.desert?.key!==m.desert?.key,'the Crossing has its own desert island');
+assert(crossing.island && crossing.theme==='garrison' && crossing.desert?.key==='crossing-4','Canal uses Garrison Mile with its own fallback terrain');
 assert(!TUTS.tut2.map().island && !makeMap().island,'other maps remain unchanged');
 let free=0;
 for(let y=0;y<m.h;y++)for(let x=0;x<m.w;x++){
@@ -129,7 +129,9 @@ const inlet=(id:string)=>{const [x,y]=approachSpawn(m.approaches!.find(a=>a.id==
 const left=O(13.5,5.5),east=inlet('east-light'),right=O(15.5,5.5),west=inlet('west-light');
 assert((s.coverInfo({...left,kind:'mech',cls:'Light'},east.x,east.y)?.parts.length??0)>=3,'east threat cover preserved');
 assert((s.coverInfo({...right,kind:'mech',cls:'Light'},west.x,west.y)?.parts.length??0)>=3,'west threat cover preserved');
-const raid=O(17.6,11.8),jump=O(15.5,6.5);assert(s.dist(raid,jump)<=ABILITY.jump.range,'jump approach within range');
+const raid=O(17.6,11.8),jump=O(15.5,7.5),support=O(16.5,14.5);
+assert(s.dist(right,support)>ABILITY.jump.range && s.dist(jump,support)<=ABILITY.jump.range,'walk to the wall before jumping');
+assert(!s.los(jump.x,jump.y,support.x,support.y) && s.los(support.x,support.y,raid.x,raid.y),'jump clears the wall for a firing lane');
 // Reverse the usual intercept. Escape the raid lane while retaining a
 // sighting for indirect fire, without requiring an impact on the tank.
 {

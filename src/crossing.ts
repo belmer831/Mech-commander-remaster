@@ -21,6 +21,14 @@ export const marks = {
   northA:tile(3.55,7.1), northB:tile(8.5,7.1), S:tile(3.45,12.3),
   H:tile(5.5,22.25), scout:tile(8.45,17.45), support:tile(3,17.5), flank:tile(3.1,25.1),
 };
+// The flyover supplies a single friendly report. It never gives the squad
+// vision, participates in combat or follows Warden after the rescue.
+export function strandedWarden(s:Sim, overview:boolean) {
+  if (s.result || s.player[2]) return;
+  // Use the same tile as the Canal fog so the model and marker switch together.
+  const i = Math.floor(marks.SOS.y)*s.map.w + Math.floor(marks.SOS.x);
+  return overview || s.vis[i] ? 'visible' : 'reported';
+}
 // The extraction deck is centered on playerStart. Its painted inner
 // circle is the loading area. A tap anywhere on the deck targets its center.
 const start:[number,number]=[6.5,28.4];
@@ -40,6 +48,7 @@ const near = (a:Point,b:Point,r=.85) => Math.hypot(a.x-b.x,a.y-b.y)<=r;
 // for Bastion until Kestrel moves, but the player already issued the order.
 const headed = (u:Unit,p:Point) => near(u.dest ?? u,p) ||
   (!!u.dest && !!u.path.length && !u.loop && !!u.ask && near(u.ask,p));
+const headedToWarden = (u:Unit) => headed(u,marks.G) || headed(u,marks.SOS);
 const group = (s:Sim,id:string) => s.enemies.find(e=>e.group===id);
 const targeting = (u:Unit,t:Unit) => u.target===t || u.queue?.some(a=>a.k==='attack' && a.t===t);
 const lesson = 'Coordinate a patrol with Bastion’s covering fire and escort Warden home.';
@@ -105,6 +114,10 @@ function tank(s:Sim,id:string,x:number,y:number,hp:number,dx:number,dy:number,li
 function bridgeGuards(s:Sim){
   const guard=group(s,'guard') ?? tank(s,'guard',12.25,1.35,95,12.25,1.35);
   const sentry=group(s,'sentry') ?? tank(s,'sentry',10.65,1.35,55,10.65,1.35,true);
+  // One new encounter on the far bank, even if the turret just went down.
+  // Either guard can appear first. The second joins the same fight.
+  const seen=s.contactHistory.seen;
+  guard.independentContact=sentry.independentContact=!seen.includes(guard.id) && !seen.includes(sentry.id);
   return {guard,sentry};
 }
 
@@ -122,7 +135,7 @@ function track(s:Sim,st:TutState){
   if(!w){
     // Older checkpoints taken before the crossing did not include these units.
     const {guard,sentry}=bridgeGuards(s);
-    if(st.phase==='approach' && (k.y<25.9 || headed(k,marks.G) || headed(b,marks.F) && !k.loop && k.path.length)){
+    if(st.phase==='approach' && (k.y<25.9 || headedToWarden(k) || headed(b,marks.F) && !k.loop && k.path.length)){
       st.phase='crossing';
       guard.approach=tile(10,4);
       sentry.approach=tile(7.85,6.8);
@@ -211,6 +224,7 @@ function coach(s:Sim,v:CoachView,_part:number,st:TutState):Coach {
   const only=(u:Unit)=>v.selected.length===1&&v.selected[0]===u;
   const cue=(n:number,props:Partial<Coach>={}):Coach=>{
     let {title,body,action}=line(n);
+    if(n===19 && strandedWarden(s,false)==='visible') body='Warden is in sight across the canal. The blue ring marks his position.';
     if ((n===3 || n===11 || n===26) && !b.weapons.some(weapon=>weapon.itemId==='lrm')) {
       if (n===3) body='Move Bastion to the ridge to support Kestrel.';
       if (n===11) body='Bastion will close to firing range while Kestrel keeps moving.';
@@ -254,7 +268,7 @@ function coach(s:Sim,v:CoachView,_part:number,st:TutState):Coach {
   const contact=st.pauseContact && s.enemies.find(u=>u.id===st.pauseContact);
   if(v.paused && contact && contact!==gun && contact.group!=='flank'){
     if(contact.group==='sentry'||contact.group==='guard')return cue(52,{
-      title:'Bridge Guard',description:'Kestrel has spotted enemy armor on the far bank. Tactical pause has engaged.',
+      title:'Bridge Guard',description:'Your squad spotted enemy armor on the far bank. Tactical pause has engaged.',
       text:'Tap Execute to continue the crossing.',btn:'mode',step:'contact'+contact.id,look:contact});
     const sighting={look:contact,btn:'mode',step:'contact'+contact.id};
     if(contact.group==='west')return cue(52,{...sighting,look:westRoad});
@@ -319,7 +333,7 @@ function coach(s:Sim,v:CoachView,_part:number,st:TutState):Coach {
   if(!w){
     const guard=group(s,'guard');
     if(st.phase==='approach' || !guard){
-      if(k.loop || k.path.length && !headed(k,marks.G)){
+      if(k.loop || k.path.length && !headedToWarden(k)){
         if(!only(k))return card(13,k);
         return cue(14,{btn:'stop'});
       }
@@ -328,7 +342,7 @@ function coach(s:Sim,v:CoachView,_part:number,st:TutState):Coach {
       if(b.holdFire || b.held)return openFire(b);
       if(!headed(b,marks.F))return only(b)?move(17,marks.F,'F'):card(16,b);
       if(k.holdFire || k.held)return openFire(k);
-      if(!headed(k,marks.G))return only(k)?move(19,marks.G,'G'):card(18,k);
+      if(!headedToWarden(k))return only(k)?move(19,marks.G,'G'):card(18,k);
       return v.paused?mode(20,marks.G):cue(20,{text:'Kestrel is crossing the canal.',description:undefined,combatTip:true,step:'cross',look:tile(7,7)});
     }
     if(k.holdFire || k.held)return openFire(k);

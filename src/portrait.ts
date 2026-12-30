@@ -725,7 +725,9 @@ export class Portrait {
     row.classList.toggle('hot',u.alive && !!u.hot);
     row.classList.toggle('shut',u.alive && u.shutdown > 0);
     row.classList.toggle('venting',u.alive && u.ventFrom !== undefined && u.shutdown > 0);
-    row.style.setProperty('--cool',pct(1 - u.shutdown / (u.down ?? OVERHEAT.secs)));
+    // Vent shows coolant time remaining. Forced shutdown shows restart progress.
+    const remaining = u.shutdown / (u.down ?? OVERHEAT.secs);
+    row.style.setProperty('--cool',pct(u.shutdown > 0 && u.ventFrom === undefined ? 1 - remaining : remaining));
     card.querySelectorAll<SVGPathElement>('[data-loc]').forEach(p=>{
       const part = u.parts?.[p.dataset.loc as Loc];
       const fill = u.alive && part ? partColor(part.hp / part.max) : health(u.alive ? frac : 0);

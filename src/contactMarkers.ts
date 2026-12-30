@@ -45,19 +45,19 @@ function snapshot(scene:Phaser.Scene,id:number,view:View) {
   return scene.add.image(0,0,key).setOrigin(.5,138/192).setScale(.5).setDepth(199998);
 }
 
-function glyph(g:Phaser.GameObjects.Graphics,kind:Sighting['kind']) {
+export function contactGlyph(g:Phaser.GameObjects.Graphics,kind:Sighting['kind'],color=AMBER) {
   g.lineStyle(3,INK).lineBetween(0,-10,0,0);
-  g.lineStyle(1.5,AMBER).lineBetween(0,-10,0,0).strokeEllipse(0,0,10,4);
+  g.lineStyle(1.5,color).lineBetween(0,-10,0,0).strokeEllipse(0,0,10,4);
   g.translateCanvas(0,-21);
   const pts=[{x:0,y:-13},{x:13,y:0},{x:0,y:13},{x:-13,y:0}];
   g.fillStyle(INK,.96).fillPoints(pts,true);
   g.lineStyle(3,INK).strokePoints(pts,true,true);
-  g.lineStyle(1.7,AMBER);
+  g.lineStyle(1.7,color);
   for(let i=0;i<4;i++) {
     g.lineBetween(-5,-8,0,-13).lineBetween(0,-13,5,-8);
     g.rotateCanvas(Math.PI/2);
   }
-  g.fillStyle(AMBER);
+  g.fillStyle(color);
   if(kind==='mech'){
     g.fillRect(-3.5,-4,7,6).fillRect(-6.5,-3,2,5).fillRect(4.5,-3,2,5);
     g.fillRect(-3.5,3,2.5,3).fillRect(1,3,2.5,3).fillStyle(INK).fillRect(-2,-2.5,4,1.5);
@@ -120,7 +120,7 @@ export class ContactMarkers {
       outline?.setPosition(p.x,p.y).setVisible(ghost);
       g.save().translateCanvas(p.x,p.y);
       if(ghost) g.lineStyle(1.3/zoom,AMBER,.85).strokeEllipse(0,0,50,24);
-      else {g.scaleCanvas(1/zoom,1/zoom);glyph(g,r.kind);}
+      else {g.scaleCanvas(1/zoom,1/zoom);contactGlyph(g,r.kind);}
       g.restore();
       // Display age inline in Plan. No inspection handler competes with orders.
       const labelY=p.y-(ghost?85+6/zoom:37/zoom);

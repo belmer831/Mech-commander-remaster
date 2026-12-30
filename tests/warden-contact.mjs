@@ -6,7 +6,7 @@ globalThis.document={hidden:false,createElement(){return {addEventListener(){},g
 globalThis.location={search:''};
 const calls=[];
 globalThis.testRadio=name=>calls.push(name);
-const {module:{World,Sim,setupTut,tutSquad,TUTS,marks,RecoveryFlight}}=await runnerImport('./src/world.ts',{
+const {module:{World,Sim,setupTut,tutSquad,TUTS,marks,RecoveryFlight,toScreen,UIS}}=await runnerImport('./src/world.ts',{
   configFile:false,plugins:[{
     name:'headless-rescue',enforce:'pre',
     resolveId(id){
@@ -21,7 +21,7 @@ const {module:{World,Sim,setupTut,tutSquad,TUTS,marks,RecoveryFlight}}=await run
     },
     transform(code,id){
       code=code.replaceAll("'phaser'","'virtual:scene'");
-      if(id.endsWith('/src/world.ts'))return code+'\nexport { Sim, setupTut, tutSquad, TUTS, marks, RecoveryFlight };';
+      if(id.endsWith('/src/world.ts'))return code+'\nexport { Sim, setupTut, tutSquad, TUTS, marks, RecoveryFlight, toScreen };';
       return code;
     },
   }]
@@ -35,6 +35,22 @@ function scenario(){
   });
   tst.phase='crossing';
   return w;
+}
+// The blue marker accepts the same ground order as the waypoint. It
+// supplies no living ally or enemy vision before the rescue.
+{
+  const map=scenario(),[scout,support]=map.sim.player;
+  Object.assign(support,marks.F);
+  const p=toScreen(marks.SOS.x,marks.SOS.y);
+  Object.defineProperty(map,'ui',{value:{mode:'move'}});
+  Object.assign(map,{briefing:false,paused:true,selected:[scout],planned:new Set(),zoom:.882,
+    mark(){},contacts:{poseAt(){}},toWorldPx(){return {x:p.x,y:p.y-21/(this.zoom*UIS)}}});
+  Object.assign(map.tst,{phase:'approach',radio:false});
+  map.tap(0,0);
+  assert.ok(map.sim.dist(scout.dest,marks.SOS)<.01);
+  assert.equal(map.live()[0],scout);
+  assert.equal(map.sim.player.length,2);
+  assert.equal(map.tut.coach(map.sim,{paused:true,selected:[scout]},19,map.tst).part,20);
 }
 const w=scenario();
 const [k,b]=w.sim.player;

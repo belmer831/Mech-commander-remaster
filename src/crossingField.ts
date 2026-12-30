@@ -3,7 +3,8 @@ import type {World} from './world';
 import { toScreen } from './iso';
 import {Hunter} from './hunter';
 import {SPR, SPR_CX, SPR_CY} from './art';
-import {bounds,marks, zones, inside} from './crossing';
+import {contactGlyph} from './contactMarkers';
+import {bounds, marks, zones, inside, strandedWarden} from './crossing';
 
 const point=(x:number,y:number)=>toScreen(x+10,y+14);
 const gold=0xffca68,mint=0x65f5bd;
@@ -52,21 +53,25 @@ export class CrossingField {
   draw(w:World,ground:Graphics,top:Graphics,k:number){
     const c=w.coach,st=w.tst,warden=w.sim.player[2];
     const ally=this.ally;
-    const stranded=!warden&&!w.sim.result;
-    // After the tour the radio position remains marked through fog. Only
-    // draw the actual chassis when the squad can see the rescue tile.
-    const visible = stranded && (w.canalOverview || w.tileState(marks.SOS.x,marks.SOS.y) === 2);
-    ally.high.setVisible(visible);
-    if (!visible) ally.low.setVisible(false);
+    const contact=strandedWarden(w.sim,w.canalOverview);
+    const {x,y}=ally.q;
+    ally.high.setVisible(contact==='visible');
     ally.ring.clear();
-    ally.name.setVisible(stranded&&!w.briefing);
-    if(stranded){
-      const {x,y}=ally.q;
-      if (visible) ally.model.stranded(1/k);
-      ally.name.setPosition(x,y-(visible?84:22)-10*k).setScale(k);
+    ally.name.setVisible(!!contact && !w.briefing);
+    if(contact==='visible'){
+      ally.model.stranded(1/k);
+      ally.name.setText('WARDEN').setPosition(x,y-84-10*k).setScale(k);
       ally.ring.fillStyle(0x238de0,.34).fillEllipse(x,y,70,35);
       ally.ring.lineStyle(3*k,0x0d334e,1).strokeEllipse(x,y,70,35);
       ally.ring.lineStyle(1.8*k,0x7bd3ff,1).strokeEllipse(x,y,70,35);
+    }else{
+      ally.low.setVisible(false);
+      if(contact==='reported'){
+        top.save().translateCanvas(x,y).scaleCanvas(k,k);
+        contactGlyph(top,'mech',0x86d6ff);
+        top.restore();
+        ally.name.setText('WARDEN · LAST KNOWN').setPosition(x,y-61*k).setScale(k);
+      }
     }
     let count=0;
     const badge=(p:{x:number;y:number},name:string,color:number,offset=0)=>{

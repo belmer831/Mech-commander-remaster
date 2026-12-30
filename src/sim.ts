@@ -38,7 +38,7 @@ export const ABILITY = {
 } as const;
 // The bar fills before shutdown. Keep the excess in the simulation so a burst
 // or jump can use up the remaining margin. Wait only stops movement and fire.
-export const OVERHEAT = { warn: 70, calm: 50, full: 100, shutdown: 120, secs: 5, to: 0, passive: 0.85, ventSecs: 2, ventTo: 0, ventCD: 25 } as const;
+export const OVERHEAT = { warn: 70, calm: 50, full: 100, shutdown: 120, secs: 5, to: 0, passive: 0.85, ventSecs: 3, ventTo: 0, ventCD: 25 } as const;
 // The heat sinks sit in the torso (Brent, 2026-12-23): cooling falls in step with torso armor, from all of `sink` down to this
 // share of it. Same for enemy mechs. The answer is to switch single weapons off (Weapon.rest) or to Wait.
 export const TORSO_COOL = 0.4;
