@@ -799,10 +799,11 @@ export class UI extends Phaser.Scene {
     const w = this.world, sim = w.sim, end = sim.result, objs = sim.objectives, T = this.texts, g = this.g;
     // site pins: over the site when on screen, pinned to the screen edge with a pointer when not
     const cam = w.cameras.main, wv = cam.worldView, placed: { x: number; y: number }[] = [];
+    const yardTop = sim.map.switchyard && this.portrait ? this.portrait.lossNoticeTop() : topY;
     const drawPin = (lab:Phaser.GameObjects.Text, o:{x:number;y:number;id:string;kind?:string;optional?:boolean}, approach?:{x:number;y:number}) => {
       const site = approach ?? o, scale = approach ? 1.18 / UIS : 1;
       const s0 = toScreen(site.x, site.y), sx = (s0.x - wv.x) * cam.zoom / DPR, sy = (s0.y - (o.kind === 'kill' ? 118 : 60) - wv.y) * cam.zoom / DPR;
-      const minY = this.portrait ? Math.max(topY + 20, (approach || w.coach?.free) && w.coach?.text ? this.portrait.coachBottom() / UIS + 22*scale : 0) : Math.max(sx < ox + objW + 24 ? oy + oh + 20 : (T.banner.visible ? 100 : 30) + SAFE.t, topY + 20), maxY = this.stackTop - 24*scale, minX = 22*scale, maxX = this.W - 22*scale;
+      const minY = this.portrait ? Math.max(yardTop + 20, (approach || w.coach?.free) && w.coach?.text ? this.portrait.coachBottom() / UIS + 22*scale : 0) : Math.max(sx < ox + objW + 24 ? oy + oh + 20 : (T.banner.visible ? 100 : 30) + SAFE.t, topY + 20), maxY = this.stackTop - 24*scale, minX = 22*scale, maxX = this.W - 22*scale;
       let px = Phaser.Math.Clamp(sx, minX, maxX), py = Phaser.Math.Clamp(sy, minY, maxY);
       const off = px !== sx || py !== sy;
       // pins stacked on the same stretch of edge slide apart

@@ -2,7 +2,7 @@ import type Phaser from 'phaser';
 import type { World } from './world';
 import { toScreen } from './iso';
 import { DT } from './sim';
-import { bays, LANCE, yard } from './switchyard';
+import { bays, dispatch, freight, LANCE, pad, sentry, yard } from './switchyard';
 
 type Pen=Phaser.GameObjects.Graphics;
 type Point={x:number;y:number};
@@ -39,11 +39,58 @@ function shutter(g:Pen,x:number,y:number,vertical:boolean,h:number) {
   }
 }
 
+// Painted into the yard below fog, paths and indicators. The two outer
+// roads get a worn lead-in. Leave the short, exposed crossing unmarked.
+function roadPaint(g:Pen) {
+  const cream=0xffeac2;
+  const q=point(...pad);
+  g.lineStyle(4,cream,.6).strokeEllipse(q.x,q.y,232,116);
+  g.lineStyle(2,edge,.45).strokeEllipse(q.x,q.y,221,110.5);
+  for(const right of [false,true]){
+    const at=(u:number,v:number)=>right?point(32.5+v,30.5-u):point(30.5-u,31.5+v);
+    for(const d of [3.2,3.95]){
+      g.lineStyle(5,cream,.58).strokePoints([at(d,-.63),at(d+.5,0),at(d,.63)]);
+    }
+    for(let d=5;d<21;d+=2){
+      g.lineStyle(3,cream,.45).strokePoints([at(d,0),at(d+1.1,0)]);
+    }
+  }
+  // Recessed loading rails run the length of the freight doors.
+  for(const y of [9.83,11.17]){
+    const rail=[point(25,y),point(33,y)];
+    g.lineStyle(6,edge,.84).strokePoints(rail);
+    g.lineStyle(2,0xb7b1a7,.8).strokePoints(rail);
+  }
+  for(let i=0;i<8;i++){
+    const x=25+i;
+    g.lineStyle(3,stripe,.7).strokePoints([point(x+.15,11.35),point(x+.7,11.35)]);
+  }
+  // Both switches are walkable, flush steel plates. Use different stencils
+  // so a pilot can recognize the switch when the objective pin disappears.
+  for(const site of [dispatch,freight]){
+    const [x,y]=site;
+    const at=(u:number,v:number)=>point(x+u,y+v);
+    const plate=[at(-1,-.72),at(-.72,-1),at(.72,-1),at(1,-.72),
+      at(1,.72),at(.72,1),at(-.72,1),at(-1,.72)];
+    g.fillStyle(face,.9).fillPoints(plate,true);
+    g.lineStyle(4,edge,.9).strokePoints(plate,true);
+    g.lineStyle(2,cream,.6).strokePoints(plate,true);
+    if(site===dispatch){
+      slab(g,stripe,at(-.14,-.75),at(.4,-.75),at(-.05,-.04),at(.4,-.04),
+        at(-.43,.81),at(-.09,.13),at(-.54,.13));
+    } else {
+      for(const a of [-.6,.05])for(const b of [-.6,.05])
+        slab(g,cream,at(a,b),at(a+.54,b),at(a+.54,b+.54),at(a,b+.54));
+    }
+  }
+}
+
 export class YardField {
   private panels:{key:'A'|'B';g:Pen;x:number;y:number;start?:number;last?:number}[]=[];
   private sight:Pen;
   private stamp=-1;
   constructor(w:World) {
+    roadPaint(w.add.graphics().setDepth(-65));
     this.sight=w.add.graphics().setDepth(-62);
     for(const key of ['A','B'] as const)for(const [x,y] of bays[key]){
       const g=w.add.graphics().setDepth(point(x+.5,y+.5).y);
@@ -53,23 +100,21 @@ export class YardField {
 
   ground(w:World,g:Pen) {
     const s=w.sim,[power,garage]=s.objectives;
-    const cable=[point(3.5,12.5),point(3.5,11.5),point(15.5,11.5),point(15.5,12.5),
-      point(15.5,15.5),point(21.5,15.5)];
+    const cable=[point(...dispatch),point(dispatch[0],sentry[1]),point(...sentry),
+      point(sentry[0],19.5),point(26.5,19.5)];
     g.lineStyle(5,edge,.64).strokePoints(cable);
     g.lineStyle(1.8,power.done?0x97a0a5:stripe,.9).strokePoints(cable);
-    g.lineStyle(3,garage.done?ready:stripe,.8).strokePoints([point(21.5,6.5),point(21.5,9.5)]);
-    const pad=point(12.5,24.5);
-    g.lineStyle(3,0xe7dcc8,.55).strokeEllipse(pad.x,pad.y,218,109);
-    g.lineStyle(1,edge,.65).strokeEllipse(pad.x,pad.y,208,104);
+    g.lineStyle(3,garage.done?ready:stripe,.8).strokePoints([point(...freight),point(freight[0],10.5)]);
     for(const leaf of this.panels){
       const {key,x,y,g}=leaf, p=yard(x,y);
       const state=w.tileState(p.x,p.y),open=(key==='A'?power:garage).done;
       if(open)leaf.start??=s.time;
-      const h=open ? Math.max(0,Math.round(42*(1-(s.time-leaf.start!)/.4))) : 42;
+      const raised=key==='A'?36:28;
+      const h=open ? Math.max(0,Math.round(raised*(1-(s.time-leaf.start!)/.4))) : raised;
       g.setVisible(state>0).setAlpha(state===2?1:.55);
       if(h===leaf.last)continue;
       leaf.last=h;
-      shutter(g,x,y,key==='A'||y===10,h);
+      shutter(g,x,y,key==='A',h);
       g.setDepth(h>0?point(x+.5,y+.5).y:-61);
     }
     // Sample only directly identified enemies. A ping never paints a cone.

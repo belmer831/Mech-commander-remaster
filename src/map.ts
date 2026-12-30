@@ -39,7 +39,7 @@ export interface GameMap {
   passive?: boolean; // practice targets stay put and never return fire
   approaches?: ApproachInlet[];
   desert?: {
-    key: string; lanes: [number, number, number, number][]; aprons: { x: number; y: number; radius: number }[];
+    key: string; laneRadius?: number; lanes: [number, number, number, number][]; aprons: { x: number; y: number; radius: number }[];
     // Visual-only kit configuration. Scrap styles refer to existing height-2 cells;
     // dressing is drawn into the floor and never participates in collision.
     scrap?: { x:number; y:number; style:number }[];

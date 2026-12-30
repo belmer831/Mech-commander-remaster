@@ -1303,7 +1303,7 @@ export function showBrief(t: TutDef, onGo: () => void, onLeave: () => void, unar
         <h2>Dead Air</h2>
       </div>
       <div class="canal-copy">
-        <p>Your squad is holding fire. Use <strong>Sat ping</strong> to track movement in the dark. Choose your approach.</p>
+        <p>Hold Fire is on. Split up along the outer roads or use <strong>Sat ping</strong> to scout the crossing through the center.</p>
         <div class="air-tasks">
           <p><b>A</b><span><strong>Dispatch</strong> Cut power to the Lance and open the east shutter.</span></p>
           <p><b>B</b><span><strong>Freight</strong> Open the garage. Take up to 30 salvage if the lane is clear.</span></p>

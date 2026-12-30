@@ -362,7 +362,7 @@ export class World extends Phaser.Scene {
       const depot=toScreen(zones[1].center.x,zones[1].center.y);
       cam.centerOn(depot.x,depot.y);
     } else if(map.switchyard){
-      const center=toScreen(map.playerStart.x,map.playerStart.y-2);
+      const center=toScreen(map.playerStart.x-3,map.playerStart.y-3);
       cam.centerOn(center.x,center.y);
     } else cam.centerOn(p.x, p.y);
     if (frame) {
@@ -456,7 +456,7 @@ export class World extends Phaser.Scene {
       const hitH=key==='desert-mesh-workshop' ? 182 : img.displayHeight;
       return { img, shadow, index:i, b, x: cen.x, y: cen.y, top: bot.y - hitH, base: bot.y, bx: bot.x, l: cen.x - 32 * b.w, r: cen.x + 32 * b.w };
     });
-    for (const o of map.sites) if (o.kind === 'hold') {
+    for (const o of map.sites) if (o.kind === 'hold' && !map.switchyard) {
       const q = toScreen(o.x, o.y);
       const img=this.add.image(q.x, q.y + 8, siteKey(this, 'core')).setOrigin(0.5, 0.75).setDepth(q.y);
       if(sim.shroud)this.rocks.push({img,x:o.x,y:o.y});
@@ -478,6 +478,7 @@ export class World extends Phaser.Scene {
     cam.panEffect.reset();
     cam.setSize(size.width, size.height);
     this.setZoom(this.zoom);
+    if(this.sim.map.switchyard)this.yardBounds();
     cam.centerOn(x, y - this.trayOffset);
     this.trayOffset = 0;
     if(this.mission==='sandbox') {
@@ -1193,7 +1194,22 @@ export class World extends Phaser.Scene {
     const offset=maneuver?8:this.sim.map.awareness==='rescue'?-9:top;
     this.cameras.main.centerOn((p.x+t.x)/2,(p.y+t.y)/2-offset+lift);
   }
+  private yardBounds() {
+    // Leave enough room below the south pad to pan it clear of the tray.
+    const cam=this.cameras.main;
+    cam.setBounds(-200,-100,MAP_PX_W+400,MAP_PX_H+200+cam.displayHeight/2);
+  }
   frameTray() {
+    if(this.sim.map.switchyard){
+      if(!this.rangeFramed && !this.sim.time){
+        this.yardBounds();
+        const cam=this.cameras.main, start=this.sim.map.playerStart, pad=toScreen(start.x,start.y);
+        const top=this.ui.portrait?.mapTop??0, row=top+(this.ui.stackTop-top)*.70;
+        cam.centerOn(pad.x,pad.y+(cam.height/DPR/2-row)/this.zoom);
+        this.rangeFramed=true;
+      }
+      return;
+    }
     if(this.mission==='sandbox'){
       if(!this.rangeFramed && (!this.sim.time || this.sim.map.watchRadar)) {
         this.frameRange(this.ui.stackTop-(this.ui.portrait?.mapTop??0));

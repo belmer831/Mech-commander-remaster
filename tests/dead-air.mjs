@@ -4,7 +4,7 @@ import {runnerImport} from 'vite';
 const load=async f=>(await runnerImport('./src/'+f+'.ts',{configFile:false})).module;
 const {Sim,DT}=await load('sim');
 const {TUTS,TUT_LIST,tutSquad,setupTut,grade}=await load('tutorials');
-const {yard,bays,caches}=await load('switchyard');
+const {yard,bays,caches,dispatch,freight,pad}=await load('switchyard');
 const m=TUTS.tutAir, nativeRandom=Math.random;
 assert.deepEqual(TUT_LIST.slice(0,4).map(t=>t.id),['tut0','tut1','tutAir','tut2']);
 function boot(seed=1){
@@ -33,6 +33,11 @@ function at(u,x,y) {
   assert(s.shroud && s.player.every(u=>u.holdFire));
   assert.deepEqual(s.enemies.map(u=>u.name),['Raider','Jackal','L6 Lance']);
   assert.equal(s.objectivePoint(s.objectives[2]),undefined);
+  const cell=p=>Math.floor(p.y)*s.map.w+Math.floor(p.x);
+  for(const p of [yard(12,31),yard(32,15)]){
+    assert(s.explored[cell(p)] && !s.vis[cell(p)]);
+  }
+  for(const p of [...s.enemies,...s.objectives.slice(0,2),...caches])assert(!s.explored[cell(p)]);
   const i=Math.floor(r.y)*s.map.w+Math.floor(r.x);
   assert.equal(s.explored[i],0);
   assert(s.usePing(r.x,r.y));assert(s.pips.has(r.id));
@@ -50,7 +55,7 @@ function range(){
   const test=boot();
   const {s,k,r,j,g}=test;
   r.alive=j.alive=false;
-  at(k,15.5,16.5);
+  at(k,21.5,20.5);
   s.updateVision();
   assert(s.observes(g,k));
   return test;
@@ -77,16 +82,16 @@ function range(){
   step(3);assert(!g.lance.lock);
   step(13);assert.equal(s.taken,0);
   assert(g.lance.lock.start>35);
-  at(k,17.5,14.5);
+  at(k,27.5,19.5);
   step();assert(!g.lance.lock);
   assert.equal(s.taken,0);
   console.log('PASS smoke and terrain both cancel the entire lock');
 }
 {
   const {s,k,b,g,step}=range();
-  at(b,3.5,12.5);at(k,14.5,24.5);
+  at(b,...dispatch);at(k,32,29);
   step(44);
-  at(k,15.5,16.5);step(35);
+  at(k,21.5,20.5);step(35);
   assert.equal(s.taken,15);
   checkPanels(s,'A',false);
   step();
@@ -100,14 +105,14 @@ function range(){
 }
 {
   const {s,k,r,j,step,g}=boot();
-  r.alive=j.alive=false;at(k,21.5,6.5);
+  r.alive=j.alive=false;at(k,...freight);
   step(79);checkPanels(s,'B',false);assert.equal(s.crates.length,0);
   step();checkPanels(s,'B',true);assert(g.alive && !s.objectives[0].done);
   assert.equal(s.salvage,0);
   assert.deepEqual(s.crates.map(c=>c.v),[10,20]);
   assert(s.crates.every(c=>s.explored[Math.floor(c.y)*s.map.w+Math.floor(c.x)]));
   assert(!s.observes(g,caches[0]) && s.observes(g,caches[1]));
-  at(k,22.5,9.5);step();assert.equal(s.salvage,10);
+  at(k,32.5,10.5);step();assert.equal(s.salvage,10);
   const restored=boot().s;assert(restored.load(s.save()));
   checkPanels(restored,'B',true);checkPanels(restored,'A',false);
   assert.deepEqual(restored.crates.map(c=>c.v),[20]);
@@ -122,10 +127,10 @@ function range(){
   const [A,B,C,D]=s.objectives;
   assert(C.done && !A.done && !B.done && !D.active);
   j.active=false;j.patrol=[];j.path=[];
-  at(k,21.5,6.5);at(b,3.5,12.5);
+  at(k,...freight);at(b,...dispatch);
   step(80);
   assert(D.active && !D.done && g.offline);
-  at(k,14.5,24.5);at(b,10.5,24.5);
+  at(k,32,29);at(b,29,32);
   step(59);assert(!D.done);
   step();assert.equal(s.result,'win');
   assert.equal(s.salvage,0);
@@ -133,37 +138,59 @@ function range(){
   console.log('PASS Raider first, skip all loot, extract while Jackal is alive');
 }
 
+{
+  const {s,k,r,step,move}=boot();
+  const [A,B,,D]=s.objectives;
+  assert(s.dist(A,D)>22 && s.dist(B,D)>22 && s.dist(A,B)>28);
+  // Preserve the open near edge in projection. Taller scenery belongs at
+  // the side of the loop, away from the view up the center from the pad.
+  for(const b of s.map.buildings){
+    const x=b.x-yard(0,0).x+b.w/2, y=b.y-yard(0,0).y+b.d/2;
+    assert(x+y<=44 || Math.abs(x-y)>=4);
+  }
+  for(let i=0;i<26/DT;i++){
+    step();
+    assert(!s.enemySees.size && !s.playerSees.size);
+  }
+  move(k,22.5,21.5);
+  for(let i=0;i<12/DT && !s.playerSees.has(r);i++)step();
+  assert(s.playerSees.has(r) || s.enemySees.has(k));
+  console.log('PASS safe deployment through a full patrol and an exposed central shortcut');
+}
+
 // From deployment to debrief using only squad orders, with no unit placements or combat overrides.
 function run(freightFirst){
-  const {s,k,w,b,r,g,st,step,move}=boot();
-  const [A,B,C,D]=s.objectives;
-  let phase=0,delay=0,fire=false;
-  move(k,23.5,15.5);move(w,23.5,17.4);move(b,3.5,10.5);
-  for(let i=0;i<130/DT&&!s.result;i++){
-    if(i===380)move(b,4.78,12.8);
-    if(i===165)move(k,freightFirst?22.5:23.5,freightFirst?6.5:12.5);
-    if(!phase&&(freightFirst?B.done:A.done)){
-      assert.equal(A.done,!freightFirst);
-      assert.equal(B.done,freightFirst);
-      assert.equal(g.alive,freightFirst);
-      phase=1;
-      if(!freightFirst)move(k,22.5,6.5);
-    }
-    if(B.done&&!delay){s.usePing(25.5,20.5);delay=i+40;move(k,22.5,9.5)}
-    if(phase===1&&A.done&&B.done&&i>=delay){phase=2;move(k,18.65,9.5)}
-    if(phase===2&&i>delay&&!s.crates.some(c=>!c.sourceId)){phase=3;move(k,23.5,9.5)}
-    if(!fire&&s.teamSees('player',r)&&A.done){
-      fire=true;
+  const {s,k,w,b,r,st,step,move}=boot();
+  const [A,B,,D]=s.objectives;
+  const route=(u,...points)=>{
+    const p=yard(...points.pop());
+    s.orderMove(u,p.x,p.y,points.map(([x,y])=>yard(x,y)));
+  };
+  route(k,[32.5,18.5],freightFirst?freight:[32.5,13.5]);
+  route(b,[8.5,31.5],dispatch);
+  route(w,[32.5,24.5],[31.5,19.5],[27.5,20.5]);
+  const scan=yard(22.5,20.5);
+  assert(s.usePing(scan.x,scan.y) && s.pips.has(r.id));
+  let first,shot=false,loot=false,deep=false,back=false,leave=false;
+  for(let i=0;i<100/DT&&!s.result;i++){
+    if(!first && (A.done||B.done))first=A.done?'A':'B';
+    if(!A.done){
+      assert(!s.enemySees.size && !s.playerSees.size);
+    }else if(!shot && s.teamSees('player',r) && s.canAmbush(w,r)){
+      shot=true;
+      if(!freightFirst)move(k,...freight);
       for(const u of [w,b]){s.setHoldFire(u,false);s.orderAttack(u,r)}
     }
-    if(!fire&&phase>=2&&i>700&&w.order==='idle')move(w,19.5,15.5);
-    if(D.active&&phase<4){
-      assert(A.done&&B.done&&C.done);
-      phase=4;
-      for(const u of s.player){s.setHoldFire(u,false);move(u,12.5,24.5)}
+    if(B.done&&!loot){loot=true;move(k,32.5,10.5)}
+    if(A.done&&B.done&&!deep&&s.salvage>=10){deep=true;move(k,25.5,10.5)}
+    if(deep&&!back&&!s.crates.some(c=>c.sourceId==null)){back=true;route(k,[32.5,10.5],pad)}
+    if(!leave&&D.active&&back){
+      leave=true;
+      for(const u of s.player){s.setHoldFire(u,false);move(u,...pad)}
     }
     step();
   }
+  assert.equal(first,freightFirst?'B':'A');
   const result=grade(s,m,st);
   assert(result.win && result.lesson.ok && D.done);
   assert.equal(s.salvage,30);

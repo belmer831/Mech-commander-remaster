@@ -324,7 +324,7 @@ export function desertFloor(scene:Phaser.Scene,m:GameMap) {
     const top=document.createElement('canvas');top.width=w;top.height=h;const tc=top.getContext('2d')!;
     const data=tc.createImageData(w,h);
     const drift=driftField(m);
-    const lanes=m.desert?.lanes??[],aprons=m.desert?.aprons??[];
+    const lanes=m.desert?.lanes??[],aprons=m.desert?.aprons??[],laneRadius=m.desert?.laneRadius??3.01;
     for(let py=0;py<h;py++)for(let px=0;px<w;px++){
       const a=(x0+px+.5-OX)/(TW/2),b=(y0+py+.5-OY)/(TH/2);
       const x=(a+b)/2,y=(b-a)/2,tx=Math.floor(x),ty=Math.floor(y);if(!has(tx,ty))continue;
@@ -338,7 +338,7 @@ export function desertFloor(scene:Phaser.Scene,m:GameMap) {
       // thinner islands. Only the exposed portions of a slab have a hard lip.
       const wind=noise(x*1.34+y*.61,y*4.7-x*1.62);
       const cloud=noise(x*1.19-y*.87,x*.98+y*1.17);
-      const bank=3.01-main+(n-.5)*2.55+(cloud-.5)*1.18+(wind-.5)*.94+(detail-.5)*.68+(fine-.5)*.26;
+      const bank=laneRadius-main+(n-.5)*2.55+(cloud-.5)*1.18+(wind-.5)*.94+(detail-.5)*.68+(fine-.5)*.26;
       const sand=drift(x,y,ty*m.w+tx);
       const gust=noise(x*.76-y*.92,(y+x*.51)*4.73);
       const erosion=sand>0?smooth((sand-.67+(gust-.5)*.65+(cloud-.5)*.54+(detail-.5)*.32+(fine-.5)*.09)*1.88):0;

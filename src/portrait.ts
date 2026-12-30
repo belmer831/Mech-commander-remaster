@@ -550,7 +550,7 @@ export class Portrait {
         title='Dead Air · '+[power,garage,raider].filter(o=>o.done).length+' / 3';
         body+='<p>'+(!power.done?'Hold A for 4s to silence the Lance and open the east shutter.':'Dispatch offline · East shutter open.')+'</p>'+
           '<p>'+(!garage.done?'Hold B for 4s to open Freight. Salvage is optional.':'Freight open · '+(30-left)+' / 30 salvage collected.')+'</p>'+
-          (!raider.done?'<p>Use Sat ping to follow contacts for 4s. Get eyes on the Raider to fire. Red tiles in Plan show where spotted enemies can see.</p><p>Send Bastion to Dispatch. Draw the Raider toward Warden at the shutter. Keep Kestrel behind it on Hold Fire, then open fire for an ambush.</p>':'')+
+          (!raider.done?'<p>Use Sat ping to follow contacts for 4s. Get eyes on the Raider to fire. Red tiles in Plan show where spotted enemies can see.</p><p>Try Bastion on the left road to Dispatch and Kestrel on the right to Freight. Keep Warden outside the shutter. When it opens, wait for the Raider to turn away, then tap Open Fire.</p>':'')+
           '<p>Return every surviving mech to the south pad for 3s.</p>';
       }
       if(w.mission==='tut1'){

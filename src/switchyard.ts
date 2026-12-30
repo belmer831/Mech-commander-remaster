@@ -2,13 +2,18 @@ import {engageContact,investigate} from './enemyAwareness';
 import type {GameMap} from './map';
 import type {Sim, Unit} from './sim';
 
-// Coordinates are local to the 26 by 28 island, in the training arena.
+// Local coordinates are shared by the training roster, paths and field art.
+// At the battle camera's bearing (x - y) is horizontal, (x + y) is depth.
 export const yard=(x:number,y:number)=>({x:x+10,y:y+14});
+export const pad=[30.5,30.5] as const;
+export const dispatch=[7.5,23.5] as const;
+export const freight=[31.5,6.5] as const;
+export const sentry=[21.5,16.5] as const;
 export const bays = {
-  A:[[21,14],[21,15],[21,16],[21,17]],
-  B:[[19,10],[19,9],[20,9],[21,9],[22,9]],
+  A:[[26,17],[26,18],[26,19],[26,20],[26,21]],
+  B:[[25,10],[26,10],[27,10],[28,10],[29,10],[30,10],[31,10],[32,10]],
 } as const;
-export const caches=[{...yard(22.5,9.5),v:10},{...yard(18.65,9.5),v:20}];
+export const caches=[{...yard(32.5,10.5),v:10},{...yard(25.5,10.5),v:20}];
 
 export function panels(m:GameMap,site:'A'|'B',open:boolean){
   for(const [x,y] of bays[site]){
