@@ -4,6 +4,10 @@ import { bayLens, bayFrame, bayAnchor } from './discovery/bay';
 import type { SwapLight } from './discovery/weaponSwap';
 import { bayMounts } from './discovery/mounts';
 import { drawPilot } from './discovery/pilot';
+import { platedRanges, type Recovery } from './discovery/wardenRecovery';
+import { uploadHardware } from './discovery/wardenHardware';
+import { damageSheet, wearPaint } from './discovery/wardenWear';
+import { smokePass } from './discovery/wardenSmoke';
 import { kitePaint } from './kite';
 
 // A shared offscreen renderer. Phaser still owns depth sorting, masks, camera,
@@ -171,7 +175,21 @@ function servicePlaneUniform(gl:WebGL2RenderingContext,location:WebGLUniformLoca
   if(swap) gl.uniform4f(location,swap.first,swap.end,m[swap.first*16+13]+swap.plane,swap.light);
   else gl.uniform4f(location,0,0,0,0);
 }
-type BayDraw = { swap?:SwapLight; slots: (string|null)[]; pilot?: ArrayBuffer; time: number; tint: number };
+function recoveryPass(gl:WebGL2RenderingContext,id:Record<string,number>) {
+  const mesh=meshProgram(gl,wearPaint(id),true);
+  const hardware=uploadHardware(gl,id), sheet=damageSheet(gl), smoke=smokePass(gl,link);
+  const wear=gl.getUniformLocation(mesh.program,'wear');
+  const primer=gl.getUniformLocation(mesh.program,'primer');
+  gl.useProgram(mesh.program);
+  gl.uniform1i(gl.getUniformLocation(mesh.program,'damageSheet'),3);
+  function prepare(r:Recovery) {
+    gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D,sheet);
+    gl.uniform2f(primer,r.armL,r.armR);
+    gl.uniform4f(wear,r.hull,r.left,r.right,.89+.11*Math.sin(r.time*4)+.055*Math.sin(r.time*9));
+  }
+  return {mesh,hardware,prepare,smoke};
+}
+type BayDraw = { recovery?:Recovery; swap?:SwapLight; slots: (string|null)[]; pilot?: ArrayBuffer; time: number; tint: number };
 export class HunterRenderer {
   private vao:WebGLVertexArrayObject;
   private paint:WebGLTexture;
@@ -183,6 +201,7 @@ export class HunterRenderer {
   private targetSize=0;
   private finish:string;
   private mesh:ReturnType<typeof meshProgram>;
+  private recovery?:ReturnType<typeof recoveryPass>;
   private bayMesh?:ReturnType<typeof meshProgram>;
   private outline:WebGLProgram;
   private radius:WebGLUniformLocation;
@@ -353,14 +372,20 @@ export class HunterRenderer {
     if (this.canvas.width!==size) this.canvas.width=this.canvas.height=size;
     const slots=bay?.slots??fieldSlots;
     const fitted=slots ? bayMounts(gl,this.id,slots,m) : undefined;
-    // Warm the scan pass with the first garage pose, keeping discard out of
-    // both combat and idle draws. A swap never needs another render target.
-    if (bay) this.bayMesh??=meshProgram(gl,this.finish,true);
-    const mesh=bay?.swap ? this.bayMesh! : this.mesh;
+    // The damaged bay program also supports the refit scan. Only compile
+    // the extra shader and upload its geometry for a damaged Warden.
+    const damage=bay?.recovery;
+    if (damage) this.recovery??=recoveryPass(gl,this.id);
+    else if (bay) this.bayMesh??=meshProgram(gl,this.finish,true);
+    const mesh=damage ? this.recovery!.mesh : bay?.swap ? this.bayMesh! : this.mesh;
     gl.useProgram(mesh.program);
     gl.uniform1f(mesh.surge,surge);
     if (bay) {
-      if (bay.swap) servicePlaneUniform(gl,mesh.refit,m,bay.swap);
+      if (damage) {
+        this.recovery!.prepare(damage);
+        ranges=platedRanges(damage,this.layout.indices/3);
+      }
+      if (bay.swap || damage) servicePlaneUniform(gl,mesh.refit,m,bay.swap);
       gl.uniform4fv(mesh.lens,bayLens);
       gl.uniform3f(mesh.bayTint, (bay.tint >> 16 & 255)/255, (bay.tint >> 8 & 255)/255, (bay.tint & 255)/255);
     } else gl.uniform4f(mesh.lens,0,0,0,0);
@@ -381,11 +406,13 @@ export class HunterRenderer {
       gl.uniformMatrix4fv(mesh.pose,false,m);
       fitted.draw();
     }
+    if (damage) this.recovery!.hardware(damage);
     if (bay?.pilot) {
       if (bay.swap) servicePlaneUniform(gl,mesh.refit,m);
       gl.uniform3f(mesh.bayTint, 1, 1, 1);
       drawPilot(gl, mesh.pose, bay.pilot, bay.time);
     }
+    if (damage) this.recovery!.smoke(m,this.id.Torso_Yaw,damage);
     if (outlined) {
       if (fieldSlots) this.depthPose=m;
       gl.bindFramebuffer(gl.FRAMEBUFFER,null);
