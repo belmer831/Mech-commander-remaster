@@ -32,7 +32,6 @@ export interface TutDef {
   // runs after every battle tick, while that tick's events are still on s.events
   track?: (s: Sim, st: TutState) => void;
   lessonVal: (s: Sim, st: TutState) => { v: string; ok: boolean };
-  rearArcs?: boolean;
   // pick the vignette up from its checkpoint (st.mark) after a lost fight; the sim itself has been loaded from mark.sim
   resume?: (st: TutState, mark: Checkpoint) => void;
   // a guided vignette: what to show the player right now, worked out from the state of the battle (see Coach).
@@ -41,10 +40,10 @@ export interface TutDef {
 }
 // one instruction on screen: which part of the lesson it belongs to, what to tap (a spot or unit on the map, or a button),
 // and, when a new part (or a new step within it) begins, whether to stop or run time and where to turn the camera.
-// point: a part of the squad bar to look at, not tap; shield: keep this mech's cover visible; powers: show the selected mechs' ability buttons; heat: enable Vent; rear: show the enemies' rear arcs while time runs too; select: pick this mech when the step begins; free: the player is on their own (no panel unless there is text, and the objective pins show); pin: show the pin of this objective, though it has not started; clock: seconds to show next to the title; next: a button in the panel itself; report: show this mech's damage
+// point: a part of the squad bar to look at, not tap; shield: keep this mech's cover visible; powers: show the selected mechs' ability buttons; heat: enable Vent; select: pick this mech when the step begins; free: the player is on their own (no panel unless there is text, and the objective pins show); pin: show the pin of this objective, though it has not started; clock: seconds to show next to the title; next: a button in the panel itself; report: show this mech's damage
 // Keep the actual firing position with the lesson, including when stepping through review snapshots.
 export type CoverCue = 'arc' | { id: number; x: number; y: number; time: number };
-export interface Coach { label?:string; part: number; parts: number; title: string; text: string; step?: string; at?: { x: number; y: number }; btn?: string; point?: string; shield?: Unit; powers?: boolean; heat?: boolean; rear?: boolean; free?: boolean; pin?: string; clock?: number; select?: Unit; next?: { label: string; plan?: boolean; go: () => void };
+export interface Coach { label?:string; part: number; parts: number; title: string; text: string; step?: string; at?: { x: number; y: number }; btn?: string; point?: string; shield?: Unit; powers?: boolean; heat?: boolean; free?: boolean; pin?: string; clock?: number; select?: Unit; next?: { label: string; plan?: boolean; go: () => void };
   alert?: boolean;
   pinAt?: { x: number; y: number }; // temporary approach marker, independent of the objective's position
   frameWaypoint?: { x: number; y: number }; // fit this waypoint once and keep the same view across prompts
@@ -809,7 +808,7 @@ export const TUTS: Record<TutId, TutDef> = {
         return C('Engage the Raider',{...now,text:''});
       }
       if (boss && st.rearT !== undefined && s.time - st.rearT < 4 && !v.paused)
-        return C(st.ambushed?'Ambush':'Rear Hit',{ rear: true, combatTip: true, text: st.ambushed?`An undetected rear salvo deals ${AMBUSH}× damage.`:`Shots from behind deal ${REAR}× damage.` });
+        return C(st.ambushed?'Ambush':'Rear Hit',{ combatTip: true, text: st.ambushed?`An undetected rear salvo deals ${AMBUSH}× damage.`:`Shots from behind deal ${REAR}× damage.` });
       if (!boss || !boss.alive) return proceed('Regroup');
       if (st.rearTick !== undefined) return proceed('Engage the Warlord');
       const heat = { point:'heat-0' };
@@ -838,7 +837,7 @@ export const TUTS: Record<TutId, TutDef> = {
       }
       // One guided Plan. Taking a different action or running out of jets
       // leaves the fight playable without a second interruption or a chase.
-      if (k.jump || queued(k)) return C('Rear Armor',{step:'rearLaunch',rear:true,
+      if (k.jump || queued(k)) return C('Rear Armor',{step:'rearLaunch',
         ...execute('Tap Execute to jump.')});
       const pad: Spot | undefined = st.rearPad;
       if (pad && !st.rear && boss.shutdown > 0 && s.canUse(k) && !k.path.length && !k.holdFire && !k.held) {
@@ -848,7 +847,7 @@ export const TUTS: Record<TutId, TutDef> = {
             look:midway(k,pad),text:''});
         }
         if (v.paused && only(k)) {
-          const cue = {step:'rearAim',look:midway(k,pad),rear:true,
+          const cue = {step:'rearAim',look:midway(k,pad),
             description:'The Warlord overheated. Its rear armor is exposed.'};
           return v.armed === k
             ? C('Rear Armor',{...cue,at:pad,groundMark:'jump',text:'Tap the gold ring to jump behind it.'})
@@ -991,12 +990,12 @@ export const TUTS: Record<TutId, TutDef> = {
   tut5: {
     id: 'tut5', n: 7, title: 'Hammer and anvil', teaches: `Hits from behind a mech do ${REAR}x damage; enemies turn toward whoever they fight`,
     steps: [
-      'The Warlord faces west. Its rear arc is the orange outline behind it.',
+      'The Warlord is facing west. Get east of it to hit its weaker rear armor.',
       'The Warden is the anvil: attack from the front, from cover, so the Warlord turns to face it.',
       'Use Hold Fire and send Kestrel around a side lane. Stay more than two tiles behind the Warlord and out of sight for five seconds.',
       `Tap Open Fire from behind. An undetected opening salvo deals ${AMBUSH}× damage. Other rear hits deal ${REAR}×.`,
     ],
-    hint: `One mech draws the Warlord's fire from the front while the other gets behind it.\nThe orange arc marks its rear. An undetected direct-fire salvo deals ${AMBUSH}× damage. Firing reveals you.`,
+    hint: `One mech draws the Warlord's fire from the front while the other gets behind it.\nWatch which way its guns point and stay behind them. An undetected direct-fire salvo deals ${AMBUSH}× damage. Firing reveals you.`,
     squad: [{ c: 'Warden', at: [5.5, 14.5] }, { c: 'Kestrel', at: [5.5, 12.5] }],
     map: () => {
       const m = makeSandbox();
@@ -1006,7 +1005,7 @@ export const TUTS: Record<TutId, TutDef> = {
     },
     // the sandbox map has its own coordinates: put the squad on its landing pad
     setup(s) { const p = s.map.playerStart; s.player.forEach((u, i) => { u.x = u.px = p.x; u.y = u.py = p.y + (i ? -1.3 : 0.8); }); },
-    ratio: 1.75, rearArcs: true,
+    ratio: 1.75,
     lesson: { name: 'Hit it from behind', target: 'At least 30% of damage dealt to the rear arc', tip: 'Wait until the Warlord is firing at your anvil before the hammer moves in, then keep the hammer behind it.' },
     lessonVal(s) { const p = pct(s.rearDealt, s.dealt); return { v: `${p}%`, ok: p >= 30 }; },
   },
@@ -1109,7 +1108,7 @@ export const TUTS: Record<TutId, TutDef> = {
         crates: [[13.5, 8.5, 30]], extra: { noDrop: true },
       });
     },
-    ratio: 3, rearArcs: true,
+    ratio: 3,
     lesson: { name: 'Abilities that paid off', target: 'Cross the gap in smoke, land a jump within 3 tiles of an enemy, and fire 4 shots while overcharged', tip: 'Lay the smoke first, then move. Overcharge only when the Bastion has targets in reach.' },
     track(s, st) {
       const gap = L(13.5, 9);
@@ -1167,7 +1166,7 @@ export const TUTS: Record<TutId, TutDef> = {
       });
     },
     setup(s) { for (const e of grp(s, 'x2')) if (e.kind === 'tank') e.speed = 0; },
-    ratio: 2, rearArcs: true,
+    ratio: 2,
     lesson: { name: 'Full sweep', target: 'All three objectives, and at least half the salvage on the map', tip: 'Look for gears at wrecks and in the three corners. Pass near them before extraction to collect salvage for research.' },
     lessonVal(s, st) {
       const done = s.objectives.filter(o => o.kind !== 'extract' && o.done).length, p = pct(s.salvage, st.salvageMax ?? 1);

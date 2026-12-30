@@ -58,7 +58,7 @@ export class AirMission {
         text:at?'Tap the marker. '+instructions[p]:c.instruction!.replace('Jump jets','Jump Jets'),
         at,btn,groundMark:at?(c.button==='Jump jets'?'jump':'move'):undefined,
         look:xy(shots[p]??c.mark?.at??[18,24]),pause:true,
-        select:ex.s.player[c.unit??0],rear:p==='fire'||p==='eastFire'};
+        select:ex.s.player[c.unit??0]};
     }
     const info=live(ex);
     const [w,k]=ex.s.player;
@@ -68,6 +68,6 @@ export class AirMission {
       phase<6?[28,28]:phase===6&&k.y>22?[24,26]:
       phase<8?[19.5,22]:phase<10?[19,17]:[20,21];
     return {...base,step:'live-'+phase+'-'+focus[0],title:info.title,text:info.body,
-      look:xy(focus),combatTip:true,rear:phase===9};
+      look:xy(focus),combatTip:true};
   }
 }
