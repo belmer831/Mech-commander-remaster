@@ -9,7 +9,7 @@ const { toWorld } = await load('iso');
 const tau = 2*Math.PI;
 const height = new Uint8Array(400);
 const sim = Object.assign(Object.create(Sim.prototype), {
-  map: { w:20, h:20, height }, time:1, smokes:[], units:[], vis:new Uint8Array(400), playerSees:new Set()
+  map: { w:20, h:20, height }, time:1, explored:new Uint8Array(400), smokes:[], units:[], vis:new Uint8Array(400), playerSees:new Set()
 });
 const u = { x:10.5,y:10.5,kind:'mech',cls:'Medium',team:'player' };
 const wall = 211;
@@ -99,6 +99,8 @@ function strokes(cls,px,preview) {
   guide.draw(g,sim,{...u,cls},u,px,37*k,true,preview);
   return result;
 }
+assert.deepEqual(strokes("Light",1,true),[],"a preview on black ground must not disclose cover");
+sim.explored.fill(1);
 for (const px of [.5,1,1.8]) for (const cls of ['Light','Medium','Heavy']) {
   const live=strokes(cls,px,false), future=strokes(cls,px,true);
   assert.equal(live.length,cls==='Light' ? 2 : 1);

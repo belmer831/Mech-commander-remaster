@@ -3,6 +3,7 @@ import { advanceRaid, airDistance, airSpotted, intercept, landingSite, shootAir,
 import { recordHit, recordPositions, type BattleRecord } from './debrief/record';
 import { RELAY, leadOffset, linked, station, supplies } from './radar';
 import { angDiff } from './iso';
+import { hasShroud, observeBuildings, updateReports, footprint, type Sighting } from './recon';
 import { avoided, evade, slide, type Slip } from './evade';
 import type { GameMap, Building, Site, Spawn } from './map';
 import { findPath, nearestFree, clearLine, isBlocked, isHot, crossesFire, nearestTile, FIRE_COST } from './path';
@@ -277,6 +278,9 @@ export class Sim {
   // fog of war for the player's side, and which player units the enemy can currently see
   vis!: Uint8Array; explored!: Uint8Array; visVersion = 0; enemySees = new Set<Unit>(); playerSees = new Set<Unit>(); tick = 0;
   // where the squad last saw each enemy; kept after it slips back into the fog, dropped once that spot is seen empty
+  lastSeen = new Map<number,Sighting>();
+  observedHP: number[] = [];
+  get shroud() { return hasShroud(this.map); }
   contactHistory: { seen: number[]; last?: number } = { seen: [] };
   known = new Map<number, { u: Unit; x: number; y: number; t: number }>();
   roster?: RosterMech[];
@@ -1522,6 +1526,12 @@ export class Sim {
   // tanks and turrets sit low, so walls blind them too. Guns are the same for everyone: walls and up block direct fire.
   eye(u: Unit) { return u.kind === 'mech' ? 3 : 2; }
   sight(u: Unit) { return u.kind==='radar' ? 0 : u.cls === 'Light' ? 10 : u.kind === 'tank' ? 7 : 8.5; }
+  // Kill objectives follow a unit internally. Never expose an unseen target
+  // through an edge pin or a camera pan from the objective list.
+  objectivePoint(o:Objective) {
+    if(!this.shroud || o.kind!=='kill') return o;
+    return this.enemies.find(e=>e.alive && e.group===o.grp && this.playerSees.has(e));
+  }
   teamSees(team: Team, f: Unit) {
     return (team==='player' ? this.playerSees : this.enemySees).has(f);
   }
@@ -1677,6 +1687,10 @@ export class Sim {
       // Scouted emplacements stay on the route hazard map. This gives no live sight or firing lock.
       else if (e.kind!=='turret' && !this.remembered(e)) this.known.delete(e.id);
       else if (k && e.speed > 0 && vis[Math.floor(k.y) * w + Math.floor(k.x)]) this.known.delete(e.id);
+    }
+    if(this.shroud) {
+      updateReports(this,players,enemies);
+      if(tiles) observeBuildings(this);
     }
     this.visVersion++;
   }
@@ -2009,6 +2023,8 @@ export class Sim {
     const b = this.buildingAt(Math.floor(x), Math.floor(y));
     if (!b) return false;
     b.hp -= dmg;
+    if(this.shroud && footprint(this,b)===2)
+      this.observedHP[this.map.buildings.indexOf(b)]=Math.max(0,b.hp);
     if (b.hp <= 0) {
       b.hp = 0; b.alive = false;
       for (let yy = b.y; yy < b.y + b.d; yy++) for (let xx = b.x; xx < b.x + b.w; xx++) { this.map.blocked[yy * this.map.w + xx] = 0; this.map.height[yy * this.map.w + xx] = 0; }
@@ -2105,6 +2121,7 @@ export class Sim {
     u.overloadUntil=undefined;
     for(const w of u.weapons) w.charge=undefined;
     u.gone = this.teamSees(u.team === 'player' ? 'enemy' : 'player', u);
+    if(u.team==='enemy' && u.gone) this.lastSeen.delete(u.id);
     u.hp = 0; u.alive = false; u.slip = undefined; u.path = []; u.moving = false; u.jump = null; this.events.push({ e: 'death', u });
     this.losses.push({ s: this.time, name: u.name, team: u.team });
     // An unpowered post is no longer a combat target. No kill, wreck or salvage.
@@ -2286,6 +2303,7 @@ export class Sim {
       blds: this.map.buildings.map(b => [b.hp, b.alive ? 1 : 0]),
       explored: Array.from(this.explored.reduce<number[]>((a, v, i) => (v && a.push(i), a), [])),
       contactHistory: this.contactHistory, raid:this.raid,
+      lastSeen:[...this.lastSeen], observedHP:this.observedHP,
       ping: this.ping, pings: this.pings, pips: [...this.pips],
       smokes: this.smokes, fires: this.fires, scars: this.scars, crates: this.crates, objectives: this.objectives.map(o => [o.prog, o.done ? 1 : 0, o.active ? 1 : 0]),
     });
@@ -2337,6 +2355,8 @@ export class Sim {
       u.beh = normBeh({ ...(u.beh ?? this.roster?.[u.roster]?.beh ?? defaultBehavior(u.name)) });
       u.auto ??= false; u.holdT ??= 0; u.fellBack ??= false; u.mv ??= '';
     }
+    this.lastSeen = new Map(d.lastSeen ?? []);
+    this.observedHP = d.observedHP ?? [];
     this.explored.fill(0); for (const i of d.explored) this.explored[i] = 1;
     d.objectives.forEach(([prog, done, active]: number[], i: number) => Object.assign(this.objectives[i], { prog, done: !!done, active: !!active }));
     // Recompute sight from saved bearings. Discard old omnidirectional locks

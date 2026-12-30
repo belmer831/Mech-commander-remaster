@@ -29,6 +29,8 @@ export interface GameMap {
   rangeWaves?: Spawn[][]; // simulator only, including the opening group
   sites: Site[];
   reveal?: boolean;
+  // The first two guided exercises keep their existing dim terrain and coaching.
+  guidedTerrain?: boolean;
   // An optional shaped terrain silhouette separate from collision and cover.
   island?: Uint8Array;
   theme?: 'desert' | 'range';

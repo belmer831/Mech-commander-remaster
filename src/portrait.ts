@@ -370,7 +370,9 @@ export class Portrait {
       w.cameras.main.pan(p.x,w.focusY(p.y),350,'Sine.easeOut');return;
     }
     if (id.startsWith('goal-')) {
-      const o = w.sim.objectives[+id.slice(5)], p = toScreen(o.x, o.y);
+      const o = w.sim.objectivePoint(w.sim.objectives[+id.slice(5)]);
+      if(!o) { this.ui.toast('Scout to locate the target'); return; }
+      const p = toScreen(o.x, o.y);
       w.cameras.main.pan(p.x, w.focusY(p.y), 350, 'Sine.easeOut');
       return;
     }
