@@ -81,3 +81,50 @@ assert.ok(!c.wrecked(m) && !c.patchUp());
 assert.ok(!c.repair(m));
 assert.equal(team.salvage,0);
 console.log('PASS saved balances, depot migration, prices, actual haul, training aid and emergency repairs');
+
+// One uninterrupted pass down the middle lane should collect both shoulders.
+const {module:{Sim}} = await runnerImport('./src/sim.ts',{configFile:false});
+const {module:{makeSandbox}} = await runnerImport('./src/map.ts',{configFile:false});
+function lane(crates) {
+  const map=makeSandbox();
+  return new Sim({...map,spawns:[],sites:[],crates},[]);
+}
+for (const name of ['Kestrel','Warden','Bastion']) {
+  const s=lane([
+    {x:18.5,y:28.5,v:10}, {x:21.5,y:30.5,v:20},
+    {x:24.5,y:26.5,v:30}, {x:27.5,y:30.5,v:40},
+    {x:27.5,y:26.2,v:50},
+  ]);
+  const u=s.mech(name,'player',15.5,28.5);
+  s.orderMove(u,30.5,28.5);
+  for(let i=0;i<400 && u.path.length;i++) {
+    s.step();
+    assert.equal(u.y,28.5,'no detour');
+  }
+  assert.ok(u.x>30);
+  const pickups=s.events.filter(e=>e.e==='salvage');
+  console.log(name,'straight route',pickups.map(e=>e.v),'total',s.salvage);
+  assert.deepEqual(pickups.map(e=>e.v),[10,20,30,40]);
+  assert.equal(s.salvage,100);
+  assert.deepEqual(s.crates.map(c=>c.v),[50]);
+}
+{
+  // The existing north wall spans y=22. Vision over cover is not pickup access.
+  const s=lane([{x:24.5,y:21.5,v:10}]);
+  const k=s.mech('Kestrel','player',24.5,23.5);
+  s.updateMission();
+  assert.equal(s.salvage,0);
+  Object.assign(k,{x:22.25,y:21.5});
+  k.jump={};
+  s.updateMission();
+  assert.equal(s.salvage,0,'airborne mechs cannot collect');
+  k.jump=null;
+  s.mech('Bastion','player',26.5,21.5);
+  s.updateMission();
+  s.updateMission();
+  assert.equal(s.salvage,10);
+  const pickups=s.events.filter(e=>e.e==='salvage');
+  assert.equal(pickups.length,1,'shared pickup awards once');
+  assert.equal(pickups[0].u,k,'first eligible mech at exactly 2.25 tiles');
+}
+console.log('PASS straight pickups, range limit, walls, airborne exclusion and shared collection');

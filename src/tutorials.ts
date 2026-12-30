@@ -597,7 +597,7 @@ export const TUTS: Record<TutId, TutDef> = {
           if (bound(k, crate)) return C('Collect Salvage', { ...focus, ...execute('Tap Execute to collect the salvage.') });
           if (!only(k)) return C('Collect Salvage', { ...focus, text: 'Tap Kestrel to select it.', at: k, btn: 'card0' });
           return C('Collect Salvage', { ...focus, text: 'Tap the gear to collect salvage.', at: crate,
-            description: 'Kestrel picks up salvage by walking over it.', frameTarget: true, pickup: true });
+            description: 'Your mechs collect salvage as they pass nearby.', frameTarget: true, pickup: true });
         }
         if (!gun.alive) return C('Turret down', execute());
         if (!attacks(k, gun)) return C('Out of sight', { ...order(k, A, 'Move to the marker to find the turret.'), ...now });
@@ -1168,7 +1168,7 @@ export const TUTS: Record<TutId, TutDef> = {
     },
     setup(s) { for (const e of grp(s, 'x2')) if (e.kind === 'tank') e.speed = 0; },
     ratio: 2, rearArcs: true,
-    lesson: { name: 'Full sweep', target: 'All three objectives, and at least half the salvage on the map', tip: 'Look for gears at wrecks and in the three corners. Walk over them before you extract; salvage is what research runs on.' },
+    lesson: { name: 'Full sweep', target: 'All three objectives, and at least half the salvage on the map', tip: 'Look for gears at wrecks and in the three corners. Pass near them before extraction to collect salvage for research.' },
     lessonVal(s, st) {
       const done = s.objectives.filter(o => o.kind !== 'extract' && o.done).length, p = pct(s.salvage, st.salvageMax ?? 1);
       return { v: `${done} of 3 objectives, ${p}% of salvage`, ok: done === 3 && p >= 50 };
