@@ -9,8 +9,7 @@ type Point = { x: number; y: number };
 type Graphics = CoverPen;
 type DepthLayer = (y: number) => Graphics;
 type Sector = { start: number; end: number; level: CoverLvl };
-type Bearing = { angle: number; level: CoverLvl; live: boolean; missile: boolean; highlight: boolean };
-type Shot = { source: Point; time: number; missile: boolean };
+type Bearing = { angle: number; level: CoverLvl };
 const tau = Math.PI*2, rotate = Math.PI/4;
 const colors = [0xff886f,0xffcf7e,0x94e6bf,0x94e6bf];
 
@@ -61,32 +60,27 @@ function perimeter(g: Graphics, c: Point, sectors: Sector[], r: number, px: numb
   }
 }
 
-function arrow(g: Graphics, c: Point, b: Bearing, r: number, px: number, opacity: number, layer?: DepthLayer) {
+function coverHint(g: Graphics, c: Point, b: Bearing, r: number, px: number, opacity: number, layer?: DepthLayer) {
   const angle=b.angle+rotate;
-  const scale=b.highlight ? 1.55 : 1;
-  const color=b.missile ? 0xff9ebd : colors[b.level];
   // A protected shot meets the obstacle. An exposed one passes the dashed edge.
-  const tip=r+(b.level && !b.missile ? coverRails(b.level)*railStep+1 : -5)*px;
-  for (let i=0;i<(b.live ? 2 : 1);i++) {
-    const at=tip+i*8*px*scale;
-    const p=polar(c,at,angle), l=polar(c,at+9*px*scale,angle-6.5*px*scale/(at+9*px*scale));
-    const h=polar(c,at+9*px*scale,angle+6.5*px*scale/(at+9*px*scale));
-    for (const [width,tint,a] of [[guideOutline,ink,.8],[guideWidth,color,b.live ? 1 : .92]]) {
-      const stroke=layer?.((p.y+l.y+h.y)/3) ?? g;
-      stroke.lineStyle(width*px,tint,a*opacity); stroke.beginPath();
-      stroke.moveTo(l.x,l.y); stroke.lineTo(p.x,p.y); stroke.lineTo(h.x,h.y); stroke.strokePath();
-    }
+  const at=r+(b.level ? coverRails(b.level)*railStep+1 : -5)*px;
+  const edge=at+9*px, half=6.5*px/edge;
+  const p=polar(c,at,angle), l=polar(c,edge,angle-half), h=polar(c,edge,angle+half);
+  const stroke=layer?.((p.y+l.y+h.y)/3) ?? g;
+  for (const [width,tint,a] of [[guideOutline,ink,.8],[guideWidth,colors[b.level],.92]]) {
+    stroke.lineStyle(width*px,tint,a*opacity); stroke.beginPath();
+    stroke.moveTo(l.x,l.y); stroke.lineTo(p.x,p.y); stroke.lineTo(h.x,h.y); stroke.strokePath();
   }
 }
 
 export class CoverGuide {
-  private recent = new WeakMap<Unit,Map<number,Shot>>();
+  private recent = new WeakMap<Unit,Map<number,number>>();
 
-  // Record the firing position, never track an unseen enemy after the shot.
-  fired(sim: Sim, from: Unit, target: Unit | null, missile: boolean) {
+  // Keep cover visible briefly on unselected units without marking the shot.
+  fired(sim: Sim, from: Unit, target: Unit | null) {
     if (!target || target.team !== 'player' || from.team !== 'enemy' || !sim.teamSees('player',from)) return;
-    const shots=this.recent.get(target) ?? new Map<number,Shot>();
-    shots.set(from.id,{source:{x:from.x,y:from.y}, time:sim.time, missile});
+    const shots=this.recent.get(target) ?? new Map<number,number>();
+    shots.set(from.id,sim.time);
     this.recent.set(target,shots);
   }
 
@@ -95,42 +89,33 @@ export class CoverGuide {
     if(preview && sim.shroud && !sim.explored[Math.floor(pos.y)*sim.map.w+Math.floor(pos.x)])return false;
     const opacity=preview ? .66 : 1;
     const shots=!preview ? this.recent.get(u) : undefined;
-    shots?.forEach((s,id)=>{ if (sim.time-s.time>1.15) shots.delete(id); });
-    // Review skips combat effects. Reconstruct only the same recent bearing
-    // recorded by the coach, with the same lifetime as the normal double arrow.
+    shots?.forEach((time,id)=>{ if (sim.time-time>1.15) shots.delete(id); });
+    // Tutorial review skips combat effects but keeps the same cover timing.
     const focus=cue && cue!=='arc' ? cue : undefined;
     const recent=focus && sim.time-focus.time<=1.15;
     if (!selected && !shots?.size && !recent) return false;
     const size=sim.size(u);
     const sectors=coverSectors(sim,pos,size);
-    if (!sectors.length && !shots?.size && !recent) return false;
+    if (!sectors.length) return false;
     const c=toScreen(rendered.x,rendered.y);
     const r=rim?.radius ?? hullRadius+11*px;
     const emphasis=cue==='arc' ? .74+.26*Math.cos(sim.time*6) : 0;
     if (rim) perimeter(g,c,rim.segments.filter(s=>s.level),r,px,opacity,layer,emphasis,true);
     else perimeter(g,c,sectors,r,px,opacity,layer,emphasis);
     const bearings: Bearing[]=[];
-    const add = (source: Point, live: boolean, missile: boolean, id: number) => {
-      const angle=Math.atan2(source.y-pos.y,source.x-pos.x);
-      const level=sim.coverInfo(pos,source.x,source.y,size)?.lvl ?? 0;
-      if (!bearings.some(b=>b.level===level && b.missile===missile && Math.cos(angle-b.angle)>.974)) {
-        bearings.push({angle,level,live,missile,highlight:id===focus?.id});
-      }
-    };
-    if (recent) add(focus,true,false,focus.id);
-    shots?.forEach((s,id)=>add(s.source,true,s.missile,id));
-    // A single chevron is potential fire at this position, never a lock.
-    // Limit it to visible direct-fire weapons in reach. A shooter blocked
-    // elsewhere on the map doesn't create an exposed-flank warning here.
-    if (selected && sectors.length) for (const enemy of sim.enemies) {
-      if (!enemy.alive || !sim.teamSees('player',enemy) || shots?.has(enemy.id) || (recent && enemy.id===focus.id)) continue;
+    // The red tether and rim already identify incoming fire. Keep the single
+    // cover hints for potential threats and prospective movement stops.
+    if (selected) for (const enemy of sim.enemies) {
+      if (!enemy.alive || !sim.teamSees('player',enemy)) continue;
+      if (!preview && ((enemy.target??enemy.aim)===u || shots?.has(enemy.id) || (recent && enemy.id===focus.id))) continue;
       const d=sim.dist(pos,enemy);
       if (!enemy.weapons.some(w=>!w.off && !w.rest && w.kind!=='missile' && d<=w.range && d>=w.min)) continue;
       const local=sim.coverInfo(pos,enemy.x,enemy.y,size);
       if (local?.lvl!==3 && !sim.los(enemy.x,enemy.y,pos.x,pos.y,2,sim.size(enemy),size)) continue;
-      add(enemy,false,false,enemy.id);
+      const angle=Math.atan2(enemy.y-pos.y,enemy.x-pos.x), level=local?.lvl??0;
+      if (!bearings.some(b=>b.level===level && Math.cos(angle-b.angle)>.974)) bearings.push({angle,level});
     }
-    for (const b of bearings) arrow(g,c,b,r,px,opacity,layer);
-    return sectors.length>0;
+    for (const b of bearings) coverHint(g,c,b,r,px,opacity,layer);
+    return true;
   }
 }
