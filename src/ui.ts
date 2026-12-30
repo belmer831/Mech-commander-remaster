@@ -17,6 +17,7 @@ import { showBreakdown, unitIcon } from './damageReport';
 import { OVERHEAT, chargeFraction } from './sim';
 import { exercise, instructions } from './range';
 import { rangeHeading, rangeReadout } from './rangeScore';
+import { openRoostPicker } from './roostPicker';
 import { openRangePanel } from './rangePanel';
 import { toScreen } from './iso';
 import { ABILITY, OVERCHARGE_SECONDS, PING, PING_COL, type Unit } from './sim';
@@ -477,7 +478,12 @@ export class UI extends Phaser.Scene {
     if(this.world.mission!=='sandbox')return;
     const w=this.world, was=w.paused;
     w.paused=true;
-    openRangePanel(()=>{lab.drill=undefined;this.restart();},()=>{if(!document.hidden)w.paused=was;},!w.sim.result,'current');
+    const start=()=>{lab.drill=undefined;this.restart();};
+    const cancel=()=>{if(!document.hidden)w.paused=was;};
+    const setup=()=>openRangePanel(start,cancel,!w.sim.result,'current');
+    if(!w.sim.map.awareness && exercise().mission==='roost'){
+      openRoostPicker(start,{cancel,setup,active:exercise().solo,inProgress:!w.sim.result && w.sim.time>0});
+    } else setup();
   }
   toHangar() {
     coverGame(this.game,false);
@@ -556,7 +562,7 @@ export class UI extends Phaser.Scene {
     if(isSb && !end) {
       const c=exercise();
       T.ob0.setColor('#99edff').setText('SIM  /  '+rangeHeading(c));
-      for(const [id,label] of [['range','Setup'],['resetSim','Reset'],['exitSim','Exit']]) {
+      for(const [id,label] of [['range',c.mission==='roost'?'Mechs':'Setup'],['resetSim','Reset'],['exitSim','Exit']]) {
         const b=this.btn(id);panel(b.x,b.y,b.w,b.h);
         T[id].setVisible(true).setText(label).setPosition(b.x+b.w/2,b.y+b.h/2);
       }

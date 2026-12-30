@@ -1,3 +1,4 @@
+import { RoostView, WingView } from './roostView';
 import { canIntercept } from './airRaid';
 import { SwitchView } from './switchView';
 import { stateNames } from './enemyAwareness';
@@ -142,7 +143,7 @@ const MOVE_PX = 10;
 
 interface Bld { index:number; shadow?:Phaser.GameObjects.Image; img: Phaser.GameObjects.Image; b: Building; x: number; y: number; top: number; base: number; bx: number; l: number; r: number }
 interface PropV { p: Prop; img: Phaser.GameObjects.Image; down: boolean }
-interface View { awarenessLabel?: Phaser.GameObjects.Text; overloadLabel?: Phaser.GameObjects.Text; reactor?: CombatReactor; wreckMasked?: boolean; hunter?: Hunter; tank?: TankView; jets?: Phaser.GameObjects.Graphics; u: Unit; shadow: Phaser.GameObjects.Image; low: Phaser.GameObjects.Image; high: Phaser.GameObjects.Image; smokeT: number; recoilAt?: number; dieAt?: number; pit?: Phaser.GameObjects.Graphics }
+interface View { roost?:RoostView; awarenessLabel?: Phaser.GameObjects.Text; overloadLabel?: Phaser.GameObjects.Text; reactor?: CombatReactor; wreckMasked?: boolean; hunter?: Hunter; tank?: TankView; jets?: Phaser.GameObjects.Graphics; u: Unit; shadow: Phaser.GameObjects.Image; low: Phaser.GameObjects.Image; high: Phaser.GameObjects.Image; smokeT: number; recoilAt?: number; dieAt?: number; pit?: Phaser.GameObjects.Graphics }
 type Gesture = 'none' | 'pending' | 'pan' | 'pinch' | 'path' | 'place' | 'aim';
 
 // seconds a freshly destroyed limb smokes heavily before settling to a thin wisp
@@ -196,6 +197,7 @@ export class World extends Phaser.Scene {
     preloadSalvage(this);
     // Jackals can enter mid-fight through a wave or a dropship.
     preloadHunter('jackal/g2');
+    if(missionStore.get()==='sandbox' && exercise().mission==='roost')preloadDesertKit(this);
     if (['tut0','tut1'].includes(missionStore.get())) {
       if (missionStore.get()==='tut1') preloadGarrison(this);
       else preloadDesertKit(this);
@@ -304,6 +306,7 @@ export class World extends Phaser.Scene {
     this.paused = !map.watchRadar; this.planned.clear(); this.speed = 1; this.resumed = resumed;
     this.rewardUntil = 0; this.fxNow = 0; this.slow = 1; this.slowT = 0; this.finale = false; this.tweens.timeScale = 1; this.time.timeScale = 1;
     const island = this.drawTerrain(map);
+    this.wingView=sim.wing?new WingView(this):undefined;
     for (const u of this.sim.units) this.addView(u);
     const previousHurt = sim.onHurt;
     sim.onHurt = (u, n, sx, sy, from) => {
@@ -390,6 +393,7 @@ export class World extends Phaser.Scene {
   private district?: ReturnType<typeof canalSkyline>;
   private recovery?:RecoveryFlight;
   private switches?:SwitchView;
+  private wingView?:WingView;
   protected drawTerrain(map: Sim['map']) {
     const sim = this.sim;
     const city = map.theme === 'garrison' && placeGarrison(this);
@@ -398,6 +402,7 @@ export class World extends Phaser.Scene {
     this.crossingField=undefined;
     this.switches=undefined;
     this.desertHatch=undefined;this.desertShaft=undefined;
+    this.switches=undefined;
     const range=map.theme==='range';
     if(range) installRange(this,map,exercise());
     else if (desert || city) {
@@ -756,6 +761,7 @@ export class World extends Phaser.Scene {
       if (u.rise || (u.team === 'enemy' && (!u.alive || !this.seen(u)))) continue;
       const s = toScreen(u.x, u.y);
       // Both the dish and its base should accept a tap even at close zoom.
+      if(u.kind==='roost' && Math.hypot(w.x-s.x,2*(w.y-s.y+10))<83)return u;
       const height=u.kind==='radar' ? Math.max(8,Math.min(u.satelliteOf?40:56,s.y-w.y)) : 26;
       const d = Math.hypot(s.x - w.x, s.y - height - w.y);
       if (d < bd) { bd = d; best = u; }
@@ -802,13 +808,28 @@ export class World extends Phaser.Scene {
     return nearest;
   }
   tap(sx: number, sy: number) {
+    if(this.wingView && this.sim.wing && this.ui.mode==='move' && !this.onCoachMark(sx,sy)){
+      const target=this.wingView.pick(this.toWorldPx(sx,sy),Math.max(30,24/(this.zoom*UIS)));
+      if(target){
+        const guns=this.live().filter(canIntercept);
+        if(!guns.length)this.ui.toast('Select a mech with an active laser or autocannon.');
+        for(const u of guns){
+          this.sim.wing.locks[u.id]=target.id;
+          if(this.sim.raid)delete this.sim.raid.locks[u.id];
+        }
+        return;
+      }
+    }
     const r=this.sim.raid;
     if(r&&!r.ended&&this.ui.mode==='move'&&!this.onCoachMark(sx,sy)){
       const d=this.switches?.pick(this.toWorldPx(sx,sy),24/(this.zoom*UIS));
       if(d){
         const shooters=this.live().filter(canIntercept);
         if(!shooters.length)this.ui.toast('Select a mech with an active laser or autocannon.');
-        for(const u of shooters)r.locks[u.id]=d.id;
+        for(const u of shooters){
+          if(this.sim.wing)delete this.sim.wing.locks[u.id];
+          r.locks[u.id]=d.id;
+        }
         return;
       }
     }
@@ -937,7 +958,8 @@ export class World extends Phaser.Scene {
       : u.name === 'Bastion' ? new Hunter(this, low, high, false, 'bastion/h1-07a') : undefined;
     if (hunter) shadow.setVisible(false);
     const tank = u.kind === 'tank' ? new TankView(this,low,high,u.cls==='Heavy') : undefined;
-    this.views.push({ u, shadow, low, high, hunter, tank, smokeT: 0 });
+    const roost=u.kind==='roost'?new RoostView(this,u):undefined;
+    this.views.push({ u, roost, shadow, low, high, hunter, tank, smokeT: 0 });
   }
   // ---------- ground hatch ----------
   // how far below the ground a mech on the lift is, as a (negative) lift in px; masks its sprites to the opening on the way
@@ -1173,6 +1195,7 @@ export class World extends Phaser.Scene {
     // Reserve the hint above and paused flag below. Never zoom as waves or orders change.
     const room=available===undefined ? h*.63 : available-(this.scale.height/RES<640?42:80)/UIS;
     let fit=.94,top=31;
+    if(exercise().mission==='roost'&&!this.sim.map.awareness){fit=Math.min(1.54,this.scale.width/DPR/252);top=64;}
     if(relay) {
       // Frame all powered tiles on entry. Switching off a post must not move the camera.
       const tiles=signalTiles(this.sim.map,spawns.filter(s=>s.type==='radar'));
@@ -1188,7 +1211,7 @@ export class World extends Phaser.Scene {
     const maneuver=this.sim.map.awareness==='maneuver';
     this.setZoom(this.sim.map.awareness
       ? Math.max(.42,Math.min(1.38,room/(maneuver?330:305),this.scale.width/DPR/(maneuver?310:284)))
-      : Math.min(fit,Math.max(practiceCamp ? .29 : .37,room/(p.y-t.y+(relay?2*top+90:168)))));
+      : Math.min(fit,Math.max(practiceCamp ? .29 : .37,room/(p.y-t.y+(relay?2*top+90:exercise().mission==='roost'?207:168)))));
     const lift=available===undefined?0:this.focusY(0)+(this.scale.height/RES<640?19/UIS/this.zoom:0);
     this.rangeBounds(lift);
     const offset=maneuver?8:this.sim.map.awareness==='rescue'?-9:top;
@@ -1973,6 +1996,11 @@ export class World extends Phaser.Scene {
     for (const v of this.views) {
       const u = v.u;
       if (u.team === 'enemy') {
+        if(v.roost){
+          v.low.setVisible(false);v.high.setVisible(false);v.shadow.setVisible(false);
+          v.roost.draw(u,radarTime,u.alive?this.seen(u):this.tileState(u.x,u.y)>=1);
+          continue;
+        }
         if (!this.canalOverview) this.contacts.sync(this.sim,u.id,v);
         const show = u.alive ? this.seen(u) : !this.canalOverview && this.tileState(u.x,u.y)>=(this.sim.shroud?2:1);
         v.low.setVisible(show); v.high.setVisible(show); v.shadow.setVisible(show);
@@ -2392,6 +2420,7 @@ export class World extends Phaser.Scene {
     if (this.canalOverview) return; // No combat labels, radar pips or contacts on the tour.
     const cardUnits = drill || this.sim.map.watchRadar ? undefined : this.targetCards.draw(this,a,UIS,RES);
     // health bars and target brackets
+    this.wingView?.draw(this,gg,tg,RES,cardUnits);
     this.switches?.draw(this,gg,BASE_SPEED*this.speed,1/(this.zoom*UIS));
     if(this.recovery){tg.clear();return;}
     const tags: {x:number; y:number; half:number}[]=[];
@@ -2415,9 +2444,11 @@ export class World extends Phaser.Scene {
       }
       // Keep the health bar clear of the roof, antenna and launcher at every heading.
       const w = 40, y = s.y - (u.kind === 'mech' || u.kind==='radar' ? this.focusHeight(u) : 58);
-      tg.fillStyle(0x000000, 0.6); tg.fillRect(s.x - w / 2 - 1, y - 1, w + 2, 5);
-      const f = u.hp / u.maxHp;
-      tg.fillStyle(u.team === 'player' ? (f > 0.35 ? 0x8fe388 : 0xffc24a) : 0xff5a36); tg.fillRect(s.x - w / 2, y, w * f, 3);
+      if (!v.roost) {
+        tg.fillStyle(0x000000, 0.6); tg.fillRect(s.x - w / 2 - 1, y - 1, w + 2, 5);
+        const f = u.hp / u.maxHp;
+        tg.fillStyle(u.team === 'player' ? (f > 0.35 ? 0x8fe388 : 0xffc24a) : 0xff5a36); tg.fillRect(s.x - w / 2, y, w * f, 3);
+      }
       // The red tether already communicates a live lock. Only call out the
       // intermediate states here, with all five available on a target card.
       const state=u.team==='enemy' && !u.overloadUntil && awarenessAt(this,u);

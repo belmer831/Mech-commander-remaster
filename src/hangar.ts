@@ -20,6 +20,7 @@ import {
   BAY_ORDER, enableExperimentals, campaign, restoreFirstContact, saveCampaign, resetCampaign, unlockMechs, serviceArms, PATCH_FRACTION, repair, patchUp, needsPatch, repairCost, repairCharge, wrecked, maxArmor, loadoutTons, damage, type RosterMech,
 } from './campaign';
 import { loadStars, resetTraining, TUT_LIST } from './tutorials';
+import { openRoostPicker } from './roostPicker';
 import { scenarioIds, selectExercise, fieldTest } from './range';
 import { openRangePanel } from './rangePanel';
 import { resetRuns } from './sandboxReport';
@@ -64,19 +65,32 @@ export class Hangar extends Phaser.Scene {
     if (drill && (import.meta.env.MODE==='ambush' || !this.resuming())) return drill;
   }
 
+  private roostReview() {
+    if (import.meta.env.MODE!=='roost' || simulatorLinkConsumed || missionStore.linkedTraining) return false;
+    return (new URLSearchParams(location.search).get('sim')??'roost')==='roost';
+  }
+
   preload() {
-    if (this.drillLink()) return;
+    if (this.drillLink() || this.roostReview()) return;
     if (!missionStore.linkedTraining && !this.resuming()) preloadStation(this);
   }
 
   create() {
     // On a normal build, saved missions take precedence over simulator links.
     const entry = simulatorLinkConsumed ? null : new URLSearchParams(location.search).get('sim');
+    const roost=this.roostReview();
     if (!simulatorLinkConsumed && new URLSearchParams(location.search).get('lab')==='pc14') this.garageTab='research';
     const d=this.drillLink();
     simulatorLinkConsumed = true;
     lab.drill=undefined;
     if (d) { lab.select(d); this.launchSimulator(); return; }
+    if (roost) {
+      // Keep the 3D bay idle while the flight test waits for a deployment.
+      this.garageTab='missions';
+      coverGame(this.game,true);
+      openRoostPicker(()=>this.launchSimulator());
+      return;
+    }
     if (missionStore.linkedTraining || this.resuming()) return this.launchWorld();
     const preset = scenarioIds.find(id => id === entry);
     const setup = entry === 'setup' || entry === 'practice' || !!preset;
@@ -466,8 +480,9 @@ export class Hangar extends Phaser.Scene {
   private launchSimulator() {
     this.open=null;
     this.refit=undefined;
-    this.garageTab='bay';
+    // Waking Phaser ticks immediately. A direct flight test has no bay to update.
     coverGame(this.game,false);
+    this.garageTab='bay';
     missionStore.set('sandbox');
     this.launchWorld();
   }

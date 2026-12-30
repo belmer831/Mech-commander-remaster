@@ -1,5 +1,6 @@
 // Fixed-tick simulation. No Phaser here, so it stays deterministic and easy to snapshot later.
 import { alarm, engageContact, gunshot, investigate, onDuty, type EnemyMind } from './enemyAwareness';
+import { ROOST, advanceWing, dispatchH3, lockH3, newWing, shootH3, visibleH3, type Wing, type Hummingbird } from './roost';
 import { advanceRaid, airDistance, airSpotted, intercept, landingSite, shootAir, type Raid, type SwitchDrone } from './airRaid';
 import { recordHit, recordPositions, type BattleRecord } from './debrief/record';
 import { RELAY, leadOffset, linked, station, supplies } from './radar';
@@ -17,7 +18,7 @@ export const chargeFraction = (w:Weapon, tick:number) =>
   w.charge ? Math.max(0, Math.min(1, (tick-w.charge.start)*DT / PC14.charge)) : 0;
 const TRAVERSE_RATIO = 2; // mobile weapons traverse twice as fast as the chassis
 export type Team = 'player' | 'enemy';
-export type Kind = 'radar' | 'mech' | 'turret' | 'tank';
+export type Kind = 'roost' | 'radar' | 'mech' | 'turret' | 'tank';
 export type WKind = 'ballistic' | 'energy' | 'missile';
 export type Order = 'idle' | 'move' | 'attack' | 'attackmove';
 // one planned order: walk somewhere, attack an enemy, or use the mech's ability at a point
@@ -81,7 +82,7 @@ export interface Weapon {
   short?: string; name: string; kind: WKind; range: number; min: number; arc: number; cd: number; t: number; rate?: number; dmg: number; shots: number; heat: number; loc: Loc; off: boolean; rest?: boolean } // rate: how fast this reload fills (see RELOAD)
 export interface Part { hp: number; max: number }
 // the after action report's record: damage added up per second, attacker, target and how it landed, and every unit lost
-export type HitHow = 'behind' | 'cover' | 'open' | 'jump' | 'blast' | 'fire' | 'air';
+export type HitHow = 'gunship' | 'behind' | 'cover' | 'open' | 'jump' | 'blast' | 'fire' | 'air';
 export interface Actor { name: string; kind: Kind | 'fuel' | 'air'; team: Team; cls: string }
 export interface HitLog { s: number; by: Actor; to: Actor; how: HitHow; n: number }
 export interface LossLog { s: number; name: string; team: Team }
@@ -89,6 +90,7 @@ export interface Unit {
   network?:string; satelliteOf?:string; signalOff?:boolean; offline?:boolean;
   vx?: number; vy?: number; // tiles/s on the last successful stride, used only while walking
   evadeArmed?: boolean; slip?: Slip;
+  launchAt?:number; reloadAt?:number;
   id: number; kind: Kind; team: Team; name: string;
   x: number; y: number; px: number; py: number;
   face: number; pface: number; torso: number; ptorso: number;
@@ -194,6 +196,8 @@ export interface Proj {
   aimX?: number; aimY?: number;
 }
 export type Ev =
+  | { e:'roost'; u:Unit }
+  | { e:'strafe'; x:number; y:number }
   | { e:'intercept'; u:Unit; w:Weapon }
   | { e:'air'; cue:'impact'|'down'|'warning'|'crash'; x:number }
   | { e: 'thrust'; u: Unit; slide: Slip }
@@ -259,6 +263,7 @@ const COVER_SIDES = [[1,0],[0,1],[-1,0],[0,-1]] as const;
 
 export class Sim {
   raid?:Raid;
+  wing?:Wing;
   battle?: BattleRecord;
   units: Unit[] = []; projs: Proj[] = []; events: Ev[] = [];
   fires: Fire[] = [];
@@ -347,13 +352,17 @@ export class Sim {
   finish(r: 'win' | 'lose') { if (this.result) return; this.result = r; this.outro = OUTRO_S; this.endTime = this.time; }
   // salvage a wreck leaves; on limbSalvage maps each limb still attached adds to it
   wreckValue(u: Unit, best = false) {
-    const v = u.noWreck ? 0 : u.kind === 'radar' || u.kind === 'turret' ? 10 : u.kind === 'tank' ? 30 : u.cls === 'Heavy' ? 60 : 40;
+    const v = u.noWreck ? 0 : u.kind==='roost' || u.kind === 'radar' || u.kind === 'turret' ? 10 : u.kind === 'tank' ? 30 : u.cls === 'Heavy' ? 60 : 40;
     if (!this.map.limbSalvage || !u.parts) return v;
     return v + 10 * (best ? 4 : LOCS.filter(l => l !== 't' && u.parts![l].hp > 0).length);
   }
   spawn(sp: Spawn) {
     let u: Unit;
-    if (sp.type === 'radar') u = this.add('radar', 'enemy', station(sp).name, sp.x, sp.y, {
+    if (sp.type === 'roost') {
+      this.wing ??= newWing();
+      u=this.add('roost','enemy','Roost',sp.x,sp.y,{hp:ROOST.hp,active:true,weapons:[],radius:1.75});
+    }
+    else if (sp.type === 'radar') u = this.add('radar', 'enemy', station(sp).name, sp.x, sp.y, {
       network:sp.network, satelliteOf:sp.satelliteOf,
       hp: station(sp).hp, active: true, weapons: [],
     });
@@ -672,7 +681,7 @@ export class Sim {
     if (q.length && this.runStep(u, q[0])) q.shift();
   }
   // auto: the mech picked this fight itself. A player's order on something it can't shoot from its cover calls it out of there.
-  orderAttack(u: Unit, t: Unit, auto = false) { u.searchId=undefined; if(this.raid&&!auto)delete this.raid.locks[u.id]; if (!auto && u.post && !this.canShoot(u, t)) u.post = null; u.lostT = 0; u.held = false; u.loop = null; this.engage(u, t); u.pace = 0; u.order = 'attack'; u.target = t; u.fire = null; u.repath = 0; u.dest = null; u.auto = auto; u.mv = ''; }
+  orderAttack(u: Unit, t: Unit, auto = false) { u.searchId=undefined; if(this.wing&&!auto)delete this.wing.locks[u.id]; if(this.raid&&!auto)delete this.raid.locks[u.id]; if (!auto && u.post && !this.canShoot(u, t)) u.post = null; u.lostT = 0; u.held = false; u.loop = null; this.engage(u, t); u.pace = 0; u.order = 'attack'; u.target = t; u.fire = null; u.repath = 0; u.dest = null; u.auto = auto; u.mv = ''; }
   // force fire: shoot a building or a patch of ground until told otherwise
   orderFire(u: Unit, x: number, y: number) {
     u.searchId=undefined;
@@ -687,12 +696,13 @@ export class Sim {
   setPace(us: Unit[]) { const p = us.length > 1 ? Math.min(...us.map(u => u.speed)) : 0; for (const u of us) u.pace = p; }
   // Range and visibility drive AI movement. A mech turning, cooling or reloading
   // can still have a good position, so those checks belong in shotStatus only.
-  weaponStatus(u: Unit, w: Weapon, t: Unit | SwitchDrone | NonNullable<Unit['fire']>): 'off' | 'rest' | 'far' | 'near' | 'blocked' | 'ok' {
+  weaponStatus(u: Unit, w: Weapon, t: Unit | Hummingbird | SwitchDrone | NonNullable<Unit['fire']>): 'off' | 'rest' | 'far' | 'near' | 'blocked' | 'ok' {
     if (w.off) return 'off';
     if (w.rest && !this.guns(u).includes(w)) return 'rest';
-    const d = 'drops' in t ? airDistance(u,t) : this.dist(u, t);
+    const d = 'entered' in t ? airDistance(u,t) : this.dist(u, t);
     if (d > w.range) return 'far';
     if (d < w.min) return 'near';
+    if ('entered' in t && t.group==='h3') return w.kind==='missile'||!t.alive||!visibleH3(this,t)||!this.los(u.x,u.y,t.x,t.y,3)?'blocked':'ok';
     if ('drops' in t) return w.kind==='missile'||!t.alive||!t.entered||!airSpotted(this,t)?'blocked':'ok';
     if ('b' in t) {
       // Force fire at coordinates needs no spotter. Direct shots still need a clear path.
@@ -701,7 +711,7 @@ export class Sim {
     return 'ok';
   }
   // Shared by the firing loop and the HUD. Reload is shown separately by the fill.
-  shotStatus(u: Unit, w: Weapon, t: Unit | SwitchDrone | NonNullable<Unit['fire']>) {
+  shotStatus(u: Unit, w: Weapon, t: Unit | Hummingbird | SwitchDrone | NonNullable<Unit['fire']>) {
     if (w.rest && !w.off) return 'rest';
     const status = this.weaponStatus(u, w, t);
     if (status !== 'ok') return status;
@@ -838,6 +848,7 @@ export class Sim {
   }
   orderStop(u: Unit) {
     u.searchId=undefined;
+    if(this.wing)delete this.wing.locks[u.id];
     if(this.raid)delete this.raid.locks[u.id];
     for(const w of u.weapons) w.charge=undefined;
     if (!this.atPost(u)) u.post = null; u.walkBack = undefined; u.held = false; u.loop = null; u.queue = []; u.order = 'idle'; u.path = []; u.wps = []; u.dest = null; u.ask = undefined; u.jam = undefined; u.pace = 0; u.target = null; u.aim = null; u.fire = null; u.fp = null; u.fpId = 0; u.watch = null; u.moving = false; u.auto = false; u.mv = ''; if (u.beh) u.holdT = 4;
@@ -857,6 +868,7 @@ export class Sim {
     this.pings = this.pings.filter(pg => pg.t < PING.live);
     if (this.pings.length || this.pips.size) this.scanPings();
     if(this.raid)advanceRaid(this);
+    if(this.wing)advanceWing(this,DT);
     for (const u of this.units) {
       if (u.overloadUntil && this.tick>=u.overloadUntil) u.overloadUntil=undefined;
       u.px = u.x; u.py = u.y; u.pface = u.face; u.ptorso = u.torso;
@@ -884,6 +896,7 @@ export class Sim {
 
   think(u: Unit) {
     if (u.overloadUntil) return;
+    if (u.kind==='roost') { dispatchH3(this,u); return; }
     if (u.kind==='radar') return; // stationary support, no lock or attack orders
     const foes = this.units.filter(o => o.alive && !o.rise && o.team !== u.team &&
       this.hasContact(u,o));
@@ -971,7 +984,7 @@ export class Sim {
         for (const f of foes) {
           const d=this.dist(u,f);
           if (d>=best || !this.canTarget(u,f)) continue;
-          if (f.kind==='radar') {
+          if (f.kind==='roost'||f.kind==='radar') {
             if (d<nearestRelay) { relay=f; nearestRelay=d; }
           } else { best=d; aim=f; }
         }
@@ -979,8 +992,9 @@ export class Sim {
       }
     }
     // Air defense turns the torso without replacing a route or chasing the flight.
-    const air=this.raid && u.team==='player' && !spot && (!aim||this.raid.locks[u.id])
-      ? intercept(this,u) : undefined;
+    const air=u.team!=='player'||spot ? undefined :
+      (this.wing && (!aim || this.wing.locks[u.id] || (aim.kind==='roost'&&!u.target)) ? lockH3(this,u) : undefined)
+      ?? (this.raid && (!aim || this.raid.locks[u.id]) ? intercept(this,u) : undefined);
     u.aim = air ? null : aim;
     // where the torso looks: a ground spot it was told to shell, else what it can shoot now, else its facing point
     // (an ordered target still out of reach gives way to the facing point, which may be an attacker it turned to)
@@ -1049,7 +1063,11 @@ export class Sim {
         if (this.tick-c.start < PC14.charge*TICK) continue;
         w.charge=undefined;
       }
-      if(air) { this.discharge(u,w,null); shootAir(this,u,w,air); }
+      if(air) {
+        this.discharge(u,w,null);
+        if(air.group==='h3')shootH3(this,u,w,air);
+        else shootAir(this,u,w,air);
+      }
       else {
         if (aim && aim.id !== u.fpId) this.engage(u, aim);
         this.fire(u, w, tgt.x, tgt.y, aim);
@@ -1524,7 +1542,7 @@ export class Sim {
   // eye level: the lowest obstacle tier that blocks this unit's view. Mechs stand tall and see over walls (only buildings block);
   // tanks and turrets sit low, so walls blind them too. Guns are the same for everyone: walls and up block direct fire.
   eye(u: Unit) { return u.kind === 'mech' ? 3 : 2; }
-  sight(u: Unit) { return u.kind==='radar' ? 0 : u.cls === 'Light' ? 10 : u.kind === 'tank' ? 7 : 8.5; }
+  sight(u: Unit) { return u.kind==='roost'?ROOST.detect:u.kind==='radar' ? 0 : u.cls === 'Light' ? 10 : u.kind === 'tank' ? 7 : 8.5; }
   // Kill objectives follow a unit internally. Never expose an unseen target
   // through an edge pin or a camera pan from the objective list.
   objectivePoint(o:Objective) {
@@ -2059,7 +2077,7 @@ export class Sim {
   // one line per second for each attacker, target and way of being hit, so the record stays small in a saved mission
   private note(u: Unit, n: number, from: Team, src: Unit | undefined, how: HitHow) {
     const s = Math.floor(this.time), who = (o: Unit): Actor => ({ name: o.name, kind: o.kind, team: o.team, cls: o.cls });
-    const by: Actor = how==='air' ? {name:'D7 Switch',team:'enemy',kind:'air',cls:''} : src ? who(src) : { name: how === 'fire' ? 'Fuel fire' : how === 'blast' ? 'Fuel blast' : from === 'player' ? 'Your squad' : 'Enemy', kind: 'fuel', team: from, cls: '' };
+    const by: Actor = how==='gunship'?{name:'H3 Hummingbird',team:'enemy',kind:'air',cls:''}:how==='air' ? {name:'D7 Switch',team:'enemy',kind:'air',cls:''} : src ? who(src) : { name: how === 'fire' ? 'Fuel fire' : how === 'blast' ? 'Fuel blast' : from === 'player' ? 'Your squad' : 'Enemy', kind: 'fuel', team: from, cls: '' };
     if (this.battle) recordHit(this.battle, this.time, u, n, src, by.name, how);
     for (let i = this.log.length - 1; i >= 0 && this.log[i].s === s; i--) {
       const h = this.log[i];
@@ -2303,7 +2321,7 @@ export class Sim {
       units: this.units.map(u => ({ ...u, target: ref(u.target), aim: ref(u.aim), queue: (u.queue ?? []).map(s => s.k === 'attack' ? { k: 'attack', t: s.t.id } : s), fire: u.fire ? { x: u.fire.x, y: u.fire.y, b: u.fire.b ? this.map.buildings.indexOf(u.fire.b) : -1 } : null })),
       blds: this.map.buildings.map(b => [b.hp, b.alive ? 1 : 0]),
       explored: Array.from(this.explored.reduce<number[]>((a, v, i) => (v && a.push(i), a), [])),
-      contactHistory: this.contactHistory, raid:this.raid,
+      contactHistory: this.contactHistory, raid:this.raid, wing:this.wing,
       lastSeen:[...this.lastSeen], observedHP:this.observedHP,
       ping: this.ping, pings: this.pings, pips: [...this.pips],
       smokes: this.smokes, fires: this.fires, scars: this.scars, crates: this.crates, objectives: this.objectives.map(o => [o.prog, o.done ? 1 : 0, o.active ? 1 : 0]),
@@ -2317,6 +2335,7 @@ export class Sim {
     this.scars = d.scars ?? [];
     this.fires = d.fires ?? []; this.heatMap();
     this.raid=d.raid;
+    this.wing=d.wing;
     if(this.raid&&!this.raid.wrecks){
       this.raid.wrecks=this.raid.drones.filter(u=>u.down!==undefined).map(u=>{
         const site=landingSite(this,u);

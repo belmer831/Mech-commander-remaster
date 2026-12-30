@@ -60,6 +60,7 @@ function paint(el:HTMLElement, w: World, u: Unit) {
     el.querySelector('footer')!.textContent='⚡ Overload '+overload+'s';
     return;
   }
+  if (u.kind==='roost') { el.querySelector('footer')!.textContent='H3 launch facility'; return; }
   if (u.kind==='radar') {
     el.querySelector('footer')!.textContent='Aim boost · '+station(u).radius+' tiles';
     el.classList.add('relay');

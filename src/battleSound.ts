@@ -60,6 +60,8 @@ export class BattleSound {
   event(ev: Ev) {
     if ('u' in ev && ev.u.team === 'enemy' && !this.sim.teamSees('player', ev.u)) return;
     switch (ev.e) {
+      case 'roost': this.at('traverse',ev.u,.9); break;
+      case 'strafe': if(this.visible(ev))this.at('autocannon',ev,.54);break;
       case 'intercept':
         if (ev.w.itemId===PC14.id) this.at('pc_blast',ev.u,1.12);
         else this.at(ev.w.kind==='energy'?'laser':'autocannon',ev.u,.88);

@@ -1,10 +1,11 @@
 import './range.css';
+import { openRoostPicker } from './roostPicker';
 import { RELAY, SATELLITE } from './radar';
 import { glyph } from './discovery/details';
 import bastion from './debrief/bastion.png';
 import { ITEMS } from './items';
 import { bestScore, points } from './rangeScore';
-import { fieldTest, scenarioIds, scenarios, missionExercise, practiceDraft, MAX_ENEMIES, targetIds, type Target, opposition, waveNames, type ScenarioId, canFieldSquad, courses, exercise, instructions, makeRange, practiceSquad, selectExercise, targetNames, type Exercise } from './range';
+import { fieldTest, roostIds, scenarioIds, scenarios, missionExercise, practiceDraft, MAX_ENEMIES, targetIds, type Target, opposition, waveNames, type ScenarioId, canFieldSquad, courses, exercise, instructions, makeRange, practiceSquad, selectExercise, targetNames, type Exercise } from './range';
 import { rangePreview } from './rangeArt';
 
 export function simulatorCard(){
@@ -22,6 +23,7 @@ export function simulatorCard(){
   </section>`;
 }
 const icons = {
+ roost:'M4 18a20 11 0 1 0 40 0a20 11 0 1 0-40 0M11 15l13 7 13-7M24 7v22',
  radar:'M11 31h26l-3-6H14ZM21 25v-6m6 6v-6M9 6l26 13Q12 30 9 6Zm11 8 9-9m-3 0a3 3 0 1 0 6 0 3 3 0 1 0-6 0m11-1q5 4 4 10',
  turret:'M5 27h38l-4-5H9Zm5-5v-9l4-4h17l4 4v9m-5-8h14v4H30ZM15 14h6v4h-6zM14 27v3m20-3v3',
  tank:'M5 20h32l4 4-5 5H9l-6-5Zm5 0 3-8h15l6 8m-4-5 15-4M16 12V8h6v4M8 24h27m-22 1v2m7-2v2m7-2v2',
@@ -42,10 +44,12 @@ const squadManifest=(squad:ReturnType<typeof practiceSquad>)=>squad.map(m=>{
   return `<div><b>${m.chassis}</b><span>${weapons.join(' · ')||'Unarmed'}</span></div>`;
 }).join('');
 function missionRow(id:ScenarioId){
-  const {name,waves}=scenarios[id],best=bestScore(id);
+  const {name,waves}=scenarios[id],best=id==='roost'
+    ? Math.max(bestScore(id),...roostIds.map(build=>bestScore(id,build)))
+    : bestScore(id);
   return `<button data-mission="${id}">
     <i aria-hidden="true">${'<i></i>'.repeat(waves.length)}</i>
-    <span><b>${name}</b><small>${waves.length} wave${waves.length>1?'s':''} · ${id==='radar'?'3 targets + 2 posts':waves.flat().length+' enemies'}</small></span>
+    <span><b>${name}</b><small>${waves.length} wave${waves.length>1?'s':''} · ${id==='roost'?'1 bunker + H3s':id==='radar'?'3 targets + 2 posts':waves.flat().length+' enemies'}</small></span>
     <span class="sim-record"><small>Best</small><b>${best?points(best):'—'}</b></span>
   </button>`;
 }
@@ -133,9 +137,10 @@ export function openRangePanel(start:()=>void, cancel:()=>void=()=>{}, running=f
     for(const btn of dialog.querySelectorAll<HTMLButtonElement>('[data-toggle]'))
       btn.setAttribute('aria-checked',String(c[btn.dataset.toggle as 'live'|'fog']));
     const squad=practiceSquad(c),map=makeRange(c),waves=opposition(c);
+    const roost=c.mission==='roost';
     const preview=dialog.querySelector('canvas')!;
-    preview.setAttribute('aria-label',courses[c.course].title+' with '+(waveNames(waves[0])||'no enemies')+(c.mission==='radar'?', 2 signal posts':'')+' and '+squad.length+(squad.length===1?' friendly mech':' friendly mechs'));
-    rangePreview(preview,map,c,squad.length);
+    preview.setAttribute('aria-label',roost?'H3 launch bunker and deployment pad':courses[c.course].title+' with '+(waveNames(waves[0])||'no enemies')+(c.mission==='radar'?', 2 signal posts':'')+' and '+squad.length+(squad.length===1?' friendly mech':' friendly mechs'));
+    rangePreview(preview,map,c,roost?1:squad.length);
     const count=c.targets.length, full=count>=MAX_ENEMIES;
     el('.sim-wave-label').textContent=scored?(waves.length>1?'Wave 1':'Enemy'):(count?'Enemy ×'+count:'Enemy camp');
     el('.sim-limit').textContent=count+' / '+MAX_ENEMIES;
@@ -153,14 +158,15 @@ export function openRangePanel(start:()=>void, cancel:()=>void=()=>{}, running=f
       card.querySelector('b')!.textContent=qty?String(qty):'';
     }
     el('.sim-brief').innerHTML=`<h3>Opposition<small>${courses[c.course].title}</small></h3>
-      ${waves.map((wave,i)=>`<div><span>Wave ${i+1}</span>${waveNames(wave)}</div>`).join('')}
+      ${waves.map((wave,i)=>`<div><span>Wave ${i+1}</span>${roost?'Roost + H3 Hummingbirds':waveNames(wave)}</div>`).join('')}
       <p>${instructions(c)}</p>
       ${c.mission==='radar'?`<p class="relay-stats">Hub · ${RELAY.hp} HP · ${RELAY.radius}-tile radius<br>2 posts · ${SATELLITE.hp} HP each · ${SATELLITE.radius}-tile radius<br>${Math.round(RELAY.shellLead*100)}% shell lead · ${Math.round(RELAY.missileLead*100)}% missile lead<br>${Math.round(100*(1-RELAY.spread))}% less spread · ${RELAY.beamHit*100}% laser accuracy</p>`:''}`;
     el('.sim-tip').textContent=c.targets.includes('radar') ? 'R1 Relay boosts enemy aim within '+RELAY.radius+' tiles. Overlapping fields do not stack.' : full?'Wave full. Tap − to make room.':'Tap a unit to add it. Tap again for another.';
     const squadName=c.trial?'Training squad':'My garage';
     const note=!canFieldSquad()?'Equip a weapon in the Bay to use your garage.':
       c.trial?'Temporary mechs with stock weapons.':'Your mechs and equipped weapons.';
-    el('.sim-manifest').innerHTML=(scored?`<h3>${squadName} <small>Full armor</small></h3>`:'')+
+    el('.sim-manifest').innerHTML=roost?
+      '<h3>Deployment <small>Full armor</small></h3><p>Choose a solo loadout or bring your squad.</p>':(scored?`<h3>${squadName} <small>Full armor</small></h3>`:'')+
       `<p>${note}${waves.length>1?' Damage carries between waves.':''}</p>${squadManifest(squad)}`;
     const n=waves.flat().length;
     const empty=!scored&&count===0;
@@ -169,10 +175,10 @@ export function openRangePanel(start:()=>void, cancel:()=>void=()=>{}, running=f
     const radar=c.mission==='radar';
     el('[data-watch]').hidden=!radar;
     el('[data-run]').classList.toggle('sim-cta',!radar);
-    el('footer p').textContent=radar?'Watch a Warden test the signals. Fight with your squad.':scored?`${squadName} · ${squad.length} ${squad.length===1?'mech':'mechs'} · Garage unchanged`:
+    el('footer p').textContent=roost?'The Roost · Garage unchanged':radar?'Watch a Warden test the signals. Fight with your squad.':scored?`${squadName} · ${squad.length} ${squad.length===1?'mech':'mechs'} · Garage unchanged`:
       empty?'Choose your enemies. Your garage stays unchanged.':description+' · Garage unchanged';
     el('[data-run]').toggleAttribute('disabled',empty);
-    el('[data-run]').textContent=radar?'Fight':empty?'Add an enemy':(running?'Restart':'Start')+(scored?' '+scenarios[mission].name:' practice');
+    el('[data-run]').textContent=roost?'Choose mech':radar?'Fight':empty?'Add an enemy':(running?'Restart':'Start')+(scored?' '+scenarios[mission].name:' practice');
   };
   const goBack=()=>{ dialog.close();dialog.remove();cancel(); };
   dialog.addEventListener('cancel',e=>{ e.preventDefault();goBack(); });
@@ -182,6 +188,11 @@ export function openRangePanel(start:()=>void, cancel:()=>void=()=>{}, running=f
     if(b.hasAttribute('data-back'))return goBack();
     if(b.hasAttribute('data-run') || b.hasAttribute('data-watch')) {
       const next=config();
+      if(next.mission==='roost'){
+        openRoostPicker(()=>{dialog.close();dialog.remove();start();},
+          {cancel:()=>el('[data-run]').focus(),inProgress:running});
+        return;
+      }
       if(next.mission==='radar' && b.hasAttribute('data-watch')) next.watch=true;
       selectExercise(next);dialog.close();dialog.remove();start();return;
     }

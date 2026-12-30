@@ -1,6 +1,6 @@
 // Only the exercise recipe belongs to the player. The simulated squad is disposable.
 import { campaign, maxArmor, type RosterMech } from './campaign';
-import { HARDPOINTS, PC14 } from './items';
+import { BASTION_START, HARDPOINTS, PC14 } from './items';
 import { MW, MH } from './iso';
 import type { GameMap, Spawn } from './map';
 import { RELAY } from './radar';
@@ -11,9 +11,9 @@ export const courses = {
   cover: { name: 'Cover', title:'Cover drill', target:'tank', live:true },
   flank: { name: 'Flank', title:'Flank drill', target:'Warlord', live:true },
 } as const;
-export const targetNames = { turret:'Turret', tank:'Light tank', heavy:'Heavy tank', Jackal:'Jackal', Raider:'Raider', Warlord:'Warlord', radar:RELAY.name } as const;
+export const targetNames = { roost:'Roost', turret:'Turret', tank:'Light tank', heavy:'Heavy tank', Jackal:'Jackal', Raider:'Raider', Warlord:'Warlord', radar:RELAY.name } as const;
 export type Target = keyof typeof targetNames;
-export const targetIds=Object.keys(targetNames) as Target[];
+export const targetIds=Object.keys(targetNames).filter(id=>id!=='roost') as Target[];
 export const MAX_ENEMIES=8;
 type Course = keyof typeof courses;
 type Scenario = { name:string; course:Course; tip:string; waves:Target[][] };
@@ -26,10 +26,21 @@ export const scenarios = {
     waves:[['tank','tank'],['tank','heavy','heavy']]},
   last: {name:'Last Stand', course:'flank', tip:'Protect your flank against the Jackals. Keep enough armor to face the Warlord.',
     waves:[['tank','Jackal','Jackal'],['heavy','Raider'],['Warlord','Jackal']]},
+  roost: {name:'The Roost', course:'range', tip:'Destroy the Roost to stop launches. Use lasers or autocannons to intercept H3s.',
+    waves:[['roost']]},
 } satisfies Record<string,Scenario>;
 export type ScenarioId = keyof typeof scenarios;
 export const scenarioIds=Object.keys(scenarios) as ScenarioId[];
-export type Exercise = { course:Course; targets:Target[]; live:boolean; trial:boolean; fog:boolean; waves?:number; mission?:ScenarioId; watch?:boolean; fieldTest?:boolean };
+// Fixed simulator builds stay available independently of inventory and research.
+export const roostBuilds = {
+  kestrel:{chassis:'Kestrel', label:'Kestrel', weapons:'Twin lasers', loadout:HARDPOINTS.Kestrel.stock},
+  warden:{chassis:'Warden', label:'Warden', weapons:'Laser, autocannon & SRM', loadout:HARDPOINTS.Warden.stock},
+  bastion:{chassis:'Bastion', label:'Bastion AC', weapons:'Twin autocannons & LRM', loadout:['ac','ac','lrm']},
+  missiles:{chassis:'Bastion', label:'Bastion LRM', weapons:'Long-range missiles only', loadout:BASTION_START},
+} as const;
+export type RoostBuild=keyof typeof roostBuilds;
+export const roostIds=Object.keys(roostBuilds) as RoostBuild[];
+export type Exercise = { solo?:RoostBuild; course:Course; targets:Target[]; live:boolean; trial:boolean; fog:boolean; waves?:number; mission?:ScenarioId; watch?:boolean; fieldTest?:boolean };
 export function missionExercise(mission:ScenarioId):Exercise {
   const {course,waves}=scenarios[mission];
   return {mission, course, targets:[...waves[0]], live:true, trial:!canFieldSquad(), fog:false};
@@ -76,6 +87,10 @@ export function selectExercise(config?: Exercise) {
 }
 
 export function practiceSquad(config=exercise()):RosterMech[] {
+  if(config.mission==='roost' && config.solo){
+    const {chassis,loadout}=roostBuilds[config.solo];
+    return [{chassis,loadout:[...loadout],armor:{...CHASSIS[chassis].parts}}];
+  }
   // Watch needs one repeatable moving target. Fight on the same map uses the garage.
   if (config.trial || (config.mission==='radar' && config.watch)) return (config.mission==='radar' ? ['Warden'] as const : ['Warden','Kestrel','Bastion'] as const).map(chassis=>({
     chassis, loadout:[...HARDPOINTS[chassis].stock], armor:{...CHASSIS[chassis].parts},
@@ -85,6 +100,7 @@ export function practiceSquad(config=exercise()):RosterMech[] {
 }
 
 export function instructions(c:Exercise) {
+  if(c.mission==='roost' && c.solo==='missiles')return 'Missiles can’t hit H3s. Target the Roost to stop launches.';
   if(c.fieldTest) return 'Tap Execute. Bastion will close in and charge the PC‑14.';
   if(c.watch) return 'Stripes boost enemy aim. Tap a station to toggle it.';
   if(c.mission) return scenarios[c.mission].tip;
@@ -120,8 +136,11 @@ export function makeRange(c:Exercise):GameMap {
     wall(x,y,h); wall(y,x,h);
   }
   const flank=c.course==='flank', cover=c.course==='cover', custom=!c.mission;
-  const relay=c.mission==='radar';
-  if(flank) {
+  const relay=c.mission==='radar', roost=c.mission==='roost';
+  if(roost){
+    pair(27,23,1); pair(28,23,1); pair(29,23,2);
+    pair(32,27,1); pair(33,27,1); pair(34,27,2);
+  } else if(flank) {
     for(let i=custom?26:24;i<=29;i++) pair(i,22,2);
     for(let i=28;i<=32;i++) pair(i,26,2);
     pair(29,28,1); pair(30,28,1); if(custom)pair(25,24,1);else pair(24,23,1);
@@ -137,9 +156,9 @@ export function makeRange(c:Exercise):GameMap {
   // over 15 tiles apart, beyond every gun, missile and automatic attack radius.
   const offset=(flank||cover)?0:1;
   const a=flank?32.5:31.5, b=flank||cover?25.5:26.5;
-  const playerStart=relay?{x:37.5,y:37.5}:custom?{x:34.5,y:34.5}:{x:a-offset,y:a+offset};
+  const playerStart=roost?{x:31.5,y:31.5}:relay?{x:37.5,y:37.5}:custom?{x:34.5,y:34.5}:{x:a-offset,y:a+offset};
   const practiceCamp=custom?{x:23.5,y:23.5}:undefined;
-  const {x,y}=practiceCamp??(relay?{x:24.5,y:24.5}:{x:b+offset,y:b-offset});
+  const {x,y}=practiceCamp??(roost?{x:25.5,y:25.5}:relay?{x:24.5,y:24.5}:{x:b+offset,y:b-offset});
   const rangeWaves=opposition(c).map(wave=>wave.map((target,i):Spawn=>{
     // Five front positions and three more in a second rank. Keep clear of
     // the side barriers on all three terrains, even for a full formation.
@@ -162,5 +181,9 @@ export function makeRange(c:Exercise):GameMap {
   const name=relay?'Destroy the dish and both turrets':need===1?'Destroy the '+targetNames[c.targets[0]]:'Destroy all enemies';
   const sites:GameMap['sites']=[{id:'T',name,kind:'kill',x,y,r:1,optional:false,blds:[],need,grp:'target'}];
   return { w,h,ground,blocked,height,island,walls,playerStart,spawns,sites,buildings:[],rocks:[],props:[],
-    theme:'range', watchRadar:relay && !!c.watch, rangeWaves, practiceCamp, reveal:!c.fog, lockOn:true, passive:!c.live };
+    theme:roost?'desert':'range',
+    desert:roost?{key:'roost-09c',lanes:[[19,32,37,32],[32,20,32,38]],aprons:[{x,y,radius:3.2}],
+      dressing:[{x:22,y:27,style:1},{x:27,y:22,style:0},{x:28,y:34,style:2}],
+      scrub:[{x:23,y:28},{x:30,y:24},{x:29,y:31},{x:26,y:20}]}:undefined,
+    watchRadar:relay && !!c.watch, rangeWaves, practiceCamp, reveal:!c.fog, lockOn:true, passive:!c.live };
 }

@@ -1,33 +1,46 @@
 import { lab, drills } from './awareness';
 import { campaign } from './campaign';
-import { rangeName, exercise, targetNames } from './range';
+import { rangeName, exercise, targetNames, roostBuilds, type RoostBuild } from './range';
 import { finishScore, points } from './rangeScore';
 import type { Sim } from './sim';
 
-export interface Run { radar?:{shots:number;hits:number}; score?:ReturnType<typeof finishScore>; n: number; win: boolean; time: number; dealt: number; rear: number; taken: number; ps: number; ph: number; es: number; eh: number }
+export interface Run { flight?:{armor:number; down:number; launched:number}; radar?:{shots:number;hits:number}; score?:ReturnType<typeof finishScore>; n: number; win: boolean; time: number; dealt: number; rear: number; taken: number; ps: number; ph: number; es: number; eh: number }
 let latest: Run | undefined;
 const KEEP = 12;
 // Compare runs only with the same terrain, target, conditions and weapons.
 let series='';
-const key = () => 'mech-sandbox-runs-'+series;
+const key = (id=series) => 'mech-sandbox-runs-'+id;
+const soloSeries=(id:RoostBuild)=>'roost-solo-v1-'+id+'-'+roostBuilds[id].loadout.join('.');
+const recent=new Map<RoostBuild,Run>();
+export function lastFlight(id:RoostBuild) {
+  const runs=loadRuns(soloSeries(id));
+  return recent.get(id)??runs[runs.length-1];
+}
 
 export function resetRuns() {
   for (const k of Object.keys(localStorage)) {
     if (k === 'mech-sandbox-runs' || k.startsWith('mech-sandbox-runs-')) localStorage.removeItem(k);
   }
+  recent.clear();
   latest = undefined;
   series='';
 }
 
-export function loadRuns(): Run[] { try { const v = JSON.parse(localStorage.getItem(key()) ?? '[]'); return Array.isArray(v) ? v : []; } catch { return []; } }
+export function loadRuns(id=series): Run[] { try { const v = JSON.parse(localStorage.getItem(key(id)) ?? '[]'); return Array.isArray(v) ? v : []; } catch { return []; } }
 export function recordRun(s: Sim) {
   if(s.map.watchRadar)return;
   const c=exercise();
-  series=[...(s.map.awareness?[s.map.awareness,s.pressureCap]:[]),c.mission?'mission-v1-'+c.mission:'practice-v3',c.mission?1:c.targets.length,c.waves??1,c.course,c.mission?c.targets[0]:c.targets.join('.'),c.live,c.fog,c.trial,...(s.roster??[]).map(m=>m.chassis+'-'+m.loadout.join('.'))].join('-');
+  series=c.mission==='roost' && c.solo?soloSeries(c.solo):[...(s.map.awareness?[s.map.awareness,s.pressureCap]:[]),c.mission?'mission-v1-'+c.mission:'practice-v3',c.mission?1:c.targets.length,c.waves??1,c.course,c.mission?c.targets[0]:c.targets.join('.'),c.live,c.fog,c.trial,...(s.roster??[]).map(m=>m.chassis+'-'+m.loadout.join('.'))].join('-');
   const runs = loadRuns(), n = (runs[runs.length - 1]?.n ?? 0) + 1;
   const radar=c.live && c.targets.includes('radar') ? {...s.radarFire} : undefined;
   runs.push({ n, radar, score:finishScore(s,c), win: s.result === 'win', time: s.endTime || s.time, dealt: s.dealt, rear: s.rearDealt, taken: s.taken, ps: s.shots.player, ph: s.hits.player, es: s.shots.enemy, eh: s.hits.enemy });
   latest = runs[runs.length-1];
+  if(c.mission==='roost' && c.solo && s.wing){
+    const u=s.player[0];
+    latest.flight={armor:Math.round(100*u.hp/u.maxHp),launched:s.wing.serial,
+      down:s.losses.filter(l=>l.name==='H3 Hummingbird').length};
+    recent.set(c.solo,latest);
+  }
   try { localStorage.setItem(key(), JSON.stringify(runs.slice(-KEEP))); } catch { /* storage blocked: this run only */ }
 }
 
@@ -84,6 +97,7 @@ export function showReport(onAgain: () => void, onLeave: () => void, onSetup:()=
   };
   const el = document.createElement('div'); el.id = 'sbx';el.className='sim-results';
   const prev=runs[runs.length-2], c=exercise(),name=targetNames[c.targets[0]];
+  const solo=c.mission==='roost' && c.solo?roostBuilds[c.solo]:undefined;
   const hasRear=!!c.mission||c.targets.some(t=>t!=='turret'&&t!=='radar');
   const rate=(hits:number,shots:number)=>shots?hits+'/'+shots:'—';
   const difference = (n:number) => (n>0?'+':'')+n;
@@ -101,20 +115,20 @@ export function showReport(onAgain: () => void, onLeave: () => void, onSetup:()=
   </section>`:'';
   const title=!r.win?'Squad offline':c.mission?'Mission clear':c.targets.length*(c.waves??1)>1?'All targets down':name+' down';
   el.innerHTML = `<div class="card" role="dialog" aria-label="Simulator results">
-    <div class="sim-label">Simulator · ${lab.drill?drills[lab.drill]:rangeName(c)} · Run ${r.n}</div>
+    <div class="sim-label">Simulator · ${lab.drill?drills[lab.drill]:rangeName(c)}${solo?' · '+solo.label:''} · Run ${r.n}</div>
     <h2>${title} <em>${clock(r.time)}</em></h2>
     ${scoreboard}
     <div class="sub">${comparison}</div>
     <div class="tot">${tile(String(Math.round(r.dealt)), 'Damage dealt')}${tile(String(Math.round(r.taken)), 'Damage taken')}
       ${tile(r.ps?Math.round(pct(r.ph,r.ps))+'%':'–','Hit rate · '+r.ph+'/'+r.ps)}
-      ${hasRear&&!r.radar?tile(Math.round(pct(r.rear,r.dealt))+'%','Rear damage'):tile(r.es?Math.round(pct(r.eh,r.es))+'%':c.live?'–':'Off','Enemy hit rate')}</div>
+      ${r.flight?tile(r.flight.down+' / '+r.flight.launched,'H3s down / launched'):hasRear&&!r.radar?tile(Math.round(pct(r.rear,r.dealt))+'%','Rear damage'):tile(r.es?Math.round(pct(r.eh,r.es))+'%':c.live?'–':'Off','Enemy hit rate')}</div>
     ${r.radar?`<div class="sub">Enemy hits · Linked ${rate(r.radar.hits,r.radar.shots)} · Unlinked ${rate(r.eh-r.radar.hits,r.es-r.radar.shots)}</div>`:''}
     <details><summary>Run history · ${runs.length}</summary>
       <div class="charts">${s?chart({name:'Mission score',hint:'higher is better',v:x=>x.score?.total??0,f:points}):''}${MEASURES.filter((m,i)=>i===0 ? runs.every(v=>v.taken>0) : i===1?hasRear:i!==3||c.live).map(chart).join('')}</div>
     </details>
     <p>Your garage is unchanged.</p>
     <div class="sim-repeat"><button class="go sim-cta" data-a="again">Run again</button>
-      <button data-a="setup">${c.mission?'Missions':'Change setup'}</button></div>
+      <button data-a="setup">${c.mission==='roost'?'Change mech':c.mission?'Missions':'Change setup'}</button></div>
     <button data-a="leave">Back to garage</button>
   </div>`;
   el.addEventListener('click', e => {
