@@ -20,7 +20,7 @@ import { DPR, UIS, UI_SIZES, uiSizePref, saveStore, missionStore } from './world
 import { CHASSIS, LOCS, coolShare, OVERHEAT, type Loc } from './sim';
 import { ITEMS, HARDPOINTS, LOC_NAME, type Item } from './items';
 import {
-  BAY_ORDER, enableExperimentals, campaign, restoreFirstContact, saveCampaign, resetCampaign, unlockMechs, repairStep, PATCH_FRACTION, repair, patchUp, needsPatch, repairCost, repairCharge, wrecked, maxArmor, loadoutTons, damage, type RosterMech,
+  BAY_ORDER, enableExperimentals, campaign, restoreFirstContact, saveCampaign, resetCampaign, unlockMechs, repairStep, repair, patchUp, needsPatch, repairCost, repairCharge, wrecked, maxArmor, loadoutTons, damage, type RosterMech,
 } from './campaign';
 import { loadStars, resetTraining, TUT_LIST } from './tutorials';
 import { openRoostPicker } from './roostPicker';
@@ -851,7 +851,6 @@ export class Hangar extends Phaser.Scene {
     const feedback=job?.i===o.i && (job.rebuilt
       ? (job.part ? LOC_NAME[job.part]+' online.' : 'Rebuilt systems online.')+' Repair to restore full armor.'
       : !all ? m.chassis+' fully repaired.' : '');
-    const instruction=feedback || (bulk.rebuild?`Rebuild restores ${PATCH_FRACTION*100}% armor. Repair brings it to 100%.`:'');
     // live stats for the current fit
     const ws = m.loadout.map(id => id ? ITEMS[id] : null).filter(Boolean) as Item[];
     const dps = ws.reduce((a, i) => a + i.dmg * i.shots / i.cd, 0) * 10, heat = ws.reduce((a, i) => a + i.heat / i.cd, 0) * 10, share = coolShare(m.armor.t / mx.t), cool = Math.round(ch.sink * share * OVERHEAT.passive * 10);
@@ -866,7 +865,7 @@ export class Hangar extends Phaser.Scene {
             ${bulk.rebuild?`<div class="repair-quote">Full restoration<b>${glyph('salvage')}${due}</b></div>`:''}
             ${all?action():'<span class="ok">Fully repaired</span>'}</div>
           <div class="repair-notes">
-            <div class="job-result" role="status">${instruction}</div>
+            <div class="job-result" role="status">${feedback || ''}</div>
             ${all > due ? `<div class="dim">Training crew covers ${all - due} salvage</div>` : ''}
             ${due > c.salvage ? `<div class="warn">${due - c.salvage} more salvage needed for all repairs</div>` : ''}
             ${wrecked(m) ? '<div class="bad">Rebuild the torso to deploy this mech.</div>' : share < 0.995 ? `<div class="bad">Cooling at ${Math.round(share * 100)}%. Repair the torso to restore it.</div>` : ''}
