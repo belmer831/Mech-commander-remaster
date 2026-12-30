@@ -3,7 +3,8 @@ import { runnerImport } from 'vite';
 const load = async name => (await runnerImport('./src/'+name+'.ts',{configFile:false})).module;
 const {bearing,drawSelection,drawThreat,legHeading,rimLayout,threats,threatRed,guideWidth,ringWidth,sky,railStep}=await load('commandRing');
 const {drawIntent}=await load('intentOverlay');
-const {fireLane}=await load('fireLane');
+const {fireLane,stopAtCover,drawCoverStop}=await load('fireLane');
+const {splitSector,coverAt,exposedThreats}=await load('commandRing');
 const {drawForecastFire}=await load('forecastFire');
 const {commandStatus}=await load('commandStatus');
 const {toScreen}=await load('iso');
@@ -28,7 +29,22 @@ assert.equal(threats([-.01,.02,.17]).length,1);
 assert.equal(threats([0,Math.PI]).length,2);
 assert.equal(rimLayout(43,1,[]).segments.length,1);
 const mixed=rimLayout(43,1,[Math.PI],Math.PI,[1,0,2,3]);
-assert.equal(mixed.pointer.radius,43);
+assert.equal(mixed.pointer.radius,43+railStep);
+assert.equal(coverAt(0,[1,0,0,2]),2);
+assert.equal(coverAt(Math.PI,[0,1,2,0]),2);
+// Crossfire never shortens green, even if an exposed red span straddles
+// a seam or merges with another lock around the 0/360 boundary.
+for(const px of [.5,1,1.8]) for(let deg=0;deg<360;deg++) {
+  const a=deg*tau/360,r=Math.max(43,26*px),incoming=[a,a+.46,a+1.8];
+  for (const sides of [[2,0,1,0],[0,1,0,0],[1,1,2,2]]) {
+    const green=shots=>rimLayout(r,px,shots,undefined,sides).segments.filter(s=>s.level);
+    assert.deepEqual(green(incoming),green([]));
+    if(coverAt(a,sides))assert.deepEqual(exposedThreats(r,px,[a],sides),[]);
+    for(const arc of exposedThreats(r,px,incoming,sides)) {
+      for(const t of [0,.25,.5,.75,1])assert.equal(coverAt(arc.start+t*(arc.end-arc.start),sides),0);
+    }
+  }
+}
 assert.equal(rimLayout(43,1,[],.3,[2]).pointer.radius,43+railStep);
 assert.equal(rimLayout(43,1,[],.3,[1]).pointer.radius,43);
 assert.equal(rimLayout(43,1,[],.3,[1,0,0,1]).segments.length,2);
@@ -67,12 +83,39 @@ for (const px of [.5,1,1.8]) for (let deg=0;deg<360;deg++) {
   const angle=deg*tau/360, x=Math.cos(angle), y=Math.sin(angle);
   const from={x:3,y:-7,radius:40}, to={x:3+200*x,y:-7+200*y,radius:51};
   const offset=p=>(p.y-from.y)*x-(p.x-from.x)*y;
+  const red=fireLane(from,to,px,true).start,blue=fireLane(to,from,px,true).end;
+  const [arc]=threats([bearing(from,to)]);
+  const split=splitSector(from,from.radius,px,arc,{red,blue});
+  const relative=p=>arc.start+(bearing(from,p)-arc.start+2*tau)%tau;
+  assert(split.blue.start===arc.start && split.red.end===arc.end);
+  assert(split.blue.start<relative(blue) && relative(blue)<=split.blue.end+1e-6);
+  assert(split.red.end>relative(red) && relative(red)>=split.red.start-1e-6);
+  const {end:a}=split.blue, {start:b}=split.red;
+  assert(b>a);
+  const seam=from.radius*Math.hypot(Math.cos(b)-Math.cos(a),.5*(Math.sin(b)-Math.sin(a)))/px;
+  assert(seam>2.4 && seam<2.6);
   for (const paired of [true,false]) for (const [p,q,sign] of [[from,to,1],[to,from,-1]]) {
     const {start,end}=fireLane(p,q,px,paired);
     close(offset(start),paired?sign*2.7*px:0);
     close(offset(end),offset(start));
     close(Math.hypot(start.x-p.x,2*(start.y-p.y)),p.radius);
     close(Math.hypot(end.x-q.x,2*(end.y-q.y)),q.radius);
+    for(const level of [1,2]) {
+      const stop=stopAtCover(fireLane(p,q,px,paired),q,px,level);
+      close(offset(stop.end),offset(start));
+      close(Math.hypot(start.x-stop.end.x,start.y-stop.end.y),stop.length);
+      lines.length=0;
+      drawCoverStop(pen,stop,px,1);
+      const cap=lines.at(-1);
+      assert.equal(cap.tint,threatRed);
+      close(cap.width,guideWidth*px);
+      close((cap.ex-cap.x)*stop.x+(cap.ey-cap.y)*stop.y,0);
+      close(Math.hypot(cap.ex-cap.x,cap.ey-cap.y),6.4*px);
+      for(const [cx,cy] of [[cap.x,cap.y],[cap.ex,cap.ey]]) {
+        const clearance=Math.hypot(cx-q.x,2*(cy-q.y))-q.radius-(level===2?railStep*px:0);
+        assert(clearance>2.6*px && clearance<24*px);
+      }
+    }
   }
 }
 const origin={x:0,y:0,radius:44};
@@ -90,8 +133,17 @@ const sim={player:[u,v],weaponStatus:()=>'ok',enemies:[e],units:[e,u,v],playerSe
 const view={sim,ground:pen,paused:false,alpha:1,fcClock:0,fcSpan:1,fcHold:true};
 fills.length=0;
 const lanes=new Map();
+const coveredView={...view,sim:{...sim,solid:()=>false,size:()=>2,sides:()=>[0,0,2,0]}};
+const covered=drawIntent(coveredView,1,undefined,0,[u],lanes);
+assert.equal(covered.get(u).stops.length,1);
+assert(covered.get(e).split);
+fills.length=0;
+drawThreat(pen,toScreen(7,7),43,1,covered.get(u));
+assert.equal(fills.length,0);
 const sample=()=>{lines.length=0;return drawIntent(view,1,undefined,0,[],lanes)};
 const live=sample();
+assert(live.get(e).split && !live.get(u).split);
+assert.equal(fills.filter(f=>f.tint===sky).length,1);
 assert.equal(fills.filter(f=>f.tint===threatRed).length,2);
 const shafts=()=>lines.filter(l=>[sky,threatRed].includes(l.tint) && Math.hypot(l.x-l.ex,l.y-l.ey)>10);
 const gap=(l,p,q)=>((l.x-p.x)*(q.y-p.y)-(l.y-p.y)*(q.x-p.x))/Math.hypot(q.x-p.x,q.y-p.y);
@@ -101,7 +153,7 @@ assert(shafts().every(l=>l.width===guideWidth));
 close(gap(shafts()[0],src,dst),-2.7);
 close(gap(shafts()[1],src,dst),2.7);
 for (const flag of ['holdFire','held','shutdown','overloadUntil','rise','jump']) {
-  u[flag]=1; sample();
+  u[flag]=1; assert(!sample().get(e).split);
   assert.equal(lanes.size,0);
   assert.deepEqual(shafts().map(l=>l.tint),[threatRed]);
   close(gap(shafts()[0],src,dst),0);
@@ -110,6 +162,7 @@ for (const flag of ['holdFire','held','shutdown','overloadUntil','rise','jump'])
 close(live.get(e).angles[0],bearing(toScreen(4,5),toScreen(7,7)));
 e.target=v;
 const swap=sample();
+assert(!swap.get(e).split);
 close(gap(shafts()[0],src,toScreen(2,6)),0);
 close(gap(shafts()[1],src,dst),0);
 assert(!swap.has(u) && swap.has(v));
@@ -118,10 +171,24 @@ view.paused=true;
 view.outlook={shifts:[{t:0,enemy:e.id,target:u.id}],end:1,salvos:[]};
 view.fc=[{u,end:1,segs:[{ax:12,ay:6,bx:13,by:7,t0:0,t1:1}]}];
 const projected=sample();
+assert(projected.get(e).split);
 close(gap(shafts()[0],src,toScreen(12,6)),-2.7);
 close(gap(shafts()[1],src,toScreen(12,6)),2.7);
 assert(!projected.has(u));
 close(projected.get(e).angles[0],bearing(toScreen(4,5),toScreen(12,6)));
+// Planned cover belongs to the endpoint alone. A projected lock cannot
+// uncover terrain or change the ring at the live unit.
+const planView={...view,sim:coveredView.sim};
+const forecastTo=at=>{
+  const goal={at,route:true};
+  const cuts=drawIntent(planView,1,undefined,0,[u],lanes,new Map([[u,goal]]));
+  assert(!cuts.has(u));
+  return goal.threat;
+};
+assert(!forecastTo({x:13,y:7}));
+assert.equal(forecastTo({x:12,y:6}).stops.length,1);
+planView.sim.shroud=true;planView.sim.map={w:20};planView.sim.explored=[];
+assert(!forecastTo({x:12,y:6}));
 sim.weaponStatus=()=>'far';
 sample();
 assert.equal(lanes.size,0);

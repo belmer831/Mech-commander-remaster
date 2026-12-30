@@ -1,7 +1,7 @@
 import { stateOf, type EnemyState } from './enemyAwareness';
 import { toScreen } from './iso';
-import { bearing, drawThreat, rimRadius, sky, threatRed as red, type Threat } from './commandRing';
-import { drawLane, fireLane, highlightLane, type Anchor, type AttackLanes } from './fireLane';
+import { bearing, coverAt, drawThreat, rimRadius, sky, threatRed as red, type Threat } from './commandRing';
+import { drawLane, fireLane, highlightLane, stopAtCover, type Anchor, type AttackLanes } from './fireLane';
 import { forecastOpacity, posAt, rewindProgress } from './forecast';
 import { forecastOpponent } from './forecastFire';
 import { targetOf } from './intent';
@@ -9,6 +9,7 @@ import type { Unit } from './sim';
 import type { World } from './world';
 
 type P={x:number;y:number};
+export type CoverGoal={at:P;threat?:Threat;route:boolean};
 type Clock=Pick<World,'sim'|'paused'|'outlook'|'fc'|'fcClock'|'fcSpan'|'fcHold'>;
 type Field=Clock & Pick<World,'ground'|'alpha'>;
 
@@ -81,7 +82,8 @@ export class Handoffs {
 
 // Only active locks get rings. The ground pass keeps the line and both
 // endpoints behind the sprites, including any third unit between the two.
-export function drawIntent(view:Field,k:number,handoffs?:Handoffs,dt=0,deferred:readonly Unit[]=[],lanes:AttackLanes=new Map()) {
+export function drawIntent(view:Field,k:number,handoffs?:Handoffs,dt=0,deferred:readonly Unit[]=[],
+                           lanes:AttackLanes=new Map(),goals?:ReadonlyMap<Unit,CoverGoal>) {
   lanes.clear();
   handoffs?.begin(view);
   const alpha=view.paused && !steadyLocks(view) ? forecastOpacity(view) : 1;
@@ -89,7 +91,7 @@ export function drawIntent(view:Field,k:number,handoffs?:Handoffs,dt=0,deferred:
   const cuts=new Map<Unit,Threat>();
   const targets=new Map<Unit,Anchor>();
   const incoming=new Map<Unit,number[]>();
-  const locks=new Map<Unit,{target:Unit;from:Anchor;to:Anchor;phase?:number}>();
+  const locks=new Map<Unit,{target:Unit;from:Anchor;to:Anchor;phase?:number;lane?:ReturnType<typeof fireLane>}>();
   const fading=new Map<Unit,{alpha:number;from:Anchor}>(), flares=new Map<Unit,number>();
   const atTarget=(target:Unit)=>{
     const route=view.paused && view.outlook && view.fc.find(f=>f.u===target);
@@ -109,11 +111,6 @@ export function drawIntent(view:Field,k:number,handoffs?:Handoffs,dt=0,deferred:
       const flare=Math.max(0,1-Math.abs(phase-.74)/.26);
       flares.set(target,Math.max(flares.get(target)??0,flare));
     }
-    // Source and recipient both get a red sector, even when they also
-    // carry a blue attack order or selection at the exact same position.
-    const outgoing={angles:[bearing(from,to)],alpha};
-    cuts.set(e,outgoing);
-    drawThreat(view.ground,from,from.radius,k,outgoing);
     const angles=incoming.get(target)??[];
     angles.push(bearing(to,from));
     incoming.set(target,angles);
@@ -123,18 +120,31 @@ export function drawIntent(view:Field,k:number,handoffs?:Handoffs,dt=0,deferred:
     // A moving forecast ghost owns its own endpoint. Only carve the live
     // selection when the two footprints actually coincide.
     const here=anchor(rendered(unit),c.radius);
-    const threat={angles,alpha:opacity,flare:flares.get(unit)};
+    const threat:Threat={angles,alpha:opacity,flare:flares.get(unit)};
     if (Math.hypot(here.x-c.x,2*(here.y-c.y))<=k) {
       cuts.set(unit,threat);
-      if (deferred.includes(unit)) return; // Shared cover mask keeps walls below these sectors.
+      if (deferred.includes(unit)) {
+        const x=Math.floor(unit.x),y=Math.floor(unit.y);
+        if (!view.sim.solid(x,y)) threat.sides=view.sim.sides(x,y,view.sim.size(unit));
+        return;
+      }
+    } else if (view.paused && goals?.has(unit)) {
+      // Only use terrain at a visible preview when the forecast endpoint
+      // actually reaches it. Never borrow the destination's cover en route.
+      const goal=goals.get(unit)!, {sim}=view, {x,y}=goal.at;
+      const q=toScreen(x,y), tx=Math.floor(x), ty=Math.floor(y);
+      if (Math.hypot(c.x-q.x,2*(c.y-q.y))<=k && !sim.solid(tx,ty) &&
+          (!sim.shroud || sim.explored[ty*sim.map.w+tx])) {
+        const sides=sim.sides(tx,ty,sim.size(unit));
+        if(sides.some(Boolean)) {
+          threat.sides=sides;
+          goal.threat=threat;
+          return;
+        }
+      }
     }
     drawThreat(view.ground,c,c.radius,k,threat);
   };
-  for (const [old,fade] of fading) if (!targets.has(old)) {
-    const to=atTarget(old);
-    mark(old,to,[bearing(to,fade.from)],.7*fade.alpha*alpha);
-  }
-  for (const [unit,target] of targets) mark(unit,target,incoming.get(unit)!,alpha);
   // Only split the two directions of the exact same engagement. A third
   // shooter stays centered, even if it shares one of the endpoints.
   for (const actor of view.sim.player) {
@@ -154,9 +164,31 @@ export function drawIntent(view:Field,k:number,handoffs?:Handoffs,dt=0,deferred:
     const lane=fireLane(from,to,k,mutual);
     if (lane) lanes.set(actor,{enemy,lane});
   }
-  for (const [enemy,{target,from,to,phase}] of locks) {
-    const lane=fireLane(from,to,k,lanes.get(target)?.enemy===enemy);
-    if (!lane) continue;
+  for (const [enemy,lock] of locks) {
+    const {target,from,to}=lock;
+    const reply=lanes.get(target);
+    const mutual=reply?.enemy===enemy;
+    const lane=fireLane(from,to,k,mutual);
+    const outgoing:Threat={angles:[bearing(from,to)],alpha};
+    if (mutual && lane) outgoing.split={red:lane.start,blue:reply.lane.end};
+    cuts.set(enemy,outgoing);
+    drawThreat(view.ground,from,from.radius,k,outgoing);
+    lock.lane=lane;
+  }
+  // Keep the source, fading lock and current lock in their original depth
+  // order. Shafts sit over the sectors so each line reaches its own color.
+  for (const [old,fade] of fading) if (!targets.has(old)) {
+    const to=atTarget(old);
+    mark(old,to,[bearing(to,fade.from)],.7*fade.alpha*alpha);
+  }
+  for (const [unit,target] of targets) mark(unit,target,incoming.get(unit)!,alpha);
+  for (const {lane:shaft,phase,target,from,to} of locks.values()) {
+    if (!shaft) continue;
+    const threat=cuts.get(target)??goals?.get(target)?.threat;
+    const level=threat?.sides && coverAt(bearing(to,from),threat.sides);
+    const lane=level ? stopAtCover(shaft,to,k,level) : shaft;
+    if (level && threat) (threat.stops??=[]).push(lane);
+    if (!lane.length) continue;
     drawLane(view.ground,lane,k,red,alpha);
     if (phase!==undefined && phase<.8) highlightLane(view.ground,lane,k,phase/.8,0xffebdf,alpha);
   }

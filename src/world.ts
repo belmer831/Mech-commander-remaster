@@ -5,8 +5,8 @@ import { RoostView, WingView } from './roostView';
 import { canIntercept } from './airRaid';
 import { SwitchView } from './switchView';
 import { stateNames } from './enemyAwareness';
-import type { AttackLanes } from './fireLane';
-import { awarenessAt, drawIntent, Handoffs } from './intentOverlay';
+import { drawCoverStop, type AttackLanes } from './fireLane';
+import { awarenessAt, drawIntent, Handoffs, type CoverGoal } from './intentOverlay';
 import { drawForecastFire, pulseOrigins } from './forecastFire';
 import { type Outlook } from './intent';
 import { lab, drillMap, drillSquad, deploy } from './awareness';
@@ -73,6 +73,7 @@ import { Planner } from './planner';
 import { frames } from './performance';
 import { Routes } from './routes';
 import { GroundGuides } from './ground';
+import { cueBeat, moveCue, salvageCue, salvageRadius, selectCue } from './tutorialCue';
 import { drawSelection, drawThreat, legHeading, rimLayout, rimRadius, type Rim, type Threat } from './commandRing';
 import { commandStatus, drawStatus } from './commandStatus';
 import { CoverGuide } from './coverGuide';
@@ -606,11 +607,11 @@ export class World extends Phaser.Scene {
   private focusInset(u: Unit | undefined, pickup = false) {
     const scale = this.zoom * UIS;
     if (pickup) return Math.ceil(40 + 10 * scale);
-    if (u?.kind === 'turret') return Math.max(26, Math.round(39 * scale) + 2);
-    return u ? Math.max(29, Math.round(41 * this.scaleOf(u) * scale) + 7) + 6 : 60;
+    // Include the outermost pulse and a few pixels of clearance at the screen edge.
+    return u ? Math.ceil(rimRadius(u,1/scale)*scale)+21 : 60;
   }
 
-  // Reserve space for the same brackets and arrow that drawFocus renders.
+  // Reserve vertical clearance for the unit and its health bar.
   private focusHeight(unit?: Unit) {
     return unit?.satelliteOf || unit?.kind === 'turret' ? 58 : unit?.kind === 'mech' && unit.cls === 'Heavy' ? 121 : unit?.name === 'Warden' || unit?.name === 'Raider' ? 96 : 84;
   }
@@ -628,15 +629,19 @@ export class World extends Phaser.Scene {
     const pos = pickup ? salvagePoint(at) : unit ? toScreen(unit.px+(unit.x-unit.px)*alpha,unit.py+(unit.y-unit.py)*alpha) : toScreen(at.x,at.y);
     const origin = this.toWorldPx(0,0), scale = this.zoom * UIS;
     const x = Math.round((pos.x-origin.x)*scale), y = Math.round((pos.y-origin.y)*scale);
-    const size = unit ? this.scaleOf(unit) : 1;
-    let half = cover ? 22 : pickup ? Math.max(34,Math.round(23*scale)+10) : Math.max(29,Math.round(41*size*scale)+7);
-    if (unit?.kind === 'turret') {
-      const room = Math.min(x,this.cameras.main.width/RES-x)-4;
-      half = Math.min(half,Math.max(this.focusInset(unit)-4,Math.floor(room)));
+    const px=1/scale;
+    const r=unit ? rimRadius(unit,px) : salvageRadius(px);
+    const half=cover ? 22 : Math.ceil(r*scale+18);
+    const above=Math.ceil(half/2), below=above;
+    if (unit || pickup) {
+      // Mask against the unit sprites while keeping the cue legible on the terrain.
+      const beat=cueBeat(this.time.now,this.reducedMotion.matches);
+      this.coverOverlay.begin(pos,r,px);
+      const pen=this.coverLayer(pos.y-.1);
+      if (pickup) salvageCue(pen,pos,px,beat);
+      else selectCue(pen,pos,px,r,beat);
+      this.coverOverlay.end();
     }
-    const height = this.focusHeight(unit);
-    const above = cover ? 11 : pickup ? Math.max(42,Math.round(31*scale)+6) : Math.round(height*scale)+11;
-    const below = cover ? 11 : pickup ? Math.max(16,Math.round(13*scale)+5) : Math.max(16,Math.round(17*size*scale)+6);
     const placement = [x,y,half,above,below].join(',');
     if (frame.dataset.placement === placement) return;
     frame.dataset.placement = placement;
@@ -856,7 +861,7 @@ export class World extends Phaser.Scene {
         best=v.u; break;
       }
     }
-    // guided training: a near miss of the unit the coach points at, or a tap on its arrow, counts as that unit
+    // In training, count a near miss on a highlighted unit as a tap on its ring.
     // (it would otherwise be a move order to the ground beside it)
     const at = this.coach?.at;
     if (!best && at && 'hp' in at) {
@@ -951,7 +956,7 @@ export class World extends Phaser.Scene {
     }
     let w = this.coachSnap(g);
     if (mode === 'move' && this.patrolTap(sx, sy)) return;
-    // Resolve taps on the offset gear or its chevron to the pickup center.
+    // Resolve taps on the offset gear or its ground ring to the pickup center.
     if (mode === 'move' && !marked) {
       const p = this.toWorldPx(sx, sy);
       let best = Infinity;
@@ -959,7 +964,7 @@ export class World extends Phaser.Scene {
         const img = this.crateViews.get(c.id);
         if (!img?.visible) continue;
         const dx = Math.abs(p.x - img.x), dy = p.y - img.y;
-        if ((dx <= 23 && dy >= -31 && dy <= 13) || (dx <= 12 && dy >= -50 && dy < -31)) {
+        if ((dx <= 23 && dy >= -31 && dy <= 13) || Math.hypot(dx,2*dy)<=salvageRadius(1/(this.zoom*UIS))+2) {
           const d = Math.hypot(dx, dy + 8);
           if (d < best) { w = { x: c.x, y: c.y }; best = d; }
         }
@@ -1877,53 +1882,68 @@ export class World extends Phaser.Scene {
     const y=o.y+Phaser.Math.Clamp((q.y-o.y)/px + ((q.y-o.y)/px-top>84 ? -84 : 84),top,bottom)*px;
     g.lineStyle(1.5*px,0xd3ece8,.8).lineBetween(q.x,q.y,x,y);
     g.fillStyle(0x102027,.94).fillEllipse(x,y,96*px,53*px);
-    g.lineStyle(px,0xb6d3d5,.7).strokeEllipse(x,y,96*px,53*px);
     g.fillStyle(0xe0f2f1).fillCircle(x,y,2.5*px);
-    this.coverGuide.draw(g,this.sim,u,goal,px,17*px,true,true,undefined,toWorld(x,y));
+    this.coverGuide.draw(g,this.sim,u,goal,px,28*px,true,true,undefined,toWorld(x,y));
   }
-  drawCoverPreviews(g: Phaser.GameObjects.Graphics, blend: number, threats: Map<Unit,Threat>) {
-    const sel=this.live(), lead=sel[0], px=1/(this.zoom*UIS), rims=new Map<Unit,Rim>();
+  private prepareCoverGoals(sel:Unit[]) {
+    const lead=sel[0], goals=new Map<Unit,CoverGoal>();
     const dragging=this.g==='path' && this.drawn.length>0;
     const touch=this.g==='place' ? this.groundTouch : undefined;
+    if (this.sim.map.awareness && !touch && !dragging) return goals;
     const aim=touch ? (this.ui.isOver(touch.x/DPR,touch.y/DPR) ? null : this.coachSnap(this.pickWorld(touch.x,touch.y)))
       : dragging ? this.drawn[this.drawn.length-1]
       : this.ui.mode==='move' && !this.hover ? this.hoverTile : null;
     const sameTile=(a:{x:number;y:number},b:{x:number;y:number}) =>
       Math.floor(a.x)===Math.floor(b.x) && Math.floor(a.y)===Math.floor(b.y);
-    for (const u of this.sim.player) {
-      if (!u.alive || u.rise || u.jump) continue;
-      const selected=sel.includes(u), radius=37*this.scaleOf(u);
+    for (const u of sel) {
+      if (u.rise || u.jump) continue;
       // Keep the last ordered stop visible across Plan → Execute. Ignore
       // temporary chase targets and patrols, which have no final stop.
       const last=u.queue?.[u.queue.length-1];
-      const end=!selected || u.loop ? null : this.paused && this.planned.has(u) ? this.planEnd(u)
+      const end=u.loop ? null : this.paused && this.planned.has(u) ? this.planEnd(u)
         : last?.k==='move' ? last : u.path.length && (u.order==='move'||u.order==='attackmove') ? u.dest : null;
       const cursor=u===lead && (dragging || touch || !end) ? aim : null;
-      // The drills show cover only while placing a route, never as a dial on a unit.
-      if (this.sim.map.awareness && !touch && !dragging) continue;
       const goal=cursor ?? end;
-      if (touch && cursor) this.touchCover(u,cursor,px);
-      if (goal && !sameTile(u,goal)) {
-        this.coverOverlay.begin(toScreen(goal.x,goal.y),radius,px);
-        this.coverGuide.draw(g,this.sim,u,goal,px,radius,true,true,y=>this.coverLayer(y));
+      if (touch && cursor) this.touchCover(u,cursor,1/(this.zoom*UIS));
+      if (goal && !sameTile(u,goal)) goals.set(u,{at:goal,route:!!(dragging || touch || end)});
+    }
+    return goals;
+  }
+  drawCoverPreviews(g: Phaser.GameObjects.Graphics, blend: number, threats: Map<Unit,Threat>, goals:Map<Unit,CoverGoal>) {
+    const sel=this.live(), px=1/(this.zoom*UIS), rims=new Map<Unit,Rim>();
+    const paintThreat=(c:{x:number;y:number},r:number,t:Threat)=>{
+      drawThreat(g,c,r,px,t,y=>this.coverLayer(y));
+      if(t.stops)for(const lane of t.stops)drawCoverStop(this.coverLayer(lane.end.y),lane,px,t.alpha);
+    };
+    for (const u of this.sim.player) {
+      if (!u.alive || u.rise || u.jump) continue;
+      const selected=sel.includes(u), radius=37*this.scaleOf(u);
+      const preview=goals.get(u);
+      if (preview) {
+        const {at:goal,threat}=preview;
+        const q=toScreen(goal.x,goal.y), r=rimRadius(u,px);
+        this.coverOverlay.begin(q,r,px);
+        const rim=threat && rimLayout(r,px,threat.angles,undefined,threat.sides);
+        if(threat)paintThreat(q,r,threat);
+        const shown=this.coverGuide.draw(g,this.sim,u,goal,px,r,true,true,y=>this.coverLayer(y),goal,undefined,rim);
+        // Float the eye above both projected rails, only for an actual route.
+        if (preview.route && exposedAt(this.sim,goal)) {
+          const lift=shown ? r/2+13*px : 14*px;
+          drawEye(this.coverLayer(q.y),q.x,q.y-lift,px,true);
+        }
+        this.coverOverlay.end();
       }
-      // A future sighting belongs to the actual stop or active drag. Passive
-      // mouse movement should not leave an eye floating over open ground.
-      if (goal && (dragging || touch || end) && !sameTile(u,goal) && exposedAt(this.sim,goal)) {
-        const q=toScreen(goal.x,goal.y);
-        drawEye(this.coverLayer(q.y),q.x,q.y-14*px,px,true);
-      }
-      if (goal && !sameTile(u,goal)) this.coverOverlay.end();
       if (this.sim.map.awareness) continue;
-      // Incoming fire always belongs to the live position.
+      // The live ring is independent of any projected endpoint.
       const rendered = { x: u.px+(u.x-u.px)*blend, y: u.py+(u.y-u.py)*blend };
-      const sides=selected && !this.sim.solid(Math.floor(u.x),Math.floor(u.y))
-        ? this.sim.sides(Math.floor(u.x),Math.floor(u.y),this.sim.size(u)) : [];
       const threat=threats.get(u);
-      const rim=selected ? rimLayout(rimRadius(u,px),px,threat?.angles??[],legHeading(u,blend),sides) : undefined;
-      if (rim) rims.set(u,rim);
+      const sides=threat?.sides ?? (selected && !this.sim.solid(Math.floor(u.x),Math.floor(u.y))
+        ? this.sim.sides(Math.floor(u.x),Math.floor(u.y),this.sim.size(u)) : []);
+      const rim=selected || threat?.sides?.some(Boolean)
+        ? rimLayout(rimRadius(u,px),px,threat?.angles??[],selected ? legHeading(u,blend) : undefined,sides) : undefined;
+      if (selected && rim) rims.set(u,rim);
       this.coverOverlay.begin(toScreen(rendered.x,rendered.y),radius,px);
-      if (rim && threat) drawThreat(g,toScreen(rendered.x,rendered.y),rim.radius,px,threat,y=>this.coverLayer(y));
+      if (rim && threat) paintThreat(toScreen(rendered.x,rendered.y),rim.radius,threat);
       this.coverGuide.draw(g,this.sim,u,u,px,radius,
           this.coach?.shield===u || selected,false,y=>this.coverLayer(y),rendered,
           this.coach?.shield===u ? this.coach.coverCue : undefined,rim);
@@ -2363,16 +2383,6 @@ export class World extends Phaser.Scene {
         if (s.y - 70 < b.base && s.y > b.top) b.img.setAlpha(0.35);
       }
     }
-    // Guided terrain keeps explored salvage. Elsewhere pickups need live sight.
-    for (const c of this.sim.crates) {
-      if (!this.crateViews.has(c.id)) this.crateViews.set(c.id, placeSalvage(this, c));
-    }
-    for (const [id, img] of this.crateViews) {
-      const c = this.sim.crates.find(q => q.id === id);
-      if (!c) { img.destroy(); this.crateViews.delete(id); continue; }
-      const guided = !!this.ui.portrait && !!this.coach?.pickup && this.coach.at === c;
-      showSalvage(img, this.tileState(c.x, c.y)>=(this.sim.shroud?2:1), guided);
-    }
     // projectiles
     for (const p of this.sim.projs) {
       if (p.delay > 0) continue;
@@ -2402,6 +2412,21 @@ export class World extends Phaser.Scene {
     const drill = !!this.sim.map.awareness;
     const gg = this.ground; gg.clear();
     this.drawHatch(gg);
+    // Guided terrain keeps explored salvage. Elsewhere pickups need live sight.
+    for (const c of this.sim.crates) {
+      if (!this.crateViews.has(c.id)) this.crateViews.set(c.id, placeSalvage(this, c));
+    }
+    let pickupVisible=!this.coach?.pickup;
+    const salvagePx=1/(this.zoom*UIS), screen=this.cameras.main.worldView;
+    for (const [id, img] of this.crateViews) {
+      const c = this.sim.crates.find(q => q.id === id);
+      if (!c) { img.destroy(); this.crateViews.delete(id); continue; }
+      const guided = !!this.ui.portrait && !!this.coach?.pickup && this.coach.at === c;
+      showSalvage(img, this.tileState(c.x, c.y)>=(this.sim.shroud?2:1), guided);
+      if(guided)pickupVisible=img.visible;
+      if(img.visible && !guided && img.x>=screen.left-64 && img.x<=screen.right+64 &&
+          img.y>=screen.top-48 && img.y<=screen.bottom+48) salvageCue(gg,img,salvagePx);
+    }
     this.radarField.draw(gg,this.sim.map,relays,receivers,radarTime,a,1/(this.zoom*UIS));
     // Paint contacts under the existing selection ring and path overlays.
     for (const v of this.views) {
@@ -2426,14 +2451,17 @@ export class World extends Phaser.Scene {
     this.updateForecast(dt);
     // Cover uses the same movement cue, drawn above the barricade instead of behind it.
     const tg = this.top; tg.clear();
-    const focus = this.ui?.portrait && (this.coach?.frameTarget || this.coach?.btn?.startsWith('card')) ? this.coach.at : undefined;
-    const hint = !focus || this.coach?.coverMark ? this.coach?.at : undefined;
-    if (hint && !(this.mission==='tut1' && this.coach?.label) && (hint as Unit).team !== 'enemy') {
+    const coach=this.coach;
+    // Some lessons identify the unit only by its squad card. Resolve it for
+    // rendering without changing the coach's camera or input coordinates.
+    const card=coach?.btn?.startsWith('card') ? this.sim.player[Number(coach.btn.slice(4))] : undefined;
+    const focus=this.ui?.portrait && pickupVisible ? card ?? (coach?.frameTarget ? coach.at : undefined) : undefined;
+    const hint=coach?.at;
+    const destination=hint && (!focus || coach?.coverMark) && !coach?.pickup && coach?.btn!=='mode'
+      && !(this.mission==='tut1' && coach?.label) && !('hp' in hint);
+    if (destination) {
       const ring = this.coach?.coverMark || this.coach?.groundMark ? tg : gg;
-      const t = hint as Unit, moving = t.px !== undefined, x = moving ? t.px + (t.x - t.px) * a : t.x, y = moving ? t.py + (t.y - t.py) * a : t.y;
-      const q = toScreen(x, y), k = (this.time.now % 1200) / 1200;
-      ring.lineStyle(3, 0xffc24a, 0.95); ring.strokeEllipse(q.x, q.y, 52, 26);
-      ring.lineStyle(2, 0xffc24a, 1 - k); ring.strokeEllipse(q.x, q.y, 52 + k * 44, 26 + k * 22);
+      moveCue(ring,toScreen(hint.x,hint.y),1/(this.zoom*UIS),cueBeat(this.time.now,this.reducedMotion.matches));
     }
     if(this.air&&this.paused&&!this.briefing&&!this.sim.result){
       const {map,vis,playerSees}=this.sim;
@@ -2449,9 +2477,11 @@ export class World extends Phaser.Scene {
       }
     }
     const focused = this.live();
-    const deferred = drill ? [] : focused.filter(u=>!u.jump && !u.rise);
+    const deferred = drill ? [] : this.sim.player.filter(u=>u.alive && !u.jump && !u.rise &&
+      (focused.includes(u) || this.sim.hasCover(u,this.sim.size(u))));
     const lanes:AttackLanes=new Map();
-    const threats = this.canalOverview ? new Map<Unit,Threat>() : drawIntent(this,1/(this.zoom*UIS),this.handoffs,dt,deferred,lanes);
+    const goals=this.prepareCoverGoals(focused);
+    const threats = this.canalOverview ? new Map<Unit,Threat>() : drawIntent(this,1/(this.zoom*UIS),this.handoffs,dt,deferred,lanes,goals);
     this.routes.draw(1 / (this.zoom * UIS));
     if (this.paused && !this.sim.result) {
       const pixel=1/(this.zoom*UIS);
@@ -2539,7 +2569,7 @@ export class World extends Phaser.Scene {
         return [v.low,v.high].map(img=>({img,unit:true,clip}));
       }),
     ]);
-    const rims=this.drawCoverPreviews(gg,a,threats);
+    const rims=this.drawCoverPreviews(gg,a,threats,goals);
     if (!drill) for (const u of focused) {
       this.guides.draw(gg,u,a,sec,1 / (this.zoom * UIS),!!this.hover,focused.length > 1,rims.get(u));
     }
@@ -2608,10 +2638,6 @@ export class World extends Phaser.Scene {
     if(this.recovery){tg.clear();return;}
     const tags: {x:number; y:number; half:number}[]=[];
     this.drawFocus(focus,a);
-    if (hint) {
-      const q = toScreen(hint.x, hint.y), up = ('hp' in hint ? 78 : 26) + Math.abs(Math.sin(this.time.now / 260)) * 10;
-      tg.fillStyle(0xffc24a, 1); tg.fillTriangle(q.x - 13, q.y - up - 16, q.x + 13, q.y - up - 16, q.x, q.y - up);
-    }
     for (const v of this.views) {
       const u = v.u; if (!u.alive || u.rise) continue;
       if (cardUnits?.has(u) || (this.sim.map.watchRadar && u.kind==='radar')) continue;

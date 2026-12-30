@@ -45,7 +45,7 @@ async function play(browser, direct, automatic) {
     if (direct) assert.deepEqual(await page.evaluate(() => [localStorage.getItem('mech-proto-mission-v1'),localStorage.getItem('mech-proto-mission-id')]),['untouched','dustline']);
     await tap('card0');
     await check('Plot a route',true);
-    assert.ok(await page.locator('[data-cmd=card0] .unit-frame').isHidden());
+    assert.equal(await page.locator('.unit-frame,.unit-beacon').count(),0);
     // The armor panel ships with the game. Jumping to a review step does not.
     assert.equal(await page.locator('[data-cmd=step]').count(),0);
     await tap('card0');
@@ -66,8 +66,8 @@ async function play(browser, direct, automatic) {
       await tap('coachnext');
     }
     await check('Turret Spotted',automatic);
-    assert.ok(await page.locator('.unit-focus .unit-beacon').isVisible());
-    assert.equal(await page.locator('.unit-focus svg:not(.unit-beacon):visible').count(),0);
+    assert.ok(await page.locator('.unit-focus').isVisible());
+    assert.equal(await page.locator('.unit-focus svg').count(),0);
     await marker();
     if (automatic) {
       await check('Target locked',true);
@@ -116,9 +116,9 @@ async function play(browser, direct, automatic) {
     await page.waitForFunction(() => window.game.scene.getScene('world').tst.bastionOnline != null);
     const checkFocus = async () => {
       const rect = q => page.locator(q).boundingBox();
-      const card = await rect('.coach'), arrow = await rect('.unit-focus .unit-beacon');
+      const card = await rect('.coach');
       const frame = await rect('.unit-focus'), tray = await rect('#combat footer');
-      assert.ok(arrow.y >= card.y+card.height && frame.y+frame.height <= tray.y,'selection marker clears coach and tray');
+      assert.ok(frame.y >= card.y+card.height && frame.y+frame.height <= tray.y,'selection marker clears coach and tray');
     };
     await check('Meet the Artillery',false);
     await checkFocus();
@@ -181,7 +181,7 @@ async function play(browser, direct, automatic) {
     assert.ok(destination.edge > 0 && destination.edge < 50 && !destination.spotted);
     assert.deepEqual(destination.selected,['Kestrel']);
     assert.equal(await page.locator('.coach-instruction span').innerText(),'Tap the gold ring to move Kestrel into cover.');
-    assert.ok(await page.locator('.cover-focus .unit-frame').isHidden(),'cover uses the standard map cue');
+    assert.ok(await page.locator('.cover-focus [data-cmd=takeCover]').isVisible(),'the ground cue remains tappable');
     await tap('takeCover');
     await page.waitForFunction(() => window.game.scene.getScene('world').sim.player[0].path.length > 0);
     const moving = await page.evaluate(() => {
@@ -240,7 +240,7 @@ async function play(browser, direct, automatic) {
     } else {
       // A player who waits to move still sees the exposed-side explanation.
       await check('Switch Sides',false);
-      assert.match(await page.locator('.coach-description').innerText(), /red arrow/);
+      assert.match(await page.locator('.coach-description').innerText(), /clear shot/);
       assert.match(await page.locator('.coach-instruction span').innerText(), /gold ring/);
       await tap('takeCover');
     }

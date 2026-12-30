@@ -28,11 +28,6 @@ const wave=radioWave();
 const rescueStage=(reached:boolean,secured=0)=>!reached?0:secured<2?1:secured===2?2:3;
 const colors = ['#75878d', '#ff8372', '#ffca70', '#a5dca3'];
 const health = (f: number) => colors[f <= 0 ? 0 : f > .66 ? 3 : f > .33 ? 2 : 1];
-function unitFrame(){
- const corner='<svg width="21" height="21" viewBox="0 0 21 21"><path d="M2 18V8L8 2H18" fill="none" stroke="#101c21" stroke-width="5.6" stroke-linejoin="round" stroke-linecap="square"/><path d="M2 19V8L8 2H19" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linejoin="round"/></svg>';
- return '<span class="unit-frame" aria-hidden="true">'+corner.repeat(4)+
- '<svg width="34" height="20" viewBox="0 0 34 20" class="unit-beacon"><path d="M3 2L17 7L31 2V8L17 18L3 8Z" stroke="#101c21" stroke-width="2.5" stroke-linejoin="round" fill="currentColor"/><path d="M6 5L17 9L28 5" fill="none" stroke="#fff5bf" stroke-width="1.5"/></svg></span>';
-}
 const tapIcon = '<svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M5 9a5 5 0 1 1 10 0M10 1v1M2 4l1.5 1M18 4l-1.5 1" /><path d="M8.5 15V8a1.6 1.6 0 0 1 3.2 0v4l6 .9c1.4.3 2 1.2 1.8 2.6l-.8 4.5c-.2 1.2-.9 2-2.2 2h-5.1c-1 0-1.6-.3-2.3-1.1l-5-6a1.6 1.6 0 0 1 2.3-2.2Z"/></svg>';
 const partColor = (fraction: number) => fraction >= 1 ? colors[3] : fraction > .66 ? '#ffe195' : health(fraction);
 const shape: Record<Loc, string> = {
@@ -138,8 +133,8 @@ export class Portrait {
       <div class="cmds">${button('stop','Stop')}${button('pause','Hold Fire')}
         ${button('mode','Execute orders and start time','EXECUTE')}</div>
     </footer>${button('cancelFire','Cancel force fire','Tap a building or the ground <b>×</b>')}
-    <div class="unit-focus" hidden>${unitFrame()}
-      <button type="button" data-cmd="pickup" aria-label="Move to the salvage gear"><span>Salvage</span></button>
+    <div class="unit-focus" hidden>
+      <button type="button" data-cmd="pickup" aria-label="Move to the salvage gear"></button>
       <button type="button" data-cmd="takeCover" aria-label="Move Kestrel into cover"></button>
     </div><div class="coach" hidden></div><div class="notice"></div><div class="shade" hidden>
       <svg class="card-link" aria-hidden="true"><path/><path/><circle r="4"/></svg><section><div class="heading"><strong></strong>${button('close','Close','×')}</div><main></main></section></div>`;
@@ -680,7 +675,7 @@ export class Portrait {
       const guns = plan ? '' : u.weapons.map((wp,j)=>
         `<button data-cmd="gun-${i}-${j}" class="${wp.kind}"><i></i>${icon('blocked')}<b>${wp.short ?? wp.name.slice(0,3)}</b><em></em></button>`).join('');
       return `<article>${button('card'+i, u.name, `<div class="identity"><span class="part-icon">${svg}</span><span>${u.name}<small></small></span><b></b></div>
-        <div class="armor"><i></i></div><div class="heat" data-point="heat-${i}"><i></i></div>${unitFrame()}`)}
+        <div class="armor"><i></i></div><div class="heat" data-point="heat-${i}"><i></i></div>`)}
         ${plan?'':`<div class="guns">${guns}<div class="cooling"><i></i><b></b></div></div>`}
         ${plan?`<div class="track" data-actor="${u.id}"><div></div><i></i></div>`:''}</article>`;
     }).join('');
