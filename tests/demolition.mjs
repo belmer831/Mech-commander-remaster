@@ -5,6 +5,7 @@ const load=async name=>(await runnerImport('./src/'+name+'.ts',{configFile:false
 const {DemolitionRange,origin}=await load('demolition/range');
 const {Structure}=await load('demolition/fracture');
 const {Debris}=await load('demolition/debris');
+const {FacadeFires}=await load('demolition/fire');
 const {sections,project,rotations}=await load('demolition/collapse');
 const {dustWave,rollDust,startDust}=await load('demolition/dust');
 const {toScreen}=await load('iso');
@@ -41,11 +42,15 @@ for(const kind of ['block','rail','tower']){
     assert.deepEqual([...stages],['Cracked','Fractured','Chipped']);
     assert(paints>=6 && paints<shots,'grow fissures without uploading every impact');
     assert.deepEqual(s.panels.filter(p=>p.strike).map(p=>p.strike),[p]);
+    const burns=s.panels.flatMap(p=>p.scorches??[]);
+    assert.equal(burns.length,1);
+    assert.equal(burns[0].hits,3,'a repeated hit darkens one mark up to saturation');
     let n=0;
     while(!s.breached && n++<12)s.hit(p,weapon);
     assert(s.breached && s.standing);
     const hole=s.panels.filter(p=>p.detached);
     assert.equal(hole.length,1);
+    assert(!hole[0].scorches,'detached cladding cannot keep a floating scorch');
     assert(Math.hypot(hole[0].x-p.x,hole[0].y-p.y)<16);
     const fresh={x:31,y:27};
     assert(!s.hit(fresh,'missile').removed.length);
@@ -53,8 +58,8 @@ for(const kind of ['block','rail','tower']){
   }
 }
 
-// A rack still fans out, but all its rounds work on one scar. Two deliberate
-// aim points on different floors should remain visually distinct.
+// A rack fans out around a single fracture. Each impact has its own burn
+// or darkens a nearby one, even if the crack hasn't grown.
 {
   const sim=new DemolitionRange(),b=sim.units[2],s=target('Facade');
   const a={x:80,y:66},c={x:76,y:231},impacts=[];
@@ -63,9 +68,55 @@ for(const kind of ['block','rail','tower']){
   until(sim,()=>impacts.length===18);
   assert(!s.breached && new Set(impacts.map(p=>p.x)).size>5);
   assert.deepEqual(s.panels.filter(p=>p.strike).map(p=>p.strike),[a]);
+  const burns=s.panels.flatMap(p=>p.scorches??[]);
+  assert(burns.length>5 && burns.length<=impacts.length);
+  for(const p of impacts)assert(burns.some(b=>Math.hypot(p.x-b.x,p.y-b.y)<b.radius*.66));
   sim.assign([b],s,c);
   until(sim,()=>impacts.length===24);
   assert.equal(s.panels.filter(p=>p.strike).length,2);
+}
+
+// Fire is cosmetic, rolls only on a fresh breach and needs a surviving sill.
+{
+  const images=[],scene={textures:{exists:()=>true},add:{image(x,y,key,name){
+    const image={frame:{name},setFrame(n){this.frame.name=n;return this},
+      setPosition(x,y){this.x=x;this.y=y;return this},setVisible(v){this.visible=v;return this},
+      setOrigin(){return this},setDepth(){return this},setScale(){return this},
+      setAlpha(a){this.alpha=a;return this},setFlipX(){return this}};
+    images.push(image);return image;
+  }}};
+  let chance=.99,rolls=0;
+  const fire=new FacadeFires(scene,()=>{rolls++;return chance});
+  const wall={depth:20,result:{alpha:.36}};
+  function open(s,p){
+    for(let i=0;i<22;i++){
+      const d=s.hit(p,'energy');
+      fire.breach(s,wall,d.removed);
+      if(d.removed.length)return d.removed[0];
+    }
+    assert.fail('panel never opened');
+  }
+  const p={x:72,y:136};
+  open(target('Cold'),p);
+  fire.update(1);
+  assert(!fire.active && rolls===1 && !images.length);
+  chance=0;
+  const s=target('Hot'),edge=s.exposedEdge(open(s,p)),img=images[0];
+  assert(fire.active && edge.support.rim.includes(edge.at) && edge.at.y>p.y);
+  assert.equal(img.x,s.site.x+edge.at.x);
+  assert.equal(img.y,s.site.y+edge.at.y);
+  fire.update(.6);
+  assert(img.visible && img.alpha===wall.result.alpha);
+  const frame=img.frame.name;
+  fire.update(0);assert.equal(img.frame.name,frame);
+  fire.update(.23);assert.notEqual(img.frame.name,frame);
+  chance=.99;
+  open(s,edge.support);
+  assert(!fire.active && !img.visible);
+  chance=0;
+  open(target('Cooling'),p);
+  fire.update(.6);assert(img.visible && images.length===1);
+  fire.update(9);assert(!fire.active && !img.visible);
 }
 
 // Debris survives idle time and grows in place. Neither pause nor a long
@@ -350,4 +401,4 @@ for(const kind of ['tower','rail']){
   assert(reset.map.buildings.every(b=>b.alive && b.hp===b.maxHp));
   assert.equal(reset.breaches,0);
 }
-console.log('Demolition: focused scars, persistent debris, standing frames, separate aim, directional collapse, resting poses, retargeting, collision and reset passed.');
+console.log('Demolition: focused scars, scorch marks, edge fires, persistent debris, standing frames, separate aim, directional collapse, resting poses, retargeting, collision and reset passed.');

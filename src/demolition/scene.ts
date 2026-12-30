@@ -344,7 +344,7 @@ class Demolition extends Phaser.Scene {
     this.fx.update(dt);
     this.hud.update(wall,this.sim,this.selected,this.paused,this.focus);
     frames.drawDone(drawing);
-    const active=this.sim.locks.size||this.sim.rounds.length||this.city.falling||this.fx.busy||
+    const active=this.sim.locks.size||this.sim.rounds.length||this.city.busy||this.fx.busy||
       this.views.some(v=>v.u.path.length||v.u.moving);
     // Ignore initial shader compilation and isolated hitches. Under sustained
     // load lower field resolution once, without oscillating between sizes.

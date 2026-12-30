@@ -7,8 +7,9 @@ import { toScreen } from '../iso';
 import type { GameMap } from '../map';
 import { Collapse } from './collapse';
 import { Debris } from './debris';
-import { Structure, type Damage, type Panel, type Point, type Site } from './fracture';
-import { interior, paintDamage, paintRubble } from './masonry';
+import { FacadeFires } from './fire';
+import { Structure, type Damage, type Panel, type Point, type Scorch, type Site } from './fracture';
+import { interior, paintDamage, paintRubble, paintStamp } from './masonry';
 import { origin } from './range';
 
 type Image=Phaser.GameObjects.Image;
@@ -20,6 +21,7 @@ type Surface={
   rooms?:HTMLCanvasElement;failure?:Point;
 };
 type Fall={surface:Surface;motion:Collapse};
+type Stamp={image:Image;tex:Phaser.Textures.CanvasTexture};
 
 // Read only the two small masks, once. There is no full-plate pixel read,
 // per-tap readback from WebGL, or canvas per undamaged background building.
@@ -50,13 +52,18 @@ function drawCrop(c:CanvasRenderingContext2D,s:Surface){
 export class City {
   readonly surfaces:Surface[]=[];
   private readonly dirty=new Set<Surface>();
+  private readonly fresh=new Map<Surface,{stamps:Stamp[];age:number}>();
+  private readonly spare:Stamp[]=[];
+  private slots=0;
   private readonly active=new Map<Structure,Surface>();
   private readonly falls:Fall[]=[];
   private readonly debris:Debris;
-  get falling(){return this.falls.length>0 || this.debris.falling;}
+  private readonly fires:FacadeFires;
+  get busy(){return this.falls.length>0 || this.debris.falling || this.fires.active || this.dirty.size>0;}
 
   constructor(private scene:Phaser.Scene,map:GameMap){
     this.debris=new Debris(scene,map);
+    this.fires=new FacadeFires(scene);
     const {kit,skyline}=garrisonTextures;
     scene.textures.get(kit).setFilter(0);
     const street=sheet(scene,kit),sky=sheet(scene,skyline);
@@ -86,6 +93,7 @@ export class City {
     }
     this.surfaces.sort((a,b)=>b.depth-a.depth);
     scene.events.once('shutdown',()=>{
+      for(let i=0;i<this.slots;i++)scene.textures.remove('garrison-soot-'+i);
       for(const s of this.surfaces)if(s.paint)scene.textures.remove(s.paint.key);
       for(const f of this.falls)f.motion.destroy();
     });
@@ -104,13 +112,41 @@ export class City {
     }
   }
   mark(target:Structure,d:Damage){
-    if(!d.repaint)return;
+    if(!d.repaint && !d.scorch)return;
     const s=this.active.get(target);
     if(!s)return;
+    if(!d.repaint){
+      if(!this.dirty.has(s) && !this.stamp(s,d.scorch!))this.dirty.add(s);
+      return;
+    }
     this.debris.hit(s.site,d);
+    this.fires.breach(target,s,d.removed);
     if(d.failure)s.failure=d.failure;
     if(!d.collapsed && d.unsupported>=3)(s.loose??=[]).push(...d.removed.slice(-d.unsupported));
     this.dirty.add(s);
+  }
+  // A round that only leaves soot needs a 32px upload. Share a bounded pool
+  // across the squad and bake the marks on the next structural change.
+  private stamp(s:Surface,b:Scorch){
+    let slot=this.spare.pop();
+    if(!slot){
+      if(this.slots>=12)return false;
+      const tex=this.scene.textures.createCanvas('garrison-soot-'+this.slots++,32,32)!;
+      slot={tex,image:this.scene.add.image(0,0,tex.key)};
+    }
+    const {tex,image}=slot,c=tex.context;
+    c.save();
+    const size=paintStamp(c,b,s.damage!);
+    c.globalCompositeOperation='destination-in';
+    drawCrop(c,s);
+    c.restore();
+    tex.refresh();
+    image.setPosition(s.site.x+b.x,s.site.y+b.y).setDisplaySize(size,size).setDepth(s.depth+.01)
+      .setAlpha(s.result?.alpha??1).setVisible(true);
+    const batch=this.fresh.get(s);
+    if(batch){batch.stamps.push(slot);batch.age=0;}
+    else this.fresh.set(s,{stamps:[slot],age:0});
+    return true;
   }
   private texture(s:Surface){
     // Only the struck building is uploaded, never the district. One logical
@@ -155,6 +191,11 @@ export class City {
   }
   private redraw(s:Surface){
     const {site,original,damage}=s;
+    const batch=this.fresh.get(s);
+    if(batch){
+      for(const slot of batch.stamps){slot.image.setVisible(false);this.spare.push(slot);}
+      this.fresh.delete(s);
+    }
     if(!s.paint){
       s.paint=this.texture(s);
       s.result=this.scene.add.image(site.x,site.y,s.paint.key).setOrigin(0)
@@ -181,6 +222,9 @@ export class City {
   }
   update(dt:number){
     this.debris.update(dt);
+    this.fires.update(dt);
+    // Bake any remaining marks when the volley stops or the game pauses.
+    for(const [s,batch] of this.fresh)if(!dt || (batch.age+=dt)>.8)this.dirty.add(s);
     if(dt)for(let i=this.falls.length-1;i>=0;i--){
       const {surface,motion}=this.falls[i];
       if(motion.update(dt,surface.result!,surface.shadow)){
@@ -205,6 +249,9 @@ export class City {
       const {site}=s;
       const occluding=positions.some(p=>p.y<s.depth && site.contains(p.x-site.x,p.y-site.y-24));
       (s.result??s.original).setAlpha(occluding?.36:1);
+    }
+    for(const [s,batch] of this.fresh)if(s.original){
+      for(const {image} of batch.stamps)image.setAlpha(s.result!.alpha);
     }
   }
 }

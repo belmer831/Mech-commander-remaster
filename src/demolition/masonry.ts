@@ -1,5 +1,5 @@
 import { rng } from '../map';
-import { crackStage, type Panel, type Point, type Site, type Structure } from './fracture';
+import { crackStage, distance2, type Panel, type Point, type Scorch, type Site, type Structure } from './fracture';
 
 type Pen=CanvasRenderingContext2D;
 
@@ -7,6 +7,61 @@ function polygon(c:Pen,points:Point[]){
   c.moveTo(points[0].x,points[0].y);
   for(let i=1;i<points.length;i++)c.lineTo(points[i].x,points[i].y);
   c.closePath();
+}
+
+// Reuse the same small stencils when later impacts redraw a facade. A
+// feathered soot halo, chipped lip and dark centre read at street zoom.
+const burns:HTMLCanvasElement[]=[];
+function stencil(index:number){
+  if(burns[index])return burns[index];
+  const tile=burns[index]=document.createElement('canvas');
+  tile.width=tile.height=48;
+  const c=tile.getContext('2d')!,rand=rng(501+index*37);
+  c.translate(24,24);c.rotate((rand()-.5)*1.6);c.scale(.98,.8+rand()*.17);
+  const soot=c.createRadialGradient(0,0,1,0,0,24);
+  soot.addColorStop(0,'#190f20f5');soot.addColorStop(.39,'#32212da1');
+  soot.addColorStop(.72,'#4d303733');soot.addColorStop(1,'#522f3400');
+  c.fillStyle=soot;c.fillRect(-24,-24,48,48);
+  for(let i=0;i<7;i++){
+    const angle=i*.9,r=7+rand()*6;
+    c.fillStyle='#34212e72';c.beginPath();
+    c.arc(r*Math.cos(angle),r*Math.sin(angle),1+rand()*4,0,2*Math.PI);c.fill();
+  }
+  c.fillStyle='#1b1624';c.beginPath();
+  for(let i=0;i<10;i++){
+    const r=6+rand()*4.5;
+    c.lineTo(r*Math.cos(i*.628),r*Math.sin(i*.628));
+  }
+  c.fill();
+  c.strokeStyle='#d99260ce';c.lineWidth=2.7;c.beginPath();
+  c.arc(0,0,8,.44,1.24+rand());c.stroke();
+  return tile;
+}
+
+const burnRadius=(b:Scorch)=>b.radius*(1+.09*(b.hits-1));
+function burn(c:Pen,b:Scorch,r:number,alpha:number){
+  c.globalAlpha=alpha;
+  c.drawImage(stencil(Math.floor(b.x*7+b.y*13)%6),b.x-r,b.y-r,r*2,r*2);
+}
+
+// A small temporary stamp between permanent wall updates. Trim only the
+// nearby gaps, leaving bare steel and any visible sky free of soot.
+export function paintStamp(c:Pen,b:Scorch,structure:Structure){
+  const r=burnRadius(b),size=c.canvas.width;
+  c.clearRect(0,0,size,size);
+  c.scale(size/(2*r),size/(2*r));
+  c.translate(r-b.x,r-b.y);
+  // A repeated shot is drawn over soot that's already on the wall.
+  burn(c,b,r,b.hits===1?.79:.37);
+  c.globalAlpha=1;
+  if(structure.breached){
+    c.globalCompositeOperation='destination-out';
+    c.lineWidth=4;
+    for(const p of structure.panels)if(p.detached && distance2(b,p)<(r+structure.pitch*2)**2){
+      c.beginPath();polygon(c,p.rim);c.fill();c.stroke();
+    }
+  }
+  return 2*r;
 }
 
 // One sheared piece of concrete. A stepped seam opens from the initial
@@ -114,6 +169,11 @@ export function interior(site:Site){
 // and exposed steel. Recreate from the same seeds after every change.
 export function paintDamage(c:Pen,structure:Structure,rooms?:HTMLCanvasElement){
   const {site,panels,pitch}=structure;
+  c.save();
+  for(const panel of panels)if(panel.scorches)for(const b of panel.scorches){
+    burn(c,b,burnRadius(b),.69+.1*b.hits);
+  }
+  c.restore();
   for(const p of panels)if(p.strike && !p.detached)scar(c,p,pitch);
   if(!structure.breached)return;
   const rand=rng(51+site.width);

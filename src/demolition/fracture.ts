@@ -9,13 +9,14 @@ export type Site = {
   contains:(x:number,y:number)=>boolean;
   building?:Building;
 };
+export type Scorch = Point & { radius:number; hits:number };
 export type Panel = Point & {
   rim:Point[]; detached:boolean; grounded:boolean;
-  wear:number; resistance:number; strike?:Point;
+  wear:number; resistance:number; strike?:Point; scorches?:Scorch[];
 };
 export type Damage = {
   removed:Panel[]; unsupported:number; collapsed:boolean; repaint:boolean;
-  chip?:Point; failure?:Point;
+  chip?:Point; failure?:Point; scorch?:Scorch;
 };
 export const crackStage=(wear:number)=>Math.min(7,Math.floor(wear*8));
 export const distance2 = (a:Point,b:Point) => (a.x-b.x)**2 + (a.y-b.y)**2;
@@ -136,11 +137,42 @@ export class Structure {
     }
   }
 
+  // The fracture follows the order, but soot follows each actual projectile.
+  // Nearby hits deepen a single burn. Saturated burns need no texture upload.
+  private scorch(panel:Panel,at:Point,kind:WKind){
+    const burns=panel.scorches??=[];
+    const radius=(kind==='missile'?9.5:kind==='energy'?6:7)*Math.min(1,this.pitch/12);
+    const old=burns.find(b=>distance2(b,at)<(.33*(b.radius+radius))**2);
+    if(!old){
+      const fresh={x:at.x,y:at.y,radius,hits:1};
+      burns.push(fresh);
+      return fresh;
+    }
+    if(old.hits>=3 && old.radius>=radius)return;
+    old.hits=Math.min(3,old.hits+1);
+    old.radius=Math.max(old.radius,radius);
+    return old;
+  }
+
+  // Return a real exposed joint on the new opening. Prefer the lower sill
+  // so the flame rises into the hole. Never use the outer sprite boundary.
+  exposedEdge(p:Panel){
+    if(!p.detached || !this.standing)return;
+    const i=this.grid.indexOf(p),col=i%this.cols;
+    if(i<0)return;
+    const below=this.grid[i+this.cols],left=col>0?this.grid[i-1]:undefined;
+    const right=col+1<this.cols?this.grid[i+1]:undefined;
+    for(const [support,j] of [[below,5],[left,7],[right,3]] as const){
+      const at=p.rim[j];
+      if(support && !support.detached && this.site.contains(at.x,at.y))return {at,support};
+    }
+  }
+
   hit(at:Point,kind:WKind,order=at):Damage|undefined {
     const power=kind==='energy'?12:kind==='missile'?8:7;
     const radius=(kind==='energy'?55:kind==='missile'?78:62)*Math.min(1,this.pitch/12);
     const removed:Panel[]=[];
-    const detach=(p:Panel)=>{ p.detached=true; this.remaining--; removed.push(p); };
+    const detach=(p:Panel)=>{ p.detached=true; p.scorches=undefined; this.remaining--; removed.push(p); };
     let core:Panel|undefined,nearest=Infinity,marked=false;
     const spacing2=(this.pitch*3)**2;
     for(const p of this.panels){
@@ -176,7 +208,8 @@ export class Structure {
       detach(core);
       if(this.backdrop)this.stress+=2/3;
     }
-    if(this.backdrop)return {removed,chip,unsupported:0,collapsed:false,repaint:repaint || removed.length>0};
+    const scorch=core.detached?undefined:this.scorch(core,at,kind);
+    if(this.backdrop)return {removed,chip,scorch,unsupported:0,collapsed:false,repaint:repaint || removed.length>0};
 
     const foundation=this.breached && at.y>this.site.height*.75;
     this.stress+=power*(foundation?1.4:1);
@@ -201,6 +234,6 @@ export class Structure {
       failure=total?{x:.15*order.x+.85*x/total,y:.15*order.y+.85*y/total}:order;
       for(const p of this.panels)if(!p.detached)detach(p);
     }
-    return {removed,chip,failure,unsupported,collapsed:!this.standing,repaint:repaint || removed.length>0};
+    return {removed,chip,scorch,failure,unsupported,collapsed:!this.standing,repaint:repaint || removed.length>0};
   }
 }
