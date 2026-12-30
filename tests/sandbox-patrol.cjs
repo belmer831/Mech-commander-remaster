@@ -104,7 +104,7 @@ const { chromium } = require('playwright');
   console.log(`${tap.loop === 3 && tap.after === 3 ? 'PASS' : 'FAIL'}  Tap first waypoint in Plan: route had ${tap.before} points, loop of ${tap.loop}, route still ${tap.after} points, toast "${tap.toast}"`);
   await p.waitForTimeout(400);
   await p.screenshot({ path: '/tmp/sandbox-patrol.png' });
-  // run the real game for a few seconds with the patrol going, then show the rear arc
+  // run the real game for a few seconds with the patrol going, then pause for inspection
   await p.evaluate(() => { const W = window.game.scene.getScene('world'); W.setPaused(false); W.speed = 1; });
   await p.waitForTimeout(4000);
   await p.evaluate(() => { const W = window.game.scene.getScene('world'); W.setPaused(true); const t = W.sim.enemies[0]; W.sim.updateVision(); const s = { x: (t.x - t.y) * 32 + 56 * 32 + 64, y: (t.x + t.y) * 16 + 160 }; W.cameras.main.centerOn(s.x, s.y); });

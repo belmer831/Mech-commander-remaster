@@ -47,7 +47,11 @@ export const TORSO_COOL = 0.4;
 export const coolShare = (torso: number) => TORSO_COOL + (1 - TORSO_COOL) * Math.max(0, Math.min(1, torso));
 // satellite ping: a squad-wide scan aimed anywhere on the map. For a few seconds every enemy inside the circle shows
 // as a plain pip (no type, no facing); after that each pip stays as a "last known" marker that fades out.
-export const PING = { name: 'Sat ping', charges: 2, cd: 30, r: 6, live: 4, fade: 20, desc: 'Scan a wide area anywhere on the map. Enemies inside show as plain pips for 4s, then fade to last-known markers.' } as const;
+const PING_SECONDS = 8;
+// A last-known position expires 24s after its last sighting, independently
+// of how long the scan was active or when the enemy left its radius.
+export const PING = { name: 'Sat ping', charges: 2, cd: 30, r: 6, live: PING_SECONDS, fade: 24,
+  desc: `Scan a wide area anywhere on the map. Enemies inside show as plain pips for ${PING_SECONDS}s, then fade to last-known markers.` } as const;
 // burning fuel: a destroyed fuel depot spills onto the tiles around it. The tiles next to it always catch, the ones beyond
 // catch with a chance (far), and nothing spreads past reach or through walls and buildings. Fire creeps outward (spread =
 // seconds per tile), burns for life seconds and does dps to anything standing in it, friend or foe; mechs take it on the legs.
@@ -834,12 +838,12 @@ export class Sim {
       if (e.alive && e.x >= 0 && e.y >= 0 && Math.hypot(e.x - pg.x, e.y - pg.y) <= PING.r) this.pips.set(e.id, { x: e.x, y: e.y, t: this.time });
     for (const [id, pp] of this.pips) {
       const e = this.units.find(u => u.id === id);
-      if (!e || !e.alive || this.time - pp.t > PING.live + PING.fade) this.pips.delete(id);
+      if (!e || !e.alive || this.time - pp.t > PING.fade) this.pips.delete(id);
       else if (this.time - pp.t > 0.2 && !this.playerSees.has(e) && this.vis[Math.floor(pp.y) * w + Math.floor(pp.x)]) this.pips.delete(id);
     }
   }
   // is this pip from a scan still running (bright, follows its enemy) or a last-known marker (0..1 how far it has faded)?
-  pipState(pp: Pip) { const age = this.time - pp.t; return age <= 0.2 ? { live: true, fade: 0 } : { live: false, fade: Math.min(1, age / (PING.live + PING.fade)) }; }
+  pipState(pp: Pip) { const age = this.time - pp.t; return age <= 0.2 ? { live: true, fade: 0 } : { live: false, fade: Math.min(1, age / PING.fade) }; }
   // Hold Fire leaves movement and queued steps intact. A scripted wait also stops movement.
   setHoldFire(u: Unit, on: boolean) {
     if (u.held) this.setHeld(u,false); // resume a pre-upgrade save
@@ -872,7 +876,7 @@ export class Sim {
     this.updateVision(this.tick++ % 4 === 0 && paintFog);
     this.ping.cd = Math.max(0, this.ping.cd - DT);
     for (const pg of this.pings) pg.t += DT;
-    this.pings = this.pings.filter(pg => pg.t < PING.live);
+    this.pings = this.pings.filter(pg => pg.t < PING.live - 1e-8);
     if (this.pings.length || this.pips.size) this.scanPings();
     if(this.raid)advanceRaid(this);
     if(this.wing)advanceWing(this,DT);

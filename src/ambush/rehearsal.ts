@@ -3,10 +3,17 @@ import {type Unit,type Sim,TICK,SMOKE} from '../sim';
 
 export const marks:Record<string,Pt>={
   scan:[7.5,19.5], west:[8.5,28.5], east:[27.5,28.5],
-  hide:[33.5,28.5], drop:[28.5,25.5], retreat:[32.5,25.5],
-  rockets:[15.5,29.5], flank:[24.5,15.5], bait:[18.5,24.5],
+  hide:[33.5,28.5], drop:[29.5,25.5], retreat:[32.5,25.5],
+  rockets:[15.5,29.5], flank:[24.5,15.5], bait:[17.5,24.5],
   exit:[25.5,17.5], screen:[9.5,31.5]
 };
+// Use the same lanes in the lesson and the demonstration. Draw the cannon
+// west of center so its search for the rockets leaves the east gap clear.
+export const wardenApproach:Pt[]=[[18.5,31.5],[18.5,25.5],marks.bait];
+export const closeSupport:Pt[]=[[18.5,29.5],[18.5,25.5],[18.5,24.5]];
+export const flankRoute:Pt[]=[[24.5,14.5],[18.5,14.5]];
+export const raiderTrigger=marks.drop[1]+1.5;
+export const screenTicks=1.15*TICK;
 export type Decision='screen'|'east'|'eastJump'|'eastFire'|'deploy'|'launch'|'smoke'|'fire'|'jump'|'rally';
 
 // Only a lost charge counts as a broken lock. A shot that misses or hits cover
@@ -65,8 +72,10 @@ export class Exercise {
   eastShot=-1;
   eastAway=false;
   report=new ContactReport();
+  // The demonstration clears the east road on a different volley. Checkpoints
+  // inherit its firing cadence, even after the player takes command.
+  get flankTicks(){return (this.phase>0 ? .75 : .85)*TICK}
   private issued=false;
-  private shiftAt=-1;
   private seed:number;
   constructor(seed=1){
     this.seed=seed;
@@ -115,12 +124,12 @@ export class Exercise {
       case 2: if(!j.alive)return 'east';break;
       case 5:
         if(!r.alive)return 'deploy';
-        if(!this.eastJump&&r.y>=25.5&&s.canUse(k))return 'eastJump';
+        if(!this.eastJump&&r.y>=raiderTrigger&&s.canUse(k))return 'eastJump';
         if(this.eastJump&&this.eastShot<0&&!k.jump&&s.canAmbush(k,r)&&s.dist(k,r)<6&&s.lof(k,k.x,k.y,r))return 'eastFire';
         break;
-      case 6: if(h.spotted?.includes(w.id))return 'launch';break;
+      case 6: if(lock?.target===w.id)return 'launch';break;
+      case 7: if(lock?.target===w.id && s.tick-lock.start>=screenTicks)return 'smoke';break;
       case 8:
-        if(!this.smoked&&lock?.target===w.id && s.tick-lock.start>20)return 'smoke';
         if(s.playerSees.has(h)&&s.dist(k,h)<=6&&s.canAmbush(k,h))return 'fire';
         break;
       case 9: if(k.flashUntil&&lock?.target===k.id)return 'jump';break;
@@ -132,7 +141,7 @@ export class Exercise {
     const s=this.s,[w,k,b]=s.player;
     if(slot==='rockets'){this.safe(b);move(s,b,marks.rockets)}
     if(slot==='flank'){s.setHoldFire(k,true);move(s,k,[26.5,32.5],marks.flank)}
-    if(slot==='bait'){this.safe(w);move(s,w,[18.5,31.5],[18.5,25.5],marks.bait)}
+    if(slot==='bait'){this.safe(w);move(s,w,...wardenApproach)}
   }
   order(action:Decision,plotted=false){
     if(this.decision()!==action)return false;
@@ -152,11 +161,13 @@ export class Exercise {
         if(!plotted){this.stage('flank');this.stage('rockets');this.stage('bait')}
         break;
       case 'launch':
-        this.open(w,b);s.useAbility(b);break;
+        this.open(w,b);s.useAbility(b);
+        move(s,b,...closeSupport);
+        break;
       case 'smoke':
-        this.smoked=s.useAbility(w,w.x,w.y+.75);
-        this.issued=this.smoked;
-        return this.smoked;
+        this.smoked=s.useAbility(w,w.x,w.y);
+        if(!this.smoked)return false;
+        break;
       case 'fire':this.open(k);break;
       case 'jump':
         if(!s.useAbility(k,...marks.exit))return false;
@@ -167,7 +178,7 @@ export class Exercise {
     return true;
   }
   private support(){
-    const s=this.s,[w,k,b]=s.player,[j,r,h]=s.enemies;
+    const s=this.s,[w,k,b]=s.player,[j,r]=s.enemies;
     const age=s.tick-this.since;
     switch(this.phase){
       case 0:
@@ -180,22 +191,14 @@ export class Exercise {
       case 4:
         if(age>=14){this.open(w,b);s.useAbility(w,26.5,31.5);s.useAbility(b);this.next()}
         break;
-      case 7:
-        if(s.playerSees.has(h)&&k.y<18&&h.y>16){move(s,k,[24.5,14.5],[18.5,14.5]);this.next()}
-        break;
       case 5:
         if(!this.eastAway&&this.eastShot>=0&&s.time-this.eastShot>=.45){
           move(s,k,marks.retreat);this.eastAway=true;
         }
         break;
-      case 6:
-        // Shift along the barricade as the patrol returns. Start Bastion's
-        // approach before contact so his cannons join the opening barrage.
-        if(this.shiftAt<0 && age>=Math.round(18.15*TICK)){
-          this.shiftAt=s.tick;
-          move(s,w,[19.5,24.5]);
-        }
-        if(this.shiftAt>=0&&s.tick-this.shiftAt===2*TICK)move(s,b,[18.5,29.5],[18.5,25.5],[19.5,24.5]);
+      case 8:
+        // Give the Warlord time to start searching for the rocket battery.
+        if(age===this.flankTicks)move(s,k,...flankRoute);
         break;
       case 11:
         if(age>=55){move(s,k,[19.5,25.5]);this.open(k);this.next()}

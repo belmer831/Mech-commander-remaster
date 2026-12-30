@@ -88,7 +88,7 @@ const assert = require('node:assert/strict');
     assert.equal(await page.locator('#combat article:first-child path[fill="#75878d"]').count(),1);
     assert.equal(await page.locator('#combat article:last-child path[fill="#75878d"]').count(),5);
     await page.waitForTimeout(1900); await shot('execute');
-    await cmd('mode'); await cmd('card0'); await cmd('sys'); await shot('systems'); await cmd('close');
+    await cmd('mode'); await cmd('card0'); await cmd('menu'); await cmd('sys'); await shot('systems'); await cmd('close');
     await finish(); await shot('mission');
     assert.deepEqual(await page.evaluate(()=>[window.__camp().salvage,window.__camp().missions]),[42,1]);
     await menu('leave'); await page.waitForSelector('#hud');

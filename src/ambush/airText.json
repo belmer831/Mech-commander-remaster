@@ -1,0 +1,1222 @@
+{
+  "mission": {
+    "section": "Briefing",
+    "field": "Mission name",
+    "text": "Dead Air"
+  },
+  "brief": {
+    "section": "Briefing",
+    "field": "Briefing",
+    "text": "The enemy has a new experimental cannon that can wipe out a mech in one shot. We must stop it here before they unleash it on the rail bridge."
+  },
+  "radio": {
+    "section": "Briefing",
+    "field": "Warden · Squad radio",
+    "text": "Let’s pick off the escorts one at a time then ambush the big guy."
+  },
+  "start": {
+    "section": "Briefing",
+    "field": "Button",
+    "text": "Start mission"
+  },
+  "gunLabel": {
+    "section": "Flyover",
+    "field": "Shot 1 · Heading",
+    "text": "Warlord  /  PC-14"
+  },
+  "gunVoice": {
+    "section": "Flyover",
+    "field": "Shot 1 · Radio",
+    "text": "That’s our target. One shot from that new cannon and you're history."
+  },
+  "westLabel": {
+    "section": "Flyover",
+    "field": "Shot 2 · Heading",
+    "text": "West road  /  Jackal"
+  },
+  "westVoice": {
+    "section": "Flyover",
+    "field": "Shot 2 · Radio",
+    "text": "We’re no match for all three at once. Let’s draw this Jackal out first."
+  },
+  "eastLabel": {
+    "section": "Flyover",
+    "field": "Shot 3 · Heading",
+    "text": "East road  /  Raider"
+  },
+  "eastVoice": {
+    "section": "Flyover",
+    "field": "Shot 3 · Radio",
+    "text": "Next, we’ll tackle the Raider."
+  },
+  "trapLabel": {
+    "section": "Flyover",
+    "field": "Shot 4 · Heading",
+    "text": "Warlord  /  Center road"
+  },
+  "trapVoice": {
+    "section": "Flyover",
+    "field": "Shot 4 · Radio",
+    "text": "Once the big guy’s alone, we’ll lure him down this road and ambush him."
+  },
+  "squadLabel": {
+    "section": "Flyover",
+    "field": "Shot 5 · Heading",
+    "text": "Warden  /  Squad radio"
+  },
+  "squadVoice": {
+    "section": "Flyover",
+    "field": "Shot 5 · Radio",
+    "text": "All right, you two. Let’s go to work."
+  },
+  "skipTour": {
+    "section": "Flyover",
+    "field": "Button",
+    "text": "Skip flyover »"
+  },
+  "jackalLostContact": {
+    "section": "Jackal",
+    "field": "Heading",
+    "text": "Lost contact"
+  },
+  "jackalWeVeLostSight": {
+    "section": "Jackal",
+    "field": "Message",
+    "text": "We’ve lost sight of the patrols. Scan the west road to find the Jackal's current position."
+  },
+  "jackalTapTheGoldMarker": {
+    "section": "Jackal",
+    "field": "Instruction",
+    "text": "Tap the gold marker to scan."
+  },
+  "jackalTapSatPing": {
+    "section": "Jackal",
+    "field": "Instruction",
+    "text": "Tap Sat Ping."
+  },
+  "jackalEnemyContact": {
+    "section": "Jackal",
+    "field": "Heading",
+    "text": "Contact on the west road"
+  },
+  "jackalEmptyScan": {
+    "section": "Jackal",
+    "field": "Heading",
+    "text": "Empty scan"
+  },
+  "jackalTheRedDiamondTracks": {
+    "section": "Jackal",
+    "field": "Message",
+    "text": "See that red diamond? The scan tracks the patrol for up to {seconds} seconds. When the diamond goes hollow, that’s where we last saw it."
+  },
+  "planLure": {
+    "section": "Jackal",
+    "field": "Button",
+    "text": "Plan the lure"
+  },
+  "jackalThatScanMissedThe": {
+    "section": "Jackal",
+    "field": "Message",
+    "text": "That scan missed the patrol. Cover the west road from behind the warehouse."
+  },
+  "jackalWaitForTheLure": {
+    "section": "Jackal",
+    "field": "Heading",
+    "text": "Wait for the lure"
+  },
+  "jackalKeepBastionSilentUntil": {
+    "section": "Jackal",
+    "field": "Message",
+    "text": "An early shot could give us away. Keep Bastion quiet until we’ve drawn the Jackal out."
+  },
+  "jackalRocketSupport": {
+    "section": "Jackal",
+    "field": "Heading",
+    "text": "Rocket support"
+  },
+  "jackalBastionCanFireOver": {
+    "section": "Jackal",
+    "field": "Message",
+    "text": "Bastion can fire over the warehouse when Warden has a target in sight."
+  },
+  "jackalFireDiscipline": {
+    "section": "Jackal",
+    "field": "Heading",
+    "text": "Fire discipline"
+  },
+  "jackalFiringRevealsWardenHold": {
+    "section": "Jackal",
+    "field": "Message",
+    "text": "Firing reveals Warden. Hold Fire lets him move without shooting."
+  },
+  "jackalWestApproach": {
+    "section": "Jackal",
+    "field": "Heading",
+    "text": "West approach"
+  },
+  "jackalFollowTheSouthRoad": {
+    "section": "Jackal",
+    "field": "Message",
+    "text": "Follow the south road, then turn toward the patrol. Keep the center clear."
+  },
+  "jackalOneAtATime": {
+    "section": "Jackal",
+    "field": "Heading",
+    "text": "One at a time"
+  },
+  "jackalWardenWillDrawThe": {
+    "section": "Jackal",
+    "field": "Message",
+    "text": "Bastion will cover the road while Warden draws the Jackal out. Watch Warden as he reaches the turn."
+  },
+  "jackalTapExecuteToStart": {
+    "section": "Jackal",
+    "field": "Instruction",
+    "text": "Tap Execute to start both routes."
+  },
+  "jackalWestRoad": {
+    "section": "Jackal",
+    "field": "Heading",
+    "text": "West road"
+  },
+  "jackalWatchForTheJackal": {
+    "section": "Jackal",
+    "field": "Message",
+    "text": "The Jackal patrols the far side of that barricade. We’ll change course at the turn."
+  },
+  "jackalTurn": {
+    "section": "Jackal",
+    "field": "Message",
+    "text": "We’re about to make contact with the Jackal. Let’s change Warden’s route and draw it into rocket range."
+  },
+  "jackalTurnRoute": {
+    "section": "Jackal",
+    "field": "Message",
+    "text": "Bring Warden up to the barricade, then turn along the wall. We want the Jackal to come to us."
+  },
+  "jackalVisual": {
+    "section": "Jackal",
+    "field": "Heading",
+    "text": "Visual contact"
+  },
+  "jackalTargeting": {
+    "section": "Jackal",
+    "field": "Message",
+    "text": "There he is. See the red line? The Jackal’s targeting Warden. We need smoke before we open fire."
+  },
+  "planSmoke": {
+    "section": "Jackal",
+    "field": "Button",
+    "text": "Plan the smoke screen"
+  },
+  "jackalDrawThemOut": {
+    "section": "Jackal",
+    "field": "Heading",
+    "text": "Draw them out"
+  },
+  "jackalKeepThePatrolAway": {
+    "section": "Jackal",
+    "field": "Message",
+    "text": "Watch the road behind Warden. If the patrol follows, we can fight it alone."
+  },
+  "jackalIndirectFire": {
+    "section": "Jackal",
+    "field": "Heading",
+    "text": "Indirect fire"
+  },
+  "jackalWardenSpotsFromSmoke": {
+    "section": "Jackal",
+    "field": "Message",
+    "text": "Warden can see out of the smoke. Watch Bastion’s rockets clear the warehouse."
+  },
+  "jackalClose": {
+    "section": "Jackal",
+    "field": "Heading",
+    "text": "In close"
+  },
+  "jackalCloseContact": {
+    "section": "Jackal",
+    "field": "Message",
+    "text": "The Jackal’s close enough to see Warden again. Bastion’s still firing from cover."
+  },
+  "jackalKeepTheFightOn": {
+    "section": "Jackal",
+    "field": "Message",
+    "text": "Keep the fight on this road, away from the Raider."
+  },
+  "jackalDown": {
+    "section": "Jackal",
+    "field": "Message",
+    "text": "One down, two to go."
+  },
+  "raiderHideTheScout": {
+    "section": "Raider",
+    "field": "Heading",
+    "text": "The Raider is next up."
+  },
+  "raiderKestrelNeedsToGet": {
+    "section": "Raider",
+    "field": "Message",
+    "text": "Let’s hide Kestrel behind the warehouse. Once Warden draws the Raider past, Kestrel gets a clean shot at its back."
+  },
+  "raiderBehindTheWarehouse": {
+    "section": "Raider",
+    "field": "Heading",
+    "text": "Behind the warehouse"
+  },
+  "raiderTheWarehouseBlocksSight": {
+    "section": "Raider",
+    "field": "Message",
+    "text": "The warehouse blocks sight. Stage Kestrel on its far side."
+  },
+  "raiderKeepTheRoadQuiet": {
+    "section": "Raider",
+    "field": "Heading",
+    "text": "Keep the road quiet"
+  },
+  "raiderLetWardenDrawThe": {
+    "section": "Raider",
+    "field": "Message",
+    "text": "Let Warden draw the Raider past Kestrel before the rockets launch."
+  },
+  "raiderDrawOutTheRaider": {
+    "section": "Raider",
+    "field": "Heading",
+    "text": "Draw out the Raider"
+  },
+  "raiderKeepWardenSilentOn": {
+    "section": "Raider",
+    "field": "Message",
+    "text": "Keep Warden silent on the way across."
+  },
+  "raiderEastApproach": {
+    "section": "Raider",
+    "field": "Heading",
+    "text": "East approach"
+  },
+  "raiderMoveAlongTheSouthern": {
+    "section": "Raider",
+    "field": "Message",
+    "text": "Move along the southern road, then turn north to catch the patrol."
+  },
+  "raiderSetTheTrap": {
+    "section": "Raider",
+    "field": "Heading",
+    "text": "Set the trap"
+  },
+  "raiderSmoke": {
+    "section": "Raider",
+    "field": "Message",
+    "text": "The Raider’s following Warden south. Cover the turn with smoke so it loses sight of him."
+  },
+  "raiderBlindSpot": {
+    "section": "Raider",
+    "field": "Heading",
+    "text": "The Raider took the bait"
+  },
+  "raiderFieldOfView": {
+    "section": "Raider",
+    "field": "Message",
+    "text": "The Raider’s following Warden south. The red tiles show where it can see. Look at the gap behind it."
+  },
+  "planJump": {
+    "section": "Raider",
+    "field": "Button",
+    "text": "Plan Kestrel’s jump"
+  },
+  "raiderKestrelHidesBehindThe": {
+    "section": "Raider",
+    "field": "Message",
+    "text": "Kestrel hides behind the warehouse while Warden draws the patrol south."
+  },
+  "raiderEnemyVision": {
+    "section": "Raider",
+    "field": "Heading",
+    "text": "Enemy vision"
+  },
+  "raiderRedTilesShowWhere": {
+    "section": "Raider",
+    "field": "Message",
+    "text": "Keep Kestrel on Hold Fire. We want him to land behind the Raider without firing a shot."
+  },
+  "raiderStayQuiet": {
+    "section": "Raider",
+    "field": "Heading",
+    "text": "Stay quiet"
+  },
+  "raiderHoldFireKeepsThe": {
+    "section": "Raider",
+    "field": "Message",
+    "text": "Hold Fire keeps the lasers silent when Kestrel lands."
+  },
+  "raiderLanded": {
+    "section": "Raider",
+    "field": "Heading",
+    "text": "Kestrel landed unseen"
+  },
+  "raiderAmbushReady": {
+    "section": "Raider",
+    "field": "Heading",
+    "text": "Ambush ready"
+  },
+  "raiderOneVolley": {
+    "section": "Raider",
+    "field": "Heading",
+    "text": "One volley"
+  },
+  "raiderFiringGivesKestrelAway": {
+    "section": "Raider",
+    "field": "Message",
+    "text": "Firing gives Kestrel away. Watch who the enemy targets next."
+  },
+  "raiderRetargeted": {
+    "section": "Raider",
+    "field": "Message",
+    "text": "The ambush worked. See where the red line ends now? Firing gave Kestrel away. The Raider’s aiming at him."
+  },
+  "planRetreat": {
+    "section": "Raider",
+    "field": "Button",
+    "text": "Plan the retreat"
+  },
+  "raiderBreakContact": {
+    "section": "Raider",
+    "field": "Heading",
+    "text": "Break contact"
+  },
+  "raiderGetBehindTheWarehouse": {
+    "section": "Raider",
+    "field": "Message",
+    "text": "Get Kestrel behind the warehouse before the Raider can fire back. Warden and Bastion can finish the job."
+  },
+  "raiderWithdraw": {
+    "section": "Raider",
+    "field": "Heading",
+    "text": "Withdraw"
+  },
+  "raiderTheWarehouseWillBlock": {
+    "section": "Raider",
+    "field": "Message",
+    "text": "The warehouse will block the Raider’s view. Watch the red line as Kestrel rounds the corner."
+  },
+  "raiderCrossTheYard": {
+    "section": "Raider",
+    "field": "Heading",
+    "text": "Cross the yard"
+  },
+  "raiderStaySouthOfThe": {
+    "section": "Raider",
+    "field": "Message",
+    "text": "Stay south of the workshops."
+  },
+  "raiderWaitForContact": {
+    "section": "Raider",
+    "field": "Heading",
+    "text": "Wait for contact"
+  },
+  "raiderLetTheRaiderCome": {
+    "section": "Raider",
+    "field": "Message",
+    "text": "Let the Raider come to Warden. The warehouse shields Kestrel."
+  },
+  "raiderDrawTheRaiderSouth": {
+    "section": "Raider",
+    "field": "Heading",
+    "text": "Draw the Raider south"
+  },
+  "raiderWaitUntilTheRaider": {
+    "section": "Raider",
+    "field": "Message",
+    "text": "Wait until the Raider passes the warehouse."
+  },
+  "raiderHoldFire": {
+    "section": "Raider",
+    "field": "Heading",
+    "text": "Hold Fire"
+  },
+  "raiderWaitForKestrelTo": {
+    "section": "Raider",
+    "field": "Message",
+    "text": "Wait for Kestrel to land behind the Raider."
+  },
+  "raiderWatchTheTether": {
+    "section": "Raider",
+    "field": "Heading",
+    "text": "Watch the tether"
+  },
+  "raiderTheFirstVolleyReveals": {
+    "section": "Raider",
+    "field": "Message",
+    "text": "The first volley reveals Kestrel."
+  },
+  "raiderWardenAndBastionCover": {
+    "section": "Raider",
+    "field": "Message",
+    "text": "Warden and Bastion are covering Kestrel. Watch for the Raider to lose sight of him."
+  },
+  "escortsOvercharge": {
+    "section": "Escorts",
+    "field": "Heading",
+    "text": "Overcharge"
+  },
+  "escortsBastionCanFireTwice": {
+    "section": "Escorts",
+    "field": "Message",
+    "text": "Bastion can fire twice as fast for eight seconds."
+  },
+  "escortsDrawOutTheJackal": {
+    "section": "Escorts",
+    "field": "Heading",
+    "text": "Draw out the Jackal"
+  },
+  "escortsLureTheRaider": {
+    "section": "Escorts",
+    "field": "Heading",
+    "text": "Lure the Raider"
+  },
+  "escortsTheJackalSpottedWarden": {
+    "section": "Escorts",
+    "field": "Message",
+    "text": "The Jackal has eyes on Warden. Bring him to the barricade and let it follow."
+  },
+  "escortsTheRaiderHasSpotted": {
+    "section": "Escorts",
+    "field": "Message",
+    "text": "The Raider’s spotted Warden. Let’s lead it past the warehouse where Kestrel’s waiting."
+  },
+  "escortsDrawThemSouth": {
+    "section": "Escorts",
+    "field": "Heading",
+    "text": "Draw them south"
+  },
+  "escortsKeepWardenMovingWatch": {
+    "section": "Escorts",
+    "field": "Message",
+    "text": "Watch Warden as he turns at the barricade. We’ll need smoke to cover him."
+  },
+  "escortsCoverTheRetreat": {
+    "section": "Escorts",
+    "field": "Heading",
+    "text": "Cover Warden"
+  },
+  "escortsScreenTheEastRoad": {
+    "section": "Escorts",
+    "field": "Heading",
+    "text": "Screen the east road"
+  },
+  "escortsWardenCanSeeOut": {
+    "section": "Escorts",
+    "field": "Message",
+    "text": "Put smoke at the bend. Warden can still see out of the cloud and spot targets for Bastion."
+  },
+  "escortsReturnFire": {
+    "section": "Escorts",
+    "field": "Heading",
+    "text": "Return fire"
+  },
+  "escortsWardenCanFireFrom": {
+    "section": "Escorts",
+    "field": "Message",
+    "text": "Warden can fire from inside the smoke and spot for Bastion."
+  },
+  "wardenConcealed": {
+    "section": "Escorts",
+    "field": "Message",
+    "text": "That did it. The red line’s gone. Warden can still see out of the smoke, so we can open fire."
+  },
+  "escortsIndirectFire": {
+    "section": "Escorts",
+    "field": "Heading",
+    "text": "Indirect fire"
+  },
+  "escortsBastionCanLaunchRockets": {
+    "section": "Escorts",
+    "field": "Message",
+    "text": "Now Bastion can use Warden’s sight to fire rockets over cover."
+  },
+  "escortsConcentrateFire": {
+    "section": "Escorts",
+    "field": "Heading",
+    "text": "Concentrate fire"
+  },
+  "escortsBothMechsCanEngage": {
+    "section": "Escorts",
+    "field": "Message",
+    "text": "Both mechs can engage. Watch the rockets clear the cover."
+  },
+  "warlordSetTheCrossfire": {
+    "section": "Warlord",
+    "field": "Heading",
+    "text": "That leaves the Warlord"
+  },
+  "warlordThePc14Needs": {
+    "section": "Warlord",
+    "field": "Message",
+    "text": "Both escorts are down. Let’s draw the cannon toward Warden so Kestrel can slip in behind the Warlord."
+  },
+  "warlordRocketPosition": {
+    "section": "Warlord",
+    "field": "Heading",
+    "text": "Rocket position"
+  },
+  "warlordPutBastionBehindThe": {
+    "section": "Warlord",
+    "field": "Message",
+    "text": "Put Bastion behind the blast wall. Warden will spot for him."
+  },
+  "warlordKeepKestrelHidden": {
+    "section": "Warlord",
+    "field": "Heading",
+    "text": "Keep Kestrel hidden"
+  },
+  "warlordSaveJumpJetsFor": {
+    "section": "Warlord",
+    "field": "Message",
+    "text": "Save Jump Jets for the escape. Approach the gap on foot."
+  },
+  "warlordTheEasternGap": {
+    "section": "Warlord",
+    "field": "Heading",
+    "text": "The eastern gap"
+  },
+  "warlordFollowTheOutsideLane": {
+    "section": "Warlord",
+    "field": "Message",
+    "text": "Follow the outside lane. Stop short of the opening until the cannon turns."
+  },
+  "warlordGiveItATarget": {
+    "section": "Warlord",
+    "field": "Heading",
+    "text": "Give it a target"
+  },
+  "warlordWardenWillDrawThe": {
+    "section": "Warlord",
+    "field": "Message",
+    "text": "Warden will draw the cannon south from behind the low barricade."
+  },
+  "warlordTheBarricade": {
+    "section": "Warlord",
+    "field": "Heading",
+    "text": "The barricade"
+  },
+  "warlordTakeTheCenterLane": {
+    "section": "Warlord",
+    "field": "Message",
+    "text": "Take the center lane to the low wall. The Warlord will turn away from Kestrel."
+  },
+  "warlordThreeRoutesReady": {
+    "section": "Warlord",
+    "field": "Heading",
+    "text": "Three routes ready"
+  },
+  "warlordCheckTheFiringPositions": {
+    "section": "Warlord",
+    "field": "Message",
+    "text": "Check the firing positions. Let Warden draw the first lock."
+  },
+  "warlordTookBait": {
+    "section": "Warlord",
+    "field": "Heading",
+    "text": "The cannon’s on Warden"
+  },
+  "warlordFirstLock": {
+    "section": "Warlord",
+    "field": "Message",
+    "text": "The Warlord’s committed to Warden. The PC-14 takes 1.5 seconds to charge. That’s our window to launch the rockets."
+  },
+  "planBarrage": {
+    "section": "Warlord",
+    "field": "Button",
+    "text": "Plan the barrage"
+  },
+  "warlordCannonCharging": {
+    "section": "Warlord",
+    "field": "Heading",
+    "text": "Cannon charging"
+  },
+  "warlordTheRedTetherPoints": {
+    "section": "Warlord",
+    "field": "Message",
+    "text": "Keep the Warlord facing Warden. That gives Kestrel time to get behind it."
+  },
+  "warlordLaunchTheBarrage": {
+    "section": "Warlord",
+    "field": "Heading",
+    "text": "Launch the barrage"
+  },
+  "warlordBastionCanFireRockets": {
+    "section": "Warlord",
+    "field": "Message",
+    "text": "Bastion can fire rockets from behind the wall."
+  },
+  "warlordCloseUnderCover": {
+    "section": "Warlord",
+    "field": "Heading",
+    "text": "Close under cover"
+  },
+  "warlordBringBastionThroughThe": {
+    "section": "Warlord",
+    "field": "Message",
+    "text": "Bring Bastion through the opening to support Warden as the rockets fly."
+  },
+  "warlordStartTheBarrage": {
+    "section": "Warlord",
+    "field": "Heading",
+    "text": "Start the barrage"
+  },
+  "warlordWatchTheChargeOn": {
+    "section": "Warlord",
+    "field": "Message",
+    "text": "Watch the charge on the PC-14. We need to break its sight before it fires."
+  },
+  "warlordBreakTheLock": {
+    "section": "Warlord",
+    "field": "Heading",
+    "text": "Break the lock"
+  },
+  "warlordTheCannonIsTracking": {
+    "section": "Warlord",
+    "field": "Message",
+    "text": "The PC-14 is almost ready to fire. Drop smoke right on Warden to break the lock."
+  },
+  "warlordSmokeDeployed": {
+    "section": "Warlord",
+    "field": "Heading",
+    "text": "Smoke deployed"
+  },
+  "warlordFlankTheWarlord": {
+    "section": "Warlord",
+    "field": "Heading",
+    "text": "Flank the Warlord"
+  },
+  "warlordBringKestrelThroughThe": {
+    "section": "Warlord",
+    "field": "Message",
+    "text": "Bring Kestrel through the east gap on Hold Fire. Save the jets for the escape."
+  },
+  "warlordGetBehindTheWarlord": {
+    "section": "Warlord",
+    "field": "Heading",
+    "text": "Get behind the Warlord"
+  },
+  "warlordKeepTheLasersSilent": {
+    "section": "Warlord",
+    "field": "Message",
+    "text": "Keep the lasers silent until Kestrel is unseen and in range."
+  },
+  "warlordSmokeWorked": {
+    "section": "Warlord",
+    "field": "Message",
+    "text": "The smoke broke the cannon’s lock on Warden. Kestrel slipped around behind the Warlord without being seen."
+  },
+  "planVolley": {
+    "section": "Warlord",
+    "field": "Button",
+    "text": "Plan the ambush"
+  },
+  "warlordBreakContact": {
+    "section": "Warlord",
+    "field": "Heading",
+    "text": "Break contact"
+  },
+  "warlordSecondLock": {
+    "section": "Warlord",
+    "field": "Message",
+    "text": "That hit got the Warlord’s attention. The cannon’s tracking Kestrel now. A jump behind the stacks will break the lock."
+  },
+  "planEscape": {
+    "section": "Warlord",
+    "field": "Button",
+    "text": "Plan Kestrel’s escape"
+  },
+  "warlordClearTheRestOf": {
+    "section": "Warlord",
+    "field": "Message",
+    "text": "If Kestrel keeps walking, he’ll be in the open when the cannon fires. Stop him here so he can jump now."
+  },
+  "warlordDisengage": {
+    "section": "Warlord",
+    "field": "Heading",
+    "text": "Disengage"
+  },
+  "warlordStopFiringSoKestrel": {
+    "section": "Warlord",
+    "field": "Message",
+    "text": "Kestrel’s lasers gave him away. Hold fire so he stays hidden when he lands."
+  },
+  "warlordJumpClear": {
+    "section": "Warlord",
+    "field": "Heading",
+    "text": "Jump clear"
+  },
+  "warlordPutTheStacksBetween": {
+    "section": "Warlord",
+    "field": "Message",
+    "text": "Put the stacks between Kestrel and the cannon before it can fire."
+  },
+  "warlordEscape": {
+    "section": "Warlord",
+    "field": "Heading",
+    "text": "Escape"
+  },
+  "warlordWatchTheCannonLose": {
+    "section": "Warlord",
+    "field": "Message",
+    "text": "Watch the cannon lose sight as Kestrel clears the wall."
+  },
+  "warlordKestrelIsClear": {
+    "section": "Warlord",
+    "field": "Heading",
+    "text": "Kestrel is clear"
+  },
+  "warlordJumpWorked": {
+    "section": "Warlord",
+    "field": "Message",
+    "text": "The stacks broke the cannon’s lock. Bring Kestrel south behind cover while Bastion keeps firing."
+  },
+  "warlordFallBack": {
+    "section": "Warlord",
+    "field": "Heading",
+    "text": "Fall back"
+  },
+  "warlordMoveSouthBehindThe": {
+    "section": "Warlord",
+    "field": "Message",
+    "text": "Move south behind the stacks. Stay out of the cannon’s sight."
+  },
+  "warlordRegroup": {
+    "section": "Warlord",
+    "field": "Heading",
+    "text": "Regroup"
+  },
+  "warlordLetBastionCoverKestrel": {
+    "section": "Warlord",
+    "field": "Message",
+    "text": "Let Bastion cover Kestrel’s withdrawal."
+  },
+  "warlordFinishTheFight": {
+    "section": "Warlord",
+    "field": "Heading",
+    "text": "Finish the fight"
+  },
+  "warlordWardenAndBastionAre": {
+    "section": "Warlord",
+    "field": "Message",
+    "text": "Kestrel’s back behind cover. Bring his guns back online and help Warden and Bastion finish the fight."
+  },
+  "warlordYourCommand": {
+    "section": "Warlord",
+    "field": "Heading",
+    "text": "Your command"
+  },
+  "warlordFinishTheWarlordFrom": {
+    "section": "Warlord",
+    "field": "Message",
+    "text": "Finish the Warlord from cover. You have the squad."
+  },
+  "warlordSetYourOrdersThen": {
+    "section": "Warlord",
+    "field": "Instruction",
+    "text": "Set your orders, then tap Execute."
+  },
+  "warlordSetTheAmbush": {
+    "section": "Warlord",
+    "field": "Heading",
+    "text": "Set the ambush"
+  },
+  "warlordWatchTheGapThe": {
+    "section": "Warlord",
+    "field": "Message",
+    "text": "Watch the gap. The Warlord patrols the center lane."
+  },
+  "warlordWatchTheRedTether": {
+    "section": "Warlord",
+    "field": "Message",
+    "text": "Watch the red tether on Warden."
+  },
+  "warlordLockBroken": {
+    "section": "Warlord",
+    "field": "Heading",
+    "text": "Lock broken"
+  },
+  "warlordTheEastGap": {
+    "section": "Warlord",
+    "field": "Heading",
+    "text": "The east gap"
+  },
+  "warlordKestrelIsMovingBehind": {
+    "section": "Warlord",
+    "field": "Message",
+    "text": "Kestrel is moving behind the Warlord."
+  },
+  "warlordWatchTheRedTetherText": {
+    "section": "Warlord",
+    "field": "Message",
+    "text": "Watch the red tether as Kestrel crosses the wall."
+  },
+  "warlordBringKestrelBackTo": {
+    "section": "Warlord",
+    "field": "Message",
+    "text": "Bring Kestrel back to the squad."
+  },
+  "warlordBothLocksBrokenFinish": {
+    "section": "Warlord",
+    "field": "Message",
+    "text": "Both locks broken. Finish the fight."
+  },
+  "warlordFinishTheWarlordFromText": {
+    "section": "Warlord",
+    "field": "Message",
+    "text": "Finish the Warlord from cover."
+  },
+  "rearHit": {
+    "section": "Combat",
+    "field": "Feedback",
+    "text": "Rear hit · {damage} damage"
+  },
+  "ambush": {
+    "section": "Combat",
+    "field": "Feedback",
+    "text": "Ambush · {damage} damage"
+  },
+  "select": {
+    "section": "Shared commands",
+    "field": "Instruction",
+    "text": "Tap {unit} to select it."
+  },
+  "clear": {
+    "section": "Shared commands",
+    "field": "Feedback",
+    "text": "Tap Stop to change {unit}’s route."
+  },
+  "move": {
+    "section": "Shared commands",
+    "field": "Instruction",
+    "text": "Tap the gold marker to move {unit}."
+  },
+  "ability": {
+    "section": "Shared commands",
+    "field": "Instruction",
+    "text": "Tap {ability}."
+  },
+  "bonus": {
+    "section": "Shared commands",
+    "field": "Feedback",
+    "text": "Kestrel’s behind the {enemy} and still unseen. His opening volley will deal 2.5× damage."
+  },
+  "sharedPlan": {
+    "section": "Shared commands",
+    "field": "Heading",
+    "text": "Plan"
+  },
+  "sharedTapExecuteToResume": {
+    "section": "Shared commands",
+    "field": "Instruction",
+    "text": "Tap Execute to resume."
+  },
+  "sharedTapExecute": {
+    "section": "Shared commands",
+    "field": "Instruction",
+    "text": "Tap Execute."
+  },
+  "sharedTapHoldFire": {
+    "section": "Shared commands",
+    "field": "Instruction",
+    "text": "Tap Hold Fire."
+  },
+  "sharedTapOpenFire": {
+    "section": "Shared commands",
+    "field": "Instruction",
+    "text": "Tap Open Fire."
+  },
+  "sharedTapStopToClear": {
+    "section": "Shared commands",
+    "field": "Instruction",
+    "text": "Tap Stop to clear the route."
+  },
+  "sharedChangeCourse": {
+    "section": "Shared commands",
+    "field": "Heading",
+    "text": "At the turn"
+  },
+  "sharedTapTheNextMarker": {
+    "section": "Shared commands",
+    "field": "Instruction",
+    "text": "Tap the next marker to extend the route."
+  },
+  "sharedTapTheGoldRing": {
+    "section": "Shared commands",
+    "field": "Instruction",
+    "text": "Tap the gold ring to land."
+  },
+  "sharedTapTheMarkerTo": {
+    "section": "Shared commands",
+    "field": "Instruction",
+    "text": "Tap the marker to screen the retreat."
+  },
+  "sharedTapWardenHimselfTo": {
+    "section": "Shared commands",
+    "field": "Instruction",
+    "text": "Tap Warden himself to center the smoke."
+  },
+  "recoveryRegroupTheSurvivingMechs": {
+    "section": "Recovery",
+    "field": "Message",
+    "text": "Regroup the surviving mechs behind cover and focus on one target at a time."
+  },
+  "recoveryTheCannonIsDown": {
+    "section": "Recovery",
+    "field": "Message",
+    "text": "The cannon is down. Clear any remaining escorts."
+  },
+  "recoveryTheWarlordTurnedHide": {
+    "section": "Recovery",
+    "field": "Message",
+    "text": "The Warlord turned. Hide behind the stacks for five seconds to regain surprise, or finish from cover."
+  },
+  "recoveryThePatrolHasMoved": {
+    "section": "Recovery",
+    "field": "Message",
+    "text": "The patrol has moved on. Scan the road and choose a new approach."
+  },
+  "plan": {
+    "section": "Mission",
+    "field": "Plan",
+    "text": "Pick off the escorts one at a time. Then ambush the Warlord together."
+  },
+  "overview": {
+    "section": "Mission",
+    "field": "Teaches",
+    "text": "Break line of sight and coordinate an ambush at the container terminal."
+  },
+  "hint": {
+    "section": "Mission",
+    "field": "Hint",
+    "text": "Use Sat Ping to locate the patrols. Warden can spot from smoke while Bastion fires over cover. Keep Kestrel on Hold Fire until the rear is exposed."
+  },
+  "lesson": {
+    "section": "Mission",
+    "field": "Name",
+    "text": "Break contact"
+  },
+  "objective": {
+    "section": "Mission",
+    "field": "Target",
+    "text": "Evade both locks"
+  },
+  "tip": {
+    "section": "Mission",
+    "field": "Tip",
+    "text": "Smoke Warden during the charge. Jump Kestrel behind the stacks when the cannon turns."
+  },
+  "goalWest": {
+    "section": "Mission",
+    "field": "HUD",
+    "text": "Isolate the Jackal"
+  },
+  "goalEast": {
+    "section": "Mission",
+    "field": "HUD",
+    "text": "Ambush the Raider"
+  },
+  "goalBoss": {
+    "section": "Mission",
+    "field": "HUD",
+    "text": "Destroy the Warlord"
+  },
+  "goalEnd": {
+    "section": "Mission",
+    "field": "HUD",
+    "text": "Crossing secured"
+  },
+  "practice": {
+    "section": "Mission",
+    "field": "HUD",
+    "text": "Demonstration · practice"
+  },
+  "freeMode": {
+    "section": "Mission",
+    "field": "HUD",
+    "text": "Squad command"
+  },
+  "victory": {
+    "section": "Mission",
+    "field": "Debrief",
+    "text": "The cannon’s down. The bridge is clear."
+  },
+  "trySolo": {
+    "section": "Mission",
+    "field": "Debrief",
+    "text": "Now try it on your own."
+  },
+  "replaySolo": {
+    "section": "Mission",
+    "field": "Button",
+    "text": "Replay without prompts"
+  },
+  "replayGuided": {
+    "section": "Mission",
+    "field": "Button",
+    "text": "Guided replay"
+  },
+  "demonstrationTwoLocksBroken": {
+    "section": "Demonstration",
+    "field": "Heading",
+    "text": "Two locks broken"
+  },
+  "demonstrationKestrelIsSafeBehind": {
+    "section": "Demonstration",
+    "field": "Message",
+    "text": "Kestrel is safe behind the wall. Bastion is in position. The squad can finish the fight under Warden’s smoke."
+  },
+  "demonstrationJumpClear": {
+    "section": "Demonstration",
+    "field": "Heading",
+    "text": "Jump clear"
+  },
+  "demonstrationKestrelIsCrossingThe": {
+    "section": "Demonstration",
+    "field": "Message",
+    "text": "Kestrel is crossing the wall. Watch the red tether disappear when the Warlord loses sight."
+  },
+  "demonstrationKestrelHitTheExposed": {
+    "section": "Demonstration",
+    "field": "Message",
+    "text": "Kestrel hit the exposed rear for 2.5× damage. As soon as the cannon turns, he needs to jump."
+  },
+  "demonstrationCloseTheTrap": {
+    "section": "Demonstration",
+    "field": "Heading",
+    "text": "Close the trap"
+  },
+  "demonstrationTheSquadIsFiring": {
+    "section": "Demonstration",
+    "field": "Message",
+    "text": "The squad is firing from the smoke. The Warlord needs a clear line of sight to fire back."
+  },
+  "demonstrationLockBroken": {
+    "section": "Demonstration",
+    "field": "Heading",
+    "text": "Lock broken"
+  },
+  "demonstrationWardenSSmokeCut": {
+    "section": "Demonstration",
+    "field": "Message",
+    "text": "Warden’s smoke cut the red tether. Kestrel has a clear shot through the gap."
+  },
+  "demonstrationSmokeDeployed": {
+    "section": "Demonstration",
+    "field": "Heading",
+    "text": "Smoke deployed"
+  },
+  "demonstrationWatchTheRedTether": {
+    "section": "Demonstration",
+    "field": "Message",
+    "text": "Watch the red tether on Warden."
+  },
+  "demonstrationRocketsAway": {
+    "section": "Demonstration",
+    "field": "Heading",
+    "text": "Rockets away"
+  },
+  "demonstrationWardenIsSpottingFor": {
+    "section": "Demonstration",
+    "field": "Message",
+    "text": "Warden is spotting for Bastion. Drop smoke on Warden before the cannon fires."
+  },
+  "demonstrationCannonCharging": {
+    "section": "Demonstration",
+    "field": "Heading",
+    "text": "Cannon charging"
+  },
+  "demonstrationTheRedTetherPoints": {
+    "section": "Demonstration",
+    "field": "Message",
+    "text": "The red tether points to Warden. Bastion can launch from behind the wall."
+  },
+  "demonstrationBastionReady": {
+    "section": "Demonstration",
+    "field": "Heading",
+    "text": "Bastion ready"
+  },
+  "demonstrationTheWarlordHasSpotted": {
+    "section": "Demonstration",
+    "field": "Message",
+    "text": "The Warlord has spotted Warden. Bastion will launch the moment we get eyes on it."
+  },
+  "demonstrationSetTheAmbush": {
+    "section": "Demonstration",
+    "field": "Heading",
+    "text": "Set the ambush"
+  },
+  "demonstrationWardenDrawsTheLock": {
+    "section": "Demonstration",
+    "field": "Message",
+    "text": "Warden draws the lock. Bastion takes the blast wall. Kestrel stays below the east gap on Hold Fire."
+  },
+  "demonstrationBackBehindCover": {
+    "section": "Demonstration",
+    "field": "Heading",
+    "text": "Back behind cover"
+  },
+  "demonstrationKestrelIsPullingBack": {
+    "section": "Demonstration",
+    "field": "Message",
+    "text": "Kestrel is pulling back behind the warehouse. Warden and Bastion have the road covered."
+  },
+  "demonstrationHoldFire": {
+    "section": "Demonstration",
+    "field": "Heading",
+    "text": "Hold fire"
+  },
+  "demonstrationWaitForKestrelTo": {
+    "section": "Demonstration",
+    "field": "Message",
+    "text": "Wait for Kestrel to land behind the Raider."
+  },
+  "demonstrationClearTheEastRoad": {
+    "section": "Demonstration",
+    "field": "Heading",
+    "text": "Clear the east road"
+  },
+  "demonstrationWardenAndBastionAre": {
+    "section": "Demonstration",
+    "field": "Message",
+    "text": "Warden and Bastion are concentrating fire on the Raider. Kestrel keeps his jets ready."
+  },
+  "demonstrationDrawOutTheRaider": {
+    "section": "Demonstration",
+    "field": "Heading",
+    "text": "Draw out the Raider"
+  },
+  "demonstrationWardenStaysSouthOf": {
+    "section": "Demonstration",
+    "field": "Message",
+    "text": "Warden stays south of the workshops. The center road would expose him to the Warlord."
+  },
+  "demonstrationOneIsolatedTarget": {
+    "section": "Demonstration",
+    "field": "Heading",
+    "text": "One isolated target"
+  },
+  "demonstrationSmokeCoversWardenS": {
+    "section": "Demonstration",
+    "field": "Message",
+    "text": "Smoke covers Warden’s retreat. Bastion can fire rockets using Warden’s sight."
+  },
+  "demonstrationKeepTheFightOn": {
+    "section": "Demonstration",
+    "field": "Message",
+    "text": "Keep the fight on the west road, away from the Raider."
+  },
+  "demonstrationDrawOutTheJackal": {
+    "section": "Demonstration",
+    "field": "Heading",
+    "text": "Draw out the Jackal"
+  },
+  "demonstrationTheSatellitePingMarks": {
+    "section": "Demonstration",
+    "field": "Message",
+    "text": "The satellite ping marks movement. Warden approaches on Hold Fire and falls back as soon as he’s seen."
+  }
+}
