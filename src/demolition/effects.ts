@@ -2,6 +2,7 @@ import type Phaser from 'phaser';
 import { rng } from '../map';
 import { frames } from '../performance';
 import { sfx } from '../sound';
+import { dustStrip, dustWave, paintDust, rollDust, startDust, type Plume } from './dust';
 import type { Damage, Point } from './fracture';
 import { endpoint, type Round } from './range';
 
@@ -11,13 +12,14 @@ type Kind=typeof kinds[number];
 type Bit={
   sprite:Phaser.GameObjects.Image;kind:Kind;time:number;life:number;
   x:number;y:number;vx:number;vy:number;gravity:number;size:number;spin:number;ground:number;
+  plume?:Plume;
 };
 type Trail={from:Point;to:Point;age:number;duration:number;bow:number;arc:number;laser:boolean};
 const limit=112;
 
 function makeBank(scene:Phaser.Scene){
   if(scene.textures.exists(bank))return;
-  const tex=scene.textures.createCanvas(bank,64*kinds.length,64)!;
+  const tex=scene.textures.createCanvas(bank,Math.max(64*kinds.length,dustStrip.width),64+dustStrip.height)!;
   const c=tex.context;
   const rand=rng(67);
   for(const [i,kind] of kinds.entries()){
@@ -51,6 +53,7 @@ function makeBank(scene:Phaser.Scene){
     }
     c.restore();
   }
+  paintDust(tex,64);
   tex.setFilter(0);tex.refresh();
 }
 
@@ -132,19 +135,17 @@ export class Effects {
       if(d.collapsed){
         const small=s.kind==='cover',weak=d.failure?.x??r.point.x;
         this.delay=small?.34:.64;this.rumble=pan;this.weight=small?.46:.84;
-        const n=this.light?6:small?8:14;
-        // Squeeze dust out along the failing sill. The heavier roof impact
-        // sends a second low wave out across the ground a little later.
-        for(let i=0;i<n;i++){
-          const k=(i+.5)/n,px=s.x+k*s.width;
-          const py=s.foot.y-Math.abs(s.foot.x-px)*.5-5;
-          const late=i%2===1;
-          const t=(late?this.delay:small?.16:.23)+Math.abs(k-weak/s.width)*.21;
-          const speed=small?35:63;
-          this.bit(late?'dust':'smoke',px,py,(small?36:62)*(late?1.18:.85)*(.8+rand()*.45),
-            (small?.67:.92)+rand()*.31,(k-.5)*speed*(late?2:1),late?3-rand()*14:-13-rand()*25,0,Infinity,t);
-          if(late && !this.light)this.bit('stone',px,py,4+rand()*5,.62,
-            (k-.5)*151,-50-rand()*76,560,py+10+rand()*12,t);
+        // Use the existing particle pool. Sort from the sill so the dust on
+        // the far side is occluded, and nearby mechs stay legible.
+        const light=this.light;
+        for(const p of dustWave(s,weak,light,this.reduce)){
+          if(!this.free.length || light && this.live.length>=50)break;
+          const b=this.free.pop()!;
+          b.plume=p;b.time=-p.delay;b.life=p.life;
+          startDust(b.sprite,p);
+          this.live.push(b);
+          if(!light && p.dy>0 && p.delay>.4)this.bit('stone',p.x,p.y-5,4+rand()*5,.62,
+            p.dx,-50-rand()*76,560,p.y+5+rand()*12,p.delay);
         }
       }
     }
@@ -186,9 +187,14 @@ export class Effects {
       if(b.time<0)continue;
       const t=b.time/b.life;
       if(t>=1){
+        if(b.plume){
+          b.plume=undefined;
+          b.sprite.setOrigin(.5).setFlipX(false).setDepth(4002);
+        }
         b.sprite.setVisible(false);this.free.push(b);
         this.live[i]=this.live[this.live.length-1];this.live.pop();continue;
       }
+      if(b.plume){rollDust(b.sprite,b.plume,t);continue;}
       b.vy+=dt*b.gravity;b.y+=dt*b.vy;b.x+=dt*b.vx;
       if(b.y>=b.ground && b.vy>0){
         b.y=b.ground;b.vy*=-.26;b.vx*=.47;b.spin*=.55;

@@ -6,6 +6,7 @@ const {DemolitionRange,origin}=await load('demolition/range');
 const {Structure}=await load('demolition/fracture');
 const {Debris}=await load('demolition/debris');
 const {sections,project,rotations}=await load('demolition/collapse');
+const {dustWave,rollDust,startDust}=await load('demolition/dust');
 const {toScreen}=await load('iso');
 const {crossing}=await load('crossing');
 
@@ -178,6 +179,50 @@ for(const [kind,w,h,corner] of [['cover',64,68,32],['cover',64,86,32],
       }
       assert.deepEqual(project(p,1.5),project(p,600));
     }
+  }
+}
+
+// Dust fans out from the walls in the projected street plane, including on
+// the asymmetric depot footprint. Lower detail keeps the same perspective.
+for(const [kind,width,corner] of [['cover',64,32],['block',128,32],['block',128,64]]){
+  const {site}=target('Street',0,-200,width,150,{kind});
+  site.foot.x=site.x+corner;
+  for(const light of [false,true]){
+    const wave=dustWave(site,20,light,false);
+    assert(wave.length<=(light?6:kind==='cover'?8:14));
+    assert(wave.some(p=>p.dy>0) && wave.some(p=>p.dy<0));
+    assert(wave.some(p=>p.dx>0) && wave.some(p=>p.dx<0));
+    const sprite={
+      frame:{},setFrame(name){this.frame.name=name;return this},setOrigin(){return this},
+      setRotation(){return this},setFlipX(){return this},setDepth(z){this.depth=z;return this},
+      setVisible(){return this},setPosition(x,y){this.x=x;this.y=y;return this},
+      setScale(){return this},setAlpha(a){this.alpha=a;return this}
+    };
+    for(const p of wave){
+      startDust(sprite,p);rollDust(sprite,p,0);
+      assert.equal(sprite.alpha,0);
+      assert(p.delay+p.life<2.5);
+      if(p.dy){
+        const rear=p.dy<0,hinge=rear?width-corner:corner;
+        const off=p.x-site.x-hinge;
+        const edge=rear?width-Math.abs(off):Math.abs(off);
+        assert(Math.abs(p.y-(site.foot.y-edge*.5))<1e-6);
+        assert(p.dx*off>=0);
+        if(rear)assert(sprite.depth>-39 && sprite.depth<-30);
+        else assert(sprite.depth>p.y && sprite.depth<site.foot.y+2);
+      }
+      rollDust(sprite,p,.5);
+      const x=sprite.x,y=sprite.y;
+      assert(sprite.alpha>0);
+      rollDust(sprite,p,.5);
+      assert.equal(sprite.x,x);assert.equal(sprite.y,y);
+      rollDust(sprite,p,1);
+      assert.equal(sprite.alpha,0);
+      assert(Math.hypot(x-p.x,y-p.y)>=Math.hypot(x-sprite.x,y-sprite.y));
+      assert(Math.abs(sprite.x-p.x-p.dx)+Math.abs(sprite.y-p.y-p.dy)<1e-6);
+    }
+    const reduced=dustWave(site,20,light,true);
+    assert(reduced.every((p,i)=>p.opacity<wave[i].opacity && Math.abs(p.dx)<=Math.abs(wave[i].dx)));
   }
 }
 
