@@ -188,6 +188,8 @@ export class Hangar extends Phaser.Scene {
         delete campaign().wardenArrival;
         saveCampaign();
         this.hud.querySelector('.second-chance')?.classList.add('landed');
+        // Fonts can settle during the lift. Reuse the current bay framing.
+        this.alignPad(true);
       });
     }
     if (setup) openRangePanel(() => this.launchSimulator(), undefined, false,
@@ -685,7 +687,10 @@ export class Hangar extends Phaser.Scene {
       <div class="identity"><b>${m.chassis}</b><span>${CHASSIS[m.chassis].cls}${m.chassis==='Warden'?' · P1 Ranger':''}</span>
         <strong class="${st.cls}">${m.rescued?'Grounded · ':''}${st.percent}% armor</strong></div>
       <div class="meter"><i style="width:${100*st.f}%;background:${st.bar}"></i></div>
-      ${welcome?`<section class="second-chance ${c.wardenArrival?'':'landed'}" role="status"><b>${welcome.title}</b><div>${welcome.body}</div><strong>${welcome.action}</strong></section>`:loadoutStrip(m)}
+      ${welcome?`<div class="arrival-slot">
+        ${loadoutStrip(m)}
+        <section class="second-chance ${c.wardenArrival?'':'landed'}" role="status"><b>${welcome.title}</b><div>${welcome.body}</div><strong>${welcome.action}</strong></section>
+      </div>`:loadoutStrip(m)}
       <div class="bay-actions">
         <button data-a="refit">${glyph('refit')}Refit</button>
         <button data-a="open" data-v="${this.page}">${glyph('repair')}Repair${damage(m)?`<small>${cost?glyph('salvage')+cost:'Free'}</small>`:''}</button>

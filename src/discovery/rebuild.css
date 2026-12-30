@@ -1,13 +1,15 @@
-/* Use the hardpoint strip's place so the arrival never covers the model. */
+/* The bay fits the station above the dock. Only the normal hardpoint
+   strip should size this row, even if the arrival copy wraps. */
+body #hud .s3-bay .arrival-slot {position:relative;container-type:inline-size}
+body #hud .arrival-slot .bay-loadout {visibility:hidden;pointer-events:none}
+body #hud.s3-wide .s3-bay .arrival-slot {grid-area:1/2/4/3;align-self:stretch}
 body #hud .s3-bay .second-chance {
-  display:grid;align-content:center;gap:4px;border-left:3px solid #e5ad57;
-  padding:7px 11px;background:linear-gradient(100deg,#393127,#1b272d);
-  color:#ecf1f2;font:500 14px/1.22 S3Body,sans-serif;
+  position:absolute;inset:0;display:grid;align-content:center;gap:2px;border-left:3px solid #e5ad57;
+  padding:0 10px;background:linear-gradient(100deg,#393127,#1b272d);
+  color:#ecf1f2;font:500 14px/1.16 S3Body,sans-serif;
 }
-body #hud .second-chance b {text-transform:uppercase;color:#ffce80;font:700 19px/1 S3Head,sans-serif;letter-spacing:.035em}
-body #hud .second-chance strong {color:#96ebea;font:700 14px/1.2 S3Body,sans-serif}
-body #hud.s3-wide .second-chance {grid-area:1/2/4/3;align-self:stretch}
-body #hud .s3-bay:has(.second-chance) .identity span {display:none}
+body #hud .second-chance b {text-transform:uppercase;color:#ffce80;font:700 18px/1 S3Head,sans-serif;letter-spacing:.035em}
+body #hud .second-chance strong {color:#96ebea;font:700 14px/1.1 S3Body,sans-serif}
 body #hud .s3-bay .identity .bad {color:#ff9781}
 body #hud .service .part-row {
   display:grid;grid-template-columns:74px minmax(12px,1fr) 65px 119px;
@@ -51,7 +53,8 @@ body #hud .job-result {color:#d2e8f1}
   body #hud .service .part-row button.fix {padding:0 5px;font-size:13px}
   body #hud .service button.repair-all {padding-left:8px;gap:6px;font-size:17px}
 }
-@media(max-height:730px),(max-width:360px) {
-  body #hud .s3-bay .second-chance {font-size:13px;padding-block:4px;gap:2px}
+@container (max-width:340px) {
+  body #hud .s3-bay .second-chance {font-size:13px;padding-inline:6px;gap:1px}
+  body #hud .second-chance b {font-size:16px}
   body #hud .second-chance strong {font-size:13px}
 }

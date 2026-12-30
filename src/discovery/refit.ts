@@ -76,12 +76,13 @@ export function loadoutStrip(mech:RosterMech, selected?:number) {
   const cards=displaySlots(mech).map(({slot,index:i})=>{
     const id=mech.loadout[i], w=id ? ITEMS[id] : undefined;
     const loc=LOC_NAME[slot.loc], offline=mech.armor[slot.loc]<=0;
+    const icon=w?`<canvas width="${iconWidth}" height="${iconHeight}" aria-hidden="true"></canvas>`:'<span class="vacant"></span>';
     return `<button data-a="${w||editing?'hardpoint':'empty-slot'}" data-v="${i}" ${w?'data-weapon="'+w.id+'"':''}
       ${editing?'aria-pressed="'+(i===selected)+'"':''}
       aria-label="Refit ${loc.toLowerCase()}, ${w?w.name:'empty'}${offline?', offline':''}">
       <small class="${offline?'bad':'s3-'+(w?.type??slot.type)}">${loc}${glyph(!w?'plus':editing && selected===i?'check':'refit')}</small>
-      ${w?`<canvas width="${iconWidth}" height="${iconHeight}" aria-hidden="true"></canvas>`:'<span class="vacant"></span>'}
-      <b data-short="${offline?'Offline':w?.short??'Empty'}">${w?w.name:'Empty'}${offline?' · Offline':''}</b>
+      ${offline?`<span class="offline-mount" aria-hidden="true">${icon}<span>Offline</span></span>`:icon}
+      <b data-short="${w?.short??'Empty'}">${w?w.name:'Empty'}</b>
     </button>`;
   });
   return `<div class="bay-loadout${editing?' mounts':''}" role="group" aria-label="Hardpoints">${cards.join('')}</div>`;
@@ -157,6 +158,7 @@ export function inspectWeapon(edit:Refit,id:string,trigger:HTMLButtonElement) {
 export const drawChoices = (hud:HTMLElement) => {
   const nodes=hud.querySelectorAll<HTMLButtonElement>('[data-weapon]');
   for (const button of nodes) {
+    if(button.closest('.arrival-slot')) continue;
     const canvas=button.querySelector('canvas')!;
     renderDesign(canvas, button.dataset.weapon!, false, true).catch(()=>{canvas.hidden=true;});
   }

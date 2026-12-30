@@ -52,7 +52,7 @@ export function previewRecovery(armor:RosterMech['armor'],ready:boolean){
   const q=new URLSearchParams(location.search);
   const haul=q.has('route') ? 80 : 150;
   cur.salvage=q.has('shortfall') ? 80 : 370-ITEMS.focus.research+haul;
-  cur.wardenArrival=!ready;
+  cur.wardenArrival=!ready && !q.has('tray');
   const w=cur.roster[0];
   w.armor={...armor};w.rescued=true;
   if(ready){cur.salvage=repairCost(w);repair(w);repair(w);}
