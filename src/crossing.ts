@@ -232,6 +232,8 @@ function coach(s:Sim,v:CoachView,_part:number,st:TutState):Coach {
     }
     return {part:n,parts:48,title,text:action??body,description:action?body:undefined,
       combatTip:!action,step:String(n),...props,
+      // Hold on A through Execute. Only the tap marker follows the patrol orders.
+      ...(n>=5 && n<=8 ? {look:marks.A,frameWaypoint:marks.B} : {}),
       ...(st.phase==='rescue' && v.paused && n>=24 && n<=31
         ? {pin:'!',pinAt:tile(eastEntry.x,eastEntry.y)} : {})};
   };
@@ -311,7 +313,7 @@ function coach(s:Sim,v:CoachView,_part:number,st:TutState):Coach {
       if(b.holdFire || b.held)return openFire(b);
       if(!k.loop)return patrol(false);
       if(k.holdFire || k.held)return openFire(k);
-      return v.paused?mode(8,patrolCenter()):cue(8,{title:'On the Move',text:'Kestrel is heading for the canal. Bastion is moving into firing position.',description:undefined,combatTip:true,step:'advance',look:marks.A});
+      return v.paused?mode(8):cue(8,{title:'On the Move',text:'Kestrel is heading for the canal. Bastion is moving into firing position.',description:undefined,combatTip:true,step:'advance'});
     }
     if(k.holdFire || k.held)return openFire(k);
     if(!k.loop && !st.fired){

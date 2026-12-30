@@ -576,7 +576,7 @@ export class World extends Phaser.Scene {
     if (!this.tut?.coach || this.briefing || this.sim.result) { this.coach = null; return; }
     const was: number = this.tst.part ?? 0, coach = this.tut.coach;
     const read = (part: number) => coach(this.sim, { paused: this.paused, selected: this.live(), armed: this.ui?.mode === 'ability' ? this.ui.abUnit : null }, part, this.tst);
-    const c = read(was);
+    const previous = this.coach, c = read(was);
     this.coach = c;
     if (c.part === was && (c.step ?? '') === (this.tst.step ?? '')) {
       if (skipping) return;
@@ -585,19 +585,21 @@ export class World extends Phaser.Scene {
         if (this.time.now < this.tst.lookT) return;
         const p = toScreen(this.tst.look.x, this.tst.look.y), cam = this.cameras.main, top = this.ui?.portrait ? this.ui.portrait.coachBottom() / UIS : 0;
         // Clamp the pan so the tap target clears the HUD. Never rescale the battlefield.
-        const subject = c.frameWith ?? (c.frameTarget || c.groundMark ? c.at : undefined);
+        const subject = c.frameWaypoint ?? c.frameWith ?? (c.frameTarget || c.groundMark ? c.at : undefined);
         if (subject && this.ui.portrait) {
           const target = toScreen(subject.x, subject.y), scale = this.zoom*UIS;
-          const inset = c.coverMark || c.groundMark ? 32 : this.focusInset(c.pickup ? undefined : subject as Unit, c.pickup);
+          // Give the second waypoint a few pixels of tolerance for rounding at the screen edges.
+          const inset = c.frameWaypoint ? 34 : c.coverMark || c.groundMark ? 32 : this.focusInset(c.pickup ? undefined : subject as Unit, c.pickup);
           const half = Math.max(0,cam.width/RES/2-inset)/scale;
           p.x = Phaser.Math.Clamp(p.x, target.x-half, target.x+half);
           const room = (this.ui.stackTop-top)*UIS;
           // A distant tank has no tap marker during recon. Allow room for
           // its health bar while keeping the scout below it on short screens.
-          const topInset = c.coverMark || c.groundMark ? 56 : c.btn?.startsWith('card') ? this.focusHeight(subject as Unit)*scale+76
+          const topInset = c.frameWaypoint || c.coverMark || c.groundMark ? 56 : c.btn?.startsWith('card') ? this.focusHeight(subject as Unit)*scale+76
             : c.frameWith?.kind === 'tank' ? 44*scale+5 : this.focusHeight(subject as Unit)*scale+48;
           const margin = Math.min(room-42,c.pickup ? 112 : topInset);
-          p.y = Phaser.Math.Clamp(p.y, target.y-(room/2-40)/scale, target.y+(room/2-margin)/scale);
+          const bottomInset = c.frameWaypoint ? 44 : 40;
+          p.y = Phaser.Math.Clamp(p.y, target.y-(room/2-bottomInset)/scale, target.y+(room/2-margin)/scale);
         }
         this.tst.look = null;
         cam.pan(p.x, p.y + (cam.height / DPR - this.ui.stackTop - top) / (2 * this.zoom), 600, 'Sine.easeInOut');
@@ -633,6 +635,8 @@ export class World extends Phaser.Scene {
     if (c.pause) this.setPaused(true); else if (c.run) this.setPaused(false);
     if (c.select?.alive) this.selected = [c.select];
     if (c.pause || c.run || c.select) this.coach = read(c.part);
+    // Rapid taps can arrive before the initial pan starts. Leave it scheduled.
+    if (c.frameWaypoint && previous?.frameWaypoint === c.frameWaypoint && previous.look === c.look) return;
     this.tst.look = c.look ?? null; this.tst.lookT = this.time.now + 90;
   }
   // a tap near the coach's marker counts as a tap on it
