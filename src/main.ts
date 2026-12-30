@@ -29,6 +29,8 @@ function readSafe() {
 async function start() {
   setupPlaytest(()=>game);
   const query = new URLSearchParams(location.search);
+  const demolition = import.meta.env.MODE==='review' && query.get('sim') === 'demolition';
+  let density = RES, lowerDetail = false;
   const smokeLab = import.meta.env.MODE === 'smoke';
   const deadAir = query.get('training')==='dead-air' && (import.meta.env.MODE==='review' || !!tut.loadStars().tut1);
   const crossing = query.get('training')==='crossing' && (import.meta.env.MODE==='review' || !!tut.loadStars().tut0);
@@ -37,9 +39,9 @@ async function start() {
   const direct = !recovery && (deadAir || crossing || query.get('training') === 'first-contact') && query.get('vfx') !== 'bastion';
   const resuming=!direct && import.meta.env.MODE!=='ambush' && !!saveStore.get();
   const drill=!resuming && drillFromQuery(query,import.meta.env.MODE==='ambush');
-  const bay = !drill && !direct && !smokeLab && query.get('vfx') !== 'bastion' && !resuming;
+  const bay = !demolition && !drill && !direct && !smokeLab && query.get('vfx') !== 'bastion' && !resuming;
   if (bay) prioritizeBay();
-  const first = direct || drill ? 'Kestrel' : campaign().roster[0]?.chassis;
+  const first = demolition || direct || drill ? 'Kestrel' : campaign().roster[0]?.chassis;
   preloadHunter(first==='Kestrel' ? 'kestrel/k02' : first==='Bastion' ? 'bastion/h1-07a' : 'hunter/d1');
   // Garage layout already realigns when fonts finish loading.
   if (bay) void document.fonts?.load('600 16px "Chakra Petch"').catch(() => {});
@@ -68,7 +70,11 @@ async function start() {
     root.style.setProperty('--bottom-gap', credit + 'px');
     const r = host.getBoundingClientRect();
     const w = r.width || window.innerWidth, h = r.height || window.innerHeight;
-    return { w: Math.round(w * RES), h: Math.round(h * RES) };
+    // Only the moving field is resolution-limited. The composited city and
+    // all text stay sharp. Limit both phone density and total tablet pixels.
+    if (demolition) density = Math.min(RES, lowerDetail ? 1.2 : 1.75,
+      Math.sqrt((lowerDetail ? 740000 : 1400000) / (w * h)));
+    return { w: Math.round(w * density), h: Math.round(h * density) };
   };
   const applySize = () => document.documentElement.style.setProperty('--hud-size', String(uiSizePref()));
   applySize();
@@ -77,13 +83,16 @@ async function start() {
   if (direct) {
     missionStore.linkedTraining = deadAir ? 'tutAir' : crossing ? 'tut1' : 'tut0';
   }
-  if (!drill && !smokeLab && query.get('vfx') !== 'bastion') updates.start();
-  const scenes = smokeLab ? [(await import('./smokeLab')).SmokeLab] : query.get('vfx') !== 'bastion' ? [Hangar, World, UI]
+  if (!demolition && !drill && !smokeLab && query.get('vfx') !== 'bastion') updates.start();
+  const scenes = demolition ? [await (await import('./demolition/scene')).prepareRange()] :
+    smokeLab ? [(await import('./smokeLab')).SmokeLab] : query.get('vfx') !== 'bastion' ? [Hangar, World, UI]
     : query.get('v') === '7' ? [(await import('./bastionField')).BastionField]
     : query.get('v') === '6' ? [(await import('./bastionV6')).BastionV6]
     : [(await import('./destructionLab')).DestructionLab];
   const game = new Phaser.Game({
-    type: query.get('launchCanvas') === '1' ? Phaser.CANVAS : Phaser.AUTO, parent: 'game', width: s.w, height: s.h, zoom: 1 / RES,
+    type: query.get('launchCanvas') === '1' ? Phaser.CANVAS : Phaser.AUTO, parent: 'game', width: s.w, height: s.h, zoom: 1 / density,
+    // Leave room for 60 Hz timestamps rounded slightly below 16.67 ms.
+    ...(demolition ? { transparent:true, fps: { target:60, limit:64, smoothStep:false } } : {}),
     // The game uses its own outlines. No object uses Phaser's pre-FX target pool.
     disablePreFX: true,
     pixelArt: true, backgroundColor: '#1a1d1a',
@@ -113,9 +122,13 @@ async function start() {
     const n = size(); const key = n.w + 'x' + n.h;
     if (key === last) return;
     last = key;
-    game.scale.resize(n.w, n.h); game.scale.setZoom(1 / RES);
+    game.scale.resize(n.w, n.h); game.scale.setZoom(1 / density);
   };
   last = s.w + 'x' + s.h;
+  if (demolition) game.events.once('demolition-budget', () => {
+    lowerDetail = true;
+    game.events.once(Phaser.Core.Events.POST_RENDER, fit);
+  });
   // iOS fires resize/orientationchange before the new size settles, so re-check a few times after.
   const refit = () => { fit(); for (const t of [60, 250, 600, 1200]) setTimeout(fit, t); };
   window.addEventListener('resize', refit);

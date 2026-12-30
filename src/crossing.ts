@@ -277,7 +277,17 @@ function coach(s:Sim,v:CoachView,_part:number,st:TutState):Coach {
     const body=where[contact.group]?'A tank has appeared '+where[contact.group]+'.':'Two light tanks are approaching from the east.';
     return cue(52,{...sighting,title:'Tank Spotted',description:body+' Tactical pause has engaged.'});
   }
+  // An explicit structure order can be executed between lessons. Keep the
+  // radio, new contacts and the drone warning ahead of this optional action.
   const raid=s.raid;
+  if(v.paused && (!raid || raid.ended) && !contact){
+    const shooter=v.selected.find(u=>u.alive && u.fire?.surface);
+    if(shooter){
+      if(shooter.holdFire)return openFire(shooter);
+      return {part:_part,parts:48,step:'structure',title:'Force Fire',btn:'mode',
+        text:'Tap Execute to fire at the marked section. Tap Stop to cancel.'};
+    }
+  }
   if(raid && !raid.ended && w){
     const first=st.phase==='air',look=first?tile(4,18):w;
     const pin=s.time<raid.start?{pin:'!',pinAt:{x:raid.entry,y:raid.center}}:{};

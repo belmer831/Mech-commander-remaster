@@ -105,7 +105,7 @@ export function project(s:Sim, duration=LOOKAHEAD):Outlook {
 }
 
 export function copyForPlan(s:Sim) {
-  const {onHurt,onOpening,battle,events,scars,...data}=s;
+  const {onHurt,onOpening,battle,events,scars,facades,savedDistrict,...data}=s;
   // Mission and test hooks belong to the live instance. The worker and the
   // synchronous fallback both restore methods from the Sim prototype.
   for (const [key,value] of Object.entries(data))

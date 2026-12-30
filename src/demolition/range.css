@@ -1,0 +1,98 @@
+#demolition {
+  position:absolute;inset:0;pointer-events:none;overflow:hidden;
+  color:#f4f8fb;font:700 16px/1.12 S3Body,system-ui,sans-serif;
+  --gutter:clamp(10px,2.4vw,24px);
+  --left:max(env(safe-area-inset-left),var(--gutter));
+  --right:max(env(safe-area-inset-right),var(--gutter));
+  --ice:#99ecfd;--panel:linear-gradient(155deg,#1d3342fa,#0b1925fa);
+}
+#demolition * {box-sizing:border-box}
+#demolition button {
+  position:relative;border:1px solid #668aa07d;border-radius:7px;cursor:pointer;
+  pointer-events:auto;color:#eaf6fc;background:var(--panel);font:inherit;
+  display:flex;align-items:center;justify-content:center;gap:7px;
+  padding:0;min-width:43px;min-height:43px;box-shadow:0 3px 9px #06152440;
+  -webkit-tap-highlight-color:transparent;touch-action:manipulation;
+}
+#demolition button:active {filter:brightness(1.28)}
+#demolition button:focus-visible {outline:2px solid white;outline-offset:2px}
+#demolition button[aria-pressed=true]{background:linear-gradient(135deg,#23596d,#122f41);border-color:var(--ice);color:var(--ice)}
+#demolition svg {width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+#demolition .dm-head {display:flex;align-items:center;gap:11px;padding:calc(var(--safe-top) + 13px) var(--right) 36px var(--left);background:linear-gradient(#071722e8,transparent)}
+#demolition .dm-title {text-shadow:0 2px 5px #000;white-space:nowrap;display:block;text-align:left;box-shadow:none;border:0;background:none;margin-right:auto}
+#demolition .dm-title small {display:block;color:#ffcd88;text-transform:uppercase;font:12px/1.4 S3Label,monospace;letter-spacing:.11em}
+#demolition .dm-title strong {display:block;font:700 29px/1 S3Head,sans-serif;letter-spacing:.01em;text-transform:uppercase}
+#demolition .dm-controls {display:flex;gap:5px}
+#demolition .dm-controls [data-id=pause] svg {stroke-width:4}
+#demolition .dm-controls [data-id=reset] {color:#ffcf90}
+#demolition .dm-camera {position:absolute;top:42%;right:var(--right);transform:translateY(-50%);display:grid;gap:4px}
+#demolition .dm-camera button {background:#0a1c29db;border-color:#a8c9da69}
+#demolition .dm-camera button:nth-child(2){margin-bottom:7px}
+#demolition .dm-dock {
+  position:absolute;bottom:max(12px,var(--control-bottom));left:50%;transform:translateX(-50%);
+  width:min(540px,calc(100% - var(--left) - var(--right)));display:grid;gap:7px;
+}
+#demolition .dm-target {
+  display:flex;align-items:center;justify-content:center;justify-self:center;gap:9px;min-height:44px;
+  padding:9px 16px;position:relative;overflow:hidden;background:#071927ee;color:#eef5fa;
+  box-shadow:0 3px 9px #06152445;border-radius:6px;font-size:14px;text-align:center;
+}
+#demolition .dm-target svg{width:17px;height:17px;color:#ffcc7d;flex-shrink:0}
+#demolition .dm-target[aria-pressed=true]{background:#402b14;border-color:#ffcc7d;color:#ffcc7d}
+#demolition .dm-target i {position:absolute;left:0;bottom:0;height:3px;background:#ffb864}
+#demolition .dm-squad {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+#demolition .dm-squad button {
+  isolation:isolate;overflow:hidden;display:block;text-align:left;padding:42px 0 10px 12px;
+  background:linear-gradient(127deg,#233b4d,#10202e 74%);color:white;
+}
+#demolition .dm-squad button[aria-pressed=true]{
+  background:radial-gradient(ellipse at 70% 0%,#376077,#102b3a 88%);
+  border-color:var(--accent);box-shadow:inset 0 -3px var(--accent),0 2px 10px #05182894;
+}
+#demolition .dm-squad button:after {content:"";position:absolute;inset:0;z-index:-2;
+  background:repeating-linear-gradient(120deg,#a6d7ed0c,#a6d7ed0c 1px,transparent 1px,transparent 9px)}
+#demolition .dm-squad button:before {content:"";position:absolute;inset:0;z-index:-1;background:linear-gradient(22deg,#0c1a28 12%,#0d1d2be0 32%,transparent 66%)}
+#demolition .dm-squad canvas{position:absolute;z-index:-2;width:150px;height:150px;top:-19px;right:-26px}
+#demolition .dm-squad b {display:block;font:700 23px/1.08 S3Head,sans-serif;text-transform:uppercase;letter-spacing:.02em}
+#demolition .dm-squad small {font-size:14px;font-weight:400;color:#d5e4ed}
+#demolition .dm-squad i {font:12px S3Label,monospace;position:absolute;top:6px;left:6px;text-transform:uppercase;background:#091721ed;border-radius:3px;color:var(--accent);padding:3px 6px}
+#demolition .dm-squad i:empty{display:none}
+#demolition .dm-actions {display:grid;grid-template-columns:1fr minmax(100px,.78fr) 1fr;align-items:center;justify-content:center;background:#081923eb;border-radius:7px}
+#demolition .dm-actions div {text-align:center;font:14px S3Label,monospace;color:#d1e2ee}
+#demolition .dm-actions div b {color:#ffc785;font-weight:400}
+#demolition .dm-actions [data-id=stop] {color:#ffcf9c}
+#demolition [data-id=stop] svg {fill:currentColor}
+@media(max-width:520px) {
+  #demolition .dm-title small {font-size:11px;letter-spacing:.04em}
+  #demolition .dm-title strong{font-size:24px}
+  #demolition .dm-head{gap:8px}
+  #demolition .dm-controls{gap:3px}
+  #demolition .dm-squad button{padding:38px 0 9px 9px}
+  #demolition .dm-squad small{font-size:13px}
+  #demolition .dm-squad canvas{right:-31px}
+  #demolition .dm-target {padding:8px 11px;font-size:13px;gap:6px}
+}
+@media(max-width:375px) {
+  #demolition .dm-title small {font-size:10px;letter-spacing:0}
+  #demolition .dm-title strong{font-size:20px}
+  #demolition .dm-controls button,#demolition [data-id=exit]{min-width:38px}
+  #demolition .dm-head {gap:5px}
+  #demolition .dm-squad small{font-size:12px}
+}
+@media(max-height:640px) {
+  #demolition .dm-head {padding-top:calc(var(--safe-top) + 6px)}
+  #demolition .dm-dock {bottom:max(6px,var(--control-bottom));gap:4px}
+  #demolition .dm-squad button{padding-top:12px}
+  #demolition .dm-squad canvas {width:120px;height:120px;top:-25px}
+  #demolition .dm-squad i{font-size:10px;left:auto;right:1px;top:1px;padding:2px}
+  #demolition .dm-camera {top:46%}
+}
+@media(orientation:landscape) and (max-height:540px) {
+  #demolition .dm-dock{width:min(72%,480px);left:var(--left);transform:none}
+  #demolition .dm-camera {top:auto;bottom:max(8px,var(--control-bottom));transform:none}
+  #demolition .dm-target {justify-self:start;min-height:40px;padding:5px 10px;font-size:13px}
+  #demolition .dm-actions {display:flex;flex-direction:column;gap:4px;position:absolute;left:calc(100% + 5px);bottom:0}
+  #demolition .dm-actions div {display:none}
+  #demolition .dm-actions button {min-height:42px;min-width:76px;font-size:14px;gap:3px}
+  #demolition .dm-squad button {padding:15px 0 8px 9px}
+}

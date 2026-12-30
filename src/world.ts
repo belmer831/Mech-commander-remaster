@@ -10,7 +10,9 @@ import { type Outlook } from './intent';
 import { lab, drillMap, drillSquad, deploy } from './awareness';
 import { flyover } from './crossingFlyover';
 import { RecoveryFlight } from './recoveryFlight';
-import { CANAL_SKY, canalSkyline, drawCanalFog, lightCanalCover, garrisonBuilding, garrisonCover, hitsGarrison, placeGarrison, preloadGarrison } from './garrisonArt';
+import { MissionCity } from './demolition/mission';
+import { blockName } from './demolition/combat';
+import { CANAL_SKY, garrisonTextures, canalSkyline, drawCanalFog, lightCanalCover, garrisonBuilding, garrisonCover, hitsGarrison, placeGarrison, preloadGarrison } from './garrisonArt';
 import { CrossingField } from './crossingField';
 import { inside, zones, marks, pad, strandedWarden } from './crossing';
 import { finishCrossing } from './campaign';
@@ -183,7 +185,7 @@ export class World extends Phaser.Scene {
   private guides = new GroundGuides();
   private coverGuide = new CoverGuide();
   paid = false; hoverTile: { x: number; y: number } | null = null; fc: Forecast[] = []; fcKey = ''; fcClock = 0; fcHold = false; fcSpan = 0; fcTxt: Phaser.GameObjects.Text[] = []; private coverOverlay!: CoverOverlay; hover: Unit | null = null; hoverT = 0; resumed = false; saveT = 5; acc = 0; speed = 1; fxNow = 0; slow = 1; slowT = 0; finale = false; paused = false; alpha = 0; zoom = 1;
-  selected: Unit[] = []; beams: { pc?: {time:number; height:number}; punch?: Punch; source?: View; arm: number; x1: number; y1: number; x2: number; y2: number; t: number; c: number }[] = [];
+  selected: Unit[] = []; beams: { end?:{x:number;y:number}; pc?: {time:number; height:number}; punch?: Punch; source?: View; arm: number; x1: number; y1: number; x2: number; y2: number; t: number; c: number }[] = [];
   markers: { x: number; y: number; t: number; c: number }[] = [];
   // gesture state
   g: Gesture = 'none'; downAt = { x: 0, y: 0 }; downT = 0; startScroll = { x: 0, y: 0 };
@@ -418,6 +420,7 @@ export class World extends Phaser.Scene {
 
   private crossingField?:CrossingField;
   private dockHaze?:()=>void;
+  private demolition?:MissionCity;
   private district?: ReturnType<typeof canalSkyline>;
   private recovery?:RecoveryFlight;
   private switches?:SwitchView;
@@ -480,10 +483,13 @@ export class World extends Phaser.Scene {
       const k=range ? rangeWall(wl.h) : desert ? desertWallKey(this,wl.h,wl.x*5+wl.y) : wallKey(this,wl.h,wl.x*3+wl.y);
       this.rocks.push({ img:this.add.image(q.x,q.y-hh,k).setOrigin(.5,0).setDepth(q.y+16).setScale(range ? .5 : desert?desertArtScale(k):1),x:wl.x,y:wl.y });
     }
+    const destructible=city && this.textures.exists(garrisonTextures.skyline);
     // A collapse outside friendly vision must not change the remembered skyline.
-    const standing=(b:Building)=> !sim.shroud ? b.alive : (sim.observedHP[map.buildings.indexOf(b)] ?? b.hp)>0;
+    const standing=(b:Building,i:number)=> !sim.shroud ?
+      b.alive || !!(destructible && sim.savedDistrict?.[blockName(i)]) :
+      (sim.observedHP[i] ?? b.hp)>0;
     // buildings already flattened in a resumed mission are rubble
-    for (const b of map.buildings) if (!standing(b)) this.rubble(b);
+    map.buildings.forEach((b,i)=>{if(!standing(b,i))this.rubble(b);});
     this.blds = map.buildings.filter(standing).map(b => { const i = map.buildings.indexOf(b);
       const cen = toScreen(b.x + b.w / 2, b.y + b.d / 2), bot = toScreen(b.x + b.w, b.y + b.d);
       let img: Phaser.GameObjects.Image;
@@ -506,6 +512,8 @@ export class World extends Phaser.Scene {
       const img=this.add.image(q.x, q.y + 8, siteKey(this, 'core')).setOrigin(0.5, 0.75).setDepth(q.y);
       if(sim.shroud)this.rocks.push({img,x:o.x,y:o.y});
     }
+    this.demolition=destructible && (sim.savedDistrict || sim.player.some(u=>u.fire?.surface) ||
+      sim.projs.some(p=>p.surface)) ? new MissionCity(this) : undefined;
     this.props = map.props.map(p => {
       const s = toScreen(p.x, p.y);
       const key = p.kind === 'barrier' || p.kind === 'truck' ? `${p.kind}_${p.rot ? 1 : 0}` : p.kind;
@@ -927,6 +935,12 @@ export class World extends Phaser.Scene {
     const mode = this.ui.mode; this.ui.mode = 'move';
     if (u && u.team === 'enemy') { this.targetEnemy(u); return; }
     if (mode === 'fire') {
+      // The existing location command is the sole entry point. Unit taps
+      // and last-known contacts have already resolved above.
+      if(this.district?.length && this.sim.map.theme==='garrison'){
+        this.demolition??=new MissionCity(this);
+        if(this.demolition.assign(sel,this.toWorldPx(sx,sy)))return;
+      }
       const bl = this.buildingAtScreen(sx, sy);
       this.command('fire', bl ? { x: bl.b.x + bl.b.w / 2, y: bl.b.y + bl.b.d / 2 } : this.pickWorld(sx, sy));
       return;
@@ -1528,12 +1542,13 @@ export class World extends Phaser.Scene {
       } else if (ev.e === 'beam') {
         if (punch) punch.hit = ev.hit;
         const pc=ev.particle ? {time:this.sim.time,height:ev.armor ? pcHeight : 0} : undefined;
-        this.beams.push({ pc, punch, arm, source: firing?.hunter ? firing : undefined, x1: ev.x1, y1: ev.y1, x2: ev.x2, y2: ev.y2, t: 0.14, c: ev.team === 'player' ? 0x7fdcff : 0xff6a50 });
+        this.beams.push({ end:ev.surface?.end, pc, punch, arm, source: firing?.hunter ? firing : undefined, x1: ev.x1, y1: ev.y1, x2: ev.x2, y2: ev.y2, t: 0.14, c: ev.team === 'player' ? 0x7fdcff : 0xff6a50 });
         if (pc && !matchMedia('(prefers-reduced-motion: reduce)').matches) this.cameras.main.shake(165,.004);
-        if (!pc && !punch && ev.hit) { const s = toScreen(ev.x2, ev.y2); this.sparks(s.x, s.y - 16, 0x9fe8ff, 4); }
+        if (!ev.surface && !pc && !punch && ev.hit) { const s = toScreen(ev.x2, ev.y2); this.sparks(s.x, s.y - 16, 0x9fe8ff, 4); }
       } else if (ev.e === 'launch' && ev.projectile.kind === 'ballistic') {
         this.views.find(v=>v.u.id===ev.projectile.src)?.tank?.fire(ev.projectile,this.sim.time);
       } else if (ev.e === 'impact') {
+        if(ev.projectile.surface)continue;
         const s = toScreen(ev.x, ev.y);
         if (ev.kind === 'missile') { this.missiles.impact(s.x, s.y, ev.hit, this.sim.time); this.knockProps(ev.x, ev.y, 0.8); }
         else if (ev.kind === 'ballistic') {
@@ -1915,6 +1930,7 @@ export class World extends Phaser.Scene {
     return {x:pos.x+muzzle.x-base.x,y:pos.y+muzzle.y-base.y};
   }
   private ballisticPoint(p:Proj,target?:Unit,obstacleHeight?:number) {
+    if(p.surface)return p.surface.end;
     const pt=toScreen(p.tx,p.ty);
     if(target) {
       const leg=target.id===p.tgt&&(p.loc==='ll'||p.loc==='rl');
@@ -2065,6 +2081,7 @@ export class World extends Phaser.Scene {
   render(dt: number) {
     const a = this.alpha;
     const sec = this.paused || this.reviewHeld ? 0 : dt * this.speed * BASE_SPEED;
+    this.demolition?.update(sec*this.slow);
     if (this.views.length < this.sim.units.length) for (const u of this.sim.units.slice(this.views.length)) this.addView(u);
     // A fresh scene starts with a clear fog texture and daylight sprites.
     // Leave fogV invalid until play begins, even if time is still paused.
@@ -2496,23 +2513,23 @@ export class World extends Phaser.Scene {
     this.punch.begin();
     for (const b of this.beams) {
       const mount = b.source?.high.visible ? b.source.hunter?.muzzle('energy', b.arm) : undefined;
-      const s1 = toScreen(b.x1, b.y1), s2 = toScreen(b.x2, b.y2);
+      const s1 = toScreen(b.x1, b.y1), s2 = b.end ?? toScreen(b.x2, b.y2);
       if (mount && b.source) { s1.x = b.source.high.x + mount.x; s1.y = b.source.high.y + mount.y + 44; }
       if (b.pc) {
         const age=Math.max(0,this.sim.time+a*DT-b.pc.time);
         b.t=.61-age;
-        if (b.t>0) drawDischarge(fx,s1.x,s1.y-(mount ? 44 : 74),s2.x,s2.y-b.pc.height,age);
+        if (b.t>0) drawDischarge(fx,s1.x,s1.y-(mount ? 44 : 74),s2.x,s2.y-(b.end?0:b.pc.height),age);
         continue;
       }
       if (b.punch) {
         // The muzzle follows the rig. Sparks stay where the hit occurred.
         const age = (this.fxNow - b.punch.start) / 1000;
-        b.t = this.punch.draw(b.punch, age, b.arm, s1.x, s1.y-44, s2.x, s2.y-(b.punch.hit ? b.punch.height : 0));
+        b.t = this.punch.draw(b.punch, age, b.arm, s1.x, s1.y-44, s2.x, s2.y-(b.punch.hit && !b.end ? b.punch.height : 0));
         continue;
       }
       b.t -= dt;
-      fx.lineStyle(4, b.c, 0.35 * Math.max(0, b.t / 0.14)); fx.lineBetween(s1.x, s1.y - 44, s2.x, s2.y - 22);
-      fx.lineStyle(1.5, 0xffffff, Math.max(0, b.t / 0.14)); fx.lineBetween(s1.x, s1.y - 44, s2.x, s2.y - 22);
+      fx.lineStyle(4, b.c, 0.35 * Math.max(0, b.t / 0.14)); fx.lineBetween(s1.x, s1.y - 44, s2.x, s2.y - (b.end ? 0 : 22));
+      fx.lineStyle(1.5, 0xffffff, Math.max(0, b.t / 0.14)); fx.lineBetween(s1.x, s1.y - 44, s2.x, s2.y - (b.end ? 0 : 22));
     }
     this.punch.finish();
     this.beams = this.beams.filter(b => b.t > 0);
@@ -2635,7 +2652,7 @@ export class World extends Phaser.Scene {
       }
     }
     for (const ff of new Set(this.live().map(m => m.fire).filter(Boolean) as NonNullable<Unit['fire']>[])) {
-      const s = toScreen(ff.x, ff.y), yy = s.y - (ff.b && (!this.sim.shroud || footprint(this.sim,ff.b)>0) ? 24 : 0);
+      const s = ff.surface?.marker ?? toScreen(ff.x, ff.y), yy = s.y - (!ff.surface && ff.b && (!this.sim.shroud || footprint(this.sim,ff.b)>0) ? 24 : 0);
       tg.lineStyle(2, 0xff5a36, 1); tg.strokeCircle(s.x, yy, 14);
       tg.lineBetween(s.x - 22, yy, s.x - 8, yy); tg.lineBetween(s.x + 8, yy, s.x + 22, yy);
       tg.lineBetween(s.x, yy - 22, s.x, yy - 8); tg.lineBetween(s.x, yy + 8, s.x, yy + 22);

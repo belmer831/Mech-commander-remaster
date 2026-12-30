@@ -197,6 +197,16 @@ body #sbx.arrival .acts .go{flex:2}
 }
 #combat.powers .coach { right:54px }
 #combat.powers .skills { flex-direction:column; top:calc(var(--header) + 8px) }
+/* On narrow rescue screens the coach covers the normal left-hand crosshair.
+   Keep that control just below the visible abilities while the coach is up. */
+@media (orientation:portrait), (max-width:680px) {
+  #combat.crossing.powers:has(.coach:not([hidden])) .targeting {
+    left:auto; right:4px; top:calc(var(--header) + 52px);
+  }
+  #combat.crossing.powers:has(.coach:not([hidden])) .abilities:has([data-cmd=ab0]:not([hidden]) ~ [data-cmd=ab1]:not([hidden])) ~ .targeting {
+    top:calc(var(--header) + 96px);
+  }
+}
 #combat.basics:not(.powers) .skills,#combat.basics .skills [data-cmd=ping],#combat.basics [data-cmd=beh],#combat.basics [data-cmd=sys] { display:none }
 #combat.basics .cmds { grid-template-columns:1fr 1.12fr 2.3fr }
 #combat .shade { top:var(--header); bottom:0; background:#080e1366; display:flex; align-items:flex-start }
