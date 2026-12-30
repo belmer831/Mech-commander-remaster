@@ -1,11 +1,9 @@
 .target-card { position:absolute; left:0; top:0; z-index:1; pointer-events:none; box-sizing:border-box;
   width:116px; height:69px; padding:5px 7px; background:#101c22f7; color:#f5f7f8; border-radius:5px;
   box-shadow:inset 0 0 0 1px #647179,0 2px 5px #0007; font:700 12px/15px system-ui,sans-serif; font-variant-numeric:tabular-nums }
-.target-card.relay { height:54px }
-.target-card.relay small { display:none }
+.target-card:has(small:empty) { height:54px }
+.target-card small:empty { display:none }
 .target-card small { display:block; height:15px; font:700 10px/12px system-ui,sans-serif; color:#ffd487; text-transform:uppercase; letter-spacing:.65px }
-.target-card[data-state=engaged] small { color:#ff977c }
-.target-card[data-state=unaware] small { color:#bfced4 }
 .target-card:after { content:''; position:absolute; top:var(--y); left:var(--x); width:var(--len); height:2px;
   background:#ff8263; transform-origin:left center; transform:rotate(var(--angle)); box-shadow:0 1px 2px #0009 }
 .target-card header,.target-card footer { display:flex; gap:3px; justify-content:space-between }

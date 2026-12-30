@@ -4,7 +4,6 @@ import {preloadDock,drawDock,dockStack,dockBarrier,dockShadow,hitsDock,DOCK_SKY,
 import { RoostView, WingView } from './roostView';
 import { canIntercept } from './airRaid';
 import { SwitchView } from './switchView';
-import { stateNames } from './enemyAwareness';
 import { drawCoverStop, type AttackLanes } from './fireLane';
 import { awarenessAt, drawIntent, Handoffs, type CoverGoal } from './intentOverlay';
 import { drawForecastFire, pulseOrigins } from './forecastFire';
@@ -75,7 +74,7 @@ import { Routes } from './routes';
 import { GroundGuides } from './ground';
 import { cueBeat, moveCue, salvageCue, salvageRadius, selectCue } from './tutorialCue';
 import { drawSelection, drawThreat, legHeading, rimLayout, rimRadius, type Rim, type Threat } from './commandRing';
-import { commandStatus, drawStatus, interceptionStatus, interceptionMs } from './commandStatus';
+import { commandStatus, drawStatus, interceptionStatus, interceptionMs, type StatusBox, type Status } from './commandStatus';
 import { interceptionPlan } from './interceptionPlan';
 import { CoverGuide } from './coverGuide';
 import { CoverOverlay } from './coverOverlay';
@@ -152,7 +151,7 @@ const MOVE_PX = 10;
 
 interface Bld { index:number; shadow?:Phaser.GameObjects.Image; img: Phaser.GameObjects.Image; b: Building; x: number; y: number; top: number; base: number; bx: number; l: number; r: number }
 interface PropV { p: Prop; img: Phaser.GameObjects.Image; down: boolean }
-interface View { screenUntil?:number; screenLabel?:Phaser.GameObjects.Text; commandLabel?: Phaser.GameObjects.Text; roost?:RoostView; awarenessLabel?: Phaser.GameObjects.Text; overloadLabel?: Phaser.GameObjects.Text; reactor?: CombatReactor; wreckMasked?: boolean; hunter?: Hunter; tank?: TankView; jets?: Phaser.GameObjects.Graphics; u: Unit; shadow: Phaser.GameObjects.Image; low: Phaser.GameObjects.Image; high: Phaser.GameObjects.Image; smokeT: number; recoilAt?: number; dieAt?: number; pit?: Phaser.GameObjects.Graphics }
+interface View { screenUntil?:number; screenLabel?:Phaser.GameObjects.Text; commandLabel?: Phaser.GameObjects.Text; roost?:RoostView; overloadLabel?: Phaser.GameObjects.Text; reactor?: CombatReactor; wreckMasked?: boolean; hunter?: Hunter; tank?: TankView; jets?: Phaser.GameObjects.Graphics; u: Unit; shadow: Phaser.GameObjects.Image; low: Phaser.GameObjects.Image; high: Phaser.GameObjects.Image; smokeT: number; recoilAt?: number; dieAt?: number; pit?: Phaser.GameObjects.Graphics }
 type Gesture = 'none' | 'pending' | 'pan' | 'pinch' | 'path' | 'place' | 'aim';
 
 // seconds a freshly destroyed limb smokes heavily before settling to a thin wisp
@@ -2169,13 +2168,43 @@ export class World extends Phaser.Scene {
     }
   }
 
+  private drawStatuses(a:number,drill:boolean) {
+    const boxes:StatusBox[]=[], k=1/(this.zoom*UIS);
+    const view=this.cameras.main.worldView, screens=interceptionPlan(this);
+    const put=(v:View,slot:'commandLabel'|'screenLabel',status:Status,x:number,y:number)=>{
+      const s=toScreen(x,y);
+      if(!view.contains(s.x,s.y))return;
+      const label=v[slot] ??= this.add.text(0,0,'',{
+        fontFamily:'"Chakra Petch", system-ui, sans-serif',fontSize:'11px',fontStyle:'bold',
+        color:'#131d23',resolution:RES
+      }).setOrigin(.5).setDepth(250001);
+      drawStatus(this.top,label,status,s.x,s.y+rimRadius(v.u,k)/2+20*k,k,boxes,view.left+2*k,view.right-2*k);
+    };
+    for(const v of this.views) {
+      const u=v.u;
+      if(!this.seen(u))continue;
+      const x=u.px+(u.x-u.px)*a, y=u.py+(u.y-u.py)*a;
+      // Dormant patrols can be visible and unaware even before their health bar appears.
+      const enemy=u.team==='enemy';
+      const enabled=enemy ? !this.sim.map.passive : !drill && !this.sim.map.watchRadar;
+      if(u.alive && !u.rise && enabled) {
+        const status=commandStatus(u,enemy ? awarenessAt(this,u) : undefined);
+        if(status)put(v,'commandLabel',status,x,y);
+      }
+      // Interception feedback can coexist with a command or awareness state.
+      const caught=(v.screenUntil??0)>this.fxNow;
+      const plan=caught ? undefined : screens.get(u.id);
+      if(caught || plan)put(v,'screenLabel',interceptionStatus(plan?.chance),plan?.x??x,plan?.y??y);
+    }
+    return boxes;
+  }
+
   private drawParticleFields(a:number) {
     const tick=this.sim.tick+a;
     let charging:number|undefined, shorting:number|undefined;
     for (const v of this.views) {
       const u=v.u;
       const visible=u.alive && v.high.visible && (u.team!=='enemy' || this.seen(u));
-      v.awarenessLabel?.setVisible(false);
       v.commandLabel?.setVisible(false);
       v.screenLabel?.setVisible(false);
       if(v.overloadLabel && (!visible || !u.overloadUntil)) {
@@ -2637,30 +2666,16 @@ export class World extends Phaser.Scene {
 
     if(this.mission==='tut1')this.crossingField?.draw(this,gg,tg,1/(this.zoom*UIS));
     if (this.canalOverview || (this.air&&this.briefing)) return; // No combat labels, radar pips or contacts on the tour.
-    const cardUnits = drill || this.sim.map.watchRadar ? undefined : this.targetCards.draw(this,a,UIS,RES);
+    // Cards replace the health bar alone. Keep the same foot label on either side of Plan.
+    const badges=this.recovery ? [] : this.drawStatuses(a,drill);
+    const cardUnits = drill || this.sim.map.watchRadar ? undefined : this.targetCards.draw(this,a,UIS,RES,badges);
     // health bars and target brackets
     this.wingView?.draw(this,gg,tg,RES,cardUnits);
     this.switches?.draw(this,gg,BASE_SPEED*this.speed,1/(this.zoom*UIS));
     if(this.recovery){tg.clear();return;}
-    const tags: {x:number; y:number; half:number}[]=[];
-    const screens=interceptionPlan(this);
     this.drawFocus(focus,a);
     for (const v of this.views) {
       const u = v.u;
-      const caught=(v.screenUntil??0)>this.fxNow;
-      const plan=caught?undefined:screens.get(u.id);
-      if((caught || plan) && (u.team==='player'||this.seen(u))){
-        const k=1/(this.zoom*UIS);
-        const pos=plan??{x:u.px+(u.x-u.px)*a,y:u.py+(u.y-u.py)*a};
-        const p=toScreen(pos.x,pos.y);
-        const stack=u.alive && !drill && u.team==='player' && !u.jump && !u.overloadUntil &&
-          commandStatus(u) && Math.hypot(u.x-pos.x,u.y-pos.y)<1;
-        const label=v.screenLabel ??= this.add.text(0,0,'',{
-          fontFamily:'"Chakra Petch", system-ui, sans-serif',fontSize:'11px',fontStyle:'bold',
-          color:'#131d23',resolution:RES
-        }).setOrigin(.5).setDepth(250001);
-        drawStatus(tg,label,interceptionStatus(plan?.chance),p.x,p.y+rimRadius(u,k)/2+(stack?43:20)*k,k);
-      }
       if (!u.alive || u.rise) continue;
       if (cardUnits?.has(u) || (this.sim.map.watchRadar && u.kind==='radar')) continue;
       if (u.team === 'enemy' && ((!u.active && u.hp === u.maxHp) || !this.seen(u))) continue;
@@ -2679,23 +2694,6 @@ export class World extends Phaser.Scene {
         tg.fillStyle(0x000000, 0.6); tg.fillRect(s.x - w / 2 - 1, y - 1, w + 2, 5);
         const f = u.hp / u.maxHp;
         tg.fillStyle(u.team === 'player' ? (f > 0.35 ? 0x77ff63 : 0xffc24a) : 0xff5a36); tg.fillRect(s.x - w / 2, y, w * f, 3);
-      }
-      // The red tether already communicates a live lock. Only call out the
-      // intermediate states here, with all five available on a target card.
-      const state=u.team==='enemy' && !u.overloadUntil && awarenessAt(this,u);
-      if (state && state!=='engaged' && state!=='unaware') {
-        const label=v.awarenessLabel ??= this.add.text(0,0,'',{
-          fontFamily:'"Chakra Petch", system-ui, sans-serif',fontSize:'12px',fontStyle:'bold',
-          backgroundColor:'#172029',color:'#ffd487',padding:{x:5,y:1},resolution:RES
-        }).setOrigin(.5,1).setDepth(250000);
-        const k=1/this.zoom;
-        label.setText(stateNames[state]).setScale(k);
-        // Nearby patrol members often reach the same tile together.
-        const half=label.width*k/2, gap=(label.height+2)*k;
-        let top=y-4*k;
-        while (tags.some(t=>Math.abs(t.x-s.x)<t.half+half+2*k && Math.abs(t.y-top)<gap-.01)) top-=gap;
-        tags.push({x:s.x,y:top,half});
-        label.setPosition(s.x,top).setVisible(true);
       }
       if (drill) {
         // Put selection and explicit attack orders beside armor. The squad
@@ -2718,14 +2716,6 @@ export class World extends Phaser.Scene {
           const cx=s.x-w/2-12*k;
           tg.fillStyle(0x101d22,.96).fillRoundedRect(cx-10*k,cy-8*k,20*k,16*k,6*k);
           drawEye(tg,cx,cy,k);
-        }
-        const status=commandStatus(u);
-        if (status && !u.jump && !u.overloadUntil) {
-          const label=v.commandLabel ??= this.add.text(0,0,'',{
-            fontFamily:'"Chakra Petch", system-ui, sans-serif',fontSize:'11px',fontStyle:'bold',
-            color:'#131d23',resolution:RES
-          }).setOrigin(.5).setDepth(250001);
-          drawStatus(tg,label,status,s.x,s.y+rimRadius(u,k)/2+20*k,k);
         }
       }
       // An enemy's compact shield stays beside its health. Friendly cover
