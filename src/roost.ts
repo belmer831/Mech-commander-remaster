@@ -6,7 +6,7 @@ import {airDistance,canIntercept,muzzleLift} from './airRaid';
 // Both the field renderer and simulation sample this timeline in simulation seconds.
 export const ROOST = {hp:315, detect:11, lower:.46, open:1.7, lift:2, clear:3.35, close:4.1, seal:5.6,
   interval:11, capacity:2} as const;
-export const H3 = {hp:24, altitude:1.65, speed:3.25, reach:5.6, orbit:3.8, damage:3, reload:2.35} as const;
+export const H3 = {hp:24, altitude:1.65, speed:3.25, reach:5.6, orbit:3.55, strafe:3.85, dash:5.65, damage:3, reload:2.35} as const;
 export const hoverLift=muzzleLift+H3.altitude*Math.sqrt(2*(HW*HW-HH*HH));
 const phase=(time:number,start:number,end:number)=>{
   const f=Math.max(0,Math.min(1,(time-start)/(end-start)));
@@ -24,6 +24,7 @@ type XY={x:number;y:number};
 export type Hummingbird=XY & {
   id:number; home:number; group:'h3'; altitude:number; entered:boolean; alive:boolean;
   vx:number;vy:number; yaw:number; hp:number; born:number; next:number; burst:number;
+  focus?:number; hand?:number; bank?:number;
   down?:number; flash?:number;
 };
 type Round=XY & {from:XY;start:number;duration:number;target:number;damage:number;laser:boolean;hit?:boolean};
@@ -105,23 +106,46 @@ export function dispatchH3(s:Sim,base:Unit){
   base.launchAt=t;
   s.events.push({e:'roost',u:base});
 }
+function overMap(s:Sim,x:number,y:number){
+  return x>=0 && y>=0 && x<s.map.w && y<s.map.h &&
+    (!s.map.island || !!s.map.island[Math.floor(y)*s.map.w+Math.floor(x)]);
+}
 function fly(s:Sim,d:Hummingbird,dt:number){
   const home=s.enemies.find(e=>e.id===d.home)!;
-  const target=s.player.filter(u=>u.alive&&!u.rise&&s.dist(d,u)<12&&clear(s,d,u))
-    .sort((a,b)=>s.dist(d,a)-s.dist(d,b))[0];
-  const at=target??home, dist=Math.max(.1,s.dist(at,d)),dx=(at.x-d.x)/dist,dy=(at.y-d.y)/dist;
-  const strafe=target?Math.sin((s.time-d.born)*1.33+d.id)*1.65:0;
-  const approach=Math.max(-2,Math.min(H3.speed, (dist-(target?H3.orbit:0))*1.8));
-  const ease=1-Math.exp(-dt*5);
-  d.vx+=(dx*approach-dy*strafe-d.vx)*ease;
-  d.vy+=(dy*approach+dx*strafe-d.vy)*ease;
+  const contacts=s.player.filter(u=>u.alive&&!u.rise&&s.dist(d,u)<12&&clear(s,d,u));
+  // Keep one center of rotation even when the arc takes us past another mech.
+  const target=contacts.find(u=>u.id===d.focus) ?? contacts.sort((a,b)=>s.dist(d,a)-s.dist(d,b))[0];
+  d.focus=target?.id;
+  const at=target??home, dist=s.dist(at,d);
+  const bearing=dist>.01?Math.atan2(at.y-d.y,at.x-d.x):d.yaw;
+  const nx=Math.cos(bearing),ny=Math.sin(bearing);
+  // Start the turn on approach. Open the radius and accelerate after the second
+  // pair of shots, then cut back inside for the next firing pass.
+  const reload=target && !d.burst ? H3.reload-(d.next-s.time) : -1;
+  const dodge=phase(reload,0,.38)*(1-phase(reload,.65,1.55));
+  const arc=target?1-phase(dist,5.5,8.1):0;
+  const speed=arc*(H3.strafe+(H3.dash-H3.strafe)*dodge);
+  const radius=target?H3.orbit+1.15*dodge+(d.id%2?0:.42):0;
+  const approach=Math.max(-H3.speed,Math.min(H3.speed,(dist-radius)*2.6));
+  d.hand??=d.id%2?1:-1;
+  // At an island edge bank back across the target, never hover against a boundary.
+  const open=(hand:number)=>overMap(s,d.x+(nx*approach-ny*hand*speed)*.36,
+    d.y+(ny*approach+nx*hand*speed)*.36);
+  if(speed && !open(d.hand) && open(-d.hand))d.hand*=-1;
+  const ease=1-Math.exp(-dt*7);
+  d.vx+=(nx*approach-ny*speed*d.hand-d.vx)*ease;
+  d.vy+=(ny*approach+nx*speed*d.hand-d.vy)*ease;
   const x=d.x+d.vx*dt,y=d.y+d.vy*dt;
-  if(x>=0&&y>=0&&x<s.map.w&&y<s.map.h&&(!s.map.island||s.map.island[Math.floor(y)*s.map.w+Math.floor(x)])){
-    d.x=x;d.y=y;
-  }else {d.vx=d.vy=0;}
+  if(overMap(s,x,y)){d.x=x;d.y=y}
+  else if(overMap(s,x,d.y)){d.x=x;d.vy=0}
+  else if(overMap(s,d.x,y)){d.y=y;d.vx=0}
+  else {d.vx=d.vy=0}
+  const lateral=nx*d.vy-ny*d.vx;
+  d.bank=(d.bank??0)+(lateral*.085-(d.bank??0))*ease;
   if(!target)return;
-  d.yaw+=Math.max(-dt*4,Math.min(dt*4,angDiff(d.yaw,Math.atan2(dy,dx))));
-  if(s.time<d.next||airDistance(target,d)>H3.reach||Math.abs(angDiff(d.yaw,Math.atan2(dy,dx)))>.15 || !clear(s,d,target))return;
+  const aim=Math.atan2(target.y-d.y,target.x-d.x),dx=Math.cos(aim),dy=Math.sin(aim);
+  d.yaw+=Math.max(-dt*4,Math.min(dt*4,angDiff(d.yaw,aim)));
+  if(s.time<d.next||airDistance(target,d)>H3.reach||Math.abs(angDiff(d.yaw,aim))>.15 || !clear(s,d,target))return;
   for(const side of [-1,1]){
     const from={x:d.x+dx*.44-dy*.08*side,y:d.y+dy*.44+dx*.08*side};
     s.wing!.rounds.push({from,x:target.x+side*.1,y:target.y-side*.1,start:s.time,duration:airDistance(target,d)/14,

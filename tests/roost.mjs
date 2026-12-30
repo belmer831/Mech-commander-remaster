@@ -39,8 +39,36 @@ run(s,2.5);
 assert.equal(s.shots.enemy,4,'two staggered pairs');
 assert.equal(s.hits.enemy,4);
 assert.equal(s.shots.player,0);
-run(s,20);
+// A held-fire target should see a full orbit, with a wider and faster leg
+// between volleys. Measure the actual track, independent of the H3's yaw.
+let angle=0,inner=Infinity,outer=0,fastest=0;
+for(let i=0;i<7/DT;i++){
+  const a=Math.atan2(d.y-u.y,d.x-u.x);
+  s.step();
+  const da=Math.atan2(d.y-u.y,d.x-u.x)-a;
+  angle+=Math.atan2(Math.sin(da),Math.cos(da));
+  const radius=s.dist(d,u);
+  inner=Math.min(inner,radius);outer=Math.max(outer,radius);
+  fastest=Math.max(fastest,Math.hypot(d.vx,d.vy));
+  assert.equal(d.focus,u.id);
+}
+assert.ok(Math.abs(angle)>2*Math.PI);
+assert.ok(outer-inner>.75 && inner>3 && outer<5.4 && fastest>5);
+run(s,13);
 assert.equal(s.wing.serial,2,'no more than two H3s per Roost');
+assert.equal(d.hand,-s.wing.drones[1].hand);
+
+const edge=setup();
+run(edge,6);
+const flyer=edge.wing.drones[0], hand=flyer.hand;
+edge.player[0].x=37.5;
+let reversed=false;
+for(let i=0;i<10/DT;i++){
+  edge.step();
+  reversed ||= flyer.hand!==hand;
+  assert.ok(edge.map.island[Math.floor(flyer.y)*edge.map.w+Math.floor(flyer.x)]);
+}
+assert.ok(reversed,'turn back before leaving the island');
 s.enemies[0].alive=false;
 s.wing.drones.length=0;
 run(s,12);
@@ -67,6 +95,15 @@ run(full,4);
 const resumed=setup(true,true);
 assert.ok(resumed.load(full.save()));
 assert.deepEqual(resumed.wing,full.wing);
+const leader=resumed.wing.drones[0];
+const original=leader.focus;
+const other=resumed.player.find(m=>m.id!==original);
+other.x=leader.x+1;other.y=leader.y;
+resumed.step();
+assert.equal(leader.focus,original,'passing another mech should not move the orbit');
+resumed.player.find(m=>m.id===original).alive=false;
+resumed.step();
+assert.equal(leader.focus,other.id,'switch when the original target is lost');
 run(resumed,2.5);
 assert.ok(resumed.shots.enemy>0);
-console.log('Roost doors, launch, AA, burst, cap, interruption and restore passed');
+console.log('Roost doors, launch, orbit, map edges, retargeting, AA, burst, cap, interruption and restore passed');

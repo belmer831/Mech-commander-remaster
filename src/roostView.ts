@@ -81,7 +81,7 @@ export class WingView {
       if(d.alive)this.targets.set(d,q);
       const spr=this.pool[i]??=surface(w,'h3-'+i,84);i++;
       spr.img.setVisible(true).setPosition(q.x,q.y).setDepth(190002);
-      spr.draw(t,c=>hummingbird(c,t,d.yaw+f*4,Math.sin(t*3)*.12+f*5));
+      spr.draw(t,c=>hummingbird(c,t,d.yaw+f*4,(d.bank??0)+Math.sin(t*3)*.04+f*5));
       ground.fillStyle(0x251619,.36).fillEllipse(p.x,p.y,50,19);
       if(d.flash && t-d.flash<.14)g.fillStyle(0xffe6b0,.65).fillCircle(q.x,q.y,11);
       if(!d.alive){sparks(g,q,fall*.75);continue}
