@@ -13,7 +13,7 @@ export type Panel = Point & {
   rim:Point[]; detached:boolean; grounded:boolean;
   wear:number; resistance:number; strike?:Point;
 };
-export type Damage = { removed:Panel[]; unsupported:number; collapsed:boolean; repaint:boolean };
+export type Damage = { removed:Panel[]; unsupported:number; collapsed:boolean; repaint:boolean; chip?:Point };
 export const crackStage=(wear:number)=>Math.min(7,Math.floor(wear*8));
 export const distance2 = (a:Point,b:Point) => (a.x-b.x)**2 + (a.y-b.y)**2;
 
@@ -139,16 +139,22 @@ export class Structure {
     const removed:Panel[]=[];
     const detach=(p:Panel)=>{ p.detached=true; this.remaining--; removed.push(p); };
     let core:Panel|undefined,nearest=Infinity,marked=false;
+    const spacing2=(this.pitch*3)**2;
     for(const p of this.panels){
+      // A salvo has one point of aim, even when its rounds fan out. Keep
+      // stressing that scar until a breach takes its place. A deliberate
+      // order on a different section can still leave its own mark.
+      if(p.strike && distance2(order,p.strike)<spacing2 ||
+        p.detached && distance2(order,p)<spacing2)marked=true;
       if(p.detached || !this.inSection(p,order))continue;
       const d=distance2(at,p);
       if(d<nearest){nearest=d;core=p;}
-      if(p.strike && distance2(at,p.strike)<(this.pitch*1.18)**2)marked=true;
     }
     // An in-flight round can arrive at an opening another mech just made.
     if(!core || nearest>(this.pitch*1.65)**2)return;
     let repaint=!marked && !core.strike;
     if(repaint)core.strike={x:at.x,y:at.y};
+    let chip:Point|undefined;
     // Nearby panels build up strain but won't tear out until struck.
     // Only the directly hit panel can break on this round.
     for(const p of this.panels){
@@ -157,14 +163,17 @@ export class Structure {
       if(factor<=0)continue;
       const before=p.wear;
       p.wear=Math.min(p===core?1:Math.max(before,.94),before+factor*power/p.resistance);
-      if(p.strike && crackStage(before)!==crackStage(p.wear))repaint=true;
+      if(p.strike && crackStage(before)!==crackStage(p.wear)){
+        repaint=true;
+        if(before<.75 && p.wear>=.75)chip=p.strike;
+      }
       if(this.backdrop)this.stress+=(p.wear-before)/3;
     }
     if(core.wear>=1){
       detach(core);
       if(this.backdrop)this.stress+=2/3;
     }
-    if(this.backdrop)return {removed,unsupported:0,collapsed:false,repaint:repaint || removed.length>0};
+    if(this.backdrop)return {removed,chip,unsupported:0,collapsed:false,repaint:repaint || removed.length>0};
 
     const foundation=this.breached && at.y>this.site.height*.75;
     this.stress+=power*(foundation?1.4:1);
@@ -180,6 +189,6 @@ export class Structure {
     if(this.stress>=this.strength || this.remaining<=this.panels.length*.2){
       for(const p of this.panels)if(!p.detached)detach(p);
     }
-    return {removed,unsupported,collapsed:!this.standing,repaint:repaint || removed.length>0};
+    return {removed,chip,unsupported,collapsed:!this.standing,repaint:repaint || removed.length>0};
   }
 }

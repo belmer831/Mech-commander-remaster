@@ -5,6 +5,7 @@ import { desertBuildingShadow } from '../desertArt';
 import { garrisonBuilding, garrisonCover, garrisonTextures } from '../garrisonArt';
 import { toScreen } from '../iso';
 import type { GameMap } from '../map';
+import { Debris } from './debris';
 import { Structure, type Damage, type Panel, type Point, type Site } from './fracture';
 import { interior, paintDamage, paintRubble } from './masonry';
 import { origin } from './range';
@@ -51,9 +52,11 @@ export class City {
   private readonly dirty=new Set<Surface>();
   private readonly active=new Map<Structure,Surface>();
   private readonly falls:Fall[]=[];
-  get falling(){return this.falls.length>0;}
+  private readonly debris:Debris;
+  get falling(){return this.falls.length>0 || this.debris.falling;}
 
   constructor(private scene:Phaser.Scene,map:GameMap){
+    this.debris=new Debris(scene,map);
     const {kit,skyline}=garrisonTextures;
     scene.textures.get(kit).setFilter(0);
     const street=sheet(scene,kit),sky=sheet(scene,skyline);
@@ -104,6 +107,7 @@ export class City {
     if(!d.repaint)return;
     const s=this.active.get(target);
     if(!s)return;
+    this.debris.hit(s.site,d);
     if(!d.collapsed && d.unsupported>=3)(s.loose??=[]).push(...d.removed.slice(-d.unsupported));
     this.dirty.add(s);
   }
@@ -194,6 +198,7 @@ export class City {
     s.result!.setVisible(true);
   }
   update(dt:number){
+    this.debris.update(dt);
     for(let i=this.falls.length-1;i>=0;i--){
       const f=this.falls[i];
       f.age+=dt;

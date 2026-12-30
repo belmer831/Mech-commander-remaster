@@ -9,54 +9,44 @@ function polygon(c:Pen,points:Point[]){
   c.closePath();
 }
 
-// Keep the starting point, turns and forks fixed as each fissure lengthens.
-// Several rounds hitting one bay deepen the same mark. The light lower lip
-// keeps it legible across dark window bands as well as sunlit concrete.
-function crack(c:Pen,p:Panel,pitch:number){
+// One sheared piece of concrete. A stepped seam opens from the initial
+// strike, then the chipped lip catches the same warm light as the building.
+function scar(c:Pen,p:Panel,pitch:number){
   const {x,y}=p.strike!,stage=crackStage(p.wear);
   const roll=rng(Math.floor(x*571+y*977));
-  const rays=new Path2D(),start=roll()*Math.PI;
-  const reach=2+stage;
+  const scale=Math.min(1,pitch/13),length=5+stage*2.45,width=1.4+stage*.92;
   c.save();c.translate(x,y);
-  const scale=Math.min(1,pitch/13);
-  c.scale(scale,scale);
-  for(let i=0;i<5;i++){
-    const a=start+i*1.257+roll()*.68,dx=Math.cos(a),dy=Math.sin(a);
-    const step=2.4+roll()*2;
-    rays.moveTo(0,0);
-    for(let j=1;j<=9;j++){
-      const k=step*j,v=(roll()-.5)*4.8;
-      const px=k*dx-v*dy,py=k*dy+v*dx;
-      if(j>reach)continue;
-      rays.lineTo(px,py);
-      if(j===4 && stage>=4){
-        const side=i%2?1:-1;
-        rays.lineTo(px-dy*5*side,py+dx*5*side);
-        rays.lineTo(px+dx*6-dy*stage*side,py+dy*6+dx*stage*side);
-        rays.moveTo(px,py);
-      }
-    }
-  }
-  const width=.95+stage*.115;
+  c.scale(roll()<.5?-scale:scale,scale);
+  c.rotate((roll()-.5)*.6);
+  // Keep the soot subdued so the original windows read through the stain.
+  const soot=c.createRadialGradient(0,0,1,0,0,7+stage*2.3);
+  soot.addColorStop(0,'#231827aa');soot.addColorStop(1,'#38233400');
+  c.fillStyle=soot;c.fillRect(-24,-24,48,48);
+  const seam=new Path2D();
+  seam.moveTo(-length*.55,-length*.87);
+  seam.lineTo(-length*.14,-length*.46);
+  seam.lineTo(-length*.19,-length*.19);
+  seam.lineTo(length*.21,length*.12);
+  seam.lineTo(length*.14,length*.5);
+  seam.lineTo(length*.6,length*.85);
   c.lineJoin='bevel';
-  c.save();c.translate(.4,.9);c.strokeStyle='#ffdfb9c9';c.lineWidth=width+.4;c.stroke(rays);c.restore();
-  c.strokeStyle='#241d2de6';c.lineWidth=width;c.stroke(rays);
-  // A shallow scar widens, exposing a chipped orange edge before a breach.
-  const size=1.3+stage*.59;
-  c.beginPath();
-  for(let i=0;i<11;i++){
-    const a=i*Math.PI*2/11,r=size*(.53+.79*roll());
-    c.lineTo(Math.cos(a)*r,Math.sin(a)*r);
+  if(stage>=3){
+    c.save();c.translate(-1.35,.45);c.lineWidth=1.8;c.strokeStyle='#c39779bf';c.stroke(seam);c.restore();
   }
-  c.closePath();c.lineWidth=size*1.8;c.strokeStyle='#442b3845';c.stroke();
-  c.lineWidth=stage>=6?1.8:1;c.strokeStyle=stage>=6?'#e8a578':'#b69986';c.stroke();
-  c.fillStyle=stage>=5?'#332534':'#503945';c.fill();
-  if(stage>=5){
-    for(let i=0;i<6;i++){
-      const a=roll()*Math.PI*2,r=size*(1+roll()*.85);
-      c.fillStyle=i%2?'#362432':'#ffd9ae';
-      c.fillRect(Math.cos(a)*r,Math.sin(a)*r,1+roll()*2,1.8);
-    }
+  c.lineWidth=1.5+stage*.18;c.strokeStyle='#261d2a';c.stroke(seam);
+  c.beginPath();
+  c.moveTo(-width,-width*.47);c.lineTo(-width*.23,-width);
+  c.lineTo(width*.7,-width*.58);c.lineTo(width,width*.25);
+  c.lineTo(width*.17,width);c.lineTo(-width*.78,width*.51);c.closePath();
+  c.fillStyle='#392936';c.fill();
+  c.beginPath();c.moveTo(-width,-width*.47);c.lineTo(-width*.23,-width);
+  c.lineTo(width*.7,-width*.58);c.lineTo(0,-width*.32);c.lineTo(-width*.7,width*.23);
+  c.fillStyle='#1c1927';c.fill();
+  if(stage>=2){
+    c.beginPath();c.moveTo(-width*.78,width*.51);c.lineTo(width*.17,width);
+    c.lineTo(width,width*.25);c.lineTo(width*.55,width*.24);
+    c.lineTo(-width*.05,width*.55);c.closePath();
+    c.fillStyle=stage>=6?'#edb789':'#af8171';c.fill();
   }
   c.restore();
 }
@@ -124,7 +114,7 @@ export function interior(site:Site){
 // and exposed steel. Recreate from the same seeds after every change.
 export function paintDamage(c:Pen,structure:Structure,rooms?:HTMLCanvasElement){
   const {site,panels,pitch}=structure;
-  for(const p of panels)if(p.strike && !p.detached)crack(c,p,pitch);
+  for(const p of panels)if(p.strike && !p.detached)scar(c,p,pitch);
   if(!structure.breached)return;
   const rand=rng(51+site.width);
   const cuts=new Path2D();
@@ -180,11 +170,7 @@ export function paintDamage(c:Pen,structure:Structure,rooms?:HTMLCanvasElement){
     c.lineTo(v.x+(a.x-v.x)*k,v.y+(a.y-v.y)*k);
     c.lineWidth=2;
     c.strokeStyle=j===1?'#ffcf91':roll()<.25?'#ff864c':'#bb866c';c.stroke();
-    c.beginPath();c.moveTo(v.x,v.y);c.lineTo(v.x+dx*.64-2,v.y+dy*.64);
-    c.lineTo(p.x+dx*.5,p.y+dy*.5);
-    if(roll()<.48)c.lineTo(p.x+dx*1.6-4,p.y+dy*1.8+3);
-    c.lineWidth=1.4;c.strokeStyle='#391f2a';c.stroke();
-    if(roll()<.53){
+    if(roll()<.26){
       c.beginPath();c.moveTo(v.x,v.y);c.lineTo(v.x-dx*.75,v.y-dy*.75);
       c.lineTo(v.x-dx-.9,v.y-dy+3);c.strokeStyle='#151321';c.lineWidth=1.7;c.stroke();
       c.fillStyle='#fb813c';c.fillRect(v.x-1,v.y-1,2.8,1.8);

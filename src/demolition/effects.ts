@@ -103,8 +103,12 @@ export class Effects {
     sfx.play(missile?'detonation':'armor',breach?(missile?.64:.48):.35,pan);
     this.bit(r.kind==='energy'?'blue':'flash',x,y,(missile?87:63)*(breach?1:.62),breach?.21:.14);
     if(!breach){
-      // Powder and a few pin sparks. Save chunks, smoke and the bass hit
-      // for the moment the first piece actually tears free.
+      // Only the first flake of loose masonry falls before a real breach.
+      if(d.chip){
+        const px=s.x+d.chip.x,py=s.y+d.chip.y;
+        const ground=Math.max(py+6,s.foot.y-Math.abs(s.foot.x-px)*.5+9);
+        this.bit('stone',px,py,8,1.5,(rand()-.5)*38,-74,560,ground);
+      }
       this.bit('dust',x,y,missile?25:17,.36,10,-24);
       for(let i=0;i<(this.light?2:4);i++)
         this.bit('ember',x,y,4+rand()*4,.16+rand()*.24,(rand()-.5)*164,-rand()*114,380);

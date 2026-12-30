@@ -4,6 +4,7 @@ import {runnerImport} from 'vite';
 const load=async name=>(await runnerImport('./src/'+name+'.ts',{configFile:false})).module;
 const {DemolitionRange,origin}=await load('demolition/range');
 const {Structure}=await load('demolition/fracture');
+const {Debris}=await load('demolition/debris');
 const {toScreen}=await load('iso');
 const {crossing}=await load('crossing');
 
@@ -48,6 +49,61 @@ for(const kind of ['block','rail','tower']){
     assert(!s.hit(fresh,'missile').removed.length);
     assert(hole[0].detached && s.panels.find(p=>p.strike?.y===fresh.y).wear<.06);
   }
+}
+
+// A rack still fans out, but all its rounds work on one scar. Two deliberate
+// aim points on different floors should remain visually distinct.
+{
+  const sim=new DemolitionRange(),b=sim.units[2],s=target('Facade');
+  const a={x:80,y:66},c={x:76,y:231},impacts=[];
+  sim.onImpact=r=>impacts.push(r.point);
+  sim.assign([b],s,a);
+  until(sim,()=>impacts.length===18);
+  assert(!s.breached && new Set(impacts.map(p=>p.x)).size>5);
+  assert.deepEqual(s.panels.filter(p=>p.strike).map(p=>p.strike),[a]);
+  sim.assign([b],s,c);
+  until(sim,()=>impacts.length===24);
+  assert.equal(s.panels.filter(p=>p.strike).length,2);
+}
+
+// Debris survives idle time and grows in place. Neither pause nor a long
+// bombardment can spawn unbounded sprites or require per-chip updates.
+{
+  const images=[],map=crossing.map(),before=map.blocked.slice();
+  const scene={textures:{exists:()=>true},add:{image(x,y,key,frame){
+    const img={x,y,key,frames:[frame],setFlipX(){return this},setScale(){return this},
+      setDepth(n){this.depth=n;return this},setFrame(n){this.frames.push(n)}};
+    images.push(img);return img;
+  }}};
+  const debris=new Debris(scene,map),s=target('Street',0,-200,128,170,{kind:'block'});
+  const p={x:20,y:35};
+  for(let i=0;i<18 && !debris.falling;i++){
+    const d=s.hit(p,'energy');
+    debris.hit(s.site,d);
+    assert.equal(debris.falling,!!d.chip);
+  }
+  assert(debris.falling && !s.breached);
+  debris.update(0);debris.update(.05);assert(!images.length);
+  debris.update(2);
+  assert.equal(images.length,1);
+  assert(images[0].x<s.site.foot.x && images[0].depth<-30);
+  const drop=(site,point,count)=>{
+    debris.hit(site,{removed:Array(count).fill(point),collapsed:false});
+    debris.update(2);
+  };
+  for(const n of [1,2,4,100])drop(s.site,p,n);
+  assert(!debris.falling && images.length===1);
+  assert.deepEqual(images[0].frames.map(f=>f.slice(-1)),['1','2','3','4']);
+  drop(s.site,{x:113,y:48},2);
+  assert(images[1].x>s.site.foot.x);
+  const tower=target('District',130,-300,160,300);
+  drop(tower.site,p,5);
+  assert.equal(images.length,3);
+  assert(images[2].y>tower.site.y+100);
+  const settled=JSON.stringify(images);
+  debris.update(600);
+  assert.equal(JSON.stringify(images),settled);
+  assert.deepEqual(map.blocked,before);
 }
 
 // A severed row drops unsupported upper floors only on freestanding blocks.
@@ -193,4 +249,4 @@ for(const kind of ['tower','rail']){
   assert(reset.map.buildings.every(b=>b.alive && b.hp===b.maxHp));
   assert.equal(reset.breaches,0);
 }
-console.log('Demolition: progressive cracks, standing frames, separate aim, support loss, retargeting, collision and reset passed.');
+console.log('Demolition: focused scars, persistent debris, standing frames, separate aim, support loss, retargeting, collision and reset passed.');
