@@ -70,7 +70,7 @@ try {
     const c=first(amount), k=c.roster[0];
     k.armor.t=1;
     assert(repair(k));
-    assert.equal(c.salvage,Math.max(Math.min(200,amount),amount-20));
+    assert.equal(c.salvage,Math.max(Math.min(200,amount),amount-33));
     assert.equal(startResearch('focus'),amount>=200);
     assert.equal(startResearch('drum'),amount>=180 && amount<200);
   }

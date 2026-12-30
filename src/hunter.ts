@@ -3,7 +3,7 @@ import { boreFrame, chargeSize } from './pc14Charge';
 import { overloadLight, type Contacts } from './pc14Fields';
 import { SLIDE_TIME } from './evade';
 import { posePixels } from './poseUpload';
-import { type BayPlacement, drawContacts, bayFrame, bayAnchor, bayPixels, rigScale } from './discovery/bay';
+import { lens, type BayPlacement, drawContacts, bayFrame, bayAnchor, bayPixels, rigScale } from './discovery/bay';
 import { swapFrame, moveWeapon, type WeaponSwap, type SwapLight } from './discovery/weaponSwap';
 import { pilotKey } from './discovery/pilot';
 import Phaser from 'phaser';
@@ -544,6 +544,17 @@ export class Hunter {
       }
     }
     return true;
+  }
+  // Project the 03C's loose shoulder lead into station-pad coordinates.
+  bayCable(left:boolean){
+    const r=this.rig;
+    if(!this.bay || !r || !this.cached || this.asset!=='hunter/d1')return;
+    const m=r.world,j=r.model.id.Torso_Yaw*16;
+    const x=(left?169:-169)/108, y=-16/108, z=29/108;
+    const axis=(i:number)=>m[j+i]*x+m[j+i+4]*y+m[j+i+8]*z+m[j+i+12];
+    const a=axis(0),b=axis(1),c=axis(2),depth=(c-a)*Math.SQRT1_2/lens.distance;
+    const k=lens.pixelsPerUnit/(1-depth);
+    return {x:(a+c)*Math.SQRT1_2*k,y:-(b-lens.eyeHeight*depth)*k};
   }
   weaponAt(x:number,y:number,slots:(string|null)[],reach:number) {
     if (!this.bay || !this.rig || !this.cached || this.high.texture!==this.texture) return -1;

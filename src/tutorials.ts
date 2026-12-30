@@ -1208,7 +1208,7 @@ export function setupTut(s: Sim, t: TutDef, st: TutState) {
 }
 
 // ---- grading ----
-export interface TutResult { recovery?: { covered: number; due: number }; lossTitle?:string; lossHint?:string; retryLabel?:string; review?:boolean; replay?:boolean; banked?: number | null; id: TutId; win: boolean; ratio: number; perfect: boolean; dealt: number; taken: number; salvage: number; salvageMax: number; lesson: { v: string; ok: boolean }; stars: boolean[]; time: number }
+export interface TutResult { recovery?: { due: number }; lossTitle?:string; lossHint?:string; retryLabel?:string; review?:boolean; replay?:boolean; banked?: number | null; id: TutId; win: boolean; ratio: number; perfect: boolean; dealt: number; taken: number; salvage: number; salvageMax: number; lesson: { v: string; ok: boolean }; stars: boolean[]; time: number }
 const STARS_KEY = 'mech-tutorial-stars';
 export function loadStars(): Partial<Record<TutId, number>> { try { const v = JSON.parse(localStorage.getItem(STARS_KEY) ?? '{}'); return v && typeof v === 'object' ? v : {}; } catch { return {}; } }
 export function grade(s: Sim, t: TutDef, st: TutState): TutResult {

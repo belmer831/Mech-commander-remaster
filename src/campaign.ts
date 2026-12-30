@@ -3,20 +3,21 @@ import { CHASSIS, LOCS, type Loc, type Unit } from './sim';
 import { BASTION_START, FIRST_PROJECTS, FIRST_PROJECT_TARGET, ITEMS, HARDPOINTS } from './items';
 import type { Behavior } from './behavior';
 
-export interface RosterMech { rescued?:boolean; rescueDue?:number; chassis: 'Warden' | 'Kestrel' | 'Bastion'; loadout: (string | null)[]; armor: Record<Loc, number>; beh?: Behavior }
+export interface RosterMech { rescued?:boolean; chassis: 'Warden' | 'Kestrel' | 'Bastion'; loadout: (string | null)[]; armor: Record<Loc, number>; beh?: Behavior }
 export interface Campaign {
   v: 1; salvage: number; missions: number; wins: number;
   roster: RosterMech[]; researched: string[];
   experimentalWeapons?: boolean;
   s3Banked?: boolean;
   crossingBanked?:boolean;
+  wardenArrival?:boolean;
   projects?: Record<string, number>;
   reveals?: string[];
   last: null | { result: 'win' | 'lose' | 'retreat'; salvage: number };
 }
 const KEY = 'mech-proto-campaign-v1';
 export const PATCH_FRACTION = 0.3;
-export const ARMOR_PER_SALVAGE = 5;
+export const ARMOR_PER_SALVAGE = 3;
 
 export function maxArmor(m: RosterMech) { return CHASSIS[m.chassis].parts; }
 // Training controls squad composition. Owned mechs bring their fitted weapons.
@@ -46,10 +47,15 @@ export function previewRecovery(armor:RosterMech['armor'],ready:boolean){
   reviewingRepairs=true;
   cur=fresh();
   addMechs(cur,['Warden','Bastion']);
-  cur.crossingBanked=true;
+  cur.crossingBanked=cur.s3Banked=true;
+  // Review-only balances. Production banks exactly what the squad picked up.
+  const q=new URLSearchParams(location.search);
+  const haul=q.has('route') ? 80 : 150;
+  cur.salvage=q.has('shortfall') ? 80 : 370-ITEMS.focus.research+haul;
+  cur.wardenArrival=!ready;
   const w=cur.roster[0];
   w.armor={...armor};w.rescued=true;
-  if(ready)repair(w);
+  if(ready){cur.salvage=repairCost(w);repair(w);repair(w);}
 }
 export function campaign(): Campaign {
   if (cur) return cur;
@@ -58,18 +64,19 @@ export function campaign(): Campaign {
     const saved = s && JSON.parse(s);
     if (saved?.v === 1) {
       cur = saved;
+      let migrated=false;
       if ('credits' in saved || saved.last?.credits !== undefined) {
-        // Retire the old wallet without turning starter funds into research.
         delete saved.credits;
         if (saved.last) delete saved.last.credits;
-        for (const m of saved.roster as RosterMech[]) {
-          if (!m.rescued) continue;
-          // A pending depot quote was also denominated in the old currency.
-          if (m.rescueDue !== 0) delete m.rescueDue;
-          m.rescueDue = repairCharge(m);
-        }
-        saveCampaign();
+        migrated=true;
       }
+      // Older builds saved a discounted quote. Preserve the wallet and
+      // previously completed work, and price only the remaining damage.
+      for(const mech of saved.roster){
+        if('rescueDue' in mech){delete mech.rescueDue;migrated=true;}
+        if(mech.rescued && !destroyedParts(mech).length){delete mech.rescued;migrated=true;}
+      }
+      if(migrated)saveCampaign();
     }
   } catch { /* storage blocked */ }
   return cur ??= fresh();
@@ -94,61 +101,54 @@ export function enableExperimentals() {
 export const unlocked = (id: string) => ITEMS[id].experimental ? !!campaign().experimentalWeapons : ITEMS[id].research === 0 || campaign().researched.includes(id)
   || (id === 'lrm' && campaign().roster.some(m => m.chassis === 'Bastion'));
 export function damage(m: RosterMech) { const mx = maxArmor(m); return LOCS.reduce((a, l) => a + (mx[l] - m.armor[l]), 0); }
-// Bill each part separately so repairing them one by one has the same total.
-export function repairCost(m: RosterMech, loc?: Loc): number {
-  if (!loc) return LOCS.reduce((sum, l) => sum + repairCost(m, l), 0);
-  const missing = Math.max(0, maxArmor(m)[loc] - m.armor[loc]);
-  return Math.ceil(missing / ARMOR_PER_SALVAGE);
-}
 export const wrecked = (m: RosterMech) => m.armor.t <= 0;
-// Reattach arms in the bay, including for older rosters. Use the emergency
-// patch floor so losing an arm never beats bringing it home at low health.
-// Live combat and suspended battles keep their own per-part damage.
-export function serviceArms() {
-  let changed = false;
-  for (const m of campaign().roster) {
-    if (wrecked(m) || m.rescued) continue;
-    for (const loc of ['la', 'ra'] as const) {
-      const floor = Math.round(maxArmor(m)[loc] * PATCH_FRACTION);
-      if (m.armor[loc] < floor) {
-        m.armor[loc] = floor;
-        changed = true;
-      }
-    }
-  }
-  if (changed) saveCampaign();
-  return changed;
+export const destroyedParts=(m:RosterMech)=>LOCS.filter(l=>m.armor[l]<=0);
+const rebuiltArmor=(m:RosterMech,l:Loc)=>Math.round(maxArmor(m)[l]*PATCH_FRACTION);
+// A replacement frame costs its rated capacity and includes its starter plating.
+// The subsequent armor job charges only for the gap from that plating to full.
+function armorCost(m:RosterMech,l:Loc) {
+  const current=m.armor[l]>0 ? m.armor[l] : rebuiltArmor(m,l);
+  return Math.ceil(Math.max(0,maxArmor(m)[l]-current)/ARMOR_PER_SALVAGE);
+}
+function frameCost(m:RosterMech,l:Loc) {
+  return m.armor[l]<=0 ? maxArmor(m)[l] : 0;
+}
+export function repairCost(m:RosterMech,loc?:Loc):number {
+  return loc ? frameCost(m,loc)+armorCost(m,loc) : LOCS.reduce((n,l)=>n+repairCost(m,l),0);
 }
 
-// The training crew covers any shortfall on damage brought home from training.
-// Protect the choice even when the player repairs before visiting the Lab.
-function repairBudget(c: Campaign) {
-  const funded = FIRST_PROJECTS.some(id => c.projects?.[id] || c.researched.includes(id));
-  const reserve = c.s3Banked && !c.missions && !funded ? FIRST_PROJECT_TARGET : 0;
-  return Math.max(0, c.salvage - reserve);
-}
-
-export function repairCharge(m: RosterMech, loc?: Loc) {
-  const c = campaign(), total = repairCost(m);
-  if (!total) return 0;
-  // Lock the depot discount at extraction. Earning more can't raise the quote.
-  const due = m.rescued ? Math.min(repairBudget(c), m.rescueDue ?? Math.floor(total / 4))
-    : c.s3Banked && !c.missions ? Math.min(repairBudget(c), total) : total;
-  if (!loc) return due;
-  // Allocate whole salvage cumulatively so all visible prices add up to the bill.
-  let before = 0;
-  for (const l of LOCS) {
-    const after = before + repairCost(m, l);
-    if (l === loc) return Math.floor(due * after / total) - Math.floor(due * before / total);
-    before = after;
+// Only the opening squad's plating is eligible for the First Contact
+// research reserve. A frame or a Warden repair always costs full price.
+export function repairCharge(m:RosterMech,loc?:Loc) {
+  const c=campaign(), total=repairCost(m);
+  if(m.chassis==='Warden'||!c.s3Banked||c.crossingBanked||c.missions||
+      FIRST_PROJECTS.some(id=>c.projects?.[id]||c.researched.includes(id)))return loc?repairCost(m,loc):total;
+  const frames=LOCS.reduce((n,l)=>n+frameCost(m,l),0), armor=total-frames;
+  const due=Math.min(armor,Math.max(0,c.salvage-FIRST_PROJECT_TARGET-frames));
+  if(!loc)return frames+due;
+  if(!armor)return frameCost(m,loc);
+  let before=0;
+  for(const l of LOCS){
+    const after=before+armorCost(m,l);
+    if(l===loc)return frameCost(m,l)+Math.floor(due*after/armor)-Math.floor(due*before/armor);
+    before=after;
   }
   return 0;
+}
+
+// A bulk operation is one stage, just like tapping an individual row.
+export function repairStep(m:RosterMech,loc?:Loc){
+  const broken=destroyedParts(m);
+  const rebuild=loc ? broken.includes(loc) : broken.length>0;
+  const parts=loc ? [loc] : rebuild ? broken : LOCS;
+  const cost=rebuild ? parts.reduce((n,l)=>n+frameCost(m,l),0) : repairCharge(m,loc);
+  return {rebuild,parts,cost};
 }
 
 export function needsPatch() {
   const { roster, salvage } = campaign();
   return roster.some(m => !m.rescued) && roster.every(m =>
-    m.rescued ? repairCharge(m) > salvage : wrecked(m) && repairCharge(m, 't') > salvage);
+    m.rescued ? repairCharge(m) > salvage : wrecked(m) && repairStep(m, 't').cost > salvage);
 }
 
 export function patchUp() {
@@ -162,14 +162,13 @@ export function patchUp() {
 }
 
 export function repair(m: RosterMech, loc?: Loc) {
-  const c = campaign(), cost = repairCharge(m, loc);
-  if (repairCost(m, loc) <= 0 || cost > c.salvage) return false;
-  if (m.rescued) m.rescueDue = repairCharge(m) - cost;
-  c.salvage -= cost;
-  for (const l of loc ? [loc] : LOCS) m.armor[l] = maxArmor(m)[l];
-  if (m.rescued && !damage(m)) {
-    delete m.rescued;
-    delete m.rescueDue;
+  const c=campaign(), {rebuild,parts,cost}=repairStep(m,loc);
+  if(!repairCost(m,loc) || cost>c.salvage)return false;
+  c.salvage-=cost;
+  for(const l of parts)m.armor[l]=rebuild ? rebuiltArmor(m,l) : maxArmor(m)[l];
+  if(m.rescued){
+    delete c.wardenArrival;
+    if(!destroyedParts(m).length)delete m.rescued;
   }
   saveCampaign(); return true;
 }
@@ -236,7 +235,7 @@ export function finishCrossing(run:{result:string|null;player:Unit[];salvage:num
   mech.armor=remainingArmor(w);
   if (!damage(mech)) { saveCampaign(); return false; }
   mech.rescued = true;
-  const due = mech.rescueDue = repairCharge(mech);
+  c.wardenArrival=true;
   saveCampaign();
-  return { covered: repairCost(mech) - due, due };
+  return { due: repairCost(mech) };
 }

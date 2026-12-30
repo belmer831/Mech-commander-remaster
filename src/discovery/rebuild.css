@@ -1,0 +1,57 @@
+/* Use the hardpoint strip's place so the arrival never covers the model. */
+body #hud .s3-bay .second-chance {
+  display:grid;align-content:center;gap:4px;border-left:3px solid #e5ad57;
+  padding:7px 11px;background:linear-gradient(100deg,#393127,#1b272d);
+  color:#ecf1f2;font:500 14px/1.22 S3Body,sans-serif;
+}
+body #hud .second-chance b {text-transform:uppercase;color:#ffce80;font:700 19px/1 S3Head,sans-serif;letter-spacing:.035em}
+body #hud .second-chance strong {color:#96ebea;font:700 14px/1.2 S3Body,sans-serif}
+body #hud.s3-wide .second-chance {grid-area:1/2/4/3;align-self:stretch}
+body #hud .s3-bay:has(.second-chance) .identity span {display:none}
+body #hud .s3-bay .identity .bad {color:#ff9781}
+body #hud .service .part-row {
+  display:grid;grid-template-columns:74px minmax(12px,1fr) 65px 119px;
+  gap:7px;align-items:center;font:600 14px/1.18 S3Body,sans-serif;
+}
+body #hud .part-row>span:first-child {width:74px;white-space:nowrap}
+body #hud .service .part-row .remaining {text-align:right;color:#b9d0d7;font-size:13px;font-variant-numeric:tabular-nums}
+body #hud .service .part-row.destroyed .remaining {color:#ff9785}
+body #hud .service .part-row.destroyed .meter {background:repeating-linear-gradient(-52deg,#813833 0 3px,#462326 3px 6px)}
+body #hud .service .part-row button.fix {
+  margin:0;justify-content:space-between;padding:0 8px;gap:3px;
+  color:#b2ebff;background:#153649;border-color:#477c96;
+  font:700 14px/1 S3Body,sans-serif;letter-spacing:0;
+}
+body #hud .service .part-row button span,body #hud .repair-quote b {
+  display:inline-flex;align-items:center;gap:3px;font-variant-numeric:tabular-nums;
+}
+body #hud .service .part-row button.rebuild {background:#52252a;border-color:#ca625b;color:#ffc1b1}
+body #hud .service .part-row button:disabled,body #hud .service button.repair-all:disabled {opacity:.64;cursor:default}
+body #hud .service .part-row .ok {text-align:center;color:#8be2bd}
+body #hud .service .repair-total {gap:10px}
+body #hud .service button.repair-all {background:linear-gradient(#99e4ff,#64bbdf);color:#0c2836}
+body #hud .service button.repair-all.rebuild {background:linear-gradient(#ffa08a,#f17866);color:#34151a}
+body #hud .repair-quote {display:grid;gap:2px;margin-right:auto;font-size:13px;color:#bbd0d9}
+body #hud .repair-quote b {font:700 17px/1 S3Body,sans-serif;color:#fff4df}
+body #hud .repair-quote svg {width:16px;height:16px}
+body #hud .job-result {color:#d2e8f1}
+@media(prefers-reduced-motion:no-preference) {
+  body #hud .second-chance:not(.landed) {opacity:0}
+  body #hud .second-chance.landed {animation:recovery-in .34s ease-out}
+  body #hud .s3-bay:has(.second-chance.landed) [data-a=open] {animation:repair-guide 1.45s ease-in-out infinite alternate}
+  body #hud .service .worked {animation:recovery-work .65s ease-out}
+}
+@keyframes recovery-in {from {opacity:0;transform:translateY(6px)}}
+@keyframes recovery-work {from {background:#49bce744}}
+@keyframes repair-guide {to {box-shadow:0 0 0 2px #142127,0 0 0 4px #9afae5,0 0 16px #72dadd77}}
+@container repair (max-width:345px) {
+  body #hud .service .part-row {grid-template-columns:65px 1fr 55px 107px;gap:5px;font-size:13px}
+  body #hud .service .part-row .remaining {font-size:11px}
+  body #hud .part-row>span:first-child {width:auto}
+  body #hud .service .part-row button.fix {padding:0 5px;font-size:13px}
+  body #hud .service button.repair-all {padding-left:8px;gap:6px;font-size:17px}
+}
+@media(max-height:730px),(max-width:360px) {
+  body #hud .s3-bay .second-chance {font-size:13px;padding-block:4px;gap:2px}
+  body #hud .second-chance strong {font-size:13px}
+}

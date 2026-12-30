@@ -41,10 +41,10 @@ export function showDebrief(sim: Sim, grade: TutResult, tut: TutDef, leave: () =
     root.querySelector('#rescue-message')!.textContent = grade.review ? body + ' (Review only)'
       : grade.replay ? 'Warden made it home. Your hangar has kept its existing loadout and repairs.' : body;
     if (grade.recovery) {
-      const { covered, due } = grade.recovery;
-      root.querySelector<HTMLElement>('.depot-aid')!.hidden = false;
-      root.querySelector('#covered')!.textContent = covered + ' salvage';
-      root.querySelector('#due')!.textContent = due ? due + ' salvage' : 'Free';
+      const { due } = grade.recovery;
+      root.querySelector<HTMLElement>('.recovery-bill')!.hidden = false;
+      root.querySelector('#haul')!.textContent = '+' + grade.salvage;
+      root.querySelector('#due')!.textContent = due + ' salvage';
     }
   }
   const assets = { kestrel, bastion, warden, mark, recovered, landing };
