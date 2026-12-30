@@ -58,13 +58,14 @@ for (const result of ['win','lose','retreat']) {
 c.resetCampaign();
 const team = c.campaign(), m = team.roster[0];
 team.s3Banked=true;
-team.salvage=13;
+team.salvage=203;
 Object.assign(m.armor,{la:29,rl:30});
 assert.equal(c.repairCost(m),9);
 assert.equal(c.repairCharge(m),3);
 assert.equal(c.repairCharge(m,'la')+c.repairCharge(m,'rl'),3);
 assert.ok(c.repair(m,'la') && c.repair(m,'rl'));
-assert.equal(team.salvage,10);
+assert.equal(team.salvage,200);
+team.salvage=10;
 assert.equal(c.damage(m),0);
 c.finishMission('lose',0,[{...m.armor,t:0,ll:15}]);
 const before=structuredClone(team);

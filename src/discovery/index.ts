@@ -243,7 +243,8 @@ export function inspect(origin:InspectFrom, trigger?:HTMLButtonElement, onAction
       </button>` : ''}
       ${active ? '' : `<p>${bay && twin?'A compact drum feed for close targets inside missile range.':description}</p>`}
       ${weaponSpecs(item)}
-      ${complete ? `<div class="s3-figures">${item.heat} heat · ${item.arc*2}° firing arc</div>${copies(id)}` : `
+      ${complete || id==='focus' ? `<div class="s3-figures">${item.heat} heat · ${item.arc*2}° firing arc</div>` : ''}
+      ${complete ? copies(id) : `
        <dl class="s3-requirements">
          <div><dt>${active ? 'Salvage spent' : 'Salvage cost'}</dt>
            <dd>${glyph('salvage')}${cost}${short ? `<small>${need} short</small>` : ''}</dd></div>

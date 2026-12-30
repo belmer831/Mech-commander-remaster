@@ -21,13 +21,13 @@ const { chromium } = require('playwright');
       const key = 'mech-proto-campaign-v1';
       if (localStorage.getItem(key)) return;
       localStorage.setItem(key, JSON.stringify({
-        v:1, credits:600, salvage:12, wins:1, missions:1, researched:[], last:null, s3Banked:true,
+        v:1, credits:600, salvage:182, wins:1, missions:1, researched:[], last:null, s3Banked:true,
         roster:[{chassis:'Kestrel',loadout:['las','las'],armor:{la:39,ra:45,t:100,ll:55,rl:54}}]
       }));
     });
     await page.goto(url.href);
     await page.waitForSelector('.s3-bay');
-    await balance(12);
+    await balance(182);
     assert.ok(!await page.evaluate(() => 'credits' in JSON.parse(localStorage.getItem('mech-proto-campaign-v1'))));
     await tap('open');
     await page.getByRole('button',{name:'Repair all · 3 salvage'}).waitFor();
@@ -35,10 +35,10 @@ const { chromium } = require('playwright');
     await page.getByRole('button',{name:'Repair all · 1 salvage'}).waitFor();
     assert.equal(await page.textContent('.sheet .hd .chip'),'99% armor');
     await tap('close');
-    await balance(10);
+    await balance(180);
     assert.equal(await page.textContent('.s3-bay strong.warn'),'99% armor');
     await tap('research');
-    await balance(10);
+    await balance(180);
     await page.tap('[data-design=drum]');
     await page.tap('dialog.s3 .primary');
     assert.deepEqual(await page.evaluate(() => __camp().projects),{drum:1});

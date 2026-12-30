@@ -2,7 +2,7 @@ import Phaser from 'phaser';
 import { lightLayer } from './missiles';
 
 // World-space presentation only. The sim has already resolved the shot.
-export type Punch = { start: number; height: number; hit: boolean; hostile?: boolean };
+export type Punch = { start: number; height: number; hit: boolean; hostile?: boolean; focus?: boolean };
 const beamTime = .145;
 const ringTime = .2;
 const emberTime = .55;
@@ -51,12 +51,13 @@ export class PunchFX {
     const g = this.ink, angle = Math.atan2(ty-y, tx-x);
     const normal = angle + Math.PI/2;
     // Same optic and discharge, with warm identification colors for hostile fire.
-    const halo=shot.hostile ? 0xff3921 : 0x148eff, core=shot.hostile ? 0xff7647 : 0x34bafa;
+    const halo=shot.hostile ? 0xff3921 : shot.focus ? 0x09decc : 0x148eff;
+    const core=shot.hostile ? 0xff7647 : shot.focus ? 0x5affef : 0x34bafa;
     const edge=shot.hostile ? 0xffaa76 : 0x70edff, ring=shot.hostile ? 0xffedac : 0xb3fbff;
     const rim=shot.hostile ? 0xff5c21 : 0x279ef2;
     if (t < beamTime) {
       const e = fade(t, beamTime), pulse = e ** .66;
-      const width = 2.4 * (.4 + .6 * e);
+      const width = (shot.focus ? 3.4 : 2.4) * (.4 + .6 * e);
       // Colored halo, tapered discharge and a hard white center.
       g.lineStyle(width*12, halo, .055*pulse).lineBetween(x,y,tx,ty);
       g.lineStyle(width*7, halo, .10*pulse).lineBetween(x,y,tx,ty);
@@ -75,6 +76,7 @@ export class PunchFX {
       const a = fade(t, ringTime), f = 1-a*a, radius = 3+15*f;
       const cx = x+9*f*Math.cos(angle), cy = y+9*f*Math.sin(angle);
       this.ring(cx,cy,radius,normal,.4,ring,a,1.45-f);
+      if (shot.focus) this.ring(cx,cy,radius*1.35,normal,.4,core,a,1.6-f);
       this.ring(cx,cy,radius*.76,normal,.4,rim,a,1.45-f);
     }
     if (!shot.hit) return ringTime-t;

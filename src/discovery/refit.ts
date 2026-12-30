@@ -21,7 +21,8 @@ export function visitDesign(id:string, current:number):Refit|undefined {
   const options = fitOptions(id);
   const usable = options.filter(o => !o.blocked || o.old === id);
   const targets = usable.length ? usable : options;
-  const target = targets.find(o => id==='drum' ? o.mech.chassis==='Bastion' : o.i===current) ?? targets[0];
+  const preferred = id==='drum' ? 'Bastion' : id==='focus' ? 'Kestrel' : undefined;
+  const target = targets.find(o => preferred ? o.mech.chassis===preferred : o.i===current) ?? targets[0];
   if (target) return { ...selectSlot(target.i,target.k), suggested:id };
 }
 export function switchSlot(edit:Refit, slot:number) {

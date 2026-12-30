@@ -1,8 +1,8 @@
 import { inspect, preloadDrums, renderDesign, renderSource } from './index';
 import { dots, garageLabels, glyph, mountsFor, progressHeading, typeName, weaponGlyph, type LabAction } from './details';
 import { campaign, unlocked, wrecked } from '../campaign';
-import { ITEMS } from '../items';
-import { activeIds, pendingIds, designName, missionCount, projectStage, twinDrumCannons } from './project';
+import { firstProject, FIRST_PROJECTS, ITEMS } from '../items';
+import { activeIds, pendingIds, designName, duration, missionCount, projectStage, twinDrumCannons } from './project';
 
 const key = 's3-blueprint-seen';
 const seen = () => { try { return localStorage.getItem(key) === '1'; } catch { return false; } };
@@ -34,7 +34,7 @@ function record(id:string) {
   const badge = `<span class="s3-category s3-${item.type}" title="${category}" aria-hidden="true">${glyph(weaponGlyph[item.type])}</span>`;
   // Only an ongoing project or a new unlock needs the larger action card.
   if (active || fresh) {
-    const caption = twin ? 'Bastion' : typeName[item.type];
+    const caption = twin ? 'Bastion' : id==='focus' ? 'Kestrel' : typeName[item.type];
     const state = active ? caption+' · '+missionCount(campaign().projects![id])+' left' : 'Research complete';
     return `<button class="s3-project" data-design="${id}" data-stage="${stage}">
       <span class="s3-plan">
@@ -51,11 +51,12 @@ function record(id:string) {
   }
   const short = ready && item.research > campaign().salvage;
   const value = ready ? item.research+' salvage' : mountsFor(id).length+' equipped';
+  const timing = ready ? missionCount(duration(id)) : '';
   return `<button class="s3-record" data-design="${id}" data-stage="${stage}" data-short="${short}"
-    aria-label="${title}, ${category}, ${value}">
+    aria-label="${title}, ${category}, ${value}${ready ? ', '+timing : ''}">
     <canvas width="152" height="100" aria-hidden="true"></canvas>
     ${badge}
-    <b class="s3-item">${title}</b>
+    <b class="s3-item">${title}${ready ? `<small>${twin ? 'Bastion · ' : id==='focus' ? 'Kestrel · ' : ''}${timing}</small>` : ''}</b>
     ${ready ? `<span class="s3-price">${glyph('salvage')}${item.research}</span>` :
       `<span class="s3-mounted">${value}</span>`}
   </button>`;
@@ -73,7 +74,9 @@ function experimentalCard() {
 }
 
 export function labSheet() {
-  const ids = ['drum',...Object.keys(ITEMS).filter(id=>id!=='drum' && !ITEMS[id].experimental)];
+  const c = campaign();
+  const demo = c.experimentalWeapons || c.crossingBanked || c.missions || new URLSearchParams(location.search).get('lab')==='pc14';
+  const ids = [...FIRST_PROJECTS, ...Object.keys(ITEMS).filter(id=>!firstProject(id) && !ITEMS[id].experimental)];
   const active = activeIds(), ready=ids.filter(id=>projectStage(id)==='ready');
   const fresh=pendingIds(), owned=ids.filter(id=>unlocked(id) && !fresh.includes(id));
   const {prerequisite} = twinDrumCannons;
@@ -87,7 +90,7 @@ export function labSheet() {
     <p>Unlock once. Fit unlimited copies for free in the Bay.</p>
     ${owned.map(record).join('')}</section>`;
   return `<div class="sheet garage-page s3-lab">
-    <div class="hd"><h2>${garageLabels.research}</h2></div>${experimentalCard()}${prompt}${ongoing}
+    <div class="hd"><h2>${garageLabels.research}</h2></div>${demo ? experimentalCard() : ''}${prompt}${ongoing}
     ${fresh.length ? unlockedSection+projects : projects+unlockedSection}
   </div>`;
 }

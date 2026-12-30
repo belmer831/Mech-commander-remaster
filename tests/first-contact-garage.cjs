@@ -111,18 +111,19 @@ const assert = require('node:assert/strict');
     assert.equal((await play(250)).banked,'Previously');
     assert.deepEqual(await camp(),repaired);
     await tap('research');
-    const heavy = page.locator('[data-design=hac]');
+    assert.equal(await page.locator('[data-design=hac]').count(),0);
+    const focus = page.locator('[data-design=focus]');
     const controls = page.locator('dialog.s3 .controls');
-    await heavy.tap();
+    await focus.tap();
     await controls.getByRole('button',{name:/start research/i}).tap();
     for (const revisit of [false,true]) {
-      if (revisit) await heavy.tap();
+      if (revisit) await focus.tap();
       assert.equal(await controls.locator('button:visible').count(),1);
       await controls.getByRole('button',{name:/back to lab/i}).tap();
-      await page.waitForSelector('.s3-lab [data-design=hac][data-stage=active]');
+      await page.waitForSelector('.s3-lab [data-design=focus][data-stage=active]');
     }
-    assert.equal((await camp()).salvage,240);
-    assert.equal((await camp()).projects.hac,1);
+    assert.equal((await camp()).salvage,160);
+    assert.equal((await camp()).projects.focus,2);
     // An older untouched starter gets the correct rack without invented
     // salvage or armor. A custom loadout must survive the same migration.
     const loadOld = async loadout => {

@@ -44,9 +44,9 @@ export function buildWeapon(id) {
     particleCannon({points,tri,box});
     return finish();
   }
-  const laser=['las','plas','llas'].includes(id), missile=['srm4','srm6','lrm'].includes(id);
+  const focus=id==='focus', laser=focus || ['las','plas','llas'].includes(id), missile=['srm4','srm6','lrm'].includes(id);
   const large=['llas','hac','lrm'].includes(id), light=['plas','lac'].includes(id);
-  const accent=laser ? (large?0x399eac:light?0x7bc6bb:0x4c94ae) : missile ? 0xb95233 : 0xd38235;
+  const accent=focus ? 0x248e97 : laser ? (large?0x399eac:light?0x7bc6bb:0x4c94ae) : missile ? 0xb95233 : 0xd38235;
   const width=missile ? (id==='srm4'?1.74:2.32) : large?1.68:light?1.04:1.38;
   const height=missile?1.54:large?1.4:light ? .95:1.14;
   const back=missile?-.45:-1;
@@ -86,6 +86,24 @@ export function buildWeapon(id) {
     for(const side of [-1,1]) {
       box(.73,r*.985*side,.05,1.46,.175,r*.81,cream,.08,.65);
       box(1.25,r*.985*side,.05,.16,.186,r*.74,accent);
+    }
+    if(focus) {
+      // Shielded focusing collar with two bright bands and recessed optics.
+      box(1.58,0,0,.72,1.47,1.46,steel,.31,.93);
+      box(1.72,0,0,.42,1.51,1.5,cream,.31,.98);
+      for(const side of [-1,1]) {
+        box(1.7,side*.75,0,.32,.05,.47,graphite);
+        box(1.7,side*.78,0,.18,.025,.28,accent);
+      }
+      tube(2.04,0,0,.36,.64,graphite);
+      for(const x of [1.99,2.16])tube(x,0,0,.068,.655,0x52ffed);
+      tube(2.27,0,0,.14,.63,steel,.92);
+      tube(2.35,0,0,.05,.49,dark);
+      tube(2.39,0,0,.04,.40,0x32ffef);
+      tube(2.42,0,0,.04,.32,0x165969);
+      tube(2.45,0,0,.04,.226,0x67fffb);
+      tube(2.48,0,0,.035,.142,0xf2ffff);
+      return finish();
     }
     box(1.64,0,0,.66,r*2.41,r*2.42,accent,.19,.83);
     tube(2,0,0,.18,r*.91,dark);tube(2.12,0,0,.14,r*.72,alloy,.9);

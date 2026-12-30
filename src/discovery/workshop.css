@@ -199,7 +199,7 @@ dialog.s3[open] {display:flex;flex-direction:column}
 .s3 .details:has(.s3-specs) .s3-origin {margin:9px 0}
 .s3 .details:has(.s3-specs) p {font-size:15px;line-height:1.32}
 .s3 .work-area section:has(.s3-specs) .controls {margin-top:15px}
-.s3 .s3-specs+.s3-requirements {margin-top:12px}
+.s3 :is(.s3-specs,.s3-figures)+.s3-requirements {margin-top:12px}
 @media(max-width:380px),(max-height:740px), (orientation:landscape) and (max-width:970px) {
   .s3 dl.s3-specs {gap:4px;margin-top:9px}
   .s3 .s3-specs div {padding:5px 5px}
@@ -208,7 +208,7 @@ dialog.s3[open] {display:flex;flex-direction:column}
   .s3 .s3-specs svg {width:14px;height:14px}
   .s3 .s3-specs dt {font-size:12px}
   .s3 .details:has(.s3-specs) p {font-size:14px}
-  .s3 .s3-specs+.s3-requirements {margin-top:9px}
+  .s3 :is(.s3-specs,.s3-figures)+.s3-requirements {margin-top:9px}
   .s3 .work-area section:has(.s3-specs) .controls {margin-top:10px}
 }
 @media(max-height:610px) and (orientation:portrait) {
@@ -218,7 +218,7 @@ dialog.s3[open] {display:flex;flex-direction:column}
   .s3 .work-area:has(.s3-specs) .scene {min-height:144px;flex-basis:144px}
   .s3:is([data-view=pair],[data-view=item]) .scene canvas {top:34px;height:calc(100% - 56px)}
   .s3 .work-area:has(.s3-specs) h1 {font-size:30px;margin-block:3px 5px}
-  .s3 dl.s3-specs,.s3 .s3-specs+.s3-requirements {margin-top:6px}
+  .s3 dl.s3-specs,.s3 :is(.s3-specs,.s3-figures)+.s3-requirements {margin-top:6px}
   .s3 .work-area section:has(.s3-specs) .controls {margin-top:8px}
   .s3 .s3-requirements div {padding-block:5px}
   .s3 .work-area section:has(.s3-specs) {padding-block:7px calc(7px + var(--control-bottom,0px))}

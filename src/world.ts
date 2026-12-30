@@ -51,10 +51,11 @@ import { MISSIONS, type MissionId, type Building, type Prop } from './map';
 import { Sim, DT, chargeFraction, Unit, ABILITY, LANDING_RADIUS, SMOKE, REAR_ARC, PING, PING_COL, RISE, coolShare } from './sim';
 import type { UI } from './ui';
 import { recordRun } from './sandboxReport';
+import { preloadDrums } from './discovery';
 import { announceSentry } from './discovery/field';
 import { advanceResearch } from './discovery/project';
 import { recordPositions } from './debrief/record';
-import { TUTS, isTut, tutSquad, setupTut, takeCheckpoint, grade, recordTut, showBrief, hideBrief, type Coach, type TutDef, type TutId, type TutState, type TutResult } from './tutorials';
+import { TUTS, isTut, tutSquad, trainingRefit, setupTut, takeCheckpoint, grade, recordTut, showBrief, hideBrief, type Coach, type TutDef, type TutId, type TutState, type TutResult } from './tutorials';
 import { campaign, finishFirstContact, finishMission, remainingArmor, type RosterMech } from './campaign';
 import type { Loc, Proj } from './sim';
 import { FORECAST_REST, planDuration, type Forecast } from './forecast';
@@ -219,6 +220,10 @@ export class World extends Phaser.Scene {
     const practice=this.mission==='sandbox';
     const drill=practice?lab.drill:undefined;
     const squad=drill?drillSquad(drill):squadFor(this.mission);
+    // First Contact's reinforcement arrives after the initial squad is built.
+    if ((this.tut ? campaign().roster : squad).some(m => m.loadout.includes('drum'))) {
+      preloadDrums().catch(()=>{});
+    }
     const make = this.tut ? this.tut.map : drill ? () => drillMap(drill) : practice ? () => makeRange(exercise()) : MISSIONS[this.mission as MissionId];
     let map = make();
     this.sim = new Sim(map, squad); this.paid = false;
@@ -243,7 +248,8 @@ export class World extends Phaser.Scene {
         Object.assign(sim, frame.sim);
         Object.assign(this.tst, frame.state, { reviewed: true, look: frame.focus, at: '', lookT: this.time.now + 60 });
       }
-      this.briefing = !frame && !takeCheckpoint(sim, this.tut, this.tst) && missionStore.linkedTraining !== 'tut0';
+      const unarmed = trainingRefit(this.tut);
+      this.briefing = !frame && !takeCheckpoint(sim, this.tut, this.tst) && (!!unarmed || missionStore.linkedTraining !== 'tut0');
       if(reviewBuild && this.mission==='tut1' && !frame && crossingBeat==='d7'){
         stageSwitchReview(sim,this.tst);
         this.briefing=false;
@@ -268,7 +274,7 @@ export class World extends Phaser.Scene {
         if (this.mission === 'tut0' || this.mission === 'tut1') music.start(this.sound, 'first-contact');
         if(this.mission==='tut1' && !matchMedia('(prefers-reduced-motion: reduce)').matches)flyover(this,start);
         else start();
-      }, () => this.ui?.toHangar());
+      }, () => this.ui?.toHangar(), unarmed);
       this.events.once('shutdown', hideBrief);
     } else this.briefing = false;
     if (!practice && !this.tst.reviewed) milestone(this.mission+(this.briefing?'.briefing':resumed?'.resume':'.start'));
@@ -1339,12 +1345,12 @@ export class World extends Phaser.Scene {
             this.turretShots.set(p.id, tip);
           continue;
         }
-        if ((u.name === 'Kestrel' || u.name === 'Jackal') && ev.w.kind === 'energy') {
+        if ((u.name === 'Kestrel' || u.name === 'Jackal' || ev.w.itemId==='focus') && ev.w.kind === 'energy') {
           // Sim.fire emits the resolved beam immediately after the fire event.
           const target = ev.target;
           const height = !target ? 22 : target.kind === 'mech' ? 46*this.scaleOf(target)
             : target.kind === 'tank' ? 18 : 23;
-          punch = { start: this.fxNow, height, hit: false, hostile: u.team === 'enemy' };
+          punch = { start: this.fxNow, height, hit: false, hostile: u.team === 'enemy', focus: ev.w.itemId==='focus' };
           continue;
         }
         if (ev.w.kind === 'missile') {
