@@ -10,9 +10,9 @@ export const lineup=[
   {name:'Warden',weapon:'Autocannon',kind:'ballistic',asset:'hunter/d1',color:0xffc171,at:tile(4.8,3.15)},
   {name:'Bastion',weapon:'Missiles',kind:'missile',asset:'bastion/h1-07a',color:0xff9078,at:tile(7,2.25)}
 ] as const;
-type Lock={target:Structure; point:Point; marker:Point; rounds:number};
+export type Lock={target:Structure; point:Point; marker:Point; rounds:number; stage:string; integrity:number};
 export type Round={
-  owner:Unit; target:Structure; kind:WKind; point:Point; port:number;
+  owner:Unit; target:Structure; kind:WKind; point:Point; order:Point; port:number;
   start:number; duration:number; launched:boolean;
 };
 export const endpoint=(r:Round)=>({x:r.target.site.x+r.point.x,y:r.target.site.y+r.point.y});
@@ -23,7 +23,7 @@ export const endpoint=(r:Round)=>({x:r.target.site.x+r.point.x,y:r.target.site.y
 export class DemolitionRange extends Sim {
   readonly locks=new Map<Unit,Lock>();
   readonly rounds:Round[]=[];
-  cleared=0;
+  breaches=0;
   private spreadRoll=rng(3941);
   onLaunch?:(round:Round)=>void;
   onImpact?:(round:Round,damage:Damage)=>void;
@@ -63,7 +63,8 @@ export class DemolitionRange extends Sim {
   }
   assign(units:Unit[],target:Structure,point:Point){
     const s=target.site;
-    if(!target.standing || !s.contains(point.x,point.y))return;
+    const marker=target.aim(point);
+    if(!marker || !s.contains(point.x,point.y))return false;
     // Bearing uses the base of this face. The endpoint remains on the
     // selected storey instead of being inverse-projected through the roof.
     const aim=toWorld(s.x+point.x,s.foot.y-Math.abs(s.foot.x-s.x-point.x)*.5);
@@ -71,8 +72,9 @@ export class DemolitionRange extends Sim {
       this.orderStop(u);
       this.orderFire(u,aim.x,aim.y);
       u.fire={...aim,b:s.building??null};
-      this.locks.set(u,{target,point:{...point},marker:target.aim(point),rounds:0});
+      this.locks.set(u,{target,point:{...point},marker,rounds:0,...target.inspect(point)});
     }
+    return true;
   }
 
   override fire(u:Unit,w:Weapon){
@@ -87,8 +89,8 @@ export class DemolitionRange extends Sim {
       // edge, and rack ports fan out independently from a common solution.
       const a=n*2.4;
       const r=(kind==='missile'?45:kind==='ballistic'?25:14)*(.55+.45*this.spreadRoll());
-      const p=n===0?target.aim(point):target.aim({x:point.x+Math.cos(a)*r,y:point.y+Math.sin(a)*r});
-      this.rounds.push({owner:u,target,kind,point:p,port:kind==='missile'?i:w.loc==='ra'?1:0,
+      const p=n===0?lock.marker:target.aim({x:point.x+Math.cos(a)*r,y:point.y+Math.sin(a)*r},point)??lock.marker;
+      this.rounds.push({owner:u,target,kind,point:p,order:point,port:kind==='missile'?i:w.loc==='ra'?1:0,
         start:this.time+i*.10,duration:kind==='energy'?0:kind==='ballistic'?Math.min(.56,.11+distance*.019):Math.min(1.28,.52+distance*.046),
         launched:false});
     }
@@ -107,10 +109,10 @@ export class DemolitionRange extends Sim {
       this.rounds.splice(i,1);
       const target=r.target;
       if(!target.standing)continue;
-      const damage=target.hit(r.point,r.kind);
-      if(!damage.removed.length)continue;
-      if(target.standing)for(const lock of this.locks.values())
-        if(lock.target===target)lock.marker=target.aim(lock.point);
+      const breached=target.breached;
+      const damage=target.hit(r.point,r.kind,r.order);
+      if(!damage)continue;
+      if(!breached && target.breached)this.breaches++;
       const {building,kind,foot}=target.site;
       if(building){
         // Use the game's normal collapse path for street buildings. The
@@ -118,15 +120,22 @@ export class DemolitionRange extends Sim {
         const hp=building.maxHp*target.integrity;
         this.hitBuilding(building.x,building.y,Math.max(0,building.hp-hp),'player');
       }
-      if(damage.collapsed){
-        if(kind==='cover'){
-          const p=toWorld(foot.x,foot.y);
-          const cell=(Math.round(p.y)-1)*this.map.w+Math.round(p.x)-1;
-          this.map.blocked[cell]=this.map.height[cell]=0;
+      if(damage.collapsed && kind==='cover'){
+        const p=toWorld(foot.x,foot.y);
+        const cell=(Math.round(p.y)-1)*this.map.w+Math.round(p.x)-1;
+        this.map.blocked[cell]=this.map.height[cell]=0;
+      }
+      for(const [u,lock] of this.locks){
+        if(lock.target!==target)continue;
+        Object.assign(lock,target.inspect(lock.point));
+        if(!damage.removed.length)continue;
+        const marker=target.aim(lock.point);
+        if(marker)lock.marker=marker;
+        else{
+          // This may remove unfired rack ports from the rounds array.
+          this.orderStop(u);
+          i=0;
         }
-        this.cleared++;
-        for(const [u,lock] of this.locks)if(lock.target===target)this.orderStop(u);
-        i=0;
       }
       this.onImpact?.(r,damage);
     }

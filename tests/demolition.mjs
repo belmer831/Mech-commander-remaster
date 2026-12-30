@@ -16,30 +16,107 @@ function target(name,x=0,y=-200,width=174,height=300,props={}){
   });
 }
 const tick=(sim,n)=>{for(let i=0;i<n;i++)sim.step();};
-const until=(sim,predicate,n=400)=>{
+const until=(sim,predicate,n=1600)=>{
   while(n-->0 && !predicate())sim.step();
   assert.ok(predicate(),'order stalled or exceeded the exercise time limit');
 };
 
-// Impact location is a real input to the damage model, including on one
-// facade with two simultaneous locks. Old holes stay open after retarget.
+// Even three entire Bastion racks concentrated on the same panel can
+// only crack the surface. Shooting low must not skip those early stages.
+for(const kind of ['block','rail','tower']){
+  for(const [weapon,shots] of [['energy',12],['ballistic',20],['missile',18]]){
+    const s=target('Wall',0,-200,160,300,{kind}),p={x:89,y:275};
+    const stages=new Set();
+    let paints=0;
+    for(let i=0;i<shots;i++){
+      const old=s.integrity,hit=s.hit(p,weapon);
+      assert(!hit.removed.length && !hit.collapsed && !hit.unsupported);
+      assert(s.standing && !s.breached && s.integrity<old);
+      if(hit.repaint)paints++;
+      stages.add(s.inspect(p).stage);
+    }
+    assert.deepEqual([...stages],['Cracked','Fractured','Chipped']);
+    assert(paints>=6 && paints<shots,'grow fissures without uploading every impact');
+    assert.deepEqual(s.panels.filter(p=>p.strike).map(p=>p.strike),[p]);
+    let n=0;
+    while(!s.breached && n++<12)s.hit(p,weapon);
+    assert(s.breached && s.standing);
+    const hole=s.panels.filter(p=>p.detached);
+    assert.equal(hole.length,1);
+    assert(Math.hypot(hole[0].x-p.x,hole[0].y-p.y)<16);
+    const fresh={x:31,y:27};
+    assert(!s.hit(fresh,'missile').removed.length);
+    assert(hole[0].detached && s.panels.find(p=>p.strike?.y===fresh.y).wear<.06);
+  }
+}
+
+// A severed row drops unsupported upper floors only on freestanding blocks.
+// Attacks at the foot of an already breached block accelerate failure.
 {
-  const s=target('High rise'),a={x:25,y:40},b={x:135,y:210};
-  const first=s.hit(a,'ballistic');
-  assert(first.removed.length && !first.collapsed);
-  assert(first.removed.every(p=>Math.hypot(p.x-a.x,p.y-a.y)<24));
-  const old=s.integrity,second=s.hit(b,'missile');
-  assert(second.removed.length>first.removed.length);
-  assert(first.removed.every(p=>p.detached));
-  assert(s.integrity<old && s.integrity>0);
-  const high=target('Roof'),low=target('Foundation');
-  high.hit({x:85,y:80},'energy');low.hit({x:85,y:260},'energy');
+  const s=target('Needle',0,-200,75,290,{kind:'block'});
+  const row=s.panels.filter(p=>Math.abs(p.y-145)<5);
+  let loose=0;
+  for(const p of row){
+    for(let i=0;!p.detached && i<20;i++)loose+=s.hit(p,'energy').unsupported;
+  }
+  assert(loose>10 && s.standing,'severed storeys must fall away');
+  const high=target('Roof',0,-200,174,300,{kind:'block'});
+  const low=target('Foot',0,-200,174,300,{kind:'block'});
+  for(let i=0;i<22;i++){
+    high.hit(high.aim({x:85,y:80}),'energy');
+    low.hit(low.aim({x:85,y:260}),'energy');
+  }
   assert(low.integrity<high.integrity);
-  const narrow=target('Needle',0,-200,75,290);
-  narrow.hit({x:18,y:143},'missile');
-  const split=narrow.hit({x:57,y:143},'missile');
-  assert(split.unsupported>10,'unanchored storeys must come off');
-  assert(narrow.panels.every(p=>p.y>117 || p.detached));
+}
+
+// A lock ends at the exposed frame. It cannot walk up the face and
+// silently destroy the next floor. A second order can target that floor.
+for(const kind of ['tower','rail']){
+  const sim=new DemolitionRange(),s=target('Perimeter',0,-200,160,300,{kind});
+  const roof={x:80,y:20},base={x:80,y:273},strikes=[];
+  sim.onImpact=(r,d)=>{
+    assert(!d.collapsed && !d.unsupported && d.removed.length<=1);
+    strikes.push(r);
+  };
+  assert(sim.assign(sim.units,s,roof));
+  until(sim,()=>!sim.locks.size);
+  assert(s.standing && s.breached && s.integrity>0);
+  assert.equal(s.inspect(roof).integrity,0);
+  assert.equal(s.inspect(base).integrity,1);
+  assert(s.panels.filter(p=>p.detached).every(p=>Math.hypot(p.x-roof.x,p.y-roof.y)<=56));
+  assert(!sim.assign(sim.units,s,roof));
+  assert(!sim.units.some(u=>u.fire));
+  const last=strikes.length;
+  tick(sim,40);
+  assert.equal(strikes.length,last);
+  assert(!sim.rounds.length && sim.assign(sim.units,s,base));
+  until(sim,()=>!sim.locks.size);
+  assert(s.standing && !s.aim(roof) && !s.aim(base));
+  assert.equal(sim.breaches,1);
+  assert.deepEqual(sim.map.blocked,crossing.map().blocked);
+
+  // Even stripping the last bit of cladding leaves a solid core.
+  for(const p of s.panels){
+    for(let i=0;!p.detached && i<20;i++){
+      const d=s.hit(p,'energy');
+      assert(!d.collapsed && !d.unsupported);
+    }
+  }
+  assert.equal(s.integrity,0);
+  assert(s.standing && !s.aim({x:80,y:140}));
+}
+
+// Completing one section of a building shouldn't interrupt a teammate
+// targeting a different floor, or count the building twice.
+{
+  const sim=new DemolitionRange(),[k,w,b]=sim.units,s=target('Shared tower');
+  const a={x:24,y:16},c={x:88,y:212};
+  sim.assign([k,b],s,a);sim.assign([w],s,c);
+  until(sim,()=>!sim.locks.has(k));
+  assert(!sim.locks.has(b) && sim.locks.has(w));
+  assert(!s.aim(a) && s.aim(c));
+  until(sim,()=>!sim.locks.size);
+  assert(!s.aim(c) && s.standing && sim.breaches===1);
 }
 
 {
@@ -60,9 +137,10 @@ const until=(sim,predicate,n=400)=>{
   assert(launches.every(r=>r.target===(r.owner===b?far:s)));
   const kHits=impacts.filter(r=>r.owner===k).length;
   sim.orderStop(k);
-  until(sim,()=>!s.standing&&!far.standing);
+  until(sim,()=>!sim.locks.size);
+  assert(s.standing && far.standing && !s.aim(c) && !far.aim(a));
   assert.equal(impacts.filter(r=>r.owner===k).length,kHits);
-  assert.equal(sim.locks.size,0);assert.equal(sim.cleared,2);
+  assert.equal(sim.locks.size,0);assert.equal(sim.breaches,2);
   tick(sim,60);assert(!sim.rounds.length && !sim.result);
   assert.deepEqual(sim.map.blocked,crossing.map().blocked,'outside destruction must never open the map edge');
 }
@@ -77,7 +155,8 @@ const until=(sim,predicate,n=400)=>{
   sim.assign([b],left,p);until(sim,()=>sim.rounds.some(r=>r.launched));
   assert.equal(sim.rounds.filter(r=>r.launched).length,1);
   sim.assign([b],right,p);
-  until(sim,()=>!right.standing);
+  until(sim,()=>!sim.locks.size);
+  assert(right.standing && !right.aim(p));
   assert.equal(hits.filter(t=>t===left).length,1);
   assert(left.standing && left.integrity<1);
 }
@@ -112,6 +191,6 @@ const until=(sim,predicate,n=400)=>{
   const reset=new DemolitionRange();
   assert.deepEqual(reset.map.blocked,crossing.map().blocked);
   assert(reset.map.buildings.every(b=>b.alive && b.hp===b.maxHp));
-  assert.equal(reset.cleared,0);
+  assert.equal(reset.breaches,0);
 }
-console.log('Demolition: separate aim points, support loss, retargeting, collision, navigation and reset passed.');
+console.log('Demolition: progressive cracks, standing frames, separate aim, support loss, retargeting, collision and reset passed.');

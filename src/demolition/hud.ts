@@ -1,8 +1,7 @@
 import { Rig } from '../hunter';
 import { renderer } from '../hunterRenderer';
 import { sfx } from '../sound';
-import { lineup, type DemolitionRange } from './range';
-import type { Structure } from './fracture';
+import { lineup, type DemolitionRange, type Lock } from './range';
 import './range.css';
 
 const paths={
@@ -57,13 +56,13 @@ export class HUD {
           <b>${m.name}</b><small>${m.weapon}</small><i></i></button>`).join('')}
         </div>
         <div class="dm-actions">${button('all','Select all mechs','Squad')}
-          <div><b data-id="cleared">0</b> down</div>${button('stop','Stop selected mechs','Stop')}</div>
+          <div><b data-id="breaches">0</b> breached</div>${button('stop','Stop selected mechs','Stop')}</div>
       </div>`;
     this.cards=Array.from(this.root.querySelectorAll('.dm-squad button'));
     this.statuses=this.cards.map(el=>el.querySelector('i')!);
     this.hint=this.root.querySelector('.dm-target span')!;
     this.bar=this.root.querySelector('.dm-target i')!;
-    this.count=this.get('cleared');
+    this.count=this.get('breaches');
     this.sound();
     this.root.addEventListener('click',e=>{
       const id=(e.target as Element).closest('button')?.dataset.id;
@@ -92,7 +91,7 @@ export class HUD {
     this.get('speed').setAttribute('aria-pressed',String(slow));
   }
   note(message:string,seconds=1.5){this.timer=seconds;this.message=message;}
-  update(dt:number,sim:DemolitionRange,selection:number,paused:boolean,focus?:Structure){
+  update(dt:number,sim:DemolitionRange,selection:number,paused:boolean,focus?:Lock){
     this.timer=Math.max(0,this.timer-dt);
     if(this.lastSelection!==selection){
       this.lastSelection=selection;
@@ -111,15 +110,16 @@ export class HUD {
       const tag=paused && state?'Planned':state;
       write(this.statuses[i],tag);
     }
-    write(this.count,String(sim.cleared));
+    write(this.count,String(sim.breaches));
     const p=focus?.integrity;
+    const percent=p?Math.max(1,Math.floor(p*100)):0;
     const show=!this.timer && p!==undefined;
     const hint=this.timer?this.message:show?
-      focus!.site.name+'  ·  '+(p?Math.ceil(p*100)+'% intact':'Destroyed'):
+      focus!.target.site.name+'  ·  '+focus!.stage+'  ·  '+percent+'%':
       paused?'Plan orders, then press play':sim.locks.size?'Tap another spot to redirect fire':
       'Tap a building to fire or a street to move';
     write(this.hint,hint);
-    const width=show?Math.ceil(p!*100)+'%':'0%';
+    const width=show?percent+'%':'0%';
     if(width!==this.bar.style.width)this.bar.style.width=width;
   }
   get alerting(){return this.timer>0;}

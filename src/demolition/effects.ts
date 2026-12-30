@@ -99,8 +99,17 @@ export class Effects {
     const rand=this.rand;
     const pan=this.pan(x);
     const missile=r.kind==='missile';
-    sfx.play(missile?'detonation':'armor',missile?.64:.48,pan);
-    this.bit(r.kind==='energy'?'blue':'flash',x,y,missile?87:63,.21);
+    const breach=d.removed.length>0;
+    sfx.play(missile?'detonation':'armor',breach?(missile?.64:.48):.35,pan);
+    this.bit(r.kind==='energy'?'blue':'flash',x,y,(missile?87:63)*(breach?1:.62),breach?.21:.14);
+    if(!breach){
+      // Powder and a few pin sparks. Save chunks, smoke and the bass hit
+      // for the moment the first piece actually tears free.
+      this.bit('dust',x,y,missile?25:17,.36,10,-24);
+      for(let i=0;i<(this.light?2:4);i++)
+        this.bit('ember',x,y,4+rand()*4,.16+rand()*.24,(rand()-.5)*164,-rand()*114,380);
+      return;
+    }
     const floor=Math.max(y+7,s.y+s.height-Math.abs(s.foot.x-x)*.5-9);
     const count=Math.min(this.light?4:11,3+d.removed.length);
     for(let i=0;i<count;i++){

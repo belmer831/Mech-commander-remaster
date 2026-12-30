@@ -10,7 +10,7 @@ import { interior, paintDamage, paintRubble } from './masonry';
 import { origin } from './range';
 
 type Image=Phaser.GameObjects.Image;
-type Sheet={source:HTMLImageElement; alpha:Uint8Array; edge?:HTMLCanvasElement};
+type Sheet={source:HTMLImageElement; alpha:Uint8Array};
 type Crop={x:number;y:number;width:number;height:number};
 type Surface={
   site:Site;depth:number;atlas:Sheet;crop:Crop;original?:Image;shadow?:Image;
@@ -22,7 +22,7 @@ type Fall={texture:Phaser.Textures.CanvasTexture;age:number;slabs:Slab[]};
 
 // Read only the two small masks, once. There is no full-plate pixel read,
 // per-tap readback from WebGL, or canvas per undamaged background building.
-function sheet(scene:Phaser.Scene,key:string,expand=false):Sheet{
+function sheet(scene:Phaser.Scene,key:string):Sheet{
   const source=scene.textures.get(key).getSourceImage() as HTMLImageElement;
   const canvas=document.createElement('canvas');
   canvas.width=source.width;canvas.height=source.height;
@@ -31,15 +31,6 @@ function sheet(scene:Phaser.Scene,key:string,expand=false):Sheet{
   const image=c.getImageData(0,0,canvas.width,canvas.height);
   const w=source.width,alpha=new Uint8Array(w*source.height);
   for(let i=0;i<alpha.length;i++)alpha[i]=image.data[i*4+3];
-  if(expand){
-    // The sight atlas is sampled at half resolution. Bleed the replacement
-    // by one texel so the original antialiased roof can't sparkle through.
-    // Keep hit detection on the unexpanded mask.
-    for(let i=w;i<alpha.length-w;i++)image.data[i*4+3]=Math.max(
-      alpha[i],alpha[i-1],alpha[i+1],alpha[i-w],alpha[i+w]);
-    c.putImageData(image,0,0);
-    return {source,alpha,edge:canvas};
-  }
   canvas.width=canvas.height=0;
   return {source,alpha};
 }
@@ -50,9 +41,9 @@ function hitTest(atlas:Sheet,crop:Crop,scale:number){
       atlas.alpha[(sy+crop.y)*atlas.source.width+sx+crop.x]>61;
   };
 }
-function drawCrop(c:CanvasRenderingContext2D,s:Surface,edge=false){
+function drawCrop(c:CanvasRenderingContext2D,s:Surface){
   const {crop,site}=s;
-  c.drawImage(edge && s.atlas.edge || s.atlas.source,crop.x,crop.y,crop.width,crop.height,0,0,site.width,site.height);
+  c.drawImage(s.atlas.source,crop.x,crop.y,crop.width,crop.height,0,0,site.width,site.height);
 }
 
 export class City {
@@ -62,10 +53,10 @@ export class City {
   private readonly falls:Fall[]=[];
   get falling(){return this.falls.length>0;}
 
-  constructor(private scene:Phaser.Scene,map:GameMap,private plate:HTMLImageElement){
+  constructor(private scene:Phaser.Scene,map:GameMap){
     const {kit,skyline}=garrisonTextures;
     scene.textures.get(kit).setFilter(0);
-    const street=sheet(scene,kit),sky=sheet(scene,skyline,true);
+    const street=sheet(scene,kit),sky=sheet(scene,skyline);
     const add=(img:Image,foot:Point,kind:Site['kind'],name:string,building?:Site['building'])=>{
       const {cutX:x,cutY:y,cutWidth:width,cutHeight:height}=img.frame;
       const crop={x,y,width,height};
@@ -109,10 +100,11 @@ export class City {
       return {target:s.damage,point:{x:p.x-x,y:p.y-y}};
     }
   }
-  mark(target:Structure,d?:Damage){
+  mark(target:Structure,d:Damage){
+    if(!d.repaint)return;
     const s=this.active.get(target);
     if(!s)return;
-    if(d && !d.collapsed && d.unsupported>=3)(s.loose??=[]).push(...d.removed.slice(-d.unsupported));
+    if(!d.collapsed && d.unsupported>=3)(s.loose??=[]).push(...d.removed.slice(-d.unsupported));
     this.dirty.add(s);
   }
   private texture(s:Surface,fall=false){
@@ -126,7 +118,7 @@ export class City {
     return tex;
   }
   private collapse(s:Surface,loose?:Panel[]){
-    const {site,paint,original}=s;
+    const {site,paint}=s;
     const {width,height,x,y}=site;
     const key='demolition-'+site.name+'-fall';
     // At most one falling snapshot per surface. The final failure takes
@@ -147,14 +139,8 @@ export class City {
       }
       c.clip();
     }
-    if(!original){
-      const ratio=this.plate.naturalWidth/2080;
-      c.drawImage(this.plate,(x-origin.x+1280)*ratio,(y-origin.y+432)*ratio,
-        width*ratio,height*ratio,0,0,width,height);
-      c.globalCompositeOperation='destination-in';drawCrop(c,s);c.globalCompositeOperation='source-over';
-    }
     if(paint && final.visible)c.drawImage(paint.canvas,0,0,width,height);
-    else if(original)drawCrop(c,s);
+    else drawCrop(c,s);
     texture.refresh();
     // A few independent bays buckle on slightly different beats. They all
     // share the one pre-collapse snapshot, released after the last lands.
@@ -191,18 +177,16 @@ export class City {
     c.clearRect(0,0,site.width,site.height);
     if(damage!.standing){
       if(original)drawCrop(c,s);
-      if(site.kind!=='cover')s.rooms??=interior(site);
-      paintDamage(c,damage!,!original,s.rooms);
+      if(damage!.breached && site.kind!=='cover')s.rooms??=interior(site);
+      paintDamage(c,damage!,s.rooms);
+      c.globalCompositeOperation='destination-in';
+      drawCrop(c,s);
     }else{
       s.rooms=undefined;
       this.active.delete(damage!);
-      paintRubble(c,site,!original);
+      paintRubble(c,site);
       s.shadow?.setVisible(false);
-      if(original)s.result!.setDepth(-39);
-    }
-    if(!original || damage!.standing){
-      c.globalCompositeOperation='destination-in';
-      drawCrop(c,s,true);
+      s.result!.setDepth(-39);
     }
     c.restore();
     s.paint.refresh();

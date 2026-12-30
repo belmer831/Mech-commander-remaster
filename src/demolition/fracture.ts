@@ -9,8 +9,12 @@ export type Site = {
   contains:(x:number,y:number)=>boolean;
   building?:Building;
 };
-export type Panel = Point & { rim:Point[]; detached:boolean; grounded:boolean };
-export type Damage = { removed:Panel[]; unsupported:number; collapsed:boolean; radius:number };
+export type Panel = Point & {
+  rim:Point[]; detached:boolean; grounded:boolean;
+  wear:number; resistance:number; strike?:Point;
+};
+export type Damage = { removed:Panel[]; unsupported:number; collapsed:boolean; repaint:boolean };
+export const crackStage=(wear:number)=>Math.min(7,Math.floor(wear*8));
 export const distance2 = (a:Point,b:Point) => (a.x-b.x)**2 + (a.y-b.y)**2;
 
 // A fracture grid is created only for a structure receiving an order. Adjacent
@@ -26,12 +30,19 @@ export class Structure {
   private remaining=0;
   private stress=0;
   private readonly strength:number;
-  get standing(){ return this.remaining>0; }
-  get integrity(){ return this.standing ? Math.max(.01,Math.min(1-this.stress/this.strength,this.remaining/this.panels.length)) : 0; }
+  // The district image has no geometry behind the outer buildings. Their
+  // cladding breaks away, but the structural frame always stays in place.
+  readonly backdrop:boolean;
+  private readonly reach:number;
+  get standing(){ return this.backdrop || this.remaining>0; }
+  get breached(){ return this.remaining<this.panels.length; }
+  get integrity(){ return this.remaining ? Math.max(.01,1-this.stress/this.strength) : 0; }
 
   constructor(readonly site:Site) {
     const {width,height,contains,kind}=site;
     this.pitch=kind==='cover'?8:kind==='block'?12:16;
+    this.backdrop=kind==='tower'||kind==='rail';
+    this.reach=kind==='tower'?56:40;
     const cols=this.cols=Math.ceil(width/this.pitch), rows=Math.ceil(height/this.pitch);
     const w=width/cols,h=height/rows;
     const rand=rng(width*491+height);
@@ -54,27 +65,55 @@ export class Structure {
         if(!sample){gap++;continue;}
         // The viaduct occludes entire floors of the towers behind it. A new
         // island of facade above that gap has its own concealed footings.
-        const panel={...sample,rim,detached:false,grounded:gap>=2};
+        // The weakest wall must still take more than three six-rocket
+        // salvos (144). Vary the break points so adjacent bays fail in turn.
+        const resistance=kind==='cover'?42+rand()*14:152+rand()*42;
+        const panel={...sample,rim,detached:false,grounded:gap>=2,wear:0,resistance};
         gap=0;
         this.grid[row*cols+col]=panel;
         this.panels.push(panel);
       }
     }
     this.remaining=this.panels.length;
-    this.strength=kind==='cover'?18:kind==='rail'?40:kind==='block'?54+this.remaining*.12:87+this.remaining*.14;
+    this.strength=this.backdrop?this.remaining:kind==='cover'?112:480+this.remaining*1.65;
   }
 
-  // Keep a new order exact. Follow the lip of an expanding hole for later
-  // rounds instead of endlessly firing through missing material.
-  aim(p:Point):Point {
+  // Stronger bays arrest the fracture sooner. Use the same boundary for
+  // the marker, section integrity and incoming rounds, including edge taps.
+  private inSection(p:Panel,order:Point){
+    return !this.backdrop || distance2(order,p)<=(this.reach*152/p.resistance)**2;
+  }
+
+  // Follow the lip of the breach. On a skyline target, stop when that
+  // section is stripped instead of chasing material across the whole tower.
+  aim(p:Point,order=p):Point|undefined {
     let nearest:Panel|undefined,dist=Infinity;
     for(const panel of this.panels){
-      if(panel.detached)continue;
+      if(panel.detached || !this.inSection(panel,order))continue;
       const d=distance2(p,panel);
       if(d<dist){dist=d;nearest=panel;}
     }
     if(dist<this.pitch*this.pitch*.84 && this.site.contains(p.x,p.y))return {x:p.x,y:p.y};
-    return nearest?{x:nearest.x,y:nearest.y}:{x:p.x,y:p.y};
+    return nearest && {x:nearest.x,y:nearest.y};
+  }
+
+  // Inspect only on orders and impacts. A fresh floor of the same tower
+  // should read as intact even if another squad has stripped its roof.
+  inspect(order:Point){
+    let count=0,loss=0,peak=0,open=false;
+    for(const p of this.panels){
+      if(!this.inSection(p,order))continue;
+      count++;
+      // Reserve two thirds of each panel for the final tear. Saturated
+      // but unbroken cladding still has considerable material to remove.
+      loss+=p.detached?1:p.wear/3;
+      peak=Math.max(peak,p.wear);
+      open ||= p.detached;
+    }
+    const integrity=this.backdrop ? (count?1-loss/count:0) : this.integrity;
+    const stage=!this.backdrop && integrity<.23?'Buckling':open?'Breached':
+      peak>.72?'Chipped':peak>.32?'Fractured':peak?'Cracked':'Intact';
+    return {stage,integrity};
   }
 
   private supports(){
@@ -94,32 +133,53 @@ export class Structure {
     }
   }
 
-  hit(at:Point,kind:WKind):Damage {
-    const radius=(kind==='energy'?26:kind==='missile'?32:20)*Math.min(1,this.pitch/13);
+  hit(at:Point,kind:WKind,order=at):Damage|undefined {
+    const power=kind==='energy'?12:kind==='missile'?8:7;
+    const radius=(kind==='energy'?55:kind==='missile'?78:62)*Math.min(1,this.pitch/12);
     const removed:Panel[]=[];
     const detach=(p:Panel)=>{ p.detached=true; this.remaining--; removed.push(p); };
-    let core:Panel|undefined,nearest=Infinity;
+    let core:Panel|undefined,nearest=Infinity,marked=false;
     for(const p of this.panels){
-      if(p.detached)continue;
+      if(p.detached || !this.inSection(p,order))continue;
       const d=distance2(at,p);
       if(d<nearest){nearest=d;core=p;}
-      if(d<radius*radius)detach(p);
+      if(p.strike && distance2(at,p.strike)<(this.pitch*1.18)**2)marked=true;
     }
-    // Two shells can arrive together at the same freshly exposed edge.
-    if(!removed.length && core && nearest<(radius+this.pitch)**2)detach(core);
-    if(!removed.length)return {removed,unsupported:0,collapsed:false,radius};
-    const foundation=at.y>this.site.height*.75;
-    this.stress+=(kind==='energy'?12:kind==='missile'?8:7)*(foundation?1.5:1);
+    // An in-flight round can arrive at an opening another mech just made.
+    if(!core || nearest>(this.pitch*1.65)**2)return;
+    let repaint=!marked && !core.strike;
+    if(repaint)core.strike={x:at.x,y:at.y};
+    // Nearby panels build up strain but won't tear out until struck.
+    // Only the directly hit panel can break on this round.
+    for(const p of this.panels){
+      if(p.detached)continue;
+      const factor=p===core?1:1-distance2(at,p)/(radius*radius);
+      if(factor<=0)continue;
+      const before=p.wear;
+      p.wear=Math.min(p===core?1:Math.max(before,.94),before+factor*power/p.resistance);
+      if(p.strike && crackStage(before)!==crackStage(p.wear))repaint=true;
+      if(this.backdrop)this.stress+=(p.wear-before)/3;
+    }
+    if(core.wear>=1){
+      detach(core);
+      if(this.backdrop)this.stress+=2/3;
+    }
+    if(this.backdrop)return {removed,unsupported:0,collapsed:false,repaint:repaint || removed.length>0};
+
+    const foundation=this.breached && at.y>this.site.height*.75;
+    this.stress+=power*(foundation?1.4:1);
     const direct=removed.length;
-    this.supports();
-    for(let i=0;i<this.grid.length;i++){
-      const p=this.grid[i];
-      if(p && !p.detached && !this.connected[i])detach(p);
+    if(direct){
+      this.supports();
+      for(let i=0;i<this.grid.length;i++){
+        const p=this.grid[i];
+        if(p && !p.detached && !this.connected[i])detach(p);
+      }
     }
     const unsupported=removed.length-direct;
-    if(this.stress>=this.strength || this.remaining<=this.panels.length*.32){
+    if(this.stress>=this.strength || this.remaining<=this.panels.length*.2){
       for(const p of this.panels)if(!p.detached)detach(p);
     }
-    return {removed,unsupported,collapsed:!this.standing,radius};
+    return {removed,unsupported,collapsed:!this.standing,repaint:repaint || removed.length>0};
   }
 }
