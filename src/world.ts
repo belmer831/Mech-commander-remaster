@@ -20,6 +20,8 @@ import { BattleSound } from './battleSound';
 import { observeContacts, saveTacticalPause, tacticalPausePref } from './tacticalPause';
 import { guard } from './guard';
 import Phaser from 'phaser';
+import { ContactMarkers } from './contactMarkers';
+import { footprint, reportAt } from './recon';
 import { drawDischarge } from './particleFX';
 import { ParticleFields } from './pc14Fields';
 import { PC14 } from './items';
@@ -136,7 +138,7 @@ export const BASE_SPEED = 0.66;
 const GAME_SPEEDS = [0.5, 1, 1.5];
 const MOVE_PX = 10;
 
-interface Bld { img: Phaser.GameObjects.Image; b: Building; x: number; y: number; top: number; base: number; bx: number; l: number; r: number }
+interface Bld { index:number; shadow?:Phaser.GameObjects.Image; img: Phaser.GameObjects.Image; b: Building; x: number; y: number; top: number; base: number; bx: number; l: number; r: number }
 interface PropV { p: Prop; img: Phaser.GameObjects.Image; down: boolean }
 interface View { overloadLabel?: Phaser.GameObjects.Text; reactor?: CombatReactor; wreckMasked?: boolean; hunter?: Hunter; tank?: TankView; jets?: Phaser.GameObjects.Graphics; u: Unit; shadow: Phaser.GameObjects.Image; low: Phaser.GameObjects.Image; high: Phaser.GameObjects.Image; smokeT: number; recoilAt?: number; dieAt?: number; pit?: Phaser.GameObjects.Graphics }
 type Gesture = 'none' | 'pending' | 'pan' | 'pinch' | 'path' | 'place' | 'aim';
@@ -295,6 +297,7 @@ export class World extends Phaser.Scene {
     }
     this.events.once('shutdown', () => sfx.stop());
     this.coverOverlay = new CoverOverlay(this);
+    this.contacts = new ContactMarkers(this);
     this.paused = !map.watchRadar; this.planned.clear(); this.speed = 1; this.resumed = resumed;
     this.rewardUntil = 0; this.fxNow = 0; this.slow = 1; this.slowT = 0; this.finale = false; this.tweens.timeScale = 1; this.time.timeScale = 1;
     const desert = this.drawTerrain(map);
@@ -427,23 +430,25 @@ export class World extends Phaser.Scene {
       const k=range ? rangeWall(wl.h) : desert ? desertWallKey(this,wl.h,wl.x*5+wl.y) : wallKey(this,wl.h,wl.x*3+wl.y);
       this.rocks.push({ img:this.add.image(q.x,q.y-hh,k).setOrigin(.5,0).setDepth(q.y+16).setScale(range ? .5 : desert?desertArtScale(k):1),x:wl.x,y:wl.y });
     }
+    // A collapse outside friendly vision must not change the remembered skyline.
+    const standing=(b:Building)=> !sim.shroud ? b.alive : (sim.observedHP[map.buildings.indexOf(b)] ?? b.hp)>0;
     // buildings already flattened in a resumed mission are rubble
-    for (const b of map.buildings) if (!b.alive) for (let yy = b.y; yy < b.y + b.d; yy++) for (let xx = b.x; xx < b.x + b.w; xx++) {
-      const q = toScreen(xx + 0.5, yy + 0.5); this.add.image(q.x, q.y + 16, 'rubble').setOrigin(0.5, 1).setDepth(q.y - 20);
-    }
-    this.blds = map.buildings.filter(b => b.alive).map(b => { const i = map.buildings.indexOf(b);
+    for (const b of map.buildings) if (!standing(b)) this.rubble(b);
+    this.blds = map.buildings.filter(standing).map(b => { const i = map.buildings.indexOf(b);
       const cen = toScreen(b.x + b.w / 2, b.y + b.d / 2), bot = toScreen(b.x + b.w, b.y + b.d);
       const key = desert ? desertBuildingKey(this, b, i, this.mission==='tut1') : b.kind === 'fuel' || b.kind === 'obelisk' ? siteKey(this, b.kind) : buildingKey(this, b.h, i);
       const img = this.add.image(cen.x, bot.y, key).setOrigin(0.5, 1).setDepth(cen.y).setScale(desert?desertArtScale(key):1);
-      if(desert){
-        const shadow=desertBuildingShadow(this,map,b);
-        img.once('destroy',()=>shadow.destroy());
-      }
+      const shadow=desert ? desertBuildingShadow(this,map,b) : undefined;
+      if(shadow)img.once('destroy',()=>shadow.destroy());
       // Antennas above the old depot roof stay outside its tap box.
       const hitH=key==='desert-mesh-workshop' ? 182 : img.displayHeight;
-      return { img, b, x: cen.x, y: cen.y, top: bot.y - hitH, base: bot.y, bx: bot.x, l: cen.x - 32 * b.w, r: cen.x + 32 * b.w };
+      return { img, shadow, index:i, b, x: cen.x, y: cen.y, top: bot.y - hitH, base: bot.y, bx: bot.x, l: cen.x - 32 * b.w, r: cen.x + 32 * b.w };
     });
-    for (const o of map.sites) if (o.kind === 'hold') { const q = toScreen(o.x, o.y); this.add.image(q.x, q.y + 8, siteKey(this, 'core')).setOrigin(0.5, 0.75).setDepth(q.y); }
+    for (const o of map.sites) if (o.kind === 'hold') {
+      const q = toScreen(o.x, o.y);
+      const img=this.add.image(q.x, q.y + 8, siteKey(this, 'core')).setOrigin(0.5, 0.75).setDepth(q.y);
+      if(sim.shroud)this.rocks.push({img,x:o.x,y:o.y});
+    }
     this.props = map.props.map(p => {
       const s = toScreen(p.x, p.y);
       const key = p.kind === 'barrier' || p.kind === 'truck' ? `${p.kind}_${p.rot ? 1 : 0}` : p.kind;
@@ -717,7 +722,7 @@ export class World extends Phaser.Scene {
     const w = this.toWorldPx(sx, sy);
     let best: Bld | null = null;
     for (const b of this.blds) {
-      if (!b.b.alive || w.x < b.l || w.x > b.r || w.y < b.top + 4 || w.y > b.base) continue;
+      if (!b.img.visible || w.x < b.l || w.x > b.r || w.y < b.top + 4 || w.y > b.base) continue;
       // above the two lower edges of the footprint
       const lim = w.x < b.bx ? b.base - (b.bx - w.x) / 2 : b.base - (w.x - b.bx) / 2;
       if (w.y > lim) continue;
@@ -766,6 +771,19 @@ export class World extends Phaser.Scene {
     this.sim.setPace(sel);
     u.active = true;
   }
+  // Anonymous pips have the same move gesture. Never read a hidden unit's
+  // current coordinates to resolve a tap on its satellite return.
+  private pingAt(point:{x:number;y:number}) {
+    let nearest, distance=Infinity;
+    for(const [id,pip] of this.sim.pips) {
+      const unit=this.sim.units.find(u=>u.id===id);
+      if(!unit || this.seen(unit))continue;
+      const p=toScreen(pip.x,pip.y);
+      const d=Math.hypot(point.x-p.x,point.y-p.y+18)*this.zoom*UIS;
+      if(d<=14 && d<distance){nearest=pip;distance=d;}
+    }
+    return nearest;
+  }
   tap(sx: number, sy: number) {
     const r=this.sim.raid;
     if(r&&!r.ended&&this.ui.mode==='move'&&!this.onCoachMark(sx,sy)){
@@ -775,6 +793,18 @@ export class World extends Phaser.Scene {
         if(!shooters.length)this.ui.toast('Select a mech with an active laser or autocannon.');
         for(const u of shooters)r.locks[u.id]=d.id;
         return;
+      }
+    }
+    // A marker sits above the world. Resolve it before the generous unit
+    // tap radius so a nearby mech cannot steal the move or change selection.
+    const action=this.ui.mode;
+    if((this.sim.lastSeen.size || this.sim.pips.size) && (action==='move'||action==='attackmove'||action==='fire')) {
+      const point=this.toWorldPx(sx,sy);
+      const last=reportAt(this.sim.lastSeen,point,this.zoom*UIS) ?? this.contacts.poseAt(point)
+        ?? this.pingAt(point);
+      if(last && this.live().length) {
+        this.ui.mode='move';
+        this.command(action,{x:last.x,y:last.y});return;
       }
     }
     if (this.patrolSelf(sx, sy)) return;
@@ -1319,6 +1349,10 @@ export class World extends Phaser.Scene {
     let firing: View | undefined, arm = 0;
     let punch: Punch | undefined, pcHeight=0;
     for (const ev of this.sim.events) {
+      if(this.sim.shroud) {
+        if(ev.e==='impact' && this.tileState(ev.x,ev.y)!==2)continue;
+        if((ev.e==='wake'||ev.e==='rear'||ev.e==='land'||ev.e==='vent'||ev.e==='limb') && !this.seen(ev.u))continue;
+      }
       this.audio.event(ev);
       if(ev.e==='intercept'){
         const view=this.views.find(v=>v.u===ev.u);
@@ -1391,7 +1425,7 @@ export class World extends Phaser.Scene {
           this.floatText(s.x,s.y-70,ev.u.satelliteOf?'POST OFFLINE':ev.u.network?'NETWORK OFFLINE':'RELAY OFFLINE','#ffda87',16,1600);
         }
         // Each articulated chassis uses its own fracture ranges.
-        if (v?.hunter && !this.seen(ev.u)) continue; // render a cold wreck when discovered
+        if ((v?.hunter || this.sim.shroud) && !this.seen(ev.u)) continue; // render a cold wreck when discovered
         if (v?.hunter) {
           const seed=ev.u.id*113+this.sim.tick*79;
           v.reactor ??= new CombatReactor(this,ev.u,v.hunter,s.x,s.y,this.scaleOf(ev.u),seed);
@@ -1424,6 +1458,7 @@ export class World extends Phaser.Scene {
         const bl = this.blds.find(q => q.b === ev.b);
         if (bl) this.tintBld(bl);
       } else if (ev.e === 'collapse') {
+        if(this.sim.shroud && footprint(this.sim,ev.b)!==2) continue;
         const bl = this.blds.find(q => q.b === ev.b);
         if (bl) {
           const img = bl.img;
@@ -1433,13 +1468,12 @@ export class World extends Phaser.Scene {
           this.cameras.main.shake(260, 0.006 + big * 0.002);
           this.tweens.add({ targets: img, scaleY: 0.05, duration: 650, ease: 'Quad.easeIn', onComplete: () => {
             img.destroy();
-            for (let yy = b.y; yy < b.y + b.d; yy++) for (let xx = b.x; xx < b.x + b.w; xx++) {
-              const q = toScreen(xx + 0.5, yy + 0.5); this.add.image(q.x, q.y + 16, 'rubble').setOrigin(0.5, 1).setDepth(q.y - 20);
-            }
+            this.rubble(b);
           } });
           this.knockProps(b.x + b.w / 2, b.y + b.d / 2, Math.max(b.w, b.d) * 0.8 + 0.4);
         }
       } else if (ev.e === 'blast') {
+        if(this.sim.shroud && this.tileState(ev.x,ev.y)!==2)continue;
         const q = toScreen(ev.x, ev.y);
         this.flash(q.x, q.y - 20, 0xffd070, 6); this.flash(q.x, q.y - 10, 0xff6a20, 5);
         this.puffs(q.x, q.y - 20, 16, 0x2e2a2c); this.cameras.main.shake(420, 0.016);
@@ -1514,6 +1548,7 @@ export class World extends Phaser.Scene {
   // trees, lamps, crates and trucks get flattened by mechs, tanks and explosions
   knockProps(x: number, y: number, rad: number) {
     for (const pv of this.props) {
+      if(this.sim.shroud && this.tileState(pv.p.x,pv.p.y)!==2)continue;
       if (pv.down || Math.hypot(pv.p.x - x, pv.p.y - y) > rad) continue;
       pv.down = true;
       const k = pv.p.kind, img = pv.img;
@@ -1525,7 +1560,24 @@ export class World extends Phaser.Scene {
   // ---------- fog of war ----------
   seen(u: Unit) { return u.team === 'player' || this.sim.teamSees('player', u); }
   tileState(x: number, y: number) { const i = Math.floor(y) * this.sim.map.w + Math.floor(x); return this.sim.vis[i] ? 2 : this.sim.explored[i] ? 1 : 0; }
+  private rubble(b:Building) {
+    for(let y=b.y;y<b.y+b.d;y++) for(let x=b.x;x<b.x+b.w;x++){
+      const q=toScreen(x+.5,y+.5);
+      this.add.image(q.x,q.y+16,'rubble').setOrigin(.5,1).setDepth(this.sim.shroud?-70:q.y-20);
+    }
+  }
   tintBld(bl: Bld) {
+    if(this.sim.shroud) {
+      const st=footprint(this.sim,bl.b);
+      bl.img.setVisible(st>0);
+      bl.shadow?.setVisible(st>0);
+      if(st===0)return;
+      const hp=this.sim.observedHP[bl.index]??bl.b.maxHp;
+      const light=(.6+.4*hp/bl.b.maxHp)*(st===2?1:.6);
+      const c=Math.round(255*light);
+      bl.img.setTint(Phaser.Display.Color.GetColor(c,c,Math.min(255,c+(st===2?0:12))));
+      return;
+    }
     const b = bl.b, st = Math.max(...[[0, 0], [b.w - 1, 0], [0, b.d - 1], [b.w - 1, b.d - 1]].map(([dx, dy]) => this.tileState(b.x + dx, b.y + dy)));
     const f = (0.6 + 0.4 * b.hp / b.maxHp) * (st === 2 ? 1 : st === 1 ? 0.62 : 0.3), c = Math.round(255 * f);
     bl.img.setTint(Phaser.Display.Color.GetColor(c, c, Math.min(255, c + 10)));
@@ -1535,7 +1587,7 @@ export class World extends Phaser.Scene {
   drawFires(gg: Phaser.GameObjects.Graphics, dt: number) {
     const now = this.time.now, live = new Set<object>(this.sim.fires);
     for (const f of this.sim.fires) {
-      const seen = this.tileState(f.x, f.y) > 0;
+      const seen = this.tileState(f.x, f.y) >= (this.sim.shroud?2:1);
       // full height once it has caught, dying down over the last two seconds
       const k = f.wait > 0 ? 0 : Math.min(1, (f.life - f.t) / 0.5 + 0.15, f.t / 2);
       let v = this.fireViews.get(f);
@@ -1561,6 +1613,7 @@ export class World extends Phaser.Scene {
     }
     for (const [f, v] of this.fireViews) if (!live.has(f)) { for (const q of v.imgs) q.img.destroy(); this.fireViews.delete(f); }
   }
+  private contacts!: ContactMarkers;
   private fogTiles = new Uint8Array();
   drawFog() {
     const { w, h, island } = this.sim.map, fg = this.fog; fg.clear();
@@ -1570,15 +1623,29 @@ export class World extends Phaser.Scene {
       const st = this.tileState(x, y); let e = x + 1;
       while (e < w && (!island || island[y*w+e]) && this.tileState(e, y) === st) e++;
       if (st !== 2) {
-        fg.fillStyle(0x05070a, island ? (st === 1 ? 0.32 : 0.57) : (st === 1 ? 0.42 : 0.82));
+        if(this.sim.shroud) fg.fillStyle(st===0?0x030609:0x19242f,st===0?1:.58);
+        else fg.fillStyle(0x05070a, island ? (st === 1 ? 0.32 : 0.57) : (st === 1 ? 0.42 : 0.82));
         const a = toScreen(x, y), b = toScreen(e, y), c = toScreen(e, y + 1), d = toScreen(x, y + 1);
         fg.fillPoints([{ x: a.x, y: a.y - 0.5 }, { x: b.x + 0.5, y: b.y }, { x: c.x, y: c.y + 0.5 }, { x: d.x - 0.5, y: d.y }], true);
       }
       x = e;
     }
     this.fogRT.clear(); this.fogRT.draw(fg);
+    if(this.sim.shroud) {
+      // On rediscovery show the wreckage silently. Never replay an old collapse.
+      this.blds=this.blds.filter(bl=>{
+        if(bl.b.alive || footprint(this.sim,bl.b)!==2)return true;
+        bl.img.destroy(); this.rubble(bl.b); return false;
+      });
+      for(const {img,p,down} of this.props) {
+        if(!img.active)continue;
+        const st=this.tileState(p.x,p.y);
+        img.setVisible(st>0);
+        if(!down) img.setTint(st===2?0xffffff:0x8b96a1);
+      }
+    }
     for (const bl of this.blds) this.tintBld(bl);
-    for (const r of this.rocks) { const st = this.tileState(r.x, r.y); r.img.setTint(st === 2 ? 0xffffff : st === 1 ? 0x9a9a9a : 0x4a4a4a); }
+    for (const r of this.rocks) { const st = this.tileState(r.x, r.y); r.img.setVisible(!this.sim.shroud || st>0).setTint(st === 2 ? 0xffffff : st === 1 ? 0x9a9a9a : 0x4a4a4a); }
   }
   // Overlay depth is resolved against visible unit silhouettes independently
   // of terrain, which keeps the cover annotation legible over the wall itself.
@@ -1872,8 +1939,8 @@ export class World extends Phaser.Scene {
     for (const v of this.views) {
       const u = v.u;
       if (u.team === 'enemy') {
-        // live enemies show only while seen; wrecks stay once their tile has been explored
-        const show = u.alive ? this.seen(u) : this.tileState(u.x, u.y) > 0;
+        this.contacts.sync(this.sim,u.id,v);
+        const show = u.alive ? this.seen(u) : this.tileState(u.x,u.y)>=(this.sim.shroud?2:1);
         v.low.setVisible(show); v.high.setVisible(show); v.shadow.setVisible(show);
         if (!show) { v.hunter?.leaveVision(); continue; }
         if (u.alive && u.active && !u.rise && u.kind!=='radar') receivers.push(u);
@@ -2006,7 +2073,7 @@ export class World extends Phaser.Scene {
     // see-through buildings: fade any building standing in front of a live unit
     for (const b of this.blds) b.img.setAlpha(1);
     for (const v of this.views) {
-      if (!v.u.alive) continue;
+      if (!v.u.alive || (this.sim.shroud && !this.seen(v.u))) continue;
       const s = toScreen(v.u.x, v.u.y);
       if (v.u.moving && v.u.kind !== 'turret') this.knockProps(v.u.x, v.u.y, 0.5);
       for (const b of this.blds) {
@@ -2014,8 +2081,7 @@ export class World extends Phaser.Scene {
         if (s.y - 70 < b.base && s.y > b.top) b.img.setAlpha(0.35);
       }
     }
-    // Explored salvage remains visible until collected. Keep its true size
-    // even when the tutorial adds a larger touch target.
+    // Guided terrain keeps explored salvage. Elsewhere pickups need live sight.
     for (const c of this.sim.crates) {
       if (!this.crateViews.has(c.id)) this.crateViews.set(c.id, placeSalvage(this, c));
     }
@@ -2023,7 +2089,7 @@ export class World extends Phaser.Scene {
       const c = this.sim.crates.find(q => q.id === id);
       if (!c) { img.destroy(); this.crateViews.delete(id); continue; }
       const guided = !!this.ui.portrait && !!this.coach?.pickup && this.coach.at === c;
-      showSalvage(img, this.tileState(c.x, c.y) > 0, guided);
+      showSalvage(img, this.tileState(c.x, c.y)>=(this.sim.shroud?2:1), guided);
     }
     // projectiles
     for (const p of this.sim.projs) {
@@ -2359,6 +2425,7 @@ export class World extends Phaser.Scene {
         }
       }
     }
+    this.contacts.draw(tg,this.sim.time,this.paused,this.zoom*UIS);
     // satellite ping: scans running now sweep a ring outward, then each pip it caught: a solid red pulsing diamond while the scan runs,
     // a hollow fading one ("last known") after. Pips of enemies in plain view are hidden (the mech itself shows).
     const now = this.sim.time;
@@ -2383,13 +2450,13 @@ export class World extends Phaser.Scene {
       }
     }
     for (const ff of new Set(this.live().map(m => m.fire).filter(Boolean) as NonNullable<Unit['fire']>[])) {
-      const s = toScreen(ff.x, ff.y), yy = s.y - (ff.b ? 24 : 0);
+      const s = toScreen(ff.x, ff.y), yy = s.y - (ff.b && (!this.sim.shroud || footprint(this.sim,ff.b)>0) ? 24 : 0);
       tg.lineStyle(2, 0xff5a36, 1); tg.strokeCircle(s.x, yy, 14);
       tg.lineBetween(s.x - 22, yy, s.x - 8, yy); tg.lineBetween(s.x + 8, yy, s.x + 22, yy);
       tg.lineBetween(s.x, yy - 22, s.x, yy - 8); tg.lineBetween(s.x, yy + 8, s.x, yy + 22);
       if (ff.b) {
         const bl = this.blds.find(q => q.b === ff.b);
-        if (bl) { const f = ff.b.hp / ff.b.maxHp, by = bl.top - 8; tg.fillStyle(0x000000, 0.6); tg.fillRect(bl.x - 21, by - 1, 42, 5); tg.fillStyle(0xffc24a); tg.fillRect(bl.x - 20, by, 40 * f, 3); }
+        if (bl && (!this.sim.shroud || footprint(this.sim,ff.b)===2)) { const f = ff.b.hp / ff.b.maxHp, by = bl.top - 8; tg.fillStyle(0x000000, 0.6); tg.fillRect(bl.x - 21, by - 1, 42, 5); tg.fillStyle(0xffc24a); tg.fillRect(bl.x - 20, by, 40 * f, 3); }
       }
     }
   }

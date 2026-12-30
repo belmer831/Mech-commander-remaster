@@ -93,6 +93,7 @@ export class CoverGuide {
 
   draw(g: Graphics, sim: Sim, u: Unit, pos: Point, px: number, hullRadius: number,
        selected: boolean, preview=false, layer?: DepthLayer, rendered: Point=pos, cue?: CoverCue): boolean {
+    if(preview && sim.shroud && !sim.explored[Math.floor(pos.y)*sim.map.w+Math.floor(pos.x)])return false;
     const opacity=preview ? .66 : 1;
     const shots=!preview ? this.recent.get(u) : undefined;
     shots?.forEach((s,id)=>{ if (sim.time-s.time>1.15) shots.delete(id); });

@@ -883,12 +883,13 @@ export const TUTS: Record<TutId, TutDef> = {
   tut2: {
     id: 'tut2', n: 3, title: 'Swing the guns', teaches: 'Line up your weapons with targets on different sides of Bastion.',
     steps: [
+      'Black terrain is unexplored. Gray terrain is out of sight. Scout for four turrets.',
       'Select Bastion. Each weapon’s wedge shows where it can fire.',
       'Target a turret outside the wedge. Watch Bastion turn to line up the shot.',
       'Move closer if the turret is beyond the outer ring.',
       'Choose the next target as soon as a turret falls.',
     ],
-    hint: 'Tap a turret to line up the shot. Watch the firing arc of your torso weapon, or the first arm if the torso is empty.',
+    hint: 'Scout the black areas and tap a visible turret to line up the shot. Watch the firing arc of your torso weapon, or the first arm if the torso is empty.',
     squad: [{ c: 'Bastion', at: [14, 9], load: [...BASTION_START] }],
     map: () => {
       const B = arena(28, 18, 22);
@@ -901,7 +902,7 @@ export const TUTS: Record<TutId, TutDef> = {
           { type: 'turret', x: 3.5, y: 3.5, group: 'c' }, { type: 'turret', x: 25.5, y: 4.5, group: 'd' },
         ],
         sites: [{ id: 'T', name: 'Destroy all four turrets', kind: 'kill', x: 14, y: 9, grp: 'all' }],
-        crates: [[18.5, 6.5, 25]], extra: { reveal: true, noDrop: true },
+        crates: [[18.5, 6.5, 25]], extra: { noDrop: true },
       });
     },
     setup(s) { for (const e of s.enemies) e.group = 'all'; },
@@ -911,7 +912,7 @@ export const TUTS: Record<TutId, TutDef> = {
       const b = s.player[0]; if (!b?.alive) return;
       const gun = b.weapons.find(w => w.loc === 't') ?? b.weapons[0];
       if (!gun || gun.off) return;
-      if (s.enemies.some(e => e.alive && dist(e, b) <= gun.range && dist(e, b) >= gun.min)) {
+      if (s.enemies.some(e => e.alive && s.playerSees.has(e) && dist(e, b) <= gun.range && dist(e, b) >= gun.min)) {
         const cycle = gun.cd / (b.over > 0 ? 2 : 1) + (gun.itemId === PC14.id ? PC14.charge : 0);
         st.cycles = (st.cycles ?? 0) + DT / cycle;
       }
@@ -1211,6 +1212,7 @@ export function trainingRefit(t: TutDef) {
 }
 // place the squad where the vignette wants it and note how much salvage there is to win
 export function setupTut(s: Sim, t: TutDef, st: TutState) {
+  s.map.guidedTerrain = t.n < 3;
   t.squad.forEach((d, i) => { const u = s.player[i]; if (!u) return; const p = L(d.at[0], d.at[1]); u.x = u.px = p.x; u.y = u.py = p.y; });
   t.setup?.(s, st);
   if (t.id === 'tut0') startRecord(s, X0, Y0);

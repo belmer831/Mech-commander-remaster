@@ -385,7 +385,9 @@ export class UI extends Phaser.Scene {
   toast(msg: string) { this.texts.toast.setText(msg); this.toastT = 3.2; }
   lookAt(i: number) {
     const o = this.world.sim.objectives[this.objLines[i]]; if (!o) return;
-    const s = toScreen(o.x, o.y); this.world.cameras.main.pan(s.x, s.y, 350, 'Sine.easeOut');
+    const point=this.world.sim.objectivePoint(o);
+    if(!point) { this.toast('Scout to locate the target'); return; }
+    const s = toScreen(point.x, point.y); this.world.cameras.main.pan(s.x, s.y, 350, 'Sine.easeOut');
   }
   btn(id: string) { return this.btns.find(b => b.id === id)!; }
   btnAt(x: number, y: number) { if (this.portrait) return undefined; return this.btns.find(b => b.show() && x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h); }
@@ -829,8 +831,9 @@ export class UI extends Phaser.Scene {
     objs.forEach((o,i)=>{
       const lab=T[`pin${i}`], guided=cue?.pin===o.id;
       const show=!end && ((o.active && !o.done && (!w.tut?.coach || !!cue?.free)) || guided);
-      lab.setVisible(show);
-      if(show)drawPin(lab,o,guided?cue?.pinAt:undefined);
+      const point=guided?o:sim.objectivePoint(o);
+      lab.setVisible(show && !!point);
+      if(show && point)drawPin(lab,{...o,x:point.x,y:point.y},guided?cue?.pinAt:undefined);
     });
     // A warning can point to a road without registering a mission objective.
     const warning=T.approach;
