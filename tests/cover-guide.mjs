@@ -5,7 +5,7 @@ import { runnerImport } from 'vite';
 const load = async name => (await runnerImport('./src/' + name + '.ts', { configFile: false })).module;
 const { Sim } = await load('sim');
 const { coverSectors, CoverGuide } = await load('coverGuide');
-const { ringWidth } = await load('commandRing');
+const { ringWidth, rimRadius, rimLayout, sky } = await load('commandRing');
 const { toWorld } = await load('iso');
 const tau = 2*Math.PI;
 const height = new Uint8Array(400);
@@ -92,18 +92,21 @@ function strokes(cls,px,preview) {
   const g={
     lineStyle(w,c,a) { color=c; alpha=a; width=w; }, beginPath() { path=[]; },
     moveTo(x,y) { path.push([x,y]); }, lineTo(x,y) { path.push([x,y]); },
-    lineBetween() {}, strokePath() {
+    lineBetween() {assert.fail('no dashed edges on integrated rings')}, strokePath() {
       if (color!==0x142126) result.push({path,color,alpha,width});
     }
   };
-  const k={Light:.85,Medium:1,Heavy:1.18}[cls];
-  guide.draw(g,sim,{...u,cls},u,px,37*k,true,preview);
+  const mech={...u,cls},r=rimRadius(mech,px);
+  const ring=rimLayout(r,px,[],undefined,sim.sides(10,10,sim.size(mech)));
+  guide.draw(g,sim,mech,u,px,r,true,preview,undefined,u,undefined,preview?undefined:ring);
   return result;
 }
 assert.deepEqual(strokes("Light",1,true),[],"a preview on black ground must not disclose cover");
 sim.explored.fill(1);
 for (const px of [.5,1,1.8]) for (const cls of ['Light','Medium','Heavy']) {
-  const live=strokes(cls,px,false), future=strokes(cls,px,true);
+  const live=strokes(cls,px,false), stop=strokes(cls,px,true);
+  const future=stop.filter(s=>s.color===0x90ff79);
+  assert.equal(stop.filter(s=>s.color===sky && s.width===ringWidth*px).length,1);
   assert.equal(live.length,cls==='Heavy' ? 1 : 2);
   assert.deepEqual(live.map(s=>s.path),future.map(s=>s.path));
   assert.ok(live.every((s,i)=>s.color===0x90ff79 && s.width===ringWidth*px && future[i].width===s.width && s.alpha>future[i].alpha));
@@ -139,14 +142,14 @@ assert.deepEqual(arrows(),[guarded]); // unrelated building blocks the flanker
 height[207]=0;
 right.target=u;
 assert.deepEqual(arrows(),[open], 'a lock is already marked by the red line and arc');
-assert.deepEqual(arrows(true,false),[guarded,open], 'movement previews retain single cover hints');
+assert.deepEqual(arrows(true,false),[], 'no directional arrows on prospective stops');
 delete right.target;
 assert.deepEqual(arrows(true,true,{id:right.id,time:sim.time}),[open], 'review does not recreate a shot marker');
 guide.fired(sim,right,u);
 guide.fired(sim,left,u);
 assert.deepEqual(arrows(false),[], 'no shot chevrons on unselected units');
 assert.deepEqual(arrows(),[], 'no shot chevrons during crossfire');
-assert.deepEqual(arrows(true,false),[guarded,open]);
+assert.deepEqual(arrows(true,false),[]);
 sim.time+=1.2;
 assert.deepEqual(arrows(false),[]);
 assert.deepEqual(arrows(),[guarded,open]);

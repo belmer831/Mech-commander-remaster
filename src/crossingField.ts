@@ -4,6 +4,7 @@ import { toScreen } from './iso';
 import {Hunter} from './hunter';
 import {SPR, SPR_CX, SPR_CY} from './art';
 import {contactGlyph} from './contactMarkers';
+import {cueBeat,moveCue} from './tutorialCue';
 import {bounds, marks, zones, inside, strandedWarden} from './crossing';
 
 const point=(x:number,y:number)=>toScreen(x+10,y+14);
@@ -107,20 +108,18 @@ export class CrossingField {
         ground.lineStyle(3,col,alpha).strokePoints(rim,true,true);
         for(const [x,y] of [[0,0],[0,2],[3,0],[3,2]])
           top.lineStyle(4,col,1).strokePoints([p(x+(x?-.48:.48),y),p(x,y),p(x,y+(y?-.48:.48))]);
-        if(active&&!done)badge(z.center,String(i+1),col);
+        if(active&&!done && c.label!==String(i+1))badge(z.center,String(i+1),col);
         else if(here)badge({x:z.x+2.7,y:z.y+1.6},'✓',col);
       }
-      // A ground circle projects at 2:1. Keep the type upright and clear.
+      // Preserve the route letters and squad colors inside the standard ground cue.
+      const beat=cueBeat(w.time.now,w.reduceForecastMotion);
       const waypoint=(p:{x:number,y:number},letter:string,color:number)=>{
-        const {x,y}=toScreen(p.x,p.y),r=Math.max(32,22*k);
-        top.fillStyle(0x0a1920,.92).fillEllipse(x,y,2*r,r);
-        top.lineStyle(2*k,color,1).strokeEllipse(x,y,2*r,r);
-        const pulse=w.time.now%1350/1350;
-        top.lineStyle(1.5*k,color,.85*(1-pulse)).strokeEllipse(x,y,2*r+36*pulse,r+18*pulse);
+        const {x,y}=toScreen(p.x,p.y);
+        moveCue(top,{x,y},k,beat,color);
         this.labels[count++].setVisible(true).setScale(.68*k).setText(letter).setPosition(x,y)
           .setColor('#'+color.toString(16).padStart(6,'0'));
       };
-      if(c.label && c.at && c.label!=='1')waypoint(c.at,c.label,gold);
+      if(c.label && c.at)waypoint(c.at,c.label,gold);
       if(st.phase==='depot' && st.depotPlan && w.paused && !st.pauseContact){
         waypoint(marks.scout,'K',mint);waypoint(marks.support,'B',0x97d7ff);
       }

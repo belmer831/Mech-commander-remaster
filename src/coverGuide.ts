@@ -2,7 +2,7 @@ import type { CoverCue } from './tutorials';
 import type { CoverPen } from './coverOverlay';
 import type { Sim, Unit, CoverLvl } from './sim';
 import { toScreen } from './iso';
-import { coverRails, guideOutline, guideWidth, ink, railStep, ringWidth, type Rim } from './commandRing';
+import { coverRails, guideOutline, guideWidth, ink, railStep, ringWidth, rimLayout, sky, type Rim } from './commandRing';
 import { planeArc, polar } from './ground';
 
 type Point = { x: number; y: number };
@@ -28,7 +28,7 @@ export function coverSectors(sim: Sim, p: Point, size: number): Sector[] {
 function perimeter(g: Graphics, c: Point, sectors: Sector[], r: number, px: number, opacity: number, layer?: DepthLayer, emphasis=0, integrated=false) {
   for (const s of sectors) {
     const start=s.start+(integrated?0:rotate), end=s.end+(integrated?0:rotate);
-    if (!s.level) {
+    if (!s.level && !integrated) {
       // Keep the unprotected perimeter porous and visually subordinate.
       const n=Math.max(1,Math.round((end-start)*r/(10*px)));
       for (let i=0; i<n; i++) {
@@ -42,8 +42,8 @@ function perimeter(g: Graphics, c: Point, sectors: Sector[], r: number, px: numb
     }
     // Additional protection gets a second concentric line of the same weight.
     const gap=integrated ? 0 : .033;
-    const color=emphasis>.7 ? 0xc7ffb7 : 0x90ff79;
-    for (let i=0; i<coverRails(s.level); i++) {
+    const color=!s.level ? sky : emphasis>.7 ? 0xc7ffb7 : 0x90ff79;
+    for (let i=0; i<(s.level ? coverRails(s.level) : 1); i++) {
       const radius=r+i*railStep*px;
       // A shallow arc still spans both near and far ground. Use short,
       // contiguous strokes so its depth follows the actual projected ground.
@@ -87,27 +87,33 @@ export class CoverGuide {
   draw(g: Graphics, sim: Sim, u: Unit, pos: Point, px: number, hullRadius: number,
        selected: boolean, preview=false, layer?: DepthLayer, rendered: Point=pos, cue?: CoverCue, rim?: Rim): boolean {
     if(preview && sim.shroud && !sim.explored[Math.floor(pos.y)*sim.map.w+Math.floor(pos.x)])return false;
-    const opacity=preview ? .66 : 1;
+    const opacity=preview ? .86 : 1;
     const shots=!preview ? this.recent.get(u) : undefined;
     shots?.forEach((time,id)=>{ if (sim.time-time>1.15) shots.delete(id); });
     // Tutorial review skips combat effects but keeps the same cover timing.
     const focus=cue && cue!=='arc' ? cue : undefined;
     const recent=focus && sim.time-focus.time<=1.15;
-    if (!selected && !shots?.size && !recent) return false;
+    if (!selected && !rim && !shots?.size && !recent) return false;
     const size=sim.size(u);
     const sectors=coverSectors(sim,pos,size);
     if (!sectors.length) return false;
     const c=toScreen(rendered.x,rendered.y);
+    if (preview) {
+      // Use the same footprint and seams as the selected mech, including
+      // the zoom floor. The floating touch copy has a fixed-size viewport.
+      const future=rim??rimLayout(hullRadius,px,[],undefined,sectors.map(s=>s.level));
+      perimeter(g,c,future.segments,future.radius,px,opacity,layer,0,true);
+      return true;
+    }
     const r=rim?.radius ?? hullRadius+11*px;
     const emphasis=cue==='arc' ? .74+.26*Math.cos(sim.time*6) : 0;
     if (rim) perimeter(g,c,rim.segments.filter(s=>s.level),r,px,opacity,layer,emphasis,true);
     else perimeter(g,c,sectors,r,px,opacity,layer,emphasis);
     const bearings: Bearing[]=[];
-    // The red tether and rim already identify incoming fire. Keep the single
-    // cover hints for potential threats and prospective movement stops.
+    // Reserve directional hints for potential threats at the current position.
     if (selected) for (const enemy of sim.enemies) {
       if (!enemy.alive || !sim.teamSees('player',enemy)) continue;
-      if (!preview && ((enemy.target??enemy.aim)===u || shots?.has(enemy.id) || (recent && enemy.id===focus.id))) continue;
+      if ((enemy.target??enemy.aim)===u || shots?.has(enemy.id) || (recent && enemy.id===focus.id)) continue;
       const d=sim.dist(pos,enemy);
       if (!enemy.weapons.some(w=>!w.off && !w.rest && w.kind!=='missile' && d<=w.range && d>=w.min)) continue;
       const local=sim.coverInfo(pos,enemy.x,enemy.y,size);

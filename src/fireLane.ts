@@ -1,11 +1,11 @@
-import { guideOutline, guideWidth, ink } from './commandRing';
+import { guideOutline, guideWidth, ink, railStep, threatRed } from './commandRing';
 import type { CoverPen } from './coverOverlay';
 import { HH, HW } from './iso';
 import type { Unit } from './sim';
 
 type Point = { x:number; y:number };
 export type Anchor = Point & { radius:number };
-type Lane = { start:Point; end:Point; x:number; y:number; length:number };
+export type Lane = { start:Point; end:Point; x:number; y:number; length:number };
 export type AttackLanes = Map<Unit,{enemy:Unit; lane:Lane}>;
 type Pen = Pick<CoverPen,'lineStyle'|'lineBetween'>;
 
@@ -28,6 +28,35 @@ export function fireLane(from:Anchor,to:Anchor,px:number,paired:boolean):Lane|un
   const start={x:from.x+ox+x*entry*trim,y:from.y+oy+y*entry*trim};
   const end={x:to.x+ox-x*exit*trim,y:to.y+oy-y*exit*trim};
   return {start,end,x,y,length:distance-(entry+exit)*trim};
+}
+
+const capHalf=3.2;
+// Intersect the actual offset shaft with the outermost cover ellipse.
+// Keep the cap just outside the rail, even for short or oblique lanes.
+export function stopAtCover(lane:Lane,to:Anchor,px:number,level:number):Lane {
+  const {x,y,end}=lane, dx=end.x-to.x, dy=end.y-to.y;
+  const r=to.radius+(level>=2 ? railStep*px : 0), scale=(HW/HH)**2;
+  const a=x*x+y*y*scale, b=dx*x+dy*y*scale, c=dx*dx+dy*dy*scale-r*r;
+  const hit=(b+Math.sqrt(Math.max(0,b*b-a*c)))/a;
+  // At an oblique angle one end of the T sits closer to the rail.
+  // Leave both tips outside its tangent, including the ink outline.
+  const nx=dx-hit*x, ny=(dy-hit*y)*scale;
+  const clearance=(2.7*Math.hypot(nx,ny)+capHalf*Math.abs(nx*y-ny*x))/Math.abs(nx*x+ny*y);
+  const back=hit+clearance*px;
+  const point={x:end.x-x*back,y:end.y-y*back};
+  const length=Math.max(0,lane.length-back);
+  return {...lane,start:length ? lane.start : point,end:point,length};
+}
+
+// A small crossbar marks the cover contact. Draw the last few pixels on
+// the cover layer so the wall itself cannot obscure the terminus.
+export function drawCoverStop(g:Pen,lane:Lane,px:number,alpha:number) {
+  const {x,y,end,length}=lane, stem=Math.min(9*px,length), half=capHalf*px;
+  for(const outline of [true,false]) {
+    g.lineStyle((outline ? guideOutline : guideWidth)*px,outline ? ink : threatRed,outline ? .8*alpha : alpha);
+    g.lineBetween(end.x-x*stem,end.y-y*stem,end.x,end.y);
+    g.lineBetween(end.x-y*half,end.y+x*half,end.x+y*half,end.y-x*half);
+  }
 }
 
 export function drawLane(g:Pen,lane:Lane,px:number,color:number,alpha:number) {

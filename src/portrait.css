@@ -276,21 +276,9 @@ body #sbx.arrival .acts .go{flex:2}
  #combat .coach .coach-instruction{padding:6px 12px;font-size:16px}
 }
 
-/* Unit focus is an overlay, so it never intercepts a map tap or changes card size. */
-#combat .unit-focus{position:absolute;top:0;left:0;pointer-events:none;color:#ffd25d}
-#combat .unit-frame{position:absolute;inset:0;display:block;pointer-events:none}
-#combat .unit-frame svg{position:absolute;display:block;overflow:visible}
-#combat .unit-frame svg:nth-child(1){left:0;top:0}
-#combat .unit-frame svg:nth-child(2){right:0;top:0;transform:scaleX(-1)}
-#combat .unit-frame svg:nth-child(3){right:0;bottom:0;transform:scale(-1)}
-#combat .unit-frame svg:nth-child(4){left:0;bottom:0;transform:scaleY(-1)}
-#combat .unit-beacon{bottom:calc(100% + 3px);left:calc(50% - 17px);filter:drop-shadow(0 1px 1px #0005)}
+/* The scene paints the ground cue. The overlay only provides the tap target. */
+#combat .unit-focus{position:absolute;top:0;left:0;pointer-events:none}
 #combat article button[data-cmd^="card"]{position:relative}
-#combat article .unit-frame{display:none;inset:-5px}
-#combat article .unit-frame svg:not(.unit-beacon){width:16px;height:16px}
-#combat article .unit-frame .unit-beacon{bottom:calc(100% + 3px);width:29px;height:17px;left:calc(50% - 14.5px)}
-#combat article:not(.dead) .coach-tap .unit-frame{display:block}
-#combat .enemy-focus .unit-frame svg:not(.unit-beacon){display:none}
 #combat.plan article{padding:6px 8px;gap:10px;grid-template-columns:clamp(101px,28vw,146px) 1fr}
 #combat.plan .identity{padding-inline:2px}
 @media(max-height:680px){#combat.plan article{padding-block:5px}}
@@ -299,7 +287,6 @@ body #sbx.arrival .acts .go{flex:2}
  box-shadow:0 0 0 3px #493919,0 0 0 4px #f8c34f,0 0 8px 3px #f8c34f26;
  animation:none
 }
-#combat article .coach-tap .unit-frame{color:#ffd25d}
 #combat article .coach-tap .identity small{color:#ffe5a7}
 #combat article.selected:not(.shut,.hot,.venting){border-color:#527d98;background:#192e3b}
 #combat article.selected button[data-cmd^="card"]:not(.coach-tap){
@@ -307,19 +294,12 @@ body #sbx.arrival .acts .go{flex:2}
  box-shadow:0 0 0 3px #1e3e52,0 0 0 4px #8bd8ff
 }
 #combat article.selected .identity small:not(.alert){color:#c0e4fa}
-@media(prefers-reduced-motion:no-preference){
- #combat .unit-beacon{animation:focus-cue 1.7s ease-in-out infinite}
- #combat .unit-focus:not([hidden]) .unit-frame{animation:acquire 200ms cubic-bezier(.2,.7,.35,1) both}
-}
 @keyframes focus-cue{0%,60%,100%{translate:0 0}30%{translate:0 -4px}}
-@keyframes acquire{from{transform:scale(1.14)}to{transform:scale(1)}}
 /* In combat the card and the full weapon row share both edges, including their highlights. */
 #combat:not(.plan) article button[data-cmd^="card"]{padding:3px;margin-block:-3px}
 #combat:not(.plan) article.selected button[data-cmd^="card"]:not(.coach-tap){box-shadow:inset 0 0 0 1px #8bd8ff}
 #combat:not(.plan) article button.coach-tap{box-shadow:inset 0 0 0 1px #f8c34f,0 0 8px #f8c34f26}
 #combat:not(.plan) article .guns{margin-top:8px}
-#combat:not(.plan) article .unit-frame{inset:0}
-#combat.plan article+article .unit-frame .unit-beacon{display:none}
 
 /* First contact. Continue dismisses the explanation while time stays paused. */
 #combat.pause-lesson .coach>small{display:flex;align-items:center;gap:8px}
@@ -341,25 +321,13 @@ body #sbx.arrival .acts .go{flex:2}
 #combat.plan.pause-lesson:not(.crossing) .paused-flag span:first-child:before{background:#ffd25d}
 
 /* The standard map marker supplies the visuals. Retain a generous touch target. */
-#combat .unit-focus button,#combat .cover-focus .unit-frame{display:none}
+#combat .unit-focus button{display:none}
 #combat .cover-focus [data-cmd=takeCover]{
   display:block;position:absolute;inset:-30px -6px -6px;pointer-events:auto;background:transparent;border:0
 }
-/* The salvage label, chevron and corners share one map-anchored tap target. */
 #combat .unit-focus.salvage-focus [data-cmd=pickup]{
- display:flex;position:absolute;inset:-56px -12px -4px;align-items:flex-start;justify-content:center;
- pointer-events:auto;border:0;background:transparent;cursor:pointer;
+ display:block;position:absolute;inset:-5px;pointer-events:auto;border:0;background:transparent;cursor:pointer
 }
-#combat .salvage-focus [data-cmd=pickup] span{
- background:#101b21;color:#ffda70;border:1px solid #ffd25d;
- letter-spacing:.105em;font:800 11px/1.2 system-ui,sans-serif;
- text-transform:uppercase;padding:5px 10px;border-radius:4px;box-shadow:0 2px 5px #10191e66
-}
-#combat .salvage-focus .unit-frame{filter:drop-shadow(0 1px 2px #10191e88)}
-#combat .salvage-focus .unit-frame:before{
- content:"";position:absolute;inset:3px;border-radius:50%;background:radial-gradient(ellipse,transparent 38%,#ffd25d36 68%,transparent 72%);
-}
-#combat .salvage-focus [data-cmd=pickup]:active span{background:#ffd25d;color:#101b21}
 
 #combat .coach:has(.coach-description) .coach-instruction b{color:inherit;font-weight:inherit}
 

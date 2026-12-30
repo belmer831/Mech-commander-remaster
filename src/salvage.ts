@@ -20,8 +20,7 @@ export function preloadSalvage(scene: Phaser.Scene) {
   if (!scene.textures.exists(MODEL)) scene.load.image(MODEL, URL_02B);
 }
 
-// Draw the outline and shadow once per game. The coach supplies its own
-// chevron during training, so that frame only needs the marked gear.
+// A separate ground cue surrounds the gear. Tint its edge to match the prompt.
 export function makeSalvage(scene: Phaser.Scene) {
   if (scene.textures.exists(PLAY)) return;
   const model = scene.textures.get(MODEL).getSourceImage() as HTMLImageElement;
@@ -37,7 +36,7 @@ export function makeSalvage(scene: Phaser.Scene) {
     g.beginPath();
     g.ellipse(83, 151, 59, 27, 0, 0, Math.PI * 2);
     g.fill();
-    for (const [radius, color] of [[7, '#132124'], [5, '#88ffd0'], [2, '#251b21']] as const) {
+    for (const [radius, color] of [[7, '#132124'], [5, key===GUIDE ? '#ffdb73' : '#88ffd0'], [2, '#251b21']] as const) {
       m.fillStyle = color;
       m.fillRect(0, 0, 128, 128);
       for (let i = 0; i < 16; i++) {
@@ -46,13 +45,6 @@ export function makeSalvage(scene: Phaser.Scene) {
       }
     }
     g.drawImage(model, 16, 68);
-    if (key === PLAY) {
-      g.beginPath();
-      g.moveTo(56, 25); g.lineTo(73, 25); g.lineTo(80, 33);
-      g.lineTo(87, 25); g.lineTo(104, 25); g.lineTo(80, 53); g.closePath();
-      g.lineJoin = 'round'; g.lineWidth = 6; g.strokeStyle = '#112025'; g.stroke();
-      g.fillStyle = '#8fffd1'; g.fill();
-    }
     texture.refresh();
     texture.setFilter(Phaser.Textures.FilterMode.LINEAR);
   }
