@@ -20,7 +20,8 @@ import {
   BAY_ORDER, enableExperimentals, campaign, restoreFirstContact, saveCampaign, resetCampaign, unlockMechs, serviceArms, PATCH_FRACTION, repair, patchUp, needsPatch, repairCost, repairCharge, wrecked, maxArmor, loadoutTons, damage, type RosterMech,
 } from './campaign';
 import { loadStars, resetTraining, TUT_LIST } from './tutorials';
-import { missionExercise, scenarioIds, selectExercise, fieldTest } from './range';
+import { openRoostPicker } from './roostPicker';
+import { scenarioIds, selectExercise, fieldTest } from './range';
 import { openRangePanel } from './rangePanel';
 import { resetRuns } from './sandboxReport';
 import { inspectWeapon, loadoutStrip, warmLoadout, bindArsenal, changeWeapon, confirmRefit, drawChoices, switchSlot, refitDock, selectSlot, visitDesign, type Refit } from './discovery/refit';
@@ -84,8 +85,11 @@ export class Hangar extends Phaser.Scene {
     lab.drill=undefined;
     if (d) { lab.select(d); this.launchSimulator(); return; }
     if (roost) {
-      selectExercise(missionExercise('roost'));
-      this.launchSimulator();return;
+      // Keep the 3D bay idle while the flight test waits for a deployment.
+      this.garageTab='missions';
+      coverGame(this.game,true);
+      openRoostPicker(()=>this.launchSimulator());
+      return;
     }
     if (missionStore.linkedTraining || this.resuming()) return this.launchWorld();
     const preset = scenarioIds.find(id => id === entry);
@@ -476,8 +480,9 @@ export class Hangar extends Phaser.Scene {
   private launchSimulator() {
     this.open=null;
     this.refit=undefined;
-    this.garageTab='bay';
+    // Waking Phaser ticks immediately. A direct flight test has no bay to update.
     coverGame(this.game,false);
+    this.garageTab='bay';
     missionStore.set('sandbox');
     this.launchWorld();
   }

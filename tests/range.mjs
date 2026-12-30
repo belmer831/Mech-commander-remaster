@@ -60,7 +60,7 @@ try {
   }
   console.log('PASS',checks,'terrain, enemy, roster, fire and vision combinations.');
   const {bestScore,scoreParts,finishScore}=await load('scoring');
-  const {recordRun,loadRuns,resetRuns}=await load('report');
+  const {recordRun,loadRuns,resetRuns,lastFlight}=await load('report');
   globalThis.localStorage={
     setItem(k,v){this[k]=String(v);},getItem(k){return this[k]??null;},removeItem(k){delete this[k];}
   };
@@ -147,6 +147,41 @@ try {
   assert.equal(loadRuns().length,2,'only identical compositions compare');
   console.log('PASS mixed 24-enemy battles, approach, contact, retaliation and run history.');
   assert.equal(new Set(Object.values(scenarios).flatMap(s=>s.waves.flat())).size,Object.keys(targetNames).length);
+  // The Roost has isolated solo presets even on a starter account.
+  const builds={
+    kestrel:['Kestrel','las','las'],warden:['Warden','ac','las','srm4'],
+    bastion:['Bastion','ac','ac','lrm'],missiles:['Bastion','lrm']
+  };
+  for(const [solo,[name,...weapons]] of Object.entries(builds)){
+    const c={...missionExercise('roost'),trial:true,solo};
+    selectExercise(c);
+    const battle=create(exercise()),[u]=battle.player;
+    assert.equal(battle.player.length,1);
+    assert.deepEqual([u.name,...u.weapons.map(w=>w.itemId)],[name,...weapons]);
+    assert.deepEqual([u.x,u.y,u.hp],[31.5,31.5,u.maxHp]);
+    assert.equal(lastFlight(solo),undefined);
+    seed=171;
+    battle.orderAttack(u,battle.enemies[0]);
+    for(let i=0;i<20*100&&!battle.result;i++)tick(battle);
+    assert.ok(battle.result,solo);
+    recordRun(battle);
+    assert.equal(loadRuns().length,1);
+    const last=lastFlight(solo);
+    assert.equal(last.flight.down,battle.losses.filter(l=>l.name==='H3 Hummingbird').length);
+    assert.equal(last.flight.launched,battle.wing.serial);
+    assert.equal(last.flight.armor,Math.round(100*u.hp/u.maxHp));
+    assert.equal(bestScore('roost',solo),scoreParts(battle).total);
+    assert.equal(bestScore('roost'),0);
+    const retry=create(exercise());
+    assert.equal(retry.player[0].hp,u.maxHp);
+    assert.equal(retry.wing.serial,0);
+    assert.equal(retry.time,0);
+  }
+  assert.equal(JSON.stringify(garage),baseline);
+  assert.equal(lastFlight('kestrel').n,1);
+  resetRuns();
+  assert.equal(lastFlight('kestrel'),undefined);
+  console.log('PASS solo Roost presets, retries, comparison, scores and garage isolation.');
   // Keep the combat balance benchmark on its original three fully armed mechs.
   // These are now fitted in the garage, not supplied by the scenario.
   const starter=garage.roster;

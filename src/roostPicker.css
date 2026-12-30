@@ -1,0 +1,57 @@
+dialog.roost-picker {
+  box-sizing:border-box; width:min(456px,calc(100% - 24px)); max-width:none;
+  max-height:calc(100dvh - max(12px,env(safe-area-inset-top)) - max(12px,env(safe-area-inset-bottom)));
+  margin:auto; padding:0; border:1px solid #426577; border-radius:12px;
+  color:#ecf7fb; background:#0f1e27; box-shadow:0 16px 48px #0008; overflow:auto;
+  font:500 15px/1.3 S3Body,system-ui,sans-serif; touch-action:pan-y; overscroll-behavior:contain;
+  --pad:clamp(12px,4.3vw,21px); -webkit-tap-highlight-color:transparent;
+}
+.roost-picker::backdrop {background:radial-gradient(ellipse at center,#0e2632dc,#061018f5 78%)}
+.roost-picker header {
+  isolation:isolate; position:relative; overflow:hidden; padding:22px var(--pad);
+  background:radial-gradient(circle at 83% 48%,#256076,#143344 40%,#11232f 82%);
+  border-bottom:1px solid #3e6474;
+}
+.roost-picker header::before {
+  content:'';position:absolute;inset:0;z-index:-1;
+  background:linear-gradient(#7ee5f51c 1px,transparent 1px) center/19px 19px,
+    linear-gradient(90deg,#7ee5f51c 1px,transparent 1px) center/19px 19px;
+  mask-image:linear-gradient(90deg,transparent 15%,#000);
+}
+.roost-picker header div,.roost-picker em {
+  font:500 13px S3Label,monospace;letter-spacing:.09em;color:#8deafc;text-transform:uppercase;
+}
+.roost-picker canvas {position:absolute;width:30%;height:auto;right:2%;top:50%;transform:translateY(-50%);filter:drop-shadow(1px 6px 2px #01142188)}
+.roost-picker h2 {font:700 clamp(24px,8vw,36px)/1 S3Head,sans-serif;text-transform:uppercase;margin:7px 0 0}
+.roost-picker section {padding:0 var(--pad) 14px}
+.roost-picker p {margin:14px 0;color:#c1d7df;font-size:14px}
+.roost-picker .flight-note {margin:10px 0 0;font-size:12px;color:#a1b8c5;text-align:center}
+.roost-picker button {cursor:pointer;border-radius:7px;min-height:44px;font:inherit;color:#c9eaf3;border:1px solid #345464;background:#142b38;touch-action:manipulation}
+.roost-picker .flight-list {display:grid;gap:8px}
+.roost-picker [data-build] {
+  display:grid;grid-template-columns:clamp(34px,11vw,49px) 1fr 13px;column-gap:12px;
+  align-items:center;text-align:left; padding:12px 14px;background:linear-gradient(105deg,#1a3949,#142731);
+}
+.roost-picker i {display:grid;color:#95dcec}
+.roost-picker svg {width:100%;height:auto}
+.roost-picker strong {color:white;font-size:19px;line-height:1}
+.roost-picker small {display:block;color:#b5cdd9;margin-top:4px;font-size:14px}
+.roost-picker b {font:400 26px/1 system-ui;color:#87eaff}
+.roost-picker em {font-size:10px;margin-left:9px;vertical-align:middle}
+.roost-picker .flight-last {
+  grid-column:1/-1; border-top:1px solid #335061;padding-top:6px;margin-top:8px;
+  color:#9ce9cf;font-size:clamp(11px,3.1vw,13px);font-variant-numeric:tabular-nums;
+}
+.roost-picker [data-squad] {width:100%;margin-top:12px;display:flex;gap:8px;align-items:center;justify-content:center;background:transparent}
+.roost-picker [data-squad] svg {width:20px}
+.roost-picker footer {display:flex;gap:10px;position:sticky;bottom:0;padding:10px var(--pad);border-top:1px solid #345464;background:#0c1921}
+.roost-picker footer button {flex:1}
+.roost-picker button[aria-current],.roost-picker button:active {background:#1c4558;border-color:#71d1e8}
+.roost-picker button:focus-visible {outline:2px solid #9ef8ff;outline-offset:1px}
+@media(hover:hover){.roost-picker button:hover {background:#1c4558;border-color:#71d1e8}}
+@media(max-height:760px),(max-width:359px){
+  .roost-picker [data-build] {padding:8px 10px;column-gap:9px}
+  .roost-picker header {padding-block:13px}
+  .roost-picker p {margin:9px 0}
+  .roost-picker small {font-size:13px}
+}

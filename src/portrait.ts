@@ -106,6 +106,7 @@ export class Portrait {
     root.classList.toggle('tactical',tactical);
     root.classList.toggle('sim-hud',practice);
     const watching=this.w.sim.map.watchRadar;
+    const roost=practice && !tactical && exercise().mission==='roost';
     root.classList.toggle('watching',!!watching);
     const stations=watching ? this.w.sim.enemies.filter(s=>s.kind==='radar').sort((a,b)=>(a.x-a.y)-(b.x-b.y)) : [];
     root.classList.toggle('crossing',this.w.mission==='tut1');
@@ -125,7 +126,7 @@ export class Portrait {
       </div>
       ${watching?`<div class="signals" role="group" aria-label="Toggle signal">${stations.map((s,i)=>button('signal-'+s.id,['Left post','Hub','Right post'][i],['Left post','Hub','Right post'][i]+'<b></b>')).join('')}</div>`:''}
       ${practice&&!tactical?`<div class="drill" role="group" aria-label="Simulator">
-        ${watching?button('sim-fight','Fight on this map','Fight'):button('sim-set','Simulator setup','Setup')}${button('sim-reset','Reset drill','Reset')}${button('sim-exit','Exit simulator','Exit simulator')}
+        ${watching?button('sim-fight','Fight on this map','Fight'):button('sim-set',roost?'Change mech':'Simulator setup',roost?'Mechs':'Setup')}${button('sim-reset','Reset drill','Reset')}${button('sim-exit','Exit simulator','Exit simulator')}
       </div>`:''}
       <div class="squadbar"><b>SQUAD</b>
         <div class="preview">${button('play','Play or hold forecast')}${tactical?button('compare','Compare shot styles and timeline ticks','<span></span>'):'<span></span>'}</div>
@@ -594,7 +595,7 @@ export class Portrait {
         + button('beh','AI behavior','AI Behavior') + button('hint','Mission hint') + button('fps',ui.fpsOn?'Hide frame rate':'Show frame rate')
         + button('sfx',sfx.enabled ? 'Mute sound effects' : 'Enable sound effects')
         + (['tut0','tut1'].includes(w.mission) ? button('music',music.enabled ? 'Mute music' : 'Enable music') : '')
-        + button('err','Last error') + (w.mission==='sandbox' ? button('sim-set','Simulator setup')+button('sim-reset','Restart simulation')+button('sim-exit','Exit simulator') : button('restart','Restart mission') + button('retreat','Retreat to hangar'))
+        + button('err','Last error') + (w.mission==='sandbox' ? button('sim-set',exercise().mission==='roost'?'Change mech':'Simulator setup')+button('sim-reset','Restart simulation')+button('sim-exit','Exit simulator') : button('restart','Restart mission') + button('retreat','Retreat to hangar'))
         + `<p>${buildLabel}${updates.available ? ' · Update available in the hangar' : ''}</p>`;
     } else {
       const u = ui.sysUnit();

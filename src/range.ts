@@ -1,6 +1,6 @@
 // Only the exercise recipe belongs to the player. The simulated squad is disposable.
 import { campaign, maxArmor, type RosterMech } from './campaign';
-import { HARDPOINTS, PC14 } from './items';
+import { BASTION_START, HARDPOINTS, PC14 } from './items';
 import { MW, MH } from './iso';
 import type { GameMap, Spawn } from './map';
 import { RELAY } from './radar';
@@ -31,7 +31,16 @@ export const scenarios = {
 } satisfies Record<string,Scenario>;
 export type ScenarioId = keyof typeof scenarios;
 export const scenarioIds=Object.keys(scenarios) as ScenarioId[];
-export type Exercise = { course:Course; targets:Target[]; live:boolean; trial:boolean; fog:boolean; waves?:number; mission?:ScenarioId; watch?:boolean; fieldTest?:boolean };
+// Fixed simulator builds stay available independently of inventory and research.
+export const roostBuilds = {
+  kestrel:{chassis:'Kestrel', label:'Kestrel', weapons:'Twin lasers', loadout:HARDPOINTS.Kestrel.stock},
+  warden:{chassis:'Warden', label:'Warden', weapons:'Laser, autocannon & SRM', loadout:HARDPOINTS.Warden.stock},
+  bastion:{chassis:'Bastion', label:'Bastion AC', weapons:'Twin autocannons & LRM', loadout:['ac','ac','lrm']},
+  missiles:{chassis:'Bastion', label:'Bastion LRM', weapons:'Long-range missiles only', loadout:BASTION_START},
+} as const;
+export type RoostBuild=keyof typeof roostBuilds;
+export const roostIds=Object.keys(roostBuilds) as RoostBuild[];
+export type Exercise = { solo?:RoostBuild; course:Course; targets:Target[]; live:boolean; trial:boolean; fog:boolean; waves?:number; mission?:ScenarioId; watch?:boolean; fieldTest?:boolean };
 export function missionExercise(mission:ScenarioId):Exercise {
   const {course,waves}=scenarios[mission];
   return {mission, course, targets:[...waves[0]], live:true, trial:!canFieldSquad(), fog:false};
@@ -78,6 +87,10 @@ export function selectExercise(config?: Exercise) {
 }
 
 export function practiceSquad(config=exercise()):RosterMech[] {
+  if(config.mission==='roost' && config.solo){
+    const {chassis,loadout}=roostBuilds[config.solo];
+    return [{chassis,loadout:[...loadout],armor:{...CHASSIS[chassis].parts}}];
+  }
   // Watch needs one repeatable moving target. Fight on the same map uses the garage.
   if (config.trial || (config.mission==='radar' && config.watch)) return (config.mission==='radar' ? ['Warden'] as const : ['Warden','Kestrel','Bastion'] as const).map(chassis=>({
     chassis, loadout:[...HARDPOINTS[chassis].stock], armor:{...CHASSIS[chassis].parts},
@@ -87,6 +100,7 @@ export function practiceSquad(config=exercise()):RosterMech[] {
 }
 
 export function instructions(c:Exercise) {
+  if(c.mission==='roost' && c.solo==='missiles')return 'Missiles can’t hit H3s. Target the Roost to stop launches.';
   if(c.fieldTest) return 'Tap Execute. Bastion will close in and charge the PC‑14.';
   if(c.watch) return 'Stripes boost enemy aim. Tap a station to toggle it.';
   if(c.mission) return scenarios[c.mission].tip;
