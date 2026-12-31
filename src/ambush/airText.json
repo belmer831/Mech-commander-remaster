@@ -237,7 +237,7 @@
   "jackalCloseContact": {
     "section": "Jackal",
     "field": "Message",
-    "text": "The Jackal’s close enough to see Warden again. Bastion’s still firing from cover."
+    "text": "Once the Jackal gets close enough, he’ll see through the smokescreen."
   },
   "jackalKeepTheFightOn": {
     "section": "Jackal",
