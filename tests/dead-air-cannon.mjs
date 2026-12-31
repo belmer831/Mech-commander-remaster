@@ -60,7 +60,7 @@ function draw(paused=false){
 }
 draw(true);
 s.setHoldFire(warden,false);s.setHoldFire(bastion,false);s.useAbility(bastion);
-s.orderMove(bastion,18.5,24.5,[{x:18.5,y:29.5},{x:18.5,y:25.5}]);
+s.orderMove(bastion,17.5,24.5);
 air.lesson.execute();
 const start=gun.charge.start;
 for(let n=1;n<=30;n++){
@@ -79,7 +79,7 @@ for(let n=1;n<=30;n++){
     view.hunter=hunter;fallback=undefined;
   }
   if(prompt){
-    assert.equal(n,23);
+    assert.equal(n,22);
     assert.equal(air.lesson.beat,'screen');
     const snapshot=phases.length;
     draw(true);draw(true);

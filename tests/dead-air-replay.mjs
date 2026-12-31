@@ -76,8 +76,8 @@ assert.equal(armor('Warden').ll,previous.player[0].parts.ll.max-21);
 assert.equal(armor('Bastion').ra,previous.player[2].parts.ra.max-8);
 assert.equal(armor('Warden').la,previous.player[0].parts.la.max);
 assert(!guided.wardenArrival && !guided.roster.some(m=>m.rescued));
-assert.match(sheet,/Now try it on your own\./);
-assert.match(sheet,/Replay without prompts/);
+assert.match(sheet,/Can you pull off the ambush without a single hint\?/);
+assert.match(sheet,/data-a="solo">Try it on your own</);
 assert.match(sheet,/Guided replay/);
 assert.match(sheet,/Back to hangar/);
 assert.match(sheet,/Next mission/);
@@ -94,6 +94,22 @@ assert(world.sim.player.every(u=>u.hp===u.maxHp && !u.dest && !u.holdFire));
 assert(world.sim.enemies.every(u=>u.alive && u.patrol.length===4));
 assert.equal(world.sim.ping.left,2);
 assert.equal(world.sim.playerSees.size,0);
+// In free play, visible kill objectives would normally get a numbered pin.
+// Keep the underlying targets available to the Objectives panel.
+{
+  const s=world.sim;
+  world.coach=world.air.coach({paused:true,selected:[],scanning:false,armed:null});
+  const label=()=>({visible:true,setVisible(on){this.visible=on;return this}});
+  ui.texts={approach:label()};
+  s.enemies.forEach((enemy,i)=>{
+    s.playerSees.add(enemy);
+    assert(s.objectivePoint(s.objectives[i]));
+    ui.texts['pin'+i]=label();
+  });
+  ui.battlefield(0,0,0,0,0);
+  assert(Object.values(ui.texts).every(t=>!t.visible));
+  s.playerSees.clear();
+}
 const view={paused:true,selected:[],scanning:false,armed:null};
 for(let i=0;i<120;i++){
   const c=world.air.coach(view);
@@ -116,7 +132,7 @@ click('again');boot();
 assert.equal(world.air.mode,'free');
 assert.deepEqual(saved(),loss);
 world.sim.damage(world.sim.player[2],3,'t');
-assert(!finish(true).includes('Now try it on your own'));
+assert.doesNotMatch(finish(true),/without a single hint|Try it on your own/);
 assert.equal(armor('Bastion').t,world.sim.player[2].parts.t.max-3);
 assert.equal(armor('Warden').ra,world.sim.player[0].parts.ra.max);
 assert.equal(armor('Kestrel').t,world.sim.player[1].parts.t.max);

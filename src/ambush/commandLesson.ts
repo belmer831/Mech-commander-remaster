@@ -1,13 +1,19 @@
 import {line} from './airText';
 import type {Coach,CoachView} from '../tutorials';
-import {TICK,PING,SMOKE, type Unit} from '../sim';
+import {TICK,PING, type Unit} from '../sim';
 import {targetOf} from '../intent';
-import {marks,wardenApproach,closeSupport,flankRoute,raiderTrigger,screenTicks,type Exercise} from './rehearsal';
+import {marks,raiderTrigger,type Exercise} from './rehearsal';
 import {xy,type Pt} from './field';
 
-type Beat='west'|'pullWest'|'screenWest'|'jackalDown'|'east'|'pullEast'|'screenEast'|'land'|'strike'|'withdraw'
-  |'stage'|'launch'|'screen'|'flank'|'fire'|'escape'|'rally'|'finish'|'independent';
+type Beat='west'|'screenWest'|'jackalDown'|'east'|'screenEast'|'land'|'withdraw'
+  |'stage'|'launch'|'screen'|'escape'|'independent';
 const eastScreen:Pt=[26.5,31.5];
+const runway={x:18.5,y:10.5};
+// Start Kestrel farther inside the lane. The walk to the gap now gives
+// the cannon time to lose its lock while the smoke and flank run together.
+export const ambushPositions={
+  bait:[18.5,24.5], flank:[24.5,17.5], support:[17.5,24.5], volley:[20,14.5]
+} satisfies Record<string,Pt>;
 // Keep the patrols moving through the collapse and radio line. Using combat
 // ticks keeps the Raider in the same place at every playback speed.
 const collapseTicks=1.75*TICK, radioTicks=1.75*TICK;
@@ -20,7 +26,7 @@ type Cue=Pick<Coach,'title'|'text'> & Partial<Coach>;
 export class CommandLesson {
   planning=true;
   private since=0;
-  private jackalVisible=0;
+  private jackalContact=0;
   private reviewed?:Beat;
   private readonly acknowledge=()=>{this.reviewed=this.beat};
   private fallback='';
@@ -56,84 +62,67 @@ export class CommandLesson {
     }
     if(!r.alive && this.part===2)return this.prompt('stage');
     if(this.part===3 && !h.alive)return this.release(line('recoveryTheCannonIsDown'));
-    const opening=(t:Unit)=>s.canAmbush(k,t)&&s.dist(k,t)<=6&&s.lof(k,k.x,k.y,t);
     switch(this.beat){
-      case 'west':if(j.spotted?.includes(w.id))return this.prompt('pullWest');break;
-      case 'pullWest':case 'pullEast':{
-        const west=this.beat==='pullWest';
-        // The Jackal spots Warden before our own sensors pick it up.
-        // Confirm sight for a full tick before teaching the target tether.
-        // Still offer smoke if a different route leaves us in the dark.
-        if(west){
-          this.jackalVisible=s.playerSees.has(j)?this.jackalVisible+1:0;
-          if(this.jackalVisible<2 && age<2*TICK)break;
-        }
-        if(age>=.7*TICK && near(w,west?marks.screen:eastScreen,SMOKE.radius))
-          return this.prompt(west?'screenWest':'screenEast');
+      case 'west':
+        // Let the player see the tether for half a second before Plan.
+        this.jackalContact=!w.path.length && targetOf(s,j)===w ? this.jackalContact+1 : 0;
+        if(this.jackalContact>TICK/2)return this.prompt('screenWest');
         break;
-      }
-      case 'east':if(r.spotted?.includes(w.id))return this.prompt('pullEast');break;
+      case 'east':
+        // Leave the targeting line visible on the approach. Smoke makes
+        // the Raider keep moving instead of stopping to fire down the road.
+        if(!w.path.length && !k.path.length && targetOf(s,r)===w && s.dist(r,w)<=7)
+          return this.prompt('screenEast');
+        break;
       case 'screenEast':
-        // Leave a mech's length behind the Raider for Kestrel to land in.
-        if(r.y>=raiderTrigger && s.playerSees.has(r)&&s.canUse(k))return this.prompt('land');
+        if(r.y>=raiderTrigger && s.playerSees.has(r) && s.canUse(k))return this.prompt('land');
         break;
       case 'land':
-        if(!k.jump && opening(r))return this.prompt('strike');
-        if(!k.jump && (s.enemySees.has(k)||age>4*TICK))return this.prompt('withdraw');
-        break;
-      case 'strike':
-        if((k.flashUntil && age>=TICK/2)||age>2*TICK)return this.prompt('withdraw');
+        // Jump Jets suppress fire in flight. Let both lasers resolve before
+        // stopping for the actual change of target, never just for landing.
+        if(k.jump)break;
+        if(report.eastRear && targetOf(s,r)===k && k.volley?.target===r.id &&
+           k.volley.weapons.length===k.weapons.length)return this.prompt('withdraw');
+        if(age>3*TICK)return this.prompt('withdraw');
         break;
       case 'stage':
         if(lock?.target===w.id)return this.prompt('launch');
         if(lock?.target===k.id)return this.prompt('escape');
         break;
       case 'launch':
-        if(lock?.target===w.id && s.tick-lock.start>=screenTicks)
+        // There are 0.4 seconds left on the 1.5-second charge. The squad
+        // needs a fresh decision here because smoke would prevent the lock.
+        if(lock?.target===w.id && s.tick-lock.start>=1.1*TICK)
           return this.prompt('screen');
-        if(report.fired || (!lock && age>2*TICK))return this.prompt('flank');
+        if(report.fired || (!lock && age>2*TICK))return this.prompt('screen');
         break;
       case 'screen':
-        // Let the tether disappear and the Warlord turn toward the barrage
-        // before asking the player to move Kestrel through the gap.
-        if(lock?.target===k.id)return this.prompt('escape');
-        if(age>=this.ex.flankTicks)return this.prompt('flank');
-        break;
-      case 'flank':
-        if(lock?.target===k.id)return this.prompt('escape');
-        // Authorize the volley at the edge of the arc so the lasers fire
-        // as Kestrel clears the wall, before the Warlord has time to turn.
-        if(s.canAmbush(k,h)&&s.dist(k,h)<=6)return this.prompt('fire');
+        // A lock can start on the last stride. Give Kestrel time to plant
+        // his feet so that the next order can be Jump, without a Stop tap.
+        if(lock?.target===k.id && (!k.path.length || s.tick-lock.start>=.25*TICK))
+          return this.prompt('escape');
         if(age>5*TICK)return this.release(line('recoveryTheWarlordTurnedHide'));
         break;
-      case 'fire':
-        if(lock?.target===k.id)return this.prompt('escape');
-        if(age>3*TICK)return this.prompt('escape');
-        break;
       case 'escape':
-        if(!k.jump && age>=1.3*TICK)return this.prompt('rally');
+        if(!k.jump)this.beat='independent';
         break;
-      case 'rally':
-        if(k.y>=24.4 || age>4*TICK)return this.prompt('finish');
-        break;
-      case 'finish':this.beat='independent';return false;
     }
     if(age>35*TICK)return this.release(line('recoveryThePatrolHasMoved'));
     return false;
   }
   get part(){
     if(this.free)return Math.min(3,1+this.ex.s.objectives.filter(o=>o.done).length);
-    if(['west','pullWest','screenWest','jackalDown'].includes(this.beat))return 1;
-    return ['east','pullEast','screenEast','land','strike','withdraw'].includes(this.beat)?2:3;
+    if(['west','screenWest','jackalDown'].includes(this.beat))return 1;
+    return ['east','screenEast','land','withdraw'].includes(this.beat)?2:3;
   }
   card(v:CoachView):Coach{
     if(this.planning && this.reviewed!==this.beat){
       const recap=this.observation();
       if(recap)return recap;
     }
-    const c=this.planning?this.plan(v):this.watch();
+    const c=this.planning?this.plan(v):this.watch(v);
     const step=[this.beat,c.btn||c.step||c.title,c.at?.x,c.at?.y].join('-');
-    return {part:this.part,parts:3,powers:true,heat:true,...c,step,...(!v.paused||this.planning?{}:{
+    return {part:this.part,parts:3,powers:true,heat:true,...c,step,...(!v.paused||this.planning||c.at?{}:{
       step:'resume-'+this.beat,btn:'mode',title:line('sharedPlan'),text:line('sharedTapExecuteToResume'),combatTip:false
     })};
   }
@@ -167,17 +156,13 @@ export class CommandLesson {
         if(s.playerSees.has(h) && h.weapons[2].charge?.target===w.id)
           return hold(line('warlordTookBait'),line('warlordFirstLock'),line('planBarrage'),between(h,w));
         break;
-      case 'fire':
-        if(report.smoke && s.playerSees.has(h) && s.canAmbush(k,h))
-          return hold(line('warlordLockBroken'),line('warlordSmokeWorked'),line('planVolley'),between(h,k));
-        break;
       case 'escape':
         if(report.rear && s.playerSees.has(h) && h.weapons[2].charge?.target===k.id)
           return hold(line('ambush',{damage:report.rear}),line('warlordSecondLock'),line('planEscape'),between(h,k));
     }
   }
   private plan(v:CoachView):Cue{
-    const {s,report}=this.ex,[w,k,b]=s.player;
+    const {s}=this.ex,[w,k,b]=s.player;
     const only=(u:Unit)=>v.selected.length===1&&v.selected[0]===u;
     const select=(u:Unit,title:string,description:string):Cue=>({title,description,btn:'card'+s.player.indexOf(u),
       text:line('select',{unit:u.name})});
@@ -187,48 +172,37 @@ export class CommandLesson {
       if(!only(u))return select(u,title,description);
       return {title,description,btn:'pause',text:on?line('sharedTapHoldFire'):line('sharedTapOpenFire')};
     };
+    const squad=(title:string,description:string):Cue|undefined=>{
+      if(!s.player.every(u=>v.selected.includes(u)))return {title,description,btn:'allbtn',text:line('sharedSelectAll')};
+    };
+    const holdSquad=(title:string,description:string):Cue|undefined=>{
+      if(s.player.every(u=>u.holdFire))return;
+      return squad(title,description) ?? {title,description,btn:'pause',text:line('sharedTapHoldFire')};
+    };
     const stop=(u:Unit,title:string,description:string):Cue=>only(u)?
-      {title,description,btn:'stop',text:line('sharedTapStopToClear')}:select(u,title,description);
-    const route=(u:Unit,title:string,description:string,...path:Pt[]):Cue|undefined=>{
-      const route=s.routePts(u);
-      if(u.loop||u.queue?.length||u.order==='attack'||route.some((p,i)=>!path[i]||!near(i===route.length-1 ? (u.ask??p):p,path[i],.8))){
-        // An intentional course change is part of the maneuver. Keep its
-        // reason on screen even when the first control needed is Stop.
-        const turn=this.beat==='pullWest' && !s.playerSees.has(s.enemies[0]);
-        const cue=stop(u,turn?line('sharedChangeCourse'):title,turn?line('jackalTurn'):description);
-        return cue.btn==='stop'?{...cue,text:line('clear',{unit:u.name})}:cue;
-      }
-      const dest=path[route.length];
-      if(!dest || (!route.length && near(u,path[path.length-1])))return;
+      {title,description,btn:'stop',text:line('clear',{unit:u.name})}:select(u,title,description);
+    const route=(u:Unit,title:string,description:string,dest:Pt):Cue|undefined=>{
+      // Let the pathfinder own the bends. Accept an existing route that
+      // ends at the marker even when the player chose their own waypoints.
+      const points=s.routePts(u),end=points[points.length-1];
+      if(u.loop||u.queue?.length||u.order==='attack'||(end&&!near(u.ask??end,dest,.8)))
+        return stop(u,title,description);
+      if(end||near(u,dest))return;
       if(!only(u))return select(u,title,description);
       const at=xy(dest);
-      return {title,description,at,groundMark:'move',look:at,
-        text:route.length?line('sharedTapTheNextMarker'):line('move',{unit:u.name})};
+      return {title,description,at,groundMark:'move',look:at,text:line('move',{unit:u.name})};
     };
     const power=(u:Unit,title:string,description:string,pt?:Pt):Cue|undefined=>{
-      const jump=u===k, smoke=u===w;
+      const smoke=u===w;
       if(u.jump || u.over>0 || (smoke && s.smokes.some(a=>s.dist(u,a)<a.r)) || u.queue?.some(q=>q.k==='ability'))return;
       if(!s.canUse(u))return;
-      if(!only(u))return select(u,title,description);
-      if(v.armed!==u)return {title,description,text:line('ability',{ability:jump?'Jump Jets':smoke?'Smoke':'Overcharge'}),btn:'ab'+s.player.indexOf(u)};
+      if(!v.selected.includes(u))return select(u,title,description);
+      if(v.armed!==u)return {title,description,text:line('ability',{ability:smoke?'Smoke':pt?'Jump Jets':'Overcharge'}),btn:'ab'+s.player.indexOf(u)};
       const at=pt?xy(pt):w;
-      return {title,description,at,look:at,frameTarget:!pt,groundMark:pt?(jump?'jump':'move'):undefined,
-        text:jump?line('sharedTapTheGoldRing'):pt?line('sharedTapTheMarkerTo'):line('sharedTapWardenHimselfTo')};
+      return {title,description,at,look:at,frameTarget:!pt,groundMark:pt?'jump':undefined,
+        text:pt?line('sharedTapTheGoldRing'):line('sharedTapWardenHimselfTo')};
     };
     const boost=()=>power(b,line('escortsOvercharge'),line('escortsBastionCanFireTwice'));
-    const retreat=(west:boolean)=>{
-      const title=west?line('escortsDrawOutTheJackal'):line('escortsLureTheRaider');
-      const description=west?(s.playerSees.has(s.enemies[0])?line('escortsTheJackalSpottedWarden'):line('jackalTurnRoute')):
-        line('escortsTheRaiderHasSpotted');
-      return route(w,title,description,...(west?[[8.5,31.5],marks.screen]:[[27.5,31.5],eastScreen]) as Pt[]) ??
-        ready(line('escortsDrawThemSouth'),line('escortsKeepWardenMovingWatch'));
-    };
-    const screen=(west:boolean)=>power(w,west?line('escortsCoverTheRetreat'):line('escortsScreenTheEastRoad'),
-        west?line('escortsWardenCanSeeOut'):line('raiderSmoke'),west?marks.screen:eastScreen) ??
-      silence(w,false,line('escortsReturnFire'),s.smokes.some(a=>s.dist(w,a)<a.r) && !s.enemySees.has(w)
-        ?line('wardenConcealed'):line('escortsWardenCanFireFrom')) ??
-      silence(b,false,line('escortsIndirectFire'),line('escortsBastionCanLaunchRockets')) ??
-      boost() ?? ready(line('escortsConcentrateFire'),line('escortsBothMechsCanEngage'));
     switch(this.beat){
       case 'west':
         if(s.ping.left===PING.charges){
@@ -237,77 +211,73 @@ export class CommandLesson {
           return v.scanning?{title,description,at:xy(marks.scan),look:xy(marks.scan),groundMark:'move',text:line('jackalTapTheGoldMarker')}:
             {title,description,btn:'ping',text:line('jackalTapSatPing')};
         }
-        return (!s.pips.size&&!only(b)&&!b.dest?select(b,line('jackalEmptyScan'),line('jackalThatScanMissedThe')):undefined) ??
-          silence(b,true,line('jackalWaitForTheLure'),line('jackalKeepBastionSilentUntil')) ??
-          route(b,line('jackalRocketSupport'),line('jackalBastionCanFireOver'),[18.5,31.5]) ??
-          silence(w,true,line('jackalFireDiscipline'),line('jackalFiringRevealsWardenHold')) ??
-          route(w,line('jackalWestApproach'),line('jackalFollowTheSouthRoad'),[8.5,33.5],marks.west) ??
+        return (!s.pips.size?holdSquad(line('jackalEmptyScan'),line('jackalThatScanMissedThe')):
+          holdSquad(line('jackalFireDiscipline'),line('jackalFiringRevealsWardenHold'))) ??
+          route(b,line('jackalRocketSupport'),line('jackalBastionCanFireOver'),[18.5,29.5]) ??
+          route(w,line('jackalWestApproach'),line('jackalFollowTheSouthRoad'),marks.screen) ??
           ready(line('jackalOneAtATime'),line('jackalWardenWillDrawThe'),line('jackalTapExecuteToStart'));
-      case 'pullWest':return retreat(true);
-      case 'screenWest':return screen(true);
-      case 'jackalDown':return this.watch();
+      case 'screenWest':
+        return power(w,line('escortsCoverTheRetreat'),line('escortsWardenCanSeeOut')) ??
+          silence(w,false,line('escortsReturnFire'),s.smokes.some(a=>s.dist(w,a)<a.r) && !s.enemySees.has(w)
+            ?line('wardenConcealed'):line('escortsWardenCanFireFrom')) ??
+          silence(b,false,line('escortsIndirectFire'),line('escortsBastionCanLaunchRockets')) ??
+          boost() ?? ready(line('escortsConcentrateFire'),line('escortsBothMechsCanEngage'));
+      case 'jackalDown':return this.watch(v);
       case 'east':
-        return silence(k,true,line('raiderHideTheScout'),line('raiderKestrelNeedsToGet')) ??
+        return holdSquad(line('raiderHideTheScout'),line('raiderKestrelNeedsToGet')) ??
           route(k,line('raiderBehindTheWarehouse'),line('raiderTheWarehouseBlocksSight'),marks.hide) ??
-          silence(b,true,line('raiderKeepTheRoadQuiet'),line('raiderLetWardenDrawThe')) ??
-          silence(w,true,line('raiderDrawOutTheRaider'),line('raiderKeepWardenSilentOn')) ??
-          route(w,line('raiderEastApproach'),line('raiderMoveAlongTheSouthern'),[27.5,33.5],marks.east) ??
+          route(w,line('raiderEastApproach'),line('raiderMoveAlongTheSouthern'),eastScreen) ??
           ready(line('raiderSetTheTrap'),line('raiderKestrelHidesBehindThe'));
-      case 'pullEast':return retreat(false);
-      case 'screenEast':return screen(false);
-      case 'land':
-        return power(k,line('raiderEnemyVision'),line('raiderRedTilesShowWhere'),marks.drop) ??
-          ready(line('raiderStayQuiet'),line('raiderHoldFireKeepsThe'));
-      case 'strike':case 'fire':{
-        const rear=this.beat==='fire'?'Warlord':'Raider';
-        return silence(k,false,this.beat==='strike'?line('raiderLanded'):line('raiderAmbushReady'),line('bonus',{enemy:rear})) ??
-          ready(line('raiderOneVolley'),line('raiderFiringGivesKestrelAway'));
+      case 'screenEast':
+        return power(w,line('escortsScreenTheEastRoad'),line('raiderSmoke')) ??
+          ready(line('raiderDrawTheRaiderSouth'),line('raiderLetWardenDrawThe'));
+      case 'land':{
+        const title=line('raiderVolley'),description=line('raiderFireTogether');
+        // In a mixed selection the HUD offers Hold Fire first. Keep the
+        // displayed button and the instruction in sync after manual edits.
+        const held=s.player.filter(u=>u.holdFire).length;
+        return squad(title,description) ??
+          power(k,line('raiderEnemyVision'),line('raiderRedTilesShowWhere'),marks.drop) ??
+          boost() ??
+          (held?{title,description,btn:'pause',
+            text:held===s.player.length?line('sharedTapOpenFire'):line('sharedTapHoldFire')}:undefined) ??
+          ready(title,line('raiderJumpAndFire'));
       }
       case 'withdraw':
         return route(k,line('raiderBreakContact'),
           line('raiderGetBehindTheWarehouse'),marks.retreat) ??
           ready(line('raiderWithdraw'),line('raiderTheWarehouseWillBlock'));
       case 'stage':
-        return silence(b,true,line('warlordSetTheCrossfire'),line('warlordThePc14Needs')) ??
+        return holdSquad(line('warlordSetTheCrossfire'),line('warlordThePc14Needs')) ??
           route(b,line('warlordRocketPosition'),line('warlordPutBastionBehindThe'),marks.rockets) ??
-          silence(k,true,line('warlordKeepKestrelHidden'),line('warlordSaveJumpJetsFor')) ??
-          route(k,line('warlordTheEasternGap'),line('warlordFollowTheOutsideLane'),[26.5,32.5],marks.flank) ??
-          silence(w,true,line('warlordGiveItATarget'),line('warlordWardenWillDrawThe')) ??
-          route(w,line('warlordTheBarricade'),line('warlordTakeTheCenterLane'),...wardenApproach) ??
+          route(k,line('warlordTheEasternGap'),line('warlordFollowTheOutsideLane'),ambushPositions.flank) ??
+          route(w,line('warlordTheBarricade'),line('warlordTakeTheCenterLane'),ambushPositions.bait) ??
           ready(line('warlordThreeRoutesReady'),line('warlordCheckTheFiringPositions'));
       case 'launch':
         return silence(w,false,line('warlordCannonCharging'),line('warlordTheRedTetherPoints')) ??
           silence(b,false,line('warlordLaunchTheBarrage'),line('warlordBastionCanFireRockets')) ??
           boost() ??
-          route(b,line('warlordCloseUnderCover'),line('warlordBringBastionThroughThe'),...closeSupport) ??
+          route(b,line('warlordCloseUnderCover'),line('warlordBringBastionThroughThe'),ambushPositions.support) ??
           ready(line('warlordStartTheBarrage'),line('warlordWatchTheChargeOn'));
       case 'screen':
         return power(w,line('warlordBreakTheLock'),line('warlordTheCannonIsTracking')) ??
-          ready(line('warlordSmokeDeployed'),line('warlordWatchTheRedTether'));
-      case 'flank':
-        return route(k,line('warlordFlankTheWarlord'),line('warlordBringKestrelThroughThe'),...flankRoute) ??
+          route(k,line('warlordFlankTheWarlord'),line('warlordBringKestrelThroughThe'),ambushPositions.volley) ??
+          silence(k,false,line('raiderAmbushReady'),line('bonus',{enemy:'Warlord'})) ??
           ready(line('warlordGetBehindTheWarlord'),line('warlordKeepTheLasersSilent'));
       case 'escape':
         return (k.path.length && !k.jump?stop(k,line('warlordBreakContact'),line('warlordClearTheRestOf')):undefined) ??
           silence(k,true,line('warlordDisengage'),line('warlordStopFiringSoKestrel')) ??
           power(k,line('warlordJumpClear'),line('warlordPutTheStacksBetween'),marks.exit) ??
           ready(line('warlordEscape'),line('warlordWatchTheCannonLose'));
-      case 'rally':
-        return route(k,report.jump?line('warlordKestrelIsClear'):line('warlordFallBack'),report.jump?line('warlordJumpWorked'):line('warlordMoveSouthBehindThe'),[26.5,26.5]) ??
-          ready(line('warlordRegroup'),line('warlordLetBastionCoverKestrel'));
-      case 'finish':
-        return silence(k,false,line('warlordFinishTheFight'),line('warlordWardenAndBastionAre')) ??
-          {title:line('warlordYourCommand'),description:line('warlordFinishTheWarlordFrom'),text:line('warlordSetYourOrdersThen'),btn:'mode',free:true};
       case 'independent':return {title:line('warlordYourCommand'),text:this.fallback,free:true,combatTip:true};
     }
   }
-  private watch():Cue{
+  private watch(v:CoachView):Cue{
     const {s,report}=this.ex;
     const tip=(title:string,text:string,pt?:Pt):Cue=>({title,text,combatTip:true,look:pt?xy(pt):undefined});
     switch(this.beat){
       case 'west':return tip(line('jackalWestRoad'),line('jackalWatchForTheJackal'),[9,29]);
       case 'jackalDown':return tip('',s.tick-this.since>=collapseTicks?line('jackalDown'):'');
-      case 'pullWest':case 'pullEast':return tip(line('jackalDrawThemOut'),line('jackalKeepThePatrolAway'));
       case 'screenWest':{
         const w=s.player[0],j=s.enemies[0];
         if(!s.smokes.some(a=>s.dist(w,a)<a.r))return tip(line('jackalWestRoad'),line('jackalKeepTheFightOn'),[9,29]);
@@ -320,15 +290,33 @@ export class CommandLesson {
           tip(line('raiderWaitForContact'),line('raiderLetTheRaiderCome'),[29,27]);
       }
       case 'screenEast':return tip(line('raiderDrawTheRaiderSouth'),line('raiderWaitUntilTheRaider'),[28,26]);
-      case 'land':return tip(line('raiderHoldFire'),line('raiderWaitForKestrelTo'),[29,26]);
-      case 'strike':case 'fire':return tip(line('raiderWatchTheTether'),line('raiderTheFirstVolleyReveals'));
+      case 'land':return tip(line('raiderVolley'),line('raiderTheFirstVolleyReveals'),[29,26]);
       case 'withdraw':return tip(line('raiderBreakContact'),line('raiderWardenAndBastionCover'),[28,28]);
-      case 'stage':return tip(line('warlordSetTheAmbush'),line('warlordWatchTheGapThe'),[21,22]);
+      case 'stage':{
+        const [w,k,b]=s.player,h=s.enemies[2];
+        if(s.player.some(u=>s.busy(u)) || !near(w,ambushPositions.bait) ||
+           !near(k,ambushPositions.flank) || !near(b,marks.rockets))
+          return tip(line('warlordSetTheAmbush'),line('warlordWatchTheGapThe'),[21,22]);
+        // A scan on arrival would expire at the far turn. Cue the player
+        // on the return leg, when one live scan covers the rest of the run.
+        if(!s.playerSees.has(h) && Math.abs(h.x-runway.x)<1 && h.y>=6 && s.dist(h,runway)<=PING.r){
+          // Keep one camera frame through the button, marker and live pip.
+          const frame={look:runway,frameWaypoint:runway};
+          const pip=s.pips.get(h.id);
+          if(pip && s.pipState(pip).live)
+            return {...frame,title:line('warlordTracking'),text:line('warlordWatchDiamond'),combatTip:true};
+          if(s.canPing()){
+            const cue={...frame,title:line('warlordScanRunway'),description:line('warlordScanReason')};
+            return v.scanning?
+              {...cue,at:runway,groundMark:'move',text:line('jackalTapTheGoldMarker')}:
+              {...cue,btn:'ping',text:line('jackalTapSatPing')};
+          }
+        }
+        return tip(line('warlordInPosition'),line('warlordHoldPosition'));
+      }
       case 'launch':return tip(line('warlordCannonCharging'),line('warlordWatchTheRedTether'),[19,21]);
-      case 'screen':return tip(report.smoke?line('warlordLockBroken'):line('warlordSmokeDeployed'),line('warlordWatchTheRedTether'),[19,21]);
-      case 'flank':return tip(report.smoke?line('warlordLockBroken'):line('warlordTheEastGap'),line('warlordKestrelIsMovingBehind'),[20,17]);
+      case 'screen':return tip(report.smoke?line('warlordLockBroken'):line('warlordSmokeDeployed'),line('warlordKestrelIsMovingBehind'),[20,17]);
       case 'escape':return tip(line('warlordBreakContact'),line('warlordWatchTheRedTetherText'),[22,17]);
-      case 'rally':return tip(line('warlordRegroup'),line('warlordBringKestrelBackTo'),[21,22]);
       default:return {...tip(line('warlordYourCommand'),this.fallback || (report.jump&&report.smoke?line('warlordBothLocksBrokenFinish'):line('warlordFinishTheWarlordFromText')),[19,23]),free:true};
     }
   }

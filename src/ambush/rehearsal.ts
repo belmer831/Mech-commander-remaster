@@ -7,8 +7,8 @@ export const marks:Record<string,Pt>={
   rockets:[15.5,29.5], flank:[24.5,15.5], bait:[17.5,24.5],
   exit:[25.5,17.5], screen:[9.5,31.5]
 };
-// Use the same lanes in the lesson and the demonstration. Draw the cannon
-// west of center so its search for the rockets leaves the east gap clear.
+// The automatic demonstration and the standalone study use these routes.
+// The player-led tutorial uses single destinations in CommandLesson.
 export const wardenApproach:Pt[]=[[18.5,31.5],[18.5,25.5],marks.bait];
 export const closeSupport:Pt[]=[[18.5,29.5],[18.5,25.5],[18.5,24.5]];
 export const flankRoute:Pt[]=[[24.5,14.5],[18.5,14.5]];
@@ -60,8 +60,7 @@ export class ContactReport {
   }
 }
 
-// The tutorial pauses BEFORE a decision. The rehearsal makes the same decision
-// on the same tick. A handoff stops issuing orders, leaving the simulation live.
+// The rehearsal issues orders only in demo mode. A handoff leaves combat live.
 export class Exercise {
   s:Sim;
   phase=0;
@@ -72,9 +71,8 @@ export class Exercise {
   eastShot=-1;
   eastAway=false;
   report=new ContactReport();
-  // The demonstration clears the east road on a different volley. Checkpoints
-  // inherit its firing cadence, even after the player takes command.
-  get flankTicks(){return (this.phase>0 ? .75 : .85)*TICK}
+  // The demonstration stages Kestrel closer to the gap.
+  get flankTicks(){return .75*TICK}
   private issued=false;
   private seed:number;
   constructor(seed=1){

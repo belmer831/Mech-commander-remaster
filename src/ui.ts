@@ -844,6 +844,9 @@ export class UI extends Phaser.Scene {
     const cue=w.coach;
     objs.forEach((o,i)=>{
       const lab=T[`pin${i}`], guided=cue?.pin===o.id;
+      // Dead Air's numbered targets move with the mechs. Keep their numbers
+      // in Objectives so the pins never cover armor bars, even in free play.
+      if(w.air && o.kind==='kill'){lab.setVisible(false);return;}
       const show=!end && ((o.active && !o.done && (!w.tut?.coach || !!cue?.free)) || guided);
       const point=guided?o:sim.objectivePoint(o);
       lab.setVisible(show && !!point);

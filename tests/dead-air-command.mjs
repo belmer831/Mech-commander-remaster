@@ -1,4 +1,4 @@
-// Give each individual order from the HUD, including route extensions.
+// Give each individual order from the HUD, including squad controls.
 // The coach may observe the result but must never move, cast, or unpause.
 import assert from 'node:assert/strict';
 import {runnerImport} from 'vite';
@@ -27,7 +27,7 @@ assert(!idle.ex.s.pings.length && idle.ex.s.player.every(u=>!u.path.length && !u
   view.scanning=false;
   assert.match(air.coach(view).text,/8 seconds/);
   air.coach(view).next.go();
-  assert.equal(air.coach(view).btn,'card2');
+  assert.equal(air.coach(view).btn,'allbtn');
   assert.match(PING.desc,/8s/);
   assert.equal(PING.r,6);
   assert.equal(s.ping.left,1);
@@ -103,6 +103,13 @@ function play(checkpoint=false){
   const {s}=air.ex;
   const v={paused:true,selected:[],armed:null,scanning:false};
   const commands=[],pauses=[],observations=[],planned=new Set();
+  const w=Object.assign(Object.create(game.World.prototype),{
+    sim:s,planned,paused:true,mark(){},selectSquad(units){v.selected=units},live(){return v.selected}
+  });
+  const ui=Object.assign(Object.create(game.UI.prototype),{mode:'move',toast(){}});
+  Object.defineProperty(ui,'world',{value:w});
+  Object.defineProperty(w,'selected',{get:()=>v.selected});
+  Object.defineProperty(w,'ui',{value:ui});
   function plan(){
     const before=state(s);
     const c=air.coach(v);
@@ -116,13 +123,20 @@ function play(checkpoint=false){
       if(beat==='screenWest'){
         assert(s.playerSees.has(j)&&s.hasContact(j,w));
         assert.equal(j.target??j.aim,w);
+        assert.equal(w.path.length,0);
+        assert.equal(s.coverInfo(w,j.x,j.y)?.lvl,2);
         assert.match(c.text,/red line.*Warden.*smoke/i);
         assert.equal(s.smokes.length,0);
       }
       if(beat==='land')assert(s.playerSees.has(r)&&!s.enemySees.has(k)&&r.y>26.5);
       if(beat==='withdraw')assert(air.ex.report.eastRear>0&&s.hasContact(r,k));
-      if(beat==='launch')assert.equal(h.weapons[2].charge.target,w.id);
-      if(beat==='fire')assert(air.ex.report.smoke&&s.canAmbush(k,h));
+      if(beat==='launch'){
+        assert.equal(h.weapons[2].charge.target,w.id);
+        if(!checkpoint){
+          assert(scanStart && s.tick-scanStart>=7*TICK);
+          assert(s.pips.get(h.id).y>scanY+8);
+        }
+      }
       if(beat==='escape')assert(air.ex.report.rear>0&&h.weapons[2].charge.target===k.id);
       observations.push(beat);
       console.log('Observe',s.tick,beat,c.title,c.next.label);
@@ -133,37 +147,54 @@ function play(checkpoint=false){
       return;
     }
     const id=c.btn,u=v.selected[0],p=c.at;
-    if(air.lesson.beat==='pullWest'&&id==='stop'){
-      assert(!s.playerSees.has(s.enemies[0]));
-      assert.match(c.description,/about to make contact.*Jackal.*Warden/i);
-      assert.match(c.text,/Stop.*Warden/);
-    }
     commands.push(id??'map');
     if(commands.length>135)throw Error('stuck '+air.lesson.beat+' '+c.title+' '+commands.slice(-12));
     if(id==='mode'){
+      const [warden,kestrel,bastion]=s.player;
+      if(air.lesson.beat==='screenEast'){
+        const raider=s.enemies[1];
+        assert.equal(warden.path.length,0);
+        assert.equal(s.coverInfo(warden,raider.x,raider.y)?.lvl,2);
+        assert(s.player.every(u=>u.holdFire));
+      }
+      if(air.lesson.beat==='land'){
+        assert(kestrel.jump && bastion.over>0 && s.player.every(u=>!u.holdFire));
+        assert.equal(air.ex.report.eastRear,0);
+      }
+      if(air.lesson.beat==='screen'){
+        assert(kestrel.path.length && !kestrel.holdFire);
+        assert(s.smokes.some(p=>s.dist(warden,p)<p.r));
+      }
       pauses.push(air.lesson.beat);
       console.log(air.lesson.beat,s.tick,commands.length,s.player.map(u=>u.hp),air.ex.report.rear);
       air.lesson.execute();
       v.paused=false;
-    }else if(id?.startsWith('card')) v.selected=[s.player[Number(id[4])]];
+    }else if(id?.startsWith('card'))ui.onCard(Number(id[4]));
+    else if(id==='allbtn')w.selectSquad(s.player.filter(u=>u.alive));
     else if(id==='ping')v.scanning=true;
-    else if(id==='stop'){s.orderStop(u);planned.delete(u)}
-    else if(id==='pause')s.setHoldFire(u,!u.holdFire);
-    else if(id==='ab2'){assert.equal(u,s.player[2]);assert(s.useAbility(u));planned.add(u)}
-    else if(id?.startsWith('ab'))v.armed=u;
+    else if(id==='stop')assert.fail('The guided route should never need Stop');
+    else if(id==='pause')ui.cmd('pause');
+    else if(id?.startsWith('ab')){
+      const i=Number(id[2]);
+      assert(v.selected.includes(s.player[i]));
+      ui.onAbility(i);
+      v.armed=ui.mode==='ability'?ui.abUnit:null;
+    }
     else if(p && v.scanning){assert(s.usePing(p.x,p.y));v.scanning=false}
     else if(p && v.armed){
-      if(planned.has(u)&&!coversCaster(u,p,2.3))s.plan(u,{k:'ability',x:p.x,y:p.y});
-      else assert(s.useAbility(u,p.x,p.y));
+      assert(w.castAt(v.armed,p.x,p.y));
+      ui.clearAim();
       v.armed=null;
     }else if(p){
+      assert.equal(v.selected.length,1);
+      assert.equal(s.routePts(u).length,0,'one destination per move');
       if(planned.has(u))s.plan(u,{k:'move',x:p.x,y:p.y});
       else s.orderMove(u,p.x,p.y);
       planned.add(u);
     }else throw Error(air.lesson.beat+' '+c.title+' '+c.text);
     s.spread();
   }
-  let down,radio,raiderPlan,escapeLanding;
+  let down,radio,raiderPlan,escapeLanding,scanStart,scanY;
   while(s.tick<2350&&!s.result){
     if(v.paused){plan();continue}
     if(air.tick()){
@@ -175,6 +206,37 @@ function play(checkpoint=false){
       planned.clear();
       for(const u of s.player)if(u.path.length||u.queue?.length||u.jump)planned.add(u);
     }
+    // The second scan is a live order. Follow it on the full run and let
+    // it pass on the ambush checkpoint to check both paths to the lock.
+    if(air.lesson.beat==='stage'){
+      const h=s.enemies[2],c=air.coach(v);
+      if(c.btn==='ping'){
+        assert(s.canPing() && !s.playerSees.has(h));
+        assert(s.player.every(u=>!s.busy(u) && u.holdFire));
+        assert.match(c.description,/Warlord.*runway/);
+        if(!checkpoint){
+          ui.onPing();
+          v.scanning=ui.mode==='ping';
+          const aim=air.coach(v);
+          assert(aim.at && aim.groundMark && !aim.pause && !aim.next);
+          assert(w.castPing(aim.at.x,aim.at.y));
+          commands.push('ping','map');
+          ui.clearAim();
+          v.scanning=false;
+          scanStart=s.tick;
+          scanY=h.y;
+          assert.match(air.coach(v).text,/red diamond/);
+        }
+      }
+      if(scanStart){
+        const pip=s.pips.get(h.id);
+        assert(pip && s.pipState(pip).live && pip.t===s.time);
+        // The live scan runs before movement in each simulation tick.
+        assert(pip.y===h.y || pip.y===h.py);
+        assert(!s.playerSees.has(h) && !v.paused);
+      }
+    }
+    if(air.lesson.beat==='land' && s.player[1].jump)assert.equal(air.ex.report.eastRear,0);
     if(air.ex.report.jump && s.events.some(e=>e.e==='land'&&e.u===s.player[1]))escapeLanding=s.time;
     if(air.liveDefeat){
       down??=s.tick;
@@ -187,6 +249,8 @@ function play(checkpoint=false){
     }
     s.events.length=0;
   }
+  const taps=commands.length+observations.length;
+  console.log('Guided input',taps,'taps including',pauses.length,'Execute');
   console.log(s.result,s.tick,s.player.map(u=>u.hp),air.ex.report);
   assert.equal(s.result,'win');
   assert(s.player.every(u=>u.alive));
@@ -197,10 +261,13 @@ function play(checkpoint=false){
   assert(air.ex.report.damage<=10);
   if(!checkpoint){
     assert(radio>down && raiderPlan>radio);
-    assert.deepEqual(observations,['west','screenWest','land','withdraw','launch','fire','escape']);
+    assert.deepEqual(observations,['west','screenWest','land','withdraw','launch','escape']);
     assert.equal(air.ex.report.eastRear,75);
-    assert(pauses.includes('withdraw')&&pauses.includes('escape'));
-    assert.equal(s.ping.left,1);
+    assert.equal(s.player[2].hp,s.player[2].maxHp);
+    assert(air.ex.report.smoke && air.ex.report.jump);
+    assert.deepEqual(pauses,['west','screenWest','east','screenEast','land','withdraw','stage','launch','screen','escape']);
+    assert(taps<=69,'two live scan taps and no additional planning step');
+    assert.equal(s.ping.left,0);
   }
   assert(deadAir.lessonVal(s,{air}).ok);
 }
