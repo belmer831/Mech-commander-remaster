@@ -8,6 +8,7 @@ const {MISSIONS}=await load('map');
 const {makeRange,missionExercise,scenarios,courses}=await load('range');
 const {drills,drillMap,drillSquad}=await load('awareness');
 const {stateOf,SEARCH_SECONDS}=await load('enemyAwareness');
+const {commandStatus}=await load('commandStatus');
 const {copyForPlan}=await load('intent');
 const {Planner}=await load('planner');
 const {lockAt}=await load('intentOverlay');
@@ -53,6 +54,8 @@ for (const [name,create] of encounters) {
     s.updateVision(false);
     const check=(state)=>{
       assert.equal(stateOf(e),state,label);
+      const visible=state!=='unaware' && e.kind!=='roost';
+      assert.equal(commandStatus(e,stateOf(e))?.icon,visible ? state : undefined,label);
       if(state!=='engaged') {
         assert(!e.target && !e.aim && !e.lock && !s.canTarget(e,k),label);
       }

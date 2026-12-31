@@ -2,6 +2,7 @@ import {line as airLine} from './ambush/airText';
 import { lab, drills, type Drill } from './awareness';
 import { THREAT } from './combatRules';
 import { stateNames, stateOf } from './enemyAwareness';
+import { hasAwarenessLabel } from './commandStatus';
 import { reason, targetOf } from './intent';
 import { lockAt } from './intentOverlay';
 import { forecastTime, rewindProgress, SETTLE } from './forecast';
@@ -563,13 +564,13 @@ export class Portrait {
       if(sim.map.awareness) {
         title='Targeting & ambush';
         const rows=sim.enemies.filter(e=>e.alive && sim.playerSees.has(e)).map(e=>{
-          const t=targetOf(sim,e);
+          const t=targetOf(sim,e), state=stateOf(e);
           const scores=sim.player.filter(u=>u.alive && sim.hasContact(e,u)).map(f=>{
             const damage=sim.pressure(e,f),lock=f===e.target?THREAT.current:0;
             return `<div class="score-line"><strong>${f.name} · ${sim.targetScore(e,f).toFixed(1)}</strong>
               <small>${(THREAT.distance*sim.dist(e,f)).toFixed(1)} distance + ${(THREAT.armor*f.hp/f.maxHp).toFixed(1)} armor${lock?' - '+lock+' focus':''}${damage?' - '+damage.toFixed(1)+' damage':''}</small></div>`;
           }).join('');
-          return `<h4>${e.name} · ${stateNames[stateOf(e)]}${t?' → '+t.name+' · '+reason(sim,e,t):''}</h4>${scores}`;
+          return `<h4>${e.name}${hasAwarenessLabel(state)?' · '+stateNames[state]:''}${t?' → '+t.name+' · '+reason(sim,e,t):''}</h4>${scores}`;
         }).join('');
         const predicted=w.paused?w.outlook?.shifts.filter(a=>a.t>0).map(a=>
           `<div>~${a.t.toFixed(1)}s · ${sim.units.find(u=>u.id===a.enemy)?.name} → ${sim.units.find(u=>u.id===a.target)?.name??'Lost contact'} · ${a.why}</div>`).join(''):'';

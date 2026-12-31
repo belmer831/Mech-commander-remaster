@@ -11,23 +11,30 @@ const enemy={id:8,team:'enemy',name:'Raider',kind:'mech',alive:true,active:true,
   hp:140,maxHp:160,weapons:[],awareness:{state:'suspicious'}};
 const actor={id:1,team:'player',alive:true,order:'attack',target:enemy};
 const world={paused:true,fcHold:true,fcSpan:6,fcClock:0,
-  outlook:{awareness:[{t:1,enemy:8,state:'engaged'},{t:3,enemy:8,state:'searching'},{t:4,enemy:8,state:null}],end:6}};
+  outlook:{awareness:[{t:1,enemy:8,state:'engaged'},{t:3,enemy:8,state:'searching'},{t:4,enemy:8,state:null},{t:5,enemy:8,state:'unaware'}],end:6}};
 const current=()=>commandStatus(enemy,awarenessAt(world,enemy))?.text;
 for (const kind of ['turret','tank','mech']) {
   for(const [state,name] of Object.entries(stateNames)) {
     const status=commandStatus({...enemy,kind},state);
+    if(state==='unaware') {
+      assert.equal(status,undefined,kind);
+      continue;
+    }
     assert.equal(status.text,name.toUpperCase());
     assert.equal(status.icon,state);
   }
 }
-for(const kind of ['radar','roost'])assert.equal(commandStatus({...enemy,kind},'unaware'),undefined);
+for(const kind of ['radar','roost'])assert.equal(commandStatus({...enemy,kind},'engaged'),undefined);
 for(const flag of ['jump','overloadUntil'])assert.equal(commandStatus({...enemy,[flag]:1},'engaged'),undefined);
-for(const [t,label] of [[0,'SUSPICIOUS'],[1,'ENGAGED'],[3,'SEARCHING'],[4,undefined],[7,undefined],[2,'ENGAGED']]){
+for(const [t,label] of [[0,'SUSPICIOUS'],[1,'ENGAGED'],[3,'SEARCHING'],[4,undefined],[5,undefined],[7,undefined],[2,'ENGAGED']]){
   world.fcClock=t;
   assert.equal(current(),label);
 }
 world.paused=false;
 assert.equal(current(),'SUSPICIOUS');
+enemy.awareness.state='unaware';
+assert.equal(current(),undefined);
+enemy.awareness.state='suspicious';
 const held={...actor,holdFire:true};
 assert.equal(commandStatus(held).text,'HOLD FIRE');
 assert.equal(commandStatus({...held,shutdown:1.2}).text,'DOWN 2s');
@@ -54,7 +61,7 @@ for(const k of [.5,1,1.8]){
     return label;
   };
   for(const s of [commandStatus(held),commandStatus({...held,shutdown:2,ventFrom:4}),interceptionStatus(),interceptionStatus(.5),
-    ...Object.keys(stateNames).map(a=>commandStatus(enemy,a))]) {
+    ...Object.keys(stateNames).filter(a=>a!=='unaware').map(a=>commandStatus(enemy,a))]) {
     const label=put(s,205,150,[]);
     assert.equal(label.y,150);
     assert.equal(label.x,205+7*k);
@@ -80,22 +87,23 @@ const pos=toScreen(enemy.x,enemy.y);
 Object.assign(world,{paused:true,seen:()=>true,sim:{player:[actor],units:[enemy],map:{}},
   cameras:{main:{width:390,zoom:1,worldView:{x:pos.x-190,y:pos.y-330}}},ui:{stackTop:650}});
 const cards=new TargetCards();
-for(const [t,state] of [[1,'Engaged'],[3,'Searching'],[4,'Out of sight'],[0,'Suspicious']]){
+for(const [t,state] of [[1,'Engaged'],[3,'Searching'],[4,'Out of sight'],[5,''],[0,'Suspicious']]){
   world.fcClock=t;
   assert(cards.draw(world,1,1,1).has(enemy));
-  assert(attrs['aria-label'].includes(state));
+  assert.equal(attrs['aria-label'],'Raider 88%'+(state?' · '+state:''));
   assert.equal(elements.small.textContent,state==='Out of sight'?state:'');
 }
 const free=card.style.transform;
 const [left,top]=free.match(/-?\d+/g).map(Number);
 assert(cards.draw(world,1,1,1,[{x:left+pos.x-190,y:top+pos.y-330,w:116,h:54}]).has(enemy));
 assert.notEqual(card.style.transform,free,'the card must avoid the space occupied by a status');
-// Passive range targets have no AI history. They still use the default state.
+// Passive targets have no AI history. Keep their weapon card without a badge or loss message.
 world.sim.map.passive=true;
 delete enemy.awareness;
 assert(cards.draw(world,1,1,1).has(enemy));
-assert(attrs['aria-label'].includes('Unaware'));
+assert.equal(current(),undefined);
+assert.equal(attrs['aria-label'],'Raider 88%');
 assert.equal(elements.small.textContent,'');
 world.seen=()=>false;
 assert.equal(cards.draw(world,1,1,1).size,0);
-console.log('PASS five states, three enemy classes, Plan/Execute clocks, contact loss, fixed anchors, crossing formations and target cards');
+console.log('PASS quiet default, four visible states, three enemy classes, Plan/Execute clocks, contact loss, fixed anchors, crossing formations and target cards');

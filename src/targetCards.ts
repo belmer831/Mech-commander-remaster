@@ -3,7 +3,7 @@ import type { Unit } from './sim';
 import { linked, station } from './radar';
 import { toScreen } from './iso';
 import { rimRadius } from './commandRing';
-import type { StatusBox } from './commandStatus';
+import { hasAwarenessLabel, type StatusBox } from './commandStatus';
 import './targetCards.css';
 import { awarenessAt } from './intentOverlay';
 import { stateNames } from './enemyAwareness';
@@ -107,7 +107,7 @@ export class TargetCards {
     for(const [u,{x,y,roof}] of [...points].sort((a,b)=>a[1].y-b[1].y)) {
       const tracks=u.kind!=='radar' && u.kind!=='roost' && !u.overloadUntil;
       const state=tracks ? awarenessAt(w,u) : null;
-      const label=state ? stateNames[state] : tracks ? 'Out of sight' : '';
+      const label=hasAwarenessLabel(state) ? stateNames[state] : tracks && state===null ? 'Out of sight' : '';
       const height=label==='Out of sight' ? 69 : 54;
       if(bottom-top<height || right<width+8) continue;
       let best:Box|undefined, cost=Infinity;
