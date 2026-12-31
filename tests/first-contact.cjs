@@ -33,7 +33,7 @@ const fighter = () => {
       await page.waitForTimeout(600); await page.screenshot({ path: `/tmp/first-${w}-brief.png` });
       await page.tap('#sbx [data-a="go"]'); await page.waitForSelector('#combat .coach:not([hidden])');
       // one phone plays it Brent's way (2026-12-23): Kestrel collects without pausing, then Bastion reaches the barricade first
-      const brent = w === (+process.env.BRENT || 375); let picked = ''; let jump = null, kept = null, retried = false, shown = false; const seen = [], cards = new Set(); let last = '', done = false, report = null, points = []; const heats = [];
+      const brent = w === (+process.env.BRENT || 375); let picked = ''; let jump = null, kept = null; const seen = [], cards = new Set(); let last = '', done = false, report = null, points = []; const heats = [];
       const state = () => page.evaluate(() => {
         const W = window.game.scene.getScene('world'), c = W.coach, s = W.sim;
         const r = { part: c?.part, text: c?.text, wave: s.enemies.some(e => e.group === 'wave' && e.alive), over: !!document.querySelector('#sbx .hero, #mission-debrief'), result: s.result, cards: document.querySelectorAll('#combat article').length, rise: !!s.units.find(u => u.rise), hits: W.tst.hits, taken: s.taken, dealt: s.dealt, least: Math.min(...Object.values(s.player[0].parts).map(p => p.hp / p.max)) };
@@ -49,27 +49,15 @@ const fighter = () => {
       while (Date.now() - t0 < 420000 && !done) {
         await page.waitForTimeout(150);
         const s = await state();
-        if (s.part === 13) kept ??= await page.evaluate(() => { const { landed, fast, cooled, down, rear } = window.game.scene.getScene('world').tst; return { landed, fast, cooled, down, rear }; });
-        // the wave: one phone loses it the first time, and takes the offer to fight it again from just before it
-        if (s.over && brent && !retried) {
-          retried = true; await page.waitForTimeout(400); await page.screenshot({ path: `/tmp/first-${w}-lost.png` }); await page.tap('#sbx [data-a="retry"]');
-          await page.waitForFunction(() => window.game.scene.getScene('world').coach?.step === 'brief', null, { timeout: 10000 }); last = ''; continue;
-        }
-        if (s.over) { done = true; break; }
-        if (s.wave && !s.result) {
-          // Once the coach lets go, resume each new sighting just as a player
-          // would. After a quiet interval both waves can trigger a tactical pause.
-          if (s.paused) { await page.tap('[data-cmd=mode]'); continue; }
-          if (!shown && !s.text) {
-            // The HUD updates on the next render after the simulation drops its cue.
-            await page.waitForFunction(() => {
-              const world = window.game.scene.getScene('world');
-              return !world.coach?.text && document.querySelector('#combat .coach').hidden;
-            }, null, { timeout: 5000 });
-            shown = true;
-            await page.screenshot({ path: `/tmp/first-${w}-wave.png` });
-          }
-          await page.evaluate(lose => { const W = window.game.scene.getScene('world'); if (lose) W.sim.finish('lose'); else window.__steady(W.sim); }, brent && !retried && shown);
+        if (s.wave) throw Error('The gate drill leaked into First Contact');
+        if (s.over) {
+          kept = await page.evaluate(() => {
+            const {tst,sim} = window.game.scene.getScene('world');
+            return {landed:tst.landed,fast:tst.fast,cooled:tst.cooled,down:tst.down,rear:tst.rear,
+              salvage:sim.salvage,crew:tst.crew,hurt:sim.player.some(u=>u.hp<u.maxHp)};
+          });
+          done = true;
+          break;
         }
         if (!s.text || s.result) continue;
         if (s.text !== last) {
@@ -108,7 +96,7 @@ const fighter = () => {
         else if (n.tap) { if (n.armed) { jump = n; await page.screenshot({ path: `/tmp/first-${w}-jump.png` }); } check(inView(n), `marker in view for "${n.text}": ${JSON.stringify(n)}`); await page.touchscreen.tap(n.tap.x, n.tap.y); }
       }
       await page.waitForTimeout(300); await page.screenshot({ path: `/tmp/first-${w}-end.png` });
-      // A victory now opens the interactive debrief, including after a checkpoint retry.
+      // Destroying the Warlord opens the interactive debrief.
       if (done) {
         const report = page.locator('#mission-debrief');
         await report.locator('#enter').tap();
@@ -149,7 +137,7 @@ const fighter = () => {
       assert.deepEqual([...cards].sort(), ['after2', 'before1'], 'the Bastion joins the squad only once it is up');
       const spell = points.length ? (points.at(-1).t - points[0].t) / 1000 : 0, fills = points.map(q => q.fill); console.log(`  ${w}: cooldown bar pointed out for ${spell.toFixed(1)}s, fill ${fills.join(' ')}`);
       check(spell > 5 && points.every(q => q.mark && q.ok) && Math.max(...fills) - Math.min(...fills) > 50, `the cooldown bar is pointed out while it fills: ${JSON.stringify(points)}`);
-      check(retried === brent, 'a lost wave can be fought again');
+      check(kept?.salvage===230 && kept.crew>0 && kept.hurt, 'automatic recovery keeps actual battle damage');
       check(jump && kept?.landed, `Kestrel lands across the wall (armed tap ${!!jump}, landed ${!!kept?.landed})`);
       check(kept.fast >= 2, 'the Bastion fires twice while overcharged');
       check(kept.cooled && !kept.down && kept.rear >= 1, `the Kestrel cools down without shutting down, then lands rear hits: ${JSON.stringify(kept)}`);
@@ -202,11 +190,7 @@ const fighter = () => {
           if (part === 3) hitsAtReport ??= st.hits;
           const b = s.player[1];
           if (!mess({ s, st, k, b, gun, tank, v, L, go, once }, part, i) && i % 10 === 0 && !s.result) {
-            if (part === 13) {
-              v.paused = false; const m = s.player.filter(u => u.alive)[0];
-              if (s.objectives[7].active) { v.selected = [m]; if (m.held) s.setHeld(m, false); if (!m.path.length && s.crates[0]) go(m, nearest(s, m, s.crates)); } else if (c.next) c.next.go();
-              if (s.enemies.some(e => e.group === 'wave' && e.alive)) FIGHT.steady(s);
-            } else if (part === 6) { v.paused = false; v.selected = [k]; if (c.at && !k.path.length) go(k, c.at); }
+            if (part === 6) { v.paused = false; v.selected = [k]; if (c.at && !k.path.length) go(k, c.at); }
             else if (c.next) c.next.go();
             else if (c.btn === 'mode') v.paused = !v.paused;
             else if (c.btn === 'ab0') v.armed = k;
@@ -221,18 +205,18 @@ const fighter = () => {
             s.step(); t.track(s, st);
             if (b && !st.salvo && tank.alive && Math.hypot(b.x - tank.x, b.y - tank.y) <= s.sight(b)) own++;
             if (part < 5) early += s.events.filter(q => q.e === 'fire' && q.u.name === 'Bastion').length;
-            if (part < 13) least = Math.min(least, ...Object.values(k.parts).map(p => p.hp / p.max)); s.events.length = 0;
+            least = Math.min(least, ...Object.values(k.parts).map(p => p.hp / p.max)); s.events.length = 0;
           }
         }
         const r = T.grade(s, t, st); return { ...(r.win ? {} : { stuck: JSON.stringify([s.units.filter(u => u.alive).map(u => [u.name, u.x - 10, u.y - 14, u.order, u.path.length, u.held, u.shutdown, u.target?.name, u.hp]), s.crates.map(c => [c.x - 10, c.y - 14])]) }), win: r.win, stars: r.stars, ratio: +r.ratio.toFixed(1), t: Math.round(r.time), own, early, cov: `${s.cov.blocked - (st.cov?.blocked ?? 0)}/${s.cov.shots - (st.cov?.shots ?? 0)}`, hits: hitsAtReport, least: +least.toFixed(2), duds, life: Object.values(life).join(), seen: [st.first ?? '-', st.turned ? 'turned' : '-', st.landed ? 'landed' : '-', st.fast ?? 0, st.cooled ? 'cooled' : '-', st.rear ?? 0].join(), jumps, over, waits, down: !!st.down, lost: r.lesson.v, sal: `${r.salvage}/${r.salvageMax}`, landed: !!st.landed, bas: +(b0(s)).toFixed(2), part, coach: c.text };
       };
-      // the wave on its own, from the checkpoint a lost fight goes back to
-      const waves = {}; { const s = new window.__Sim(t.map(), T.tutSquad(t)), st = {}; T.setupTut(s, t, st); window.__mark = null; play((x, p) => { window.__mark ??= x.st.mark; return p === 13 && (x.s.finish('lose'), true); }); }
+      // Practice uses the same yard, but always issues two undamaged mechs.
+      const waves = {};
       for (const [n, f] of Object.entries(FIGHT)) { waves[n] = []; for (let i = 0; i < 20; i++) {
-        const s = new window.__Sim(t.map(), T.tutSquad(t)), st = {}; T.setupTut(s, t, st); T.retryFrom('tut0', { mark: window.__mark }); T.takeCheckpoint(s, t, st);
-        const d0 = s.dealt, t0 = s.taken, at = s.time; st.ready = true;
+        const t=T.TUTS.gateDrill, s=new window.__Sim(t.map(),T.tutSquad(t)), st={}; T.setupTut(s,t,st);
+        const d0 = s.dealt, t0 = s.taken, at = s.time;
         if (n === 'ready' || n === 'casual') { s.orderMove(s.player[0], L(8.5, 14.5).x, L(8.5, 14.5).y); st.eta = 12; } else st.eta = 0;
-        for (let j = 0; j < 20 * 240 && !s.over; j++) { if (j % 10 === 0 && !s.result) f(s, j); s.step(); t.track(s, st); s.events.length = 0; if (s.objectives[6].done) st.finish = true; }
+        for (let j = 0; j < 20 * 240 && !s.over; j++) { if (j % 10 === 0 && !s.result) f(s, j); s.step(); t.track(s, st); s.events.length = 0; }
         const g = T.grade(s, t, st); waves[n].push({ r: s.result, lost: g.lesson.v, up: s.player.filter(u => u.alive).length, dealt: Math.round(s.dealt - d0), taken: Math.round(s.taken - t0), all: +g.ratio.toFixed(1), t: Math.round(s.time - at), left: s.result ? '' : JSON.stringify(s.units.filter(u => u.alive).map(u => [u.name, u.x - 10 | 0, u.y - 14 | 0, u.order, u.target?.name, Math.round(u.hp), u.held, u.weapons.map(w => !w.off)])) });
       } }
       if (new URLSearchParams(location.search).has('waves')) return { waves };
@@ -296,7 +280,7 @@ const fighter = () => {
     const { waves, ...runs } = res;
     for (const [n, r] of Object.entries(runs)) { console.log(n, JSON.stringify(r)); check(r.win, `${n} still finishes`); check(!r.duds, `${n}: every hit on an enemy counts (${r.duds} did nothing)`); check(r.least >= 0.39, `${n}: the Kestrel never loses a limb`); check(n === 'straightToTank' || r.hits == null || r.hits >= 3, `${n}: the turret has landed its hits before the report`); }
     // the wave is a real fight, so luck can cost a star now and then
-    let gold = 0; for (const [n, r] of Object.entries(res)) if (n.startsWith('script')) { if (r.stars.every(Boolean)) gold++; check(r.sal === '370/370', `${n} can collect every wreck's salvage: ${r.sal}`); assert.deepEqual([r.own, r.early], [0, 0], 'Bastion needs a spotter for the first volley and never fires before its part'); }
+    let gold = 0; for (const [n, r] of Object.entries(res)) if (n.startsWith('script')) { if (r.stars.every(Boolean)) gold++; check(r.sal === '230/230', `${n} can collect every wreck's salvage: ${r.sal}`); assert.deepEqual([r.own, r.early], [0, 0], 'Bastion needs a spotter for the first volley and never fires before its part'); }
     check(gold >= 17, `good play earns three stars nearly every time: ${gold} of 20`);
     // Both mechs now start with full armor. Active defense should comfortably
     // earn the <35% loss star, with idle play missing it by a clear margin.

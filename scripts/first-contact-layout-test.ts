@@ -82,7 +82,7 @@ const k=s.player[0], tank=s.enemies[1],spot=O(8.5,10.2);
 // Sweep the vision refresh phases on the actual approach from the turret wreck.
 for (let phase=0; phase<4; phase++) {
   const run=new Sim(t.map(),tutSquad(t)), state:TutState={};setupTut(run,t,state);
-  const scout=run.player[0], [gun,heavy]=run.enemies;
+  const scout=run.player[0], [gun,heavy]=run.enemies, initialArmor=heavy.hp;
   gun.alive=false;
   scout.x=gun.x;scout.y=gun.y;run.tick=phase;run.updateVision();
   run.orderMove(scout,spot.x,spot.y);
@@ -98,7 +98,7 @@ for (let phase=0; phase<4; phase++) {
   for(let i=0;i<400;i++) tick();
   const support=run.player[1];
   assert(run.dist(support,m.hatch!)<.01 && run.dist(support,heavy)>support.maxRange,'lift is outside missile range');
-  assert(!state.salvo && heavy.hp===heavy.maxHp && run.teamSees('player',heavy),'spotting alone does not start the attack');
+  assert(!state.salvo && heavy.hp===initialArmor && run.teamSees('player',heavy),'spotting alone does not start the attack');
   // The distance Bastion must walk depends on the fitted missile rack's reach.
   const approach=run.dist(support,heavy)-support.maxRange;
   run.orderAttack(support,heavy);
@@ -151,17 +151,17 @@ assert(!s.los(jump.x,jump.y,support.x,support.y) && s.los(support.x,support.y,ra
   assert(run.teamSees('player',threat) && !run.teamSees('enemy',scout) && !run.lof(threat,threat.x,threat.y,scout),'keep spotting from safety');
 }
 assert(findPath(m,inlet('east-raid').x,inlet('east-raid').y,raid.x,raid.y).length,'raid approach remains traversable');
-// Exercise the real finale tracker (two tanks and then two mechs) rather
-// than only proving that the authored spawn points are on the island.
-const waveMap=t.map(),wave=new Sim(waveMap,tutSquad(t)),st={prep:true,ready:true,eta:0};
-setupTut(wave,t,st);wave.time=10;t.track!(wave,st);
+// Both waves now belong to the optional drill on the same map.
+const drill=TUTS.gateDrill;
+const waveMap=drill.map(),wave=new Sim(waveMap,tutSquad(drill)),st={eta:0};
+setupTut(wave,drill,st);wave.time=10;drill.track!(wave,st);
 const wavePort=waveMap.approaches!.find(a=>a.id==='west-wave')!;
 const inPort=(u:{x:number;y:number})=>u.x>=wavePort.x&&u.x<wavePort.x+2&&u.y>=wavePort.y&&u.y<wavePort.y+2;
 let arrivals=wave.enemies.filter(e=>e.group==='wave');
-assert(arrivals.length===2&&arrivals.every(inPort),'finale tanks actually enter via the marked wave inlet');
+assert(arrivals.length===2&&arrivals.every(inPort),'drill tanks actually enter via the marked wave inlet');
 assert(Math.hypot(arrivals[0].x-arrivals[1].x,arrivals[0].y-arrivals[1].y)>1,'first pair spawns without overlap');
 for(const u of arrivals)u.alive=false;
-wave.time=11;t.track!(wave,st);wave.time=18;t.track!(wave,st);
+wave.time=11;drill.track!(wave,st);wave.time=18;drill.track!(wave,st);
 arrivals=wave.enemies.filter(e=>e.group==='wave'&&e.alive);
 assert(arrivals.length===2&&arrivals.every(inPort)&&arrivals.every(u=>u.kind==='mech'),'second-wave mechs use the very same marked inlet');
 // A squad staying against the wall used to leave the second wave off-map.
@@ -170,7 +170,7 @@ parked.x=23.5; parked.y=24.5;
 wave.time=23;
 for (const u of arrivals) { u.target=parked; u.path=[]; }
 wave.updateVision();
-t.track!(wave,st);
+drill.track!(wave,st);
 assert(arrivals.every(u=>u.path.length && u.path[u.path.length-1].x>u.x),'stalled second wave routes out of the inlet');
-console.log(`PASS: ${points.length} tutorial/attack anchors, ${free} walkable tiles, void collision, spotting/direct-fire, chassis cover and firing thresholds, both cover sides, jump reach, raid route, six connected approach modules and both finale waves, separate Crossing terrain`);
+console.log(`PASS: ${points.length} tutorial/attack anchors, ${free} walkable tiles, void collision, spotting/direct-fire, chassis cover and firing thresholds, both cover sides, jump reach, raid route, six connected approach modules and both drill waves, separate Crossing terrain`);
 

@@ -1,3 +1,4 @@
+import { firstLine as fc } from '../firstContactText';
 import type { Sim } from '../sim';
 import { line } from '../crossingCopy';
 import type { TutDef, TutResult } from '../tutorials';
@@ -29,8 +30,11 @@ export function showDebrief(sim: Sim, grade: TutResult, tut: TutDef, leave: () =
   root.querySelector('.screen')!.classList.toggle('crossing', crossing);
   root.querySelector('#training')!.textContent = 'Training ' + String(tut.n).padStart(2, '0');
   root.querySelector('#results-title')!.textContent = root.querySelector('#mission-name')!.textContent = tut.title;
-  root.querySelector('#objective')!.textContent = crossing ? 'Extract Warden' : 'Secure the scrapyard';
-  root.querySelector('#lesson')!.textContent = crossing ? tut.lesson.target : 'Final wave armor loss under 35%';
+  root.querySelector('#objective')!.textContent = crossing ? 'Extract Warden' : fc('resultsObjective');
+  root.querySelector('#lesson')!.textContent = tut.lesson.target;
+  if (tut.id === 'tut0' && grade.crew !== undefined) {
+    root.querySelector('.loot-title span')!.textContent = fc('resultsSalvage', { squad: grade.salvage - grade.crew, crew: grade.crew });
+  }
   if (crossing) {
     root.querySelector('.diorama')!.setAttribute('aria-label', 'Kestrel, Warden and Bastion on the deployment pad');
     root.querySelector<HTMLElement>('.hero-unit.warden')!.hidden = false;

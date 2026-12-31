@@ -1,3 +1,4 @@
+import { firstLine as fc } from './firstContactText';
 import {coversCaster,smokeAim,onSelf} from './smokeAim';
 import {AirMission,type AirStart} from './ambush/mission';
 import {preloadDock,drawDock,dockStack,dockBarrier,dockShadow,hitsDock,DOCK_SKY,squadView,survey} from './ambush/dockyard';
@@ -57,7 +58,7 @@ import { POST_TEXTURE, RadarField, RELAY_BASE, RELAY_TEXTURE, dishFrame, signalB
 import { exercise, makeRange, practiceSquad, stageRingReview } from './range';
 import { installRange, rangeWall } from './rangeArt';
 import { MISSIONS, type MissionId, type Building, type Prop } from './map';
-import { Sim, DT, chargeFraction, Unit, ABILITY, LANDING_RADIUS, SMOKE, PING, PING_COL, RISE, coolShare } from './sim';
+import { Sim, DT, BASE_SPEED, chargeFraction, Unit, ABILITY, LANDING_RADIUS, SMOKE, PING, PING_COL, RISE, liftHeight, coolShare } from './sim';
 import type { UI } from './ui';
 import { recordRun } from './sandboxReport';
 import { preloadDrums } from './discovery';
@@ -144,8 +145,7 @@ if(!Number.isInteger(crossingJump)||crossingJump<2||(crossingJump>46&&crossingJu
 if(crossingJump===23 || crossingJump===25)crossingJump=24;
 if(crossingBeat==='radio')crossingJump=1;
 export const ZOOM = 0.882;
-// Simulation seconds per real second at 1×. The fixed simulation step stays the same.
-export const BASE_SPEED = 0.66;
+export { BASE_SPEED };
 const GAME_SPEEDS = [0.5, 1, 1.5];
 const MOVE_PX = 10;
 
@@ -216,7 +216,7 @@ export class World extends Phaser.Scene {
     // Jackals can enter mid-fight through a wave or a dropship.
     preloadHunter('jackal/g2');
     if(missionStore.get()==='sandbox' && exercise().mission==='roost')preloadDesertKit(this);
-    if (['tut0','tut1'].includes(missionStore.get())) {
+    if (['tut0','tut1','gateDrill'].includes(missionStore.get())) {
       if (missionStore.get()==='tut1') preloadGarrison(this);
       else preloadDesertKit(this);
       preloadHunter(RAIDER); // scripted ambush and gate reinforcements
@@ -284,7 +284,7 @@ export class World extends Phaser.Scene {
         Object.assign(this.tst, frame.state, { reviewed: true, look: frame.focus, at: '', lookT: this.time.now + 60 });
       }
       const unarmed = trainingRefit(this.tut);
-      this.briefing = !frame && !takeCheckpoint(sim, this.tut, this.tst) && (!!unarmed || missionStore.linkedTraining !== 'tut0');
+      this.briefing = this.mission !== 'gateDrill' && !frame && !takeCheckpoint(sim, this.tut, this.tst) && (!!unarmed || missionStore.linkedTraining !== 'tut0');
       if(reviewBuild && this.mission==='tut1' && !frame && crossingBeat==='d7'){
         stageSwitchReview(sim,this.tst);
         this.briefing=false;
@@ -706,7 +706,6 @@ export class World extends Phaser.Scene {
     if(this.mission==='tut0'&&!this.tst.reviewed){
       if(c.part!==was)milestone('lesson'+c.part);
       if(c.part===2&&c.step==='loot')milestone('turretDown');
-      if(c.part===13&&c.step)milestone(c.step);
     }
     this.tst.part = c.part; this.tst.step = c.step ?? ''; this.tst.at = '';
     // A player can arm Kestrel's jets between venting and the Warlord's shutdown.
@@ -1068,7 +1067,7 @@ export class World extends Phaser.Scene {
   // ---------- ground hatch ----------
   // how far below the ground a mech on the lift is, as a (negative) lift in px; masks its sprites to the opening on the way
   riseLift(v: View, s: { x: number; y: number }) {
-    const t = v.u.rise ? RISE.secs - v.u.rise : RISE.secs, k = Phaser.Math.Clamp((t - RISE.open) / RISE.lift, 0, 1);
+    const k = liftHeight(v.u.rise);
     if (k >= 1) { if (v.pit) { v.low.clearMask(); v.high.clearMask(); v.pit.destroy(); v.pit = undefined; } return 0; }
     if (!v.pit) {
       const rx = HATCH_R * TW, ry = rx / 2;
@@ -1076,7 +1075,7 @@ export class World extends Phaser.Scene {
       v.pit.fillStyle(0xffffff).fillPoints([{ x: s.x - rx, y: s.y - 400 }, { x: s.x + rx, y: s.y - 400 }, { x: s.x + rx, y: s.y }, { x: s.x, y: s.y + ry }, { x: s.x - rx, y: s.y }], true);
       const m = v.pit.createGeometryMask(); v.low.setMask(m); v.high.setMask(m);
     }
-    return -PIT_DEPTH * (1 - Phaser.Math.Easing.Sine.InOut(k));
+    return -PIT_DEPTH * (1 - k);
   }
   // two steel doors in the ground. They slide apart over a lit shaft, and the lift comes up to fill the gap
   drawHatch(gg: Phaser.GameObjects.Graphics) {
@@ -1090,7 +1089,7 @@ export class World extends Phaser.Scene {
     const quad = (x0: number, y0: number, x1: number, y1: number, c: number, down = 0) => { g.fillStyle(c, 1); g.fillPoints([P(x0, y0, down), P(x1, y0, down), P(x1, y1, down), P(x0, y1, down)], true); };
     const u = this.sim.units.find(q => q.rise), up = !u && this.sim.player.length > (this.tut?.squad.length ?? 9);
     const t = u ? RISE.secs - u.rise! : 0, open = u ? Phaser.Math.Easing.Sine.InOut(Math.min(1, t / RISE.open)) : up ? 1 : 0;
-    const k = up ? 1 : Phaser.Math.Clamp((t - RISE.open) / RISE.lift, 0, 1), down = PIT_DEPTH * (1 - Phaser.Math.Easing.Sine.InOut(k));
+    const down = PIT_DEPTH * (1 - (u ? liftHeight(u.rise) : up ? 1 : 0));
     if(art&&pit)art.setVisible(true).setFrame(Math.round(open*8));
     // Fallback rim for other training maps and missing sprite assets.
     if(!art){
@@ -1362,7 +1361,7 @@ export class World extends Phaser.Scene {
   tacticalPause = true;
   get supportsTacticalPause() {
     return this.mission !== 'sandbox' && !this.sim.map.reveal &&
-      (!this.tut || (this.air?.mode==='free') || this.mission === 'tut0' || this.mission === 'tut1');
+      (!this.tut || (this.air?.mode==='free') || this.mission === 'tut0' || this.mission === 'tut1' || this.mission === 'gateDrill');
   }
   toggleTacticalPause() {
     this.tacticalPause = !this.tacticalPause;
@@ -1488,7 +1487,7 @@ export class World extends Phaser.Scene {
     if (this.mission!=='sandbox' && !this.tst.reviewed) milestone(this.mission+'.'+(force??this.sim.result));
     if (this.mission === 'tut0' || this.mission === 'tut1') music.stop();
     if (this.mission === 'sandbox') { if (!force) recordRun(this.sim); return; }
-    if (!force && !this.tst.reviewed && this.sim.result === 'win') advanceResearch();
+    if (!force && this.mission !== 'gateDrill' && !this.tst.reviewed && this.sim.result === 'win') advanceResearch();
     if (this.tut) {
       if (!force) {
         if (this.sim.battle) recordPositions(this.sim.battle, this.sim, true);
@@ -1503,7 +1502,7 @@ export class World extends Phaser.Scene {
             this.tres.retryLabel=line(loss).action;
           }else if(this.tst.mark)this.tres.retryLabel=phase==='fight'?'Retry breakout':'Retry crossing';
         }
-        if (!this.tst.reviewed) {
+        if (!this.tst.reviewed && this.tut.id !== 'gateDrill') {
           if (this.tut.id === 'tut1' && this.tres.win) {
             const recovery = finishCrossing(this.sim);
             if (recovery) this.tres.recovery = recovery;
@@ -1716,11 +1715,11 @@ export class World extends Phaser.Scene {
         if (mine && !this.ui.portrait) this.ui.toast(down ? `${ev.u.name} overheated and shut down` : `${ev.u.name} is overheating. Vent before shutdown.`);
       } else if (ev.e === 'hatch') {
         const s = toScreen(ev.u.x, ev.u.y);
-        this.floatText(s.x, s.y - 60, 'STAND CLEAR', '#ffc24a', 18, 2000); this.cameras.main.shake(260, 0.004);
+        this.floatText(s.x, s.y - 60, this.mission === 'tut0' ? fc('liftWarning') : 'STAND CLEAR', '#ffc24a', 18, 2000); this.cameras.main.shake(260, 0.004);
         for (const dx of [-40, 0, 40]) this.puffs(s.x + dx, s.y + 6, 3, 0xb8b4a8);
       } else if (ev.e === 'risen') {
         const s = toScreen(ev.u.x, ev.u.y);
-        this.floatText(s.x, s.y - 110, `${ev.u.name.toUpperCase()} ONLINE`, '#8fe388', 20, 1900);
+        this.floatText(s.x, s.y - 110, this.mission === 'tut0' && ev.u.name === 'Bastion' ? fc('liftArrival') : `${ev.u.name.toUpperCase()} ONLINE`, '#8fe388', 20, 1900);
         this.shock(s.x, s.y, 0xffc24a); this.puffs(s.x, s.y + 8, 6, 0xb8b4a8); this.cameras.main.shake(180, 0.007);
       } else if (ev.e === 'cooling') {
         if (ev.u.team === 'player') this.ui.toast(`${ev.u.name}: torso damaged, cooling down to ${Math.round(coolShare(ev.u.parts!.t.hp / ev.u.parts!.t.max) * 100)}%`);

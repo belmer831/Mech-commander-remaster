@@ -234,7 +234,7 @@ export class UI extends Phaser.Scene {
         this.mode === 'ability' && this.abUnit?.ability === 'jump' && !this.dragCast) this.aim = null;
     else this.clearAim();
     // Guided steps use the HTML coach for Continue and other required actions.
-    if (this.world.air || this.world.sim.map.awareness || this.H > this.W || this.world.sim.map.watchRadar || this.world.mission === 'tut0' || this.world.mission === 'tut1') {
+    if (this.world.air || this.world.sim.map.awareness || this.H > this.W || this.world.sim.map.watchRadar || this.world.mission === 'tut0' || this.world.mission === 'tut1' || this.world.mission === 'gateDrill') {
       for (const t of Object.values(this.texts)) t.setVisible(false);
       this.portrait = new Portrait(this);
     }
@@ -854,8 +854,11 @@ export class UI extends Phaser.Scene {
       lab.setPosition(px, py).setScale(scale).setText(o.kind === 'extract' ? 'EX' : o.id);
     };
     const cue=w.coach;
+    // Temporary approaches have their own labels. For example, C is the
+    // Raider entrance even though the completed cover objective is also C.
+    const transient = !!cue?.pinAt && !cue.free;
     objs.forEach((o,i)=>{
-      const lab=T[`pin${i}`], guided=cue?.pin===o.id;
+      const lab=T[`pin${i}`], guided=!transient && cue?.pin===o.id;
       // Dead Air's numbered targets move with the mechs. Keep their numbers
       // in Objectives so the pins never cover armor bars, even in free play.
       if(w.air && o.kind==='kill'){lab.setVisible(false);return;}
@@ -866,7 +869,7 @@ export class UI extends Phaser.Scene {
     });
     // A warning can point to a road without registering a mission objective.
     const warning=T.approach;
-    if(!end && cue?.pin && cue.pinAt && !objs.some(o=>o.id===cue.pin)){
+    if(!end && cue?.pin && cue.pinAt && (transient || !objs.some(o=>o.id===cue.pin))){
       drawPin(warning.setVisible(true),{...cue.pinAt,id:cue.pin},cue.pinAt);
     } else warning.setVisible(false);
   }
@@ -890,7 +893,7 @@ export class UI extends Phaser.Scene {
           this.report = true;
           return;
         }
-        const nx = w.tres.win && !(w.air&&w.tst.reviewed) ? nextTraining()?.id : undefined;
+        const nx = w.tut.id !== 'gateDrill' && w.tres.win && !(w.air&&w.tst.reviewed) ? nextTraining()?.id : undefined;
         const offerReplay=w.tres.win && w.air?.mode==='lesson';
         this.report = showTutReport(w.tres, w.tut, {
           solo: offerReplay ? () => { w.nextAirMode='free'; this.restart(); } : undefined,

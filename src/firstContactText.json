@@ -1,0 +1,1454 @@
+{
+  "openingSector": {
+    "section": "Briefing",
+    "card": "opening",
+    "mode": "Briefing",
+    "when": "Mission select and optional briefing",
+    "field": "Sector",
+    "text": "Training 01 / Scrapyard"
+  },
+  "openingTitle": {
+    "section": "Briefing",
+    "card": "opening",
+    "mode": "Briefing",
+    "when": "Mission select and optional briefing",
+    "field": "Title",
+    "text": "First Contact"
+  },
+  "openingSummary": {
+    "section": "Briefing",
+    "card": "opening",
+    "mode": "Briefing",
+    "when": "Mission select and optional briefing",
+    "field": "Summary",
+    "text": "Command Kestrel on a scouting run through the scrapyard."
+  },
+  "openingMessage": {
+    "section": "Briefing",
+    "card": "opening",
+    "mode": "Briefing",
+    "when": "Mission select and optional briefing",
+    "field": "Message",
+    "text": "Welcome, Commander. Your first mission is to secure the scrapyard. We’ll guide you along the way."
+  },
+  "openingHint": {
+    "section": "Briefing",
+    "card": "opening",
+    "mode": "Briefing",
+    "when": "Mission select and optional briefing",
+    "field": "Hint",
+    "text": "Follow the gold marker."
+  },
+  "openingBack": {
+    "section": "Briefing",
+    "card": "opening",
+    "mode": "Briefing",
+    "when": "Mission select and optional briefing",
+    "field": "Back",
+    "text": "Back"
+  },
+  "openingButton": {
+    "section": "Briefing",
+    "card": "opening",
+    "mode": "Briefing",
+    "when": "Mission select and optional briefing",
+    "field": "Button",
+    "text": "Start mission"
+  },
+  "scoutHeading": {
+    "section": "01 · Scout",
+    "card": "scout",
+    "mode": "Plan",
+    "when": "Kestrel is waiting for selection",
+    "field": "Heading",
+    "text": "Meet the Scout"
+  },
+  "scoutBody": {
+    "section": "01 · Scout",
+    "card": "scout",
+    "mode": "Plan",
+    "when": "Kestrel is waiting for selection",
+    "field": "Body",
+    "text": "Kestrel is your scout. Fast and lightly armored, it excels at finding enemies ahead of your squad."
+  },
+  "routeHeading": {
+    "section": "01 · Scout",
+    "card": "route",
+    "mode": "Plan",
+    "when": "Kestrel is selected",
+    "field": "Heading",
+    "text": "Plot a route"
+  },
+  "routeOrder": {
+    "section": "01 · Scout",
+    "card": "route",
+    "mode": "Plan",
+    "when": "Kestrel is selected",
+    "field": "Order",
+    "text": "Tap the gold marker to plan a route."
+  },
+  "routeSetHeading": {
+    "section": "01 · Scout",
+    "card": "routeSet",
+    "mode": "Plan",
+    "when": "A route is plotted",
+    "field": "Heading",
+    "text": "Route set"
+  },
+  "routeSetOrder": {
+    "section": "01 · Scout",
+    "card": "routeSet",
+    "mode": "Plan",
+    "when": "A route is plotted",
+    "field": "Order",
+    "text": "Tap Execute to move."
+  },
+  "routeAltHeading": {
+    "section": "01 · Scout",
+    "card": "routeAlt",
+    "mode": "Conditional",
+    "when": "Returning to the scout order",
+    "field": "Heading",
+    "text": "Your scout"
+  },
+  "turretHeading": {
+    "section": "02 · Turret",
+    "card": "turret",
+    "mode": "Discovery",
+    "when": "First sight of the turret with tactical pause enabled",
+    "field": "Heading",
+    "text": "Tactical Pause"
+  },
+  "turretBody": {
+    "section": "02 · Turret",
+    "card": "turret",
+    "mode": "Discovery",
+    "when": "First sight of the turret with tactical pause enabled",
+    "field": "Body",
+    "text": "Spotting a new enemy triggers a tactical pause so you can react."
+  },
+  "turretOrder": {
+    "section": "02 · Turret",
+    "card": "turret",
+    "mode": "Discovery",
+    "when": "First sight of the turret with tactical pause enabled",
+    "field": "Order",
+    "text": "Tap the turret to target it."
+  },
+  "turretLiveHeading": {
+    "section": "02 · Turret",
+    "card": "turretLive",
+    "mode": "Conditional",
+    "when": "First sight without a tactical pause",
+    "field": "Heading",
+    "text": "Turret Spotted"
+  },
+  "turretLiveBody": {
+    "section": "02 · Turret",
+    "card": "turretLive",
+    "mode": "Conditional",
+    "when": "First sight without a tactical pause",
+    "field": "Body",
+    "text": "Kestrel spotted a damaged turret."
+  },
+  "turretLockHeading": {
+    "section": "02 · Turret",
+    "card": "turretLock",
+    "mode": "Plan",
+    "when": "Kestrel has a target",
+    "field": "Heading",
+    "text": "Target locked"
+  },
+  "turretLockOrder": {
+    "section": "02 · Turret",
+    "card": "turretLock",
+    "mode": "Plan",
+    "when": "Kestrel has a target",
+    "field": "Order",
+    "text": "Tap Execute to resume gameplay."
+  },
+  "holdTargetHeading": {
+    "section": "02 · Turret",
+    "card": "holdTarget",
+    "mode": "Live",
+    "when": "Kestrel closes and keeps firing",
+    "field": "Heading",
+    "text": "Stay on Target"
+  },
+  "holdTargetBody": {
+    "section": "02 · Turret",
+    "card": "holdTarget",
+    "mode": "Live",
+    "when": "Kestrel closes and keeps firing",
+    "field": "Body",
+    "text": "With a target assigned, Kestrel will close in and keep firing until the turret is down."
+  },
+  "lostTurretHeading": {
+    "section": "02 · Turret",
+    "card": "lostTurret",
+    "mode": "Conditional",
+    "when": "Turret out of sight",
+    "field": "Heading",
+    "text": "Out of sight"
+  },
+  "lostTurretOrder": {
+    "section": "02 · Turret",
+    "card": "lostTurret",
+    "mode": "Conditional",
+    "when": "Turret out of sight",
+    "field": "Order",
+    "text": "Move to the marker to find the turret."
+  },
+  "turretDownHeading": {
+    "section": "02 · Turret",
+    "card": "turretDown",
+    "mode": "Conditional",
+    "when": "In Plan just after the turret falls",
+    "field": "Heading",
+    "text": "Turret down"
+  },
+  "lootHeading": {
+    "section": "02 · Turret",
+    "card": "loot",
+    "mode": "Live",
+    "when": "First gear appears. The pickup order also applies to the heavy tank.",
+    "field": "Heading",
+    "text": "Collect Salvage"
+  },
+  "lootBody": {
+    "section": "02 · Turret",
+    "card": "loot",
+    "mode": "Live",
+    "when": "First gear appears. The pickup order also applies to the heavy tank.",
+    "field": "Body",
+    "text": "Your mechs collect salvage as they pass nearby."
+  },
+  "lootOrder": {
+    "section": "02 · Turret",
+    "card": "loot",
+    "mode": "Live",
+    "when": "First gear appears. The pickup order also applies to the heavy tank.",
+    "field": "Order",
+    "text": "Tap the gear to collect salvage."
+  },
+  "lootPlanSelect": {
+    "section": "02 · Turret",
+    "card": "lootPlan",
+    "mode": "Conditional",
+    "when": "Select the collector or resume a queued pickup",
+    "field": "Select",
+    "text": "Tap Kestrel to select it."
+  },
+  "lootPlanOrder": {
+    "section": "02 · Turret",
+    "card": "lootPlan",
+    "mode": "Conditional",
+    "when": "Select the collector or resume a queued pickup",
+    "field": "Order",
+    "text": "Tap Execute to collect the salvage."
+  },
+  "researchHeading": {
+    "section": "02 · Turret",
+    "card": "research",
+    "mode": "Live",
+    "when": "First collection of the turret research item",
+    "field": "Heading",
+    "text": "New research collected"
+  },
+  "researchItem": {
+    "section": "02 · Turret",
+    "card": "research",
+    "mode": "Live",
+    "when": "First collection of the turret research item",
+    "field": "Item",
+    "text": "S3 sentry cannon"
+  },
+  "damageHeading": {
+    "section": "03 · Damage",
+    "card": "damage",
+    "mode": "Continue",
+    "when": "The first pickup clears the screen",
+    "field": "Heading",
+    "text": "Damage Report"
+  },
+  "damageBody": {
+    "section": "03 · Damage",
+    "card": "damage",
+    "mode": "Continue",
+    "when": "The first pickup clears the screen",
+    "field": "Body",
+    "text": "Kestrel’s armor is shown on the mech icon below."
+  },
+  "damageArms": {
+    "section": "03 · Damage",
+    "card": "damage",
+    "mode": "Continue",
+    "when": "The first pickup clears the screen",
+    "field": "Arms",
+    "text": "A lost arm disables its laser."
+  },
+  "damageLegs": {
+    "section": "03 · Damage",
+    "card": "damage",
+    "mode": "Continue",
+    "when": "The first pickup clears the screen",
+    "field": "Legs",
+    "text": "A lost leg slows movement."
+  },
+  "damageTorso": {
+    "section": "03 · Damage",
+    "card": "damage",
+    "mode": "Continue",
+    "when": "The first pickup clears the screen",
+    "field": "Torso",
+    "text": "Damage slows cooling. Torso loss destroys Kestrel."
+  },
+  "damageButton": {
+    "section": "03 · Damage",
+    "card": "damage",
+    "mode": "Continue",
+    "when": "The first pickup clears the screen",
+    "field": "Button",
+    "text": "Continue"
+  },
+  "reconHeading": {
+    "section": "04 · Heavy tank",
+    "card": "recon",
+    "mode": "Live",
+    "when": "Scout the wall after the report",
+    "field": "Heading",
+    "text": "Recon from Cover"
+  },
+  "reconOrder": {
+    "section": "04 · Heavy tank",
+    "card": "recon",
+    "mode": "Live",
+    "when": "Scout the wall after the report",
+    "field": "Order",
+    "text": "Move up to the wall to scout beyond it."
+  },
+  "reconPlanOrder": {
+    "section": "04 · Heavy tank",
+    "card": "reconPlan",
+    "mode": "Plan",
+    "when": "Movement is queued",
+    "field": "Order",
+    "text": "Tap Execute to advance."
+  },
+  "heavyHeading": {
+    "section": "04 · Heavy tank",
+    "card": "heavy",
+    "mode": "Discovery",
+    "when": "Kestrel sees the tank from the wall",
+    "field": "Heading",
+    "text": "Enemy Tank Spotted"
+  },
+  "heavyBody": {
+    "section": "04 · Heavy tank",
+    "card": "heavy",
+    "mode": "Discovery",
+    "when": "Kestrel sees the tank from the wall",
+    "field": "Body",
+    "text": "Enemy tank sighted. Kestrel can see over the wall, but its lasers sit too low to fire over it."
+  },
+  "heavyButton": {
+    "section": "04 · Heavy tank",
+    "card": "heavy",
+    "mode": "Discovery",
+    "when": "Kestrel sees the tank from the wall",
+    "field": "Button",
+    "text": "Call for reinforcements"
+  },
+  "earlyTankBody": {
+    "section": "04 · Heavy tank",
+    "card": "earlyTank",
+    "mode": "Conditional",
+    "when": "The tank appears before Kestrel reaches the wall",
+    "field": "Body",
+    "text": "Kestrel spotted a damaged heavy tank beyond the wall."
+  },
+  "earlyTankOrder": {
+    "section": "04 · Heavy tank",
+    "card": "earlyTank",
+    "mode": "Conditional",
+    "when": "The tank appears before Kestrel reaches the wall",
+    "field": "Order",
+    "text": "Tap Execute to continue to the wall."
+  },
+  "otherAngleBody": {
+    "section": "04 · Heavy tank",
+    "card": "otherAngle",
+    "mode": "Conditional",
+    "when": "Spot the tank from another angle",
+    "field": "Body",
+    "text": "The heavy tank is already damaged. Call in Bastion to finish it off."
+  },
+  "liftWarning": {
+    "section": "05 · Bastion",
+    "card": "lift",
+    "mode": "Live",
+    "when": "Bastion rises on the elevator",
+    "field": "Warning",
+    "text": "STAND CLEAR"
+  },
+  "liftArrival": {
+    "section": "05 · Bastion",
+    "card": "lift",
+    "mode": "Live",
+    "when": "Bastion rises on the elevator",
+    "field": "Arrival",
+    "text": "BASTION ONLINE"
+  },
+  "liftPlanHeading": {
+    "section": "05 · Bastion",
+    "card": "liftPlan",
+    "mode": "Conditional",
+    "when": "In Plan before Bastion comes online",
+    "field": "Heading",
+    "text": "Reinforcements"
+  },
+  "artilleryHeading": {
+    "section": "05 · Bastion",
+    "card": "artillery",
+    "mode": "Live",
+    "when": "Bastion is available",
+    "field": "Heading",
+    "text": "Meet the Artillery"
+  },
+  "artilleryBody": {
+    "section": "05 · Bastion",
+    "card": "artillery",
+    "mode": "Live",
+    "when": "Bastion is available",
+    "field": "Body",
+    "text": "We’ve deployed Bastion to your position. This heavily armored artillery mech excels at striking enemies from long range."
+  },
+  "indirectHeading": {
+    "section": "05 · Bastion",
+    "card": "indirect",
+    "mode": "Live",
+    "when": "Bastion has a missile rack",
+    "field": "Heading",
+    "text": "Indirect fire"
+  },
+  "indirectBody": {
+    "section": "05 · Bastion",
+    "card": "indirect",
+    "mode": "Live",
+    "when": "Bastion has a missile rack",
+    "field": "Body",
+    "text": "Bastion's rockets can fire over barriers."
+  },
+  "indirectOrder": {
+    "section": "05 · Bastion",
+    "card": "indirect",
+    "mode": "Live",
+    "when": "Bastion has a missile rack",
+    "field": "Order",
+    "text": "Tap the tank to target it."
+  },
+  "missilePlanOrder": {
+    "section": "05 · Bastion",
+    "card": "missilePlan",
+    "mode": "Plan",
+    "when": "Missiles queued",
+    "field": "Order",
+    "text": "Tap Execute to launch missiles."
+  },
+  "reloadHeading": {
+    "section": "05 · Bastion",
+    "card": "reload",
+    "mode": "Live",
+    "when": "After the first salvo. The weapon name follows the loadout.",
+    "field": "Heading",
+    "text": "Reloading"
+  },
+  "reloadBody": {
+    "section": "05 · Bastion",
+    "card": "reload",
+    "mode": "Live",
+    "when": "After the first salvo. The weapon name follows the loadout.",
+    "field": "Body",
+    "text": "Each weapon reloads between shots. When the {weapon} bar fills up, that weapon can fire again."
+  },
+  "directHeading": {
+    "section": "05 · Bastion",
+    "card": "direct",
+    "mode": "Conditional",
+    "when": "Bastion has no missile rack",
+    "field": "Heading",
+    "text": "Direct fire"
+  },
+  "directBody": {
+    "section": "05 · Bastion",
+    "card": "direct",
+    "mode": "Conditional",
+    "when": "Bastion has no missile rack",
+    "field": "Body",
+    "text": "Bastion needs a clear shot. Target the tank to close in."
+  },
+  "directOrder": {
+    "section": "05 · Bastion",
+    "card": "direct",
+    "mode": "Conditional",
+    "when": "Bastion has no missile rack",
+    "field": "Order",
+    "text": "Tap Execute to engage."
+  },
+  "lostTankHeading": {
+    "section": "05 · Bastion",
+    "card": "lostTank",
+    "mode": "Conditional",
+    "when": "The heavy tank drops out of sight",
+    "field": "Heading",
+    "text": "Target Lost"
+  },
+  "lostTankOrder": {
+    "section": "05 · Bastion",
+    "card": "lostTank",
+    "mode": "Conditional",
+    "when": "The heavy tank drops out of sight",
+    "field": "Order",
+    "text": "Send Kestrel back to the wall to spot for Bastion."
+  },
+  "tankLootHeading": {
+    "section": "06 · Salvage",
+    "card": "tankLoot",
+    "mode": "Live",
+    "when": "A scout can pick up the heavy tank salvage",
+    "field": "Heading",
+    "text": "Salvage"
+  },
+  "tankLootBody": {
+    "section": "06 · Salvage",
+    "card": "tankLoot",
+    "mode": "Live",
+    "when": "A scout can pick up the heavy tank salvage",
+    "field": "Body",
+    "text": "Kestrel can reach the salvage faster than Bastion."
+  },
+  "tankLootSelect": {
+    "section": "06 · Salvage",
+    "card": "tankLoot",
+    "mode": "Live",
+    "when": "A scout can pick up the heavy tank salvage",
+    "field": "Select",
+    "text": "Tap {mech} to select it."
+  },
+  "tankLootPlanOrder": {
+    "section": "06 · Salvage",
+    "card": "tankLootPlan",
+    "mode": "Plan",
+    "when": "The recovery order is queued",
+    "field": "Order",
+    "text": "Tap Execute to recover the salvage."
+  },
+  "tankDownHeading": {
+    "section": "06 · Salvage",
+    "card": "tankDown",
+    "mode": "Conditional",
+    "when": "Plan between the two light tanks",
+    "field": "Heading",
+    "text": "Tank down"
+  },
+  "coverHeading": {
+    "section": "07 · Cover",
+    "card": "cover",
+    "mode": "Live",
+    "when": "First light tank inbound from A",
+    "field": "Heading",
+    "text": "Take cover"
+  },
+  "coverBody": {
+    "section": "07 · Cover",
+    "card": "cover",
+    "mode": "Live",
+    "when": "First light tank inbound from A",
+    "field": "Body",
+    "text": "An enemy tank is approaching from A.",
+    "pin": "A"
+  },
+  "coverOrder": {
+    "section": "07 · Cover",
+    "card": "cover",
+    "mode": "Live",
+    "when": "First light tank inbound from A",
+    "field": "Order",
+    "text": "Tap the gold ring to move Kestrel into cover."
+  },
+  "coverSightBody": {
+    "section": "07 · Cover",
+    "card": "coverSight",
+    "mode": "Discovery",
+    "when": "The tank is visible before Kestrel reaches cover",
+    "field": "Body",
+    "text": "Kestrel spotted a new tank, triggering a tactical pause."
+  },
+  "coverLiveBody": {
+    "section": "07 · Cover",
+    "card": "coverLive",
+    "mode": "Conditional",
+    "when": "Contact while moving without a pause",
+    "field": "Body",
+    "text": "An enemy tank is closing in."
+  },
+  "coverLiveOrder": {
+    "section": "07 · Cover",
+    "card": "coverLive",
+    "mode": "Conditional",
+    "when": "Contact while moving without a pause",
+    "field": "Order",
+    "text": "Tap Execute to take cover."
+  },
+  "coverBigHeading": {
+    "section": "07 · Cover",
+    "card": "coverBig",
+    "mode": "Conditional",
+    "when": "Bastion is near the barricade",
+    "field": "Heading",
+    "text": "Use Kestrel"
+  },
+  "coverBigBody": {
+    "section": "07 · Cover",
+    "card": "coverBig",
+    "mode": "Conditional",
+    "when": "Bastion is near the barricade",
+    "field": "Body",
+    "text": "The barricade is too low for Bastion."
+  },
+  "arcHeading": {
+    "section": "07 · Cover",
+    "card": "arc",
+    "mode": "Live",
+    "when": "Kestrel reaches the first marked cover tile. The green arc lights up immediately, even before the tank is visible.",
+    "field": "Heading",
+    "text": "Behind the Barricade"
+  },
+  "arcBody": {
+    "section": "07 · Cover",
+    "card": "arc",
+    "mode": "Live",
+    "when": "Kestrel reaches the first marked cover tile. The green arc lights up immediately, even before the tank is visible.",
+    "field": "Body",
+    "text": "The green arc shows which side of Kestrel’s legs and torso that are protected by the barricade."
+  },
+  "incomingHeading": {
+    "section": "07 · Cover",
+    "card": "incoming",
+    "mode": "Live",
+    "when": "The tank fires at Kestrel",
+    "field": "Heading",
+    "text": "Incoming Fire"
+  },
+  "incomingBody": {
+    "section": "07 · Cover",
+    "card": "incoming",
+    "mode": "Live",
+    "when": "The tank fires at Kestrel",
+    "field": "Body",
+    "text": "The red line shows who is targeting Kestrel. Notice the shots are striking Kestral's protected side."
+  },
+  "secondHeading": {
+    "section": "08 · Switch sides",
+    "card": "second",
+    "mode": "Discovery",
+    "when": "Second tank spotted on the opposite approach",
+    "field": "Heading",
+    "text": "Second Tank Spotted"
+  },
+  "secondBody": {
+    "section": "08 · Switch sides",
+    "card": "second",
+    "mode": "Discovery",
+    "when": "Second tank spotted on the opposite approach",
+    "field": "Body",
+    "text": "A second tank is approaching from Kestrel’s unprotected side."
+  },
+  "secondOrder": {
+    "section": "08 · Switch sides",
+    "card": "second",
+    "mode": "Discovery",
+    "when": "Second tank spotted on the opposite approach",
+    "field": "Order",
+    "text": "Tap the gold ring to move Kestrel to the other side of the barricade."
+  },
+  "switchHeading": {
+    "section": "08 · Switch sides",
+    "card": "switch",
+    "mode": "Plan",
+    "when": "Kestrel has a new cover order",
+    "field": "Heading",
+    "text": "Switch Sides"
+  },
+  "switchOrder": {
+    "section": "08 · Switch sides",
+    "card": "switch",
+    "mode": "Plan",
+    "when": "Kestrel has a new cover order",
+    "field": "Order",
+    "text": "Tap Execute to move Kestrel into cover."
+  },
+  "exposedBody": {
+    "section": "08 · Switch sides",
+    "card": "exposed",
+    "mode": "Conditional",
+    "when": "The second tank has fired at an exposed Kestrel",
+    "field": "Body",
+    "text": "The second tank has a clear shot at Kestrel."
+  },
+  "scannerHeading": {
+    "section": "09 · Jump Jets",
+    "card": "scanner",
+    "mode": "Live",
+    "when": "Shared scanner heading. B marks the east tank entrance here.",
+    "field": "Heading",
+    "text": "Scanner Alert"
+  },
+  "scannerBody": {
+    "section": "09 · Jump Jets",
+    "card": "scanner",
+    "mode": "Live",
+    "when": "Shared scanner heading. B marks the east tank entrance here.",
+    "field": "Body",
+    "text": "A tank is closing on Bastion from B.",
+    "pin": "B"
+  },
+  "defendHeading": {
+    "section": "09 · Jump Jets",
+    "card": "defend",
+    "mode": "Discovery",
+    "when": "The tank threatens Bastion",
+    "field": "Heading",
+    "text": "Defend Bastion"
+  },
+  "defendBody": {
+    "section": "09 · Jump Jets",
+    "card": "defend",
+    "mode": "Discovery",
+    "when": "The tank threatens Bastion",
+    "field": "Body",
+    "text": "A tank is closing in on Bastion. Send Kestrel to help."
+  },
+  "defendOrder": {
+    "section": "09 · Jump Jets",
+    "card": "defend",
+    "mode": "Discovery",
+    "when": "The tank threatens Bastion",
+    "field": "Order",
+    "text": "Tap the gold ring to move Kestrel to the wall."
+  },
+  "planJumpOrder": {
+    "section": "09 · Jump Jets",
+    "card": "planJump",
+    "mode": "Conditional",
+    "when": "The game is running without a linked order",
+    "field": "Order",
+    "text": "Tap Plan to link a move and a jump."
+  },
+  "jumpHeading": {
+    "section": "09 · Jump Jets",
+    "card": "jump",
+    "mode": "Plan",
+    "when": "Attach Jump Jets to the move. The button instruction is also used for the flank.",
+    "field": "Heading",
+    "text": "Jump Jets"
+  },
+  "jumpBody": {
+    "section": "09 · Jump Jets",
+    "card": "jump",
+    "mode": "Plan",
+    "when": "Attach Jump Jets to the move. The button instruction is also used for the flank.",
+    "field": "Body",
+    "text": "Kestral is equipped with Jump Jets to clear obstacles. Link a jump to the end of Kestrel’s move to quickly reach your target."
+  },
+  "jumpOrder": {
+    "section": "09 · Jump Jets",
+    "card": "jump",
+    "mode": "Plan",
+    "when": "Attach Jump Jets to the move. The button instruction is also used for the flank.",
+    "field": "Order",
+    "text": "Tap Jump Jets."
+  },
+  "landBody": {
+    "section": "09 · Jump Jets",
+    "card": "land",
+    "mode": "Plan",
+    "when": "Jump Jets armed",
+    "field": "Body",
+    "text": "Jump over the wall to support Bastion."
+  },
+  "landOrder": {
+    "section": "09 · Jump Jets",
+    "card": "land",
+    "mode": "Plan",
+    "when": "Jump Jets armed",
+    "field": "Order",
+    "text": "Tap the gold ring to choose the landing spot."
+  },
+  "launchOrder": {
+    "section": "09 · Jump Jets",
+    "card": "launch",
+    "mode": "Plan",
+    "when": "Move and jump are queued",
+    "field": "Order",
+    "text": "Tap Execute to move and jump."
+  },
+  "jumpOnlyBody": {
+    "section": "09 · Jump Jets",
+    "card": "jumpOnly",
+    "mode": "Conditional",
+    "when": "Jump without an approach or execute the rear jump",
+    "field": "Body",
+    "text": "Kestrel can jump over the wall."
+  },
+  "jumpOnlyOrder": {
+    "section": "09 · Jump Jets",
+    "card": "jumpOnly",
+    "mode": "Conditional",
+    "when": "Jump without an approach or execute the rear jump",
+    "field": "Order",
+    "text": "Tap Execute to jump."
+  },
+  "regroupHeading": {
+    "section": "09 · Jump Jets",
+    "card": "regroup",
+    "mode": "Conditional",
+    "when": "Lose sight of the incoming attacker",
+    "field": "Heading",
+    "text": "Regroup"
+  },
+  "interceptHeading": {
+    "section": "09 · Jump Jets",
+    "card": "intercept",
+    "mode": "Conditional",
+    "when": "Kestrel crossed early or needs to close in",
+    "field": "Heading",
+    "text": "Intercept"
+  },
+  "interceptBody": {
+    "section": "09 · Jump Jets",
+    "card": "intercept",
+    "mode": "Conditional",
+    "when": "Kestrel crossed early or needs to close in",
+    "field": "Body",
+    "text": "Kestrel can close in and fire its lasers."
+  },
+  "findHeading": {
+    "section": "09 · Jump Jets",
+    "card": "find",
+    "mode": "Conditional",
+    "when": "The tank moved out of view",
+    "field": "Heading",
+    "text": "Find the Tank"
+  },
+  "findBody": {
+    "section": "09 · Jump Jets",
+    "card": "find",
+    "mode": "Conditional",
+    "when": "The tank moved out of view",
+    "field": "Body",
+    "text": "The tank is out of sight."
+  },
+  "findOrder": {
+    "section": "09 · Jump Jets",
+    "card": "find",
+    "mode": "Conditional",
+    "when": "The tank moved out of view",
+    "field": "Order",
+    "text": "Tap the gold ring to scout ahead."
+  },
+  "southBody": {
+    "section": "10 · Raider",
+    "card": "south",
+    "mode": "Live",
+    "when": "The tank falls. C marks the south entrance until the Raider is spotted.",
+    "field": "Body",
+    "text": "Enemy mechs are approaching from the south. Eyes on C.",
+    "pin": "C"
+  },
+  "raiderHeading": {
+    "section": "10 · Raider",
+    "card": "raider",
+    "mode": "Discovery",
+    "when": "The Raider comes into sight",
+    "field": "Heading",
+    "text": "Raider Spotted"
+  },
+  "raiderBody": {
+    "section": "10 · Raider",
+    "card": "raider",
+    "mode": "Discovery",
+    "when": "The Raider comes into sight",
+    "field": "Body",
+    "text": "An enemy mech is closing in on Bastion."
+  },
+  "shotBody": {
+    "section": "10 · Raider",
+    "card": "shot",
+    "mode": "Conditional",
+    "when": "Bastion needs to switch targets",
+    "field": "Body",
+    "text": "Bastion has a clear shot."
+  },
+  "rangeHeading": {
+    "section": "10 · Raider",
+    "card": "range",
+    "mode": "Conditional",
+    "when": "Bastion needs to reposition",
+    "field": "Heading",
+    "text": "Weapon Range"
+  },
+  "rangeClose": {
+    "section": "10 · Raider",
+    "card": "range",
+    "mode": "Conditional",
+    "when": "Bastion needs to reposition",
+    "field": "Close",
+    "text": "Bastion needs room to fire. Targeting the nearby Raider will cause him to back up."
+  },
+  "rangeFar": {
+    "section": "10 · Raider",
+    "card": "range",
+    "mode": "Conditional",
+    "when": "Bastion needs to reposition",
+    "field": "Far",
+    "text": "Bastion will move into firing range."
+  },
+  "rangeOrder": {
+    "section": "10 · Raider",
+    "card": "range",
+    "mode": "Conditional",
+    "when": "Bastion needs to reposition",
+    "field": "Order",
+    "text": "Tap Execute to reposition."
+  },
+  "boostHeading": {
+    "section": "10 · Raider",
+    "card": "boost",
+    "mode": "Plan",
+    "when": "Bastion can use Overcharge",
+    "field": "Heading",
+    "text": "Overcharge"
+  },
+  "boostBody": {
+    "section": "10 · Raider",
+    "card": "boost",
+    "mode": "Plan",
+    "when": "Bastion can use Overcharge",
+    "field": "Body",
+    "text": "Bastion is equipped with an Overcharge drive that allows him to reload all weapons twice as fast for {seconds} seconds."
+  },
+  "boostOrder": {
+    "section": "10 · Raider",
+    "card": "boost",
+    "mode": "Plan",
+    "when": "Bastion can use Overcharge",
+    "field": "Order",
+    "text": "Tap Overcharge."
+  },
+  "boostQueueOrder": {
+    "section": "10 · Raider",
+    "card": "boostQueue",
+    "mode": "Conditional",
+    "when": "Ability is queued",
+    "field": "Order",
+    "text": "Tap Execute to activate Overcharge."
+  },
+  "boostActiveHeading": {
+    "section": "10 · Raider",
+    "card": "boostActive",
+    "mode": "Plan",
+    "when": "Overcharge is active",
+    "field": "Heading",
+    "text": "Overcharge Active"
+  },
+  "boostActiveOrder": {
+    "section": "10 · Raider",
+    "card": "boostActive",
+    "mode": "Plan",
+    "when": "Overcharge is active",
+    "field": "Order",
+    "text": "Tap Execute to fire."
+  },
+  "engageHeading": {
+    "section": "10 · Raider",
+    "card": "engage",
+    "mode": "Conditional",
+    "when": "Ready to fire without Overcharge",
+    "field": "Heading",
+    "text": "Engage the Raider"
+  },
+  "reloadBoostBody": {
+    "section": "10 · Raider",
+    "card": "reloadBoost",
+    "mode": "Live",
+    "when": "First boosted salvo",
+    "field": "Body",
+    "text": "Watch the reload bar fill faster during Overcharge."
+  },
+  "supportHeading": {
+    "section": "10 · Raider",
+    "card": "support",
+    "mode": "Live",
+    "when": "Bastion is firing and Kestrel has no current, queued or previous assistance against the Raider",
+    "field": "Heading",
+    "text": "Focus Fire"
+  },
+  "supportBody": {
+    "section": "10 · Raider",
+    "card": "support",
+    "mode": "Live",
+    "when": "Bastion is firing and Kestrel has no current, queued or previous assistance against the Raider",
+    "field": "Body",
+    "text": "Send Kestrel in to help Bastion finish off the Raider."
+  },
+  "heavyInboundBody": {
+    "section": "11 · Warlord",
+    "card": "heavyInbound",
+    "mode": "Live",
+    "when": "The Raider falls. D marks the Warlord’s entry point.",
+    "field": "Body",
+    "text": "A heavy mech is approaching from D.",
+    "pin": "D"
+  },
+  "warlordHeading": {
+    "section": "11 · Warlord",
+    "card": "warlord",
+    "mode": "Discovery",
+    "when": "First sight of the Warlord",
+    "field": "Heading",
+    "text": "Warlord Spotted"
+  },
+  "warlordBody": {
+    "section": "11 · Warlord",
+    "card": "warlord",
+    "mode": "Discovery",
+    "when": "First sight of the Warlord",
+    "field": "Body",
+    "text": "You'll need to combine Kestrel’s lasers and Bastion's missiles for this fight."
+  },
+  "engageBossHeading": {
+    "section": "11 · Warlord",
+    "card": "engageBoss",
+    "mode": "Plan",
+    "when": "Kestrel has the target",
+    "field": "Heading",
+    "text": "Engage the Warlord"
+  },
+  "engageBossOrder": {
+    "section": "11 · Warlord",
+    "card": "engageBoss",
+    "mode": "Plan",
+    "when": "Kestrel has the target",
+    "field": "Order",
+    "text": "Tap Execute to attack."
+  },
+  "heatHeading": {
+    "section": "11 · Warlord",
+    "card": "heat",
+    "mode": "Live",
+    "when": "Kestrel approaches and the lasers fire",
+    "field": "Heading",
+    "text": "Weapon Heat"
+  },
+  "heatBody": {
+    "section": "11 · Warlord",
+    "card": "heat",
+    "mode": "Live",
+    "when": "Kestrel approaches and the lasers fire",
+    "field": "Body",
+    "text": "Weapons generate heat. Notice that Kestrel’s heat bar jump each time a laser fires."
+  },
+  "ventHeading": {
+    "section": "11 · Warlord",
+    "card": "vent",
+    "mode": "Live",
+    "when": "Vent becomes available",
+    "field": "Heading",
+    "text": "Heat Warning"
+  },
+  "ventBody": {
+    "section": "11 · Warlord",
+    "card": "vent",
+    "mode": "Live",
+    "when": "Vent becomes available",
+    "field": "Body",
+    "text": "Kestrel is overheating."
+  },
+  "ventOrder": {
+    "section": "11 · Warlord",
+    "card": "vent",
+    "mode": "Live",
+    "when": "Vent becomes available",
+    "field": "Order",
+    "text": "Tap Vent on Kestrel’s alert."
+  },
+  "shutdownHeading": {
+    "section": "11 · Warlord",
+    "card": "shutdown",
+    "mode": "Conditional",
+    "when": "Kestrel reached shutdown heat",
+    "field": "Heading",
+    "text": "Heat Shutdown"
+  },
+  "shutdownBody": {
+    "section": "11 · Warlord",
+    "card": "shutdown",
+    "mode": "Conditional",
+    "when": "Kestrel reached shutdown heat",
+    "field": "Body",
+    "text": "Kestrel will restart when it cools."
+  },
+  "coolHeading": {
+    "section": "11 · Warlord",
+    "card": "cool",
+    "mode": "Conditional",
+    "when": "In Plan during venting or shutdown",
+    "field": "Heading",
+    "text": "Venting Coolant"
+  },
+  "coolBody": {
+    "section": "11 · Warlord",
+    "card": "cool",
+    "mode": "Conditional",
+    "when": "In Plan during venting or shutdown",
+    "field": "Body",
+    "text": "Kestrel will restart once it cools."
+  },
+  "offlineHeading": {
+    "section": "11 · Warlord",
+    "card": "offline",
+    "mode": "Conditional",
+    "when": "Kestrel’s lasers are disabled",
+    "field": "Heading",
+    "text": "Lasers Offline"
+  },
+  "offlineBody": {
+    "section": "11 · Warlord",
+    "card": "offline",
+    "mode": "Conditional",
+    "when": "Kestrel’s lasers are disabled",
+    "field": "Body",
+    "text": "Both of Kestrel’s lasers are switched off."
+  },
+  "offlineOrder": {
+    "section": "11 · Warlord",
+    "card": "offline",
+    "mode": "Conditional",
+    "when": "Kestrel’s lasers are disabled",
+    "field": "Order",
+    "text": "Tap a laser to switch it on."
+  },
+  "offlineResume": {
+    "section": "11 · Warlord",
+    "card": "offline",
+    "mode": "Conditional",
+    "when": "Kestrel’s lasers are disabled",
+    "field": "Resume",
+    "text": "Tap Execute to access the weapons."
+  },
+  "openingRearHeading": {
+    "section": "12 · Rear armor",
+    "card": "openingRear",
+    "mode": "Lesson pause",
+    "when": "Kestrel has cooled and a rear jump is possible",
+    "field": "Heading",
+    "text": "An Opening"
+  },
+  "openingRearBody": {
+    "section": "12 · Rear armor",
+    "card": "openingRear",
+    "mode": "Lesson pause",
+    "when": "Kestrel has cooled and a rear jump is possible",
+    "field": "Body",
+    "text": "The Warlord has overheated. Its rear armor is vulnerable and it can't turn while inactive. "
+  },
+  "openingRearOrder": {
+    "section": "12 · Rear armor",
+    "card": "openingRear",
+    "mode": "Lesson pause",
+    "when": "Kestrel has cooled and a rear jump is possible",
+    "field": "Order",
+    "text": "Move Kestrel behind it quickly before it can restart."
+  },
+  "openingRearButton": {
+    "section": "12 · Rear armor",
+    "card": "openingRear",
+    "mode": "Lesson pause",
+    "when": "Kestrel has cooled and a rear jump is possible",
+    "field": "Button",
+    "text": "Show me"
+  },
+  "rearHeading": {
+    "section": "12 · Rear armor",
+    "card": "rear",
+    "mode": "Plan",
+    "when": "The player chooses Show me and arms the jets",
+    "field": "Heading",
+    "text": "Strike from Behind"
+  },
+  "rearOrder": {
+    "section": "12 · Rear armor",
+    "card": "rear",
+    "mode": "Plan",
+    "when": "The player chooses Show me and arms the jets",
+    "field": "Order",
+    "text": "Tap the gold ring to jump behind it."
+  },
+  "rearHitHeading": {
+    "section": "12 · Rear armor",
+    "card": "rearHit",
+    "mode": "Live",
+    "when": "A rear shot lands while detected",
+    "field": "Heading",
+    "text": "Direct Hit!"
+  },
+  "rearHitBody": {
+    "section": "12 · Rear armor",
+    "card": "rearHit",
+    "mode": "Live",
+    "when": "A rear shot lands while detected",
+    "field": "Body",
+    "text": "Shots from behind deal {rear}× damage."
+  },
+  "ambushHeading": {
+    "section": "12 · Rear armor",
+    "card": "ambush",
+    "mode": "Conditional",
+    "when": "A rear salvo lands undetected",
+    "field": "Heading",
+    "text": "Ambush"
+  },
+  "ambushBody": {
+    "section": "12 · Rear armor",
+    "card": "ambush",
+    "mode": "Conditional",
+    "when": "A rear salvo lands undetected",
+    "field": "Body",
+    "text": "An undetected rear salvo deals {ambush}× damage."
+  },
+  "finishHeading": {
+    "section": "12 · Rear armor",
+    "card": "finish",
+    "mode": "Conditional",
+    "when": "The Warlord survives and needs a new target order",
+    "field": "Heading",
+    "text": "Finish the Fight"
+  },
+  "finishOrder": {
+    "section": "12 · Rear armor",
+    "card": "finish",
+    "mode": "Conditional",
+    "when": "The Warlord survives and needs a new target order",
+    "field": "Order",
+    "text": "Target the Warlord."
+  },
+  "victoryHeading": {
+    "section": "12 · Rear armor",
+    "card": "victory",
+    "mode": "Live",
+    "when": "Warlord destroyed, before the results panel",
+    "field": "Heading",
+    "text": "Warlord destroyed"
+  },
+  "victoryBody": {
+    "section": "12 · Rear armor",
+    "card": "victory",
+    "mode": "Live",
+    "when": "Warlord destroyed, before the results panel",
+    "field": "Body",
+    "text": "Scrapyard secured"
+  },
+  "actionSelect": {
+    "section": "Shared controls",
+    "card": "action",
+    "mode": "Shared",
+    "when": "Order and selection instructions across multiple steps",
+    "field": "Select",
+    "text": "Tap {mech} to select it."
+  },
+  "actionTarget": {
+    "section": "Shared controls",
+    "card": "action",
+    "mode": "Shared",
+    "when": "Order and selection instructions across multiple steps",
+    "field": "Target",
+    "text": "Tap the {enemy} to target it."
+  },
+  "actionResume": {
+    "section": "Shared controls",
+    "card": "action",
+    "mode": "Shared",
+    "when": "Order and selection instructions across multiple steps",
+    "field": "Resume",
+    "text": "Tap Execute to continue."
+  },
+  "actionCustom": {
+    "section": "Shared controls",
+    "card": "action",
+    "mode": "Shared",
+    "when": "Order and selection instructions across multiple steps",
+    "field": "Custom",
+    "text": "Tap Execute to try your plan."
+  },
+  "actionPlan": {
+    "section": "Shared controls",
+    "card": "action",
+    "mode": "Shared",
+    "when": "Order and selection instructions across multiple steps",
+    "field": "Plan",
+    "text": "Tap Plan to give orders."
+  },
+  "heldHeading": {
+    "section": "Shared controls",
+    "card": "held",
+    "mode": "Conditional",
+    "when": "Selected mech is on hold",
+    "field": "Heading",
+    "text": "Orders on Hold"
+  },
+  "heldSelect": {
+    "section": "Shared controls",
+    "card": "held",
+    "mode": "Conditional",
+    "when": "Selected mech is on hold",
+    "field": "Select",
+    "text": "{mech} is waiting."
+  },
+  "heldBody": {
+    "section": "Shared controls",
+    "card": "held",
+    "mode": "Conditional",
+    "when": "Selected mech is on hold",
+    "field": "Body",
+    "text": "{mech} is waiting. Its weapons are idle."
+  },
+  "heldOrder": {
+    "section": "Shared controls",
+    "card": "held",
+    "mode": "Conditional",
+    "when": "Selected mech is on hold",
+    "field": "Order",
+    "text": "Tap Open Fire to rejoin the fight."
+  },
+  "patrolHeading": {
+    "section": "Shared controls",
+    "card": "patrol",
+    "mode": "Conditional",
+    "when": "An active patrol blocks queued orders",
+    "field": "Heading",
+    "text": "Patrol Active"
+  },
+  "patrolBody": {
+    "section": "Shared controls",
+    "card": "patrol",
+    "mode": "Conditional",
+    "when": "An active patrol blocks queued orders",
+    "field": "Body",
+    "text": "{mech} is on patrol. New orders will wait behind the loop."
+  },
+  "patrolOrder": {
+    "section": "Shared controls",
+    "card": "patrol",
+    "mode": "Conditional",
+    "when": "An active patrol blocks queued orders",
+    "field": "Order",
+    "text": "Tap Stop to clear the patrol."
+  },
+  "objectivesTurret": {
+    "section": "Objectives and results",
+    "card": "objectives",
+    "mode": "Shared",
+    "when": "Objective tracker in mission order. Defend Bastion uses the same label as its prompt.",
+    "field": "Turret",
+    "text": "Destroy the gun turret"
+  },
+  "objectivesTank": {
+    "section": "Objectives and results",
+    "card": "objectives",
+    "mode": "Shared",
+    "when": "Objective tracker in mission order. Defend Bastion uses the same label as its prompt.",
+    "field": "Tank",
+    "text": "Destroy the heavy tank"
+  },
+  "objectivesSalvage": {
+    "section": "Objectives and results",
+    "card": "objectives",
+    "mode": "Shared",
+    "when": "Objective tracker in mission order. Defend Bastion uses the same label as its prompt.",
+    "field": "Salvage",
+    "text": "Recover its salvage"
+  },
+  "objectivesCover": {
+    "section": "Objectives and results",
+    "card": "objectives",
+    "mode": "Shared",
+    "when": "Objective tracker in mission order. Defend Bastion uses the same label as its prompt.",
+    "field": "Cover",
+    "text": "Stop the light tanks"
+  },
+  "objectivesWarlord": {
+    "section": "Objectives and results",
+    "card": "objectives",
+    "mode": "Shared",
+    "when": "Objective tracker in mission order. Defend Bastion uses the same label as its prompt.",
+    "field": "Warlord",
+    "text": "Destroy the Warlord"
+  },
+  "resultsObjective": {
+    "section": "Objectives and results",
+    "card": "results",
+    "mode": "Results",
+    "when": "Scorecard, salvage and flank result",
+    "field": "Objective",
+    "text": "Secure the scrapyard"
+  },
+  "resultsSalvage": {
+    "section": "Objectives and results",
+    "card": "results",
+    "mode": "Results",
+    "when": "Scorecard, salvage and flank result",
+    "field": "Salvage",
+    "text": "Squad {squad} · Crew {crew}"
+  },
+  "resultsLesson": {
+    "section": "Objectives and results",
+    "card": "results",
+    "mode": "Results",
+    "when": "Scorecard, salvage and flank result",
+    "field": "Lesson",
+    "text": "Flank"
+  },
+  "resultsTarget": {
+    "section": "Objectives and results",
+    "card": "results",
+    "mode": "Results",
+    "when": "Scorecard, salvage and flank result",
+    "field": "Target",
+    "text": "Hit the Warlord from behind"
+  },
+  "resultsTip": {
+    "section": "Objectives and results",
+    "card": "results",
+    "mode": "Results",
+    "when": "Scorecard, salvage and flank result",
+    "field": "Tip",
+    "text": "When the Warlord overheats, jump Kestrel behind it and fire into its rear armor."
+  },
+  "resultsSuccess": {
+    "section": "Objectives and results",
+    "card": "results",
+    "mode": "Results",
+    "when": "Scorecard, salvage and flank result",
+    "field": "Success",
+    "text": "Rear hit"
+  },
+  "resultsMiss": {
+    "section": "Objectives and results",
+    "card": "results",
+    "mode": "Results",
+    "when": "Scorecard, salvage and flank result",
+    "field": "Miss",
+    "text": "Missed"
+  }
+}

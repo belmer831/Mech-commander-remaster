@@ -114,10 +114,7 @@ function tank(s:Sim,id:string,x:number,y:number,hp:number,dx:number,dy:number,li
 function bridgeGuards(s:Sim){
   const guard=group(s,'guard') ?? tank(s,'guard',12.25,1.35,95,12.25,1.35);
   const sentry=group(s,'sentry') ?? tank(s,'sentry',10.65,1.35,55,10.65,1.35,true);
-  // One new encounter on the far bank, even if the turret just went down.
-  // Either guard can appear first. The second joins the same fight.
-  const seen=s.contactHistory.seen;
-  guard.independentContact=sentry.independentContact=!seen.includes(guard.id) && !seen.includes(sentry.id);
+  guard.contactWave=sentry.contactWave='bridge-guard';
   return {guard,sentry};
 }
 
@@ -153,8 +150,8 @@ function track(s:Sim,st:TutState){
     return;
   }
   if(st.phase==='rescue' && k.loop){
-    tank(s,'lead',eastEntry.x,eastEntry.y,85,10.65,6.9,true);
-    tank(s,'wing',18.35,7.35,85,13.25,7.3,true);
+    tank(s,'lead',eastEntry.x,eastEntry.y,85,10.65,6.9,true).contactWave='east-pair';
+    tank(s,'wing',18.35,7.35,85,13.25,7.3,true).contactWave='east-pair';
     st.phase='fight';
   }
   if(st.phase==='fight'){
@@ -162,7 +159,7 @@ function track(s:Sim,st:TutState){
     let jackal=group(s,'flank');
     if(!jackal && (!lead.alive || !wing.alive)){
       jackal=s.spawn({type:'Jackal',...tile(.65,12.4),group:'flank',tough:.65});
-      jackal.independentContact=true; jackal.active=true; jackal.face=jackal.torso=0;jackal.fixedRoute=true;
+      jackal.active=true; jackal.face=jackal.torso=0;jackal.fixedRoute=true;
       s.orderMove(jackal,14.5,25.55);
       for(const wp of jackal.weapons)wp.dmg=6;
       s.updateVision();

@@ -16,6 +16,8 @@ import type { DistrictState, FacadeCombat, FacadeOrder, FacadeShot } from './dem
 import { defaultBehavior, normBeh, type Behavior, type Range } from './behavior';
 
 export const TICK = 20, DT = 1 / TICK;
+// Simulation seconds per real second at 1×. The fixed simulation step stays the same.
+export const BASE_SPEED = 0.66;
 export const chargeFraction = (w:Weapon, tick:number) =>
   w.charge ? Math.max(0, Math.min(1, (tick-w.charge.start)*DT / PC14.charge)) : 0;
 const TRAVERSE_RATIO = 2; // mobile weapons traverse twice as fast as the chassis
@@ -123,7 +125,7 @@ export interface Unit {
   // plan mode: orders that run one after another once the current one is done
   queue?: Step[];
   fixedRoute?: boolean; // Keep the scripted route during an enemy encounter.
-  independentContact?: boolean; // A separate front even during an active engagement.
+  contactWave?: string; // Only units attacking together share a discovery pause.
   roster: number; group: string; ability: Ability | null; abT: number; over: number; jump: { sx: number; sy: number; tx: number; ty: number; t: number; dur: number } | null;
   // player mechs: their behavior profile and what it has them doing (auto = the current attack was picked by the mech itself)
   beh: Behavior | null; auto: boolean; holdT: number; fellBack: boolean; mv: '' | 'close' | 'spot'; kt?: number; watch?: number | null;
@@ -188,6 +190,12 @@ export const FACE_RELEASE = 10;
 export const OUTRO_S = 2.6;
 // how long the ground hatch takes: the doors open, the lift comes up, the mech steps clear of the lock
 export const RISE = { open: 1.4, lift: 3.4, lock: 0.7, get secs() { return this.open + this.lift + this.lock; } };
+// The plate, mech and terrain reveal all follow the same eased lift height.
+export function liftHeight(remaining = 0) {
+  const t = Math.max(0, Math.min(1, (RISE.secs - remaining - RISE.open) / RISE.lift));
+  return (1 - Math.cos(Math.PI * t)) / 2;
+}
+const CLOSE_SENSOR = 2;
 export const LANDING_RADIUS = 1.4;
 const SALVAGE_RADIUS = 1.7;
 export const AMBUSH = 2.5, CONTACT_MEMORY = 5;
@@ -307,7 +315,7 @@ export class Sim {
   lastSeen = new Map<number,Sighting>();
   observedHP: number[] = [];
   get shroud() { return hasShroud(this.map); }
-  contactHistory: { seen: number[]; last?: number } = { seen: [] };
+  contactHistory: { seen: number[]; waves?: string[] } = { seen: [] };
   known = new Map<number, { u: Unit; x: number; y: number; t: number }>();
   roster?: RosterMech[];
   // satellite ping: charges left this mission, recharge time before the next, scans running now (t = seconds since it went off),
@@ -359,7 +367,7 @@ export class Sim {
     u.maxRange = Math.max(1, ...u.weapons.map(w => w.range)); u.engage = Math.min(...u.weapons.map(w => w.range), 99) * 0.9;
     if (!u.weapons.length) u.engage = 1;
   }
-  // a squad mech arrives through a ground hatch at (x, y). Until it is up it can't be seen, ordered or shot, and sees nothing
+  // a squad mech arrives through a ground hatch at (x, y). Only terrain vision comes online before the lift locks.
   raise(r: RosterMech, x: number, y: number) {
     const u = this.mech(r.chassis, 'player', x, y);
     this.equip(u, r); u.face = u.pface = u.torso = u.ptorso = -Math.PI / 2; u.rise = RISE.secs;
@@ -402,7 +410,7 @@ export class Sim {
       u.active = !this.map.passive;
       u.noWreck = true;
     }
-    u.group = sp.group;
+    u.group = sp.group; u.contactWave = sp.contactWave;
     if (sp.patrol) { u.patrol = sp.patrol; u.patrolI = 0; }
     if (sp.tough && !u.parts) u.hp = u.maxHp = u.maxHp * sp.tough;
     if (sp.tough && u.parts) { for (const l of LOCS) { u.parts[l].max *= sp.tough; u.parts[l].hp = u.parts[l].max; } u.hp = u.maxHp = LOCS.reduce((a, l) => a + u.parts![l].hp, 0); }
@@ -1704,7 +1712,7 @@ export class Sim {
   // Only the torso's current bearing matters. The close sensor still respects terrain.
   sensorArc(u:Unit,x:number,y:number) {
     const dx=x-u.x, dy=y-u.y;
-    return u.kind!=='mech' || dx*dx+dy*dy<=4 || dx*Math.cos(u.torso)+dy*Math.sin(u.torso)>=-1e-8;
+    return u.kind!=='mech' || dx*dx+dy*dy<=CLOSE_SENSOR*CLOSE_SENSOR || dx*Math.cos(u.torso)+dy*Math.sin(u.torso)>=-1e-8;
   }
   observes(u:Unit,p:{x:number;y:number}) {
     return u.alive && !u.rise && u.kind!=='radar' && this.dist(u,p)<=this.sight(u) && this.sensorArc(u,p.x,p.y) && this.los(u.x,u.y,p.x,p.y,this.eye(u));
@@ -1778,9 +1786,13 @@ export class Sim {
     if (tiles) vis.fill(this.map.reveal ? 1 : 0);
     if (tiles && this.map.reveal) this.explored.fill(1);
     const players=this.player, enemies=this.enemies;
-    if (tiles) for (const u of players) {
-      if (!u.alive || this.map.reveal) continue;
-      const r = this.sight(u), x0 = Math.max(0, Math.floor(u.x - r)), x1 = Math.min(w - 1, Math.floor(u.x + r));
+    // Light the hatch as the doors open, then extend the regular sensor arc
+    // with the lift. Keep contacts and targeting on the active squad below.
+    if (tiles && !this.map.reveal) for (const u of this.units) {
+      if (!u.alive || u.team !== 'player') continue;
+      const range = this.sight(u);
+      const r = u.rise ? CLOSE_SENSOR + (range - CLOSE_SENSOR) * liftHeight(u.rise) : range;
+      const x0 = Math.max(0, Math.floor(u.x - r)), x1 = Math.min(w - 1, Math.floor(u.x + r));
       const y0 = Math.max(0, Math.floor(u.y - r)), y1 = Math.min(h - 1, Math.floor(u.y + r));
       for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
         if (vis[y * w + x] || Math.hypot(x + 0.5 - u.x, y + 0.5 - u.y) > r) continue;
@@ -2505,7 +2517,7 @@ export class Sim {
       if (u.kind==='mech') u.radius=enemyRadius(u.cls);
       if (u.turn) u.torsoTurn = u.turn * TRAVERSE_RATIO; // refresh pre-lead saves
       // Older Crossing saves used a long retreat timer for the scripted flanker.
-      if (u.independentContact && u.retreatT>1e5) { u.fixedRoute=true; u.retreatT=0; }
+      if (u.group==='flank' && u.retreatT>1e5) { u.fixedRoute=true; u.retreatT=0; }
       u.target = byId.get(u.target as unknown as number) ?? null; u.aim = byId.get(u.aim as unknown as number) ?? null; u.queue = ((u.queue ?? []) as unknown as ({ k: string; t?: number })[]).map(s => s.k === 'attack' ? { ...s, t: byId.get(s.t as number) } : s).filter(s => s.k !== 'attack' || s.t) as Step[];
       const f = u.fire as unknown as { x: number; y: number; b: number; surface?: FacadeOrder } | null;
       u.fire = f ? { ...f, b: f.b >= 0 ? this.map.buildings[f.b] : null } : null;
