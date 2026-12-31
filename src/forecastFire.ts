@@ -5,7 +5,7 @@ import { toScreen } from './iso';
 import { slope, threatRadius } from './ground';
 import type { Outlook, Salvo } from './intent';
 import type { World } from './world';
-import type { Unit } from './sim';
+import { firePending, type Unit } from './sim';
 
 type Point={x:number;y:number};
 type Field=Pick<World,'ground'|'fc'|'fcClock'|'fcSpan'|'fcHold'|'paused'|'sim'|'outlook'|'alpha'>;
@@ -159,7 +159,7 @@ export function drawForecastFire(w:Field,k:number,style:ShotStyle=defaultShotSty
     }
     if (superseded) continue;
     const actor=w.sim.player.find(u=>u.id===shot.actor);
-    if (!actor?.alive || actor.holdFire) continue;
+    if (!actor?.alive || (actor.holdFire && !firePending(actor))) continue;
     const enemy=shot.target===null ? undefined : w.sim.enemies.find(u=>u.id===shot.target);
     if (shot.target!==null && (!enemy?.alive || !w.sim.playerSees.has(enemy))) continue;
     const phase=Math.max(0,Math.min(1,age/travel));

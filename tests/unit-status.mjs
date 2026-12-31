@@ -35,7 +35,7 @@ assert.equal(commandStatus({...held,shutdown:1.2,ventFrom:60}).text,'VENT 2s');
 assert.equal(commandStatus(actor),undefined);
 
 // Both teams must use the same foot anchor, including the handoff to the
-// forecast. Every tag remains separate when multiple units reach a corner.
+// forecast. Neither nearby badges nor screen edges may move that anchor.
 const pen=new Proxy({},{get:(_,key)=>(...args)=>{
   assert(args.every(Number.isFinite),String(key));
   return pen;
@@ -45,9 +45,11 @@ for(const k of [.5,1,1.8]){
   const put=(status,x=205,y=150,boxes=taken)=>{
     const label={setText(text){this.width=text.length*7;return this},setPosition(x,y){this.x=x;this.y=y;return this},
       setScale(v){assert.equal(v,k);return this},setVisible(v){assert(v);return this}};
-    drawStatus(pen,label,status,x,y,k,boxes,4,406);
+    drawStatus(pen,label,status,x,y,k,boxes);
     const box=boxes.at(-1);
-    assert(box.x>=4 && box.x+box.w<=406);
+    assert(Math.abs(box.x+box.w/2-x)<1e-6);
+    assert.equal(label.x,x+7*k);
+    assert.equal(label.y,y);
     assert.equal(label.y,box.y+13*k);
     return label;
   };
@@ -60,8 +62,13 @@ for(const k of [.5,1,1.8]){
   }
   put(commandStatus(enemy,'alert'),6);
   put(commandStatus(enemy,'engaged'),404);
-  for(const [i,b] of taken.entries()) for(const c of taken.slice(0,i))
-    assert(b.x>=c.x+c.w || b.x+b.w<=c.x || b.y>=c.y+c.h || b.y+b.h<=c.y);
+  // Three held units cross at the same point in both draw orders.
+  for(const dx of [-40,-10,0,10,40]) {
+    const trio=[];
+    for(const x of [205+dx,205,205-dx]) put(commandStatus(held),x,150,trio);
+    assert.equal(trio.length,3);
+    assert.deepEqual(trio.map(b=>b.y),Array(3).fill(150-13*k));
+  }
 }
 
 // Targeting keeps the weapon panel and accessible state. Filter out the
@@ -91,4 +98,4 @@ assert(attrs['aria-label'].includes('Unaware'));
 assert.equal(elements.small.textContent,'');
 world.seen=()=>false;
 assert.equal(cards.draw(world,1,1,1).size,0);
-console.log('PASS five states, three enemy classes, Plan/Execute clocks, contact loss, shared placement, collisions and target cards');
+console.log('PASS five states, three enemy classes, Plan/Execute clocks, contact loss, fixed anchors, crossing formations and target cards');

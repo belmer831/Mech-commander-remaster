@@ -871,14 +871,19 @@ export class World extends Phaser.Scene {
     }
     return best;
   }
+  // A squad gets one confirmation. Each mech keeps its own pending badge.
+  private confirmAttack(units:Unit[]) {
+    if(units.some(u=>u.holdFire && u.weapons.length))
+      this.ui.toast('Hold Fire lifts in range.', 'attack');
+  }
   targetEnemy(u: Unit) {
     const sel = this.live();
     for (const m of sel) {
-      if (this.paused && this.planned.has(m)) this.sim.plan(m, { k: 'attack', t: u });
-      else { m.queue = []; this.sim.orderAttack(m, u); }
+      this.sim.designate(m,u,this.paused && this.planned.has(m));
       if (this.paused) this.planned.add(m);
     }
     this.sim.setPace(sel);
+    this.confirmAttack(sel);
     u.active = true;
   }
   // Anonymous pips have the same move gesture. Never read a hidden unit's
@@ -900,10 +905,8 @@ export class World extends Phaser.Scene {
       if(target){
         const guns=this.live().filter(canIntercept);
         if(!guns.length)this.ui.toast('Select a mech with an active laser or autocannon.');
-        for(const u of guns){
-          this.sim.wing.locks[u.id]=target.id;
-          if(this.sim.raid)delete this.sim.raid.locks[u.id];
-        }
+        for(const u of guns)this.sim.designate(u,target);
+        this.confirmAttack(guns);
         return;
       }
     }
@@ -913,10 +916,8 @@ export class World extends Phaser.Scene {
       if(d){
         const shooters=this.live().filter(canIntercept);
         if(!shooters.length)this.ui.toast('Select a mech with an active laser or autocannon.');
-        for(const u of shooters){
-          if(this.sim.wing)delete this.sim.wing.locks[u.id];
-          r.locks[u.id]=d.id;
-        }
+        for(const u of shooters)this.sim.designate(u,d);
+        this.confirmAttack(shooters);
         return;
       }
     }
@@ -1235,10 +1236,10 @@ export class World extends Phaser.Scene {
       // Check for edits before drawing. Closing a loop changes neither the
       // order type nor the destination, but it changes the preview immediately.
       const key = JSON.stringify(this.sim.player.filter(u => u.alive).map(u => [
-        u.id, u.order, u.auto, u.beh, u.pace, u.holdFire, u.fire?.x, u.fire?.y,
+        u.id, u.order, u.auto, u.beh, u.pace, u.holdFire, u.releaseOn, this.sim.wing?.locks[u.id], this.sim.raid?.locks[u.id], u.fire?.x, u.fire?.y,
         this.sim.pressureCap,u.held,u.heat,u.shutdown,u.over,u.evadeArmed, u.path, u.wps, u.loop, u.dest, u.target?.id, u.jump?.tx, u.jump?.ty,
         u.weapons.map(w => w.off ? 0 : w.rest ? 1 : w.charge ?? 2),
-        u.queue?.map(q => q.k === 'attack' ? ['attack', q.t.id] : [q.k, q.x, q.y, q.k === 'move' && q.atk])
+        u.queue?.map(q => q.k === 'attack' ? ['attack', q.t.id, q.releaseHold] : [q.k, q.x, q.y, q.k === 'move' && q.atk])
       ]));
       if (key !== this.fcKey) {
         // Keep a scrubbed moment while editing. A playing preview restarts.
@@ -2162,28 +2163,26 @@ export class World extends Phaser.Scene {
   private drawStatuses(a:number) {
     const boxes:StatusBox[]=[], k=1/(this.zoom*UIS);
     const view=this.cameras.main.worldView, screens=interceptionPlan(this);
-    const put=(v:View,slot:'commandLabel'|'screenLabel',status:Status,x:number,y:number)=>{
+    const put=(v:View,slot:'commandLabel'|'screenLabel',status:Status,x:number,y:number,row=0)=>{
       const s=toScreen(x,y);
       if(!view.contains(s.x,s.y))return;
       const label=v[slot] ??= this.add.text(0,0,'',{
         fontFamily:'"Chakra Petch", system-ui, sans-serif',fontSize:'11px',fontStyle:'bold',
         color:'#131d23',resolution:RES
       }).setOrigin(.5).setDepth(250001);
-      drawStatus(this.top,label,status,s.x,s.y+rimRadius(v.u,k)/2+20*k,k,boxes,view.left+2*k,view.right-2*k);
+      drawStatus(this.top,label,status,s.x,s.y+rimRadius(v.u,k)/2+(20+25*row)*k,k,boxes);
     };
     for(const v of this.views) {
       const u=v.u;
       if(!this.seen(u))continue;
       const x=u.px+(u.x-u.px)*a, y=u.py+(u.y-u.py)*a;
       // Dormant patrols can be visible and unaware even before their health bar appears.
-      if(u.alive && !u.rise) {
-        const status=commandStatus(u,u.team==='enemy' ? awarenessAt(this,u) : undefined);
-        if(status)put(v,'commandLabel',status,x,y);
-      }
+      const status=u.alive && !u.rise && commandStatus(u,u.team==='enemy' ? awarenessAt(this,u) : undefined);
+      if(status)put(v,'commandLabel',status,x,y);
       // Interception feedback can coexist with a command or awareness state.
       const caught=(v.screenUntil??0)>this.fxNow;
       const plan=caught ? undefined : screens.get(u.id);
-      if(caught || plan)put(v,'screenLabel',interceptionStatus(plan?.chance),plan?.x??x,plan?.y??y);
+      if(caught || plan)put(v,'screenLabel',interceptionStatus(plan?.chance),plan?.x??x,plan?.y??y,status?1:0);
     }
     return boxes;
   }

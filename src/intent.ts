@@ -1,6 +1,6 @@
 import { THREAT } from './combatRules';
 import { stateOf, type EnemyState } from './enemyAwareness';
-import { DT, Sim, type Unit, type WKind } from './sim';
+import { DT, Sim, firePending, type Unit, type WKind } from './sim';
 import { planDuration, type Forecast } from './forecast';
 
 type Point={x:number;y:number};
@@ -36,7 +36,7 @@ const LOOKAHEAD=10;
 export function projectPlan(s:Sim, plans:readonly Pick<Forecast,'end'>[]):Outlook {
   const duration=planDuration(plans);
   if (duration) return project(s,duration);
-  const attacks=s.player.filter(u=>u.alive && !u.holdFire && !u.auto && u.order==='attack');
+  const attacks=s.player.filter(u=>u.alive && (firePending(u) || (!u.holdFire && !u.auto && u.order==='attack')));
   const view=project(s,attacks.length ? LOOKAHEAD : DT);
   const end=Math.max(0,...attacks.map(u=>view.salvos.find(a=>a.actor===u.id)?.t ?? 0));
   // With no playback, only show what is ready on the very next tick, at the origin.

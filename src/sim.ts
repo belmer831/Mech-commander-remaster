@@ -25,7 +25,13 @@ export type WKind = 'ballistic' | 'energy' | 'missile';
 export type Order = 'idle' | 'move' | 'attack' | 'attackmove';
 // one planned order: walk somewhere, attack an enemy, or use the mech's ability at a point
 // (ask, askN: as on Unit, for a step that decides where the mech ends up)
-export type Step = { k: 'move'; x: number; y: number; atk?: boolean; ask?: { x: number; y: number }; askN?: number } | { k: 'attack'; t: Unit } | { k: 'ability'; x: number; y: number; ask?: { x: number; y: number }; askN?: number };
+export type Step = { k: 'move'; x: number; y: number; atk?: boolean; ask?: { x: number; y: number }; askN?: number } | { k: 'attack'; t: Unit; releaseHold?: boolean } | { k: 'ability'; x: number; y: number; ask?: { x: number; y: number }; askN?: number };
+
+// A queued attack can promise a release, but only its active order can fire.
+export function firePending(u:Unit) {
+  return !!u.holdFire && (u.releaseOn!==undefined ||
+    !!u.queue?.some(q=>q.k==='attack' && q.releaseHold && q.t.alive));
+}
 
 // one signature ability per chassis, on its own cooldown
 export type Ability = 'jump' | 'smoke' | 'overcharge';
@@ -143,6 +149,7 @@ export interface Unit {
   post?: { x: number; y: number } | null; flankBy?: number; flankT?: number; lostT?: number;
   // the enemy that last hit it, and when (the cover shield shows cover against that attacker first)
   holdFire?: boolean;
+  releaseOn?: number; // ID of the explicitly ordered target, only while holding fire
   searchId?: number; // reacquire a designated contact only if it becomes visible again
   // What the opposing team remembers about this unit, never a live target reference.
   contact?: { x:number; y:number; time:number };
@@ -525,6 +532,7 @@ export class Sim {
 
   // ---- orders ----
   orderMove(u: Unit, x: number, y: number, via: { x: number; y: number }[] = []) {
+    u.releaseOn=undefined;
     u.searchId=undefined;
     const pts = [...via, { x, y }];
     let path: { x: number; y: number }[] = [], cx = u.x, cy = u.y;
@@ -664,6 +672,36 @@ export class Sim {
     if (!seg.length) { if (Math.floor(from.x) !== Math.floor(to.x) || Math.floor(from.y) !== Math.floor(to.y)) return; seg = [{ x: to.x, y: to.y }]; }
     u.path = [...u.path.slice(0, i + 1), ...seg]; u.dest = u.path[u.path.length - 1];
   }
+  // Only a direct player designation can override an existing Hold Fire.
+  // Scripted orders, auto-targets and reacquiring a lost contact cannot.
+  designate(u:Unit,t:Unit|Hummingbird|SwitchDrone,append=false) {
+    const releaseHold=!!u.holdFire && u.weapons.length>0;
+    if ('entered' in t) {
+      if(this.wing)delete this.wing.locks[u.id];
+      if(this.raid)delete this.raid.locks[u.id];
+      const flight=t.group==='h3' ? this.wing : this.raid;
+      if(!flight)return;
+      flight.locks[u.id]=t.id;
+      u.releaseOn=releaseHold ? t.id : undefined;
+      return;
+    }
+    // Reissuing an attack after manually holding fire must not queue it
+    // behind a fight that cannot finish while the guns are held.
+    const stalled=releaseHold && u.order==='attack' && u.releaseOn===undefined;
+    if(append && !stalled) {
+      const waiting=u.queue?.find(step=>step.k==='attack');
+      if(releaseHold && waiting?.k==='attack' && !waiting.releaseHold) {
+        // Retarget a held attack in place, preserving the route before it.
+        waiting.t=t;
+        waiting.releaseHold=true;
+      } else this.plan(u,{k:'attack',t,releaseHold});
+    } else {
+      u.queue=[];
+      this.orderAttack(u,t);
+      if(releaseHold)u.releaseOn=t.id;
+    }
+  }
+
   // ---- plan mode: a queue of orders per mech ----
   // still carrying out its current order (walking a route, mid-jump, or attacking something alive)
   busy(u: Unit) { return !!u.jump || u.path.length > 0 || (u.order === 'attack' && (!!u.target?.alive || !!u.fire)); }
@@ -682,7 +720,13 @@ export class Sim {
       if (s.askN) { u.askN = s.askN; this.spread(); } // it keeps its place in line from when it was planned
       return true;
     }
-    if (s.k === 'attack') { if (s.t.alive && this.hasContact(u,s.t)) this.orderAttack(u, s.t); return true; }
+    if (s.k === 'attack') {
+      if (s.t.alive && this.hasContact(u,s.t)) {
+        this.orderAttack(u,s.t);
+        if(s.releaseHold && u.holdFire)u.releaseOn=s.t.id;
+      }
+      return true;
+    }
     if (!this.canUse(u)) return false;
     this.useAbility(u, s.x, s.y); return true;
   }
@@ -692,9 +736,19 @@ export class Sim {
     if (q.length && this.runStep(u, q[0])) q.shift();
   }
   // auto: the mech picked this fight itself. A player's order on something it can't shoot from its cover calls it out of there.
-  orderAttack(u: Unit, t: Unit, auto = false) { u.searchId=undefined; if(this.wing&&!auto)delete this.wing.locks[u.id]; if(this.raid&&!auto)delete this.raid.locks[u.id]; if (!auto && u.post && !this.canShoot(u, t)) u.post = null; u.lostT = 0; u.held = false; u.loop = null; this.engage(u, t); u.pace = 0; u.order = 'attack'; u.target = t; u.fire = null; u.repath = 0; u.dest = null; u.auto = auto; u.mv = ''; }
+  orderAttack(u: Unit, t: Unit, auto = false) {
+    u.releaseOn=undefined;
+    u.searchId=undefined;
+    if(this.wing&&!auto)delete this.wing.locks[u.id];
+    if(this.raid&&!auto)delete this.raid.locks[u.id];
+    if (!auto && u.post && !this.canShoot(u, t)) u.post = null;
+    u.lostT = 0; u.held = false; u.loop = null; this.engage(u, t);
+    u.pace = 0; u.order = 'attack'; u.target = t; u.fire = null; u.repath = 0;
+    u.dest = null; u.auto = auto; u.mv = '';
+  }
   // force fire: shoot a building or a patch of ground until told otherwise
   orderFire(u: Unit, x: number, y: number, surface?: FacadeOrder, building?: Building) {
+    u.releaseOn=undefined;
     u.searchId=undefined;
     const b = this.buildingAt(Math.floor(x), Math.floor(y));
     u.fire = surface ? { x, y, b:building??null, surface } :
@@ -848,6 +902,9 @@ export class Sim {
   // Hold Fire leaves movement and queued steps intact. A scripted wait also stops movement.
   setHoldFire(u: Unit, on: boolean) {
     if (u.held) this.setHeld(u,false); // resume a pre-upgrade save
+    // A newer manual order always overrides every earlier permission.
+    u.releaseOn=undefined;
+    for(const step of u.queue??[])if(step.k==='attack')delete step.releaseHold;
     u.holdFire=on;
     if (on) for (const w of u.weapons) w.charge=undefined;
   }
@@ -859,6 +916,7 @@ export class Sim {
     }
   }
   orderStop(u: Unit) {
+    u.releaseOn=undefined;
     u.searchId=undefined;
     if(this.wing)delete this.wing.locks[u.id];
     if(this.raid)delete this.raid.locks[u.id];
@@ -907,6 +965,10 @@ export class Sim {
   }
 
   think(u: Unit) {
+    // Negative IDs are explicit airborne locks. A lost lock never transfers
+    // its permission to the next drone or a ground target.
+    if(u.releaseOn!==undefined && u.releaseOn<0 &&
+       this.wing?.locks[u.id]!==u.releaseOn && this.raid?.locks[u.id]!==u.releaseOn)u.releaseOn=undefined;
     if (u.overloadUntil) return;
     if (u.kind==='roost') { dispatchH3(this,u); return; }
     if (u.kind==='radar') return; // stationary support, no lock or attack orders
@@ -933,6 +995,7 @@ export class Sim {
       }
       if (u.order === 'attack') { u.path=[]; u.order='idle'; u.auto=false; }
     }
+    if(u.releaseOn!==undefined && u.releaseOn>=0 && u.target?.id!==u.releaseOn)u.releaseOn=undefined;
     if (u.team === 'enemy') {
       if (this.map.passive) return;
       // Live defenders share the same perception loop in every mission and wave.
@@ -1056,7 +1119,14 @@ export class Sim {
     this.reload(u, u.over > 0 ? 2 : 1);
     for (const w of u.weapons) {
       if (spot?.surface && u.fire!==spot) break; // a previous beam demolished its target
-      const status=tgt && w.t<=0 ? this.shotStatus(u,w,tgt) : undefined;
+      let status=tgt && w.t<=0 ? this.shotStatus(u,w,tgt) : undefined;
+      // 'wait' is the final check after range, sight, aim, reload and heat.
+      // Release on the requested shot (or charge), never a fallback target.
+      if(status==='wait' && !u.held && u.holdFire && u.releaseOn!==undefined &&
+          (air ?? aim)?.id===u.releaseOn) {
+        this.setHoldFire(u,false);
+        status='ok';
+      }
       if (!tgt || status!=='ok') {
         // An idle PC-14 cannot fire on release until its charge completes.
         if (this.onOpening && status==='wait' && u.holdFire && !air && aim &&
@@ -1327,7 +1397,10 @@ export class Sim {
     if (u.post && this.flanker(u) !== t) {
       this.holdPost(u);
       u.lostT = this.canShoot(u, t) ? 0 : (u.lostT ?? 0) + DT;
-      if (u.lostT > 3) { u.order = 'idle'; u.target = null; u.lostT = 0; }
+      if (u.lostT > 3) {
+        if(u.releaseOn===t.id)u.releaseOn=undefined;
+        u.order = 'idle'; u.target = null; u.lostT = 0;
+      }
       return;
     }
     const blind = !this.canHitFrom(u, u.x, u.y, t);
@@ -2394,7 +2467,7 @@ export class Sim {
     const ref = (u: Unit | null) => u ? u.id : null;
     return JSON.stringify({
       v: 1, heatTuning: 2, battle: this.battle, time: this.time, nid: this.nid, tick: this.tick, salvage: this.salvage, reinforced: this.reinforced, dealt: this.dealt, rearDealt: this.rearDealt, taken: this.taken, log: this.log, losses: this.losses, shots: this.shots, hits: this.hits,
-      units: this.units.map(u => ({ ...u, target: ref(u.target), aim: ref(u.aim), queue: (u.queue ?? []).map(s => s.k === 'attack' ? { k: 'attack', t: s.t.id } : s), fire: u.fire ? { ...u.fire, b: u.fire.b ? this.map.buildings.indexOf(u.fire.b) : -1 } : null })),
+      units: this.units.map(u => ({ ...u, target: ref(u.target), aim: ref(u.aim), queue: (u.queue ?? []).map(s => s.k === 'attack' ? { ...s, t: s.t.id } : s), fire: u.fire ? { ...u.fire, b: u.fire.b ? this.map.buildings.indexOf(u.fire.b) : -1 } : null })),
       blds: this.map.buildings.map(b => [b.hp, b.alive ? 1 : 0]),
       district: this.facades?.save() ?? this.savedDistrict,
       explored: Array.from(this.explored.reduce<number[]>((a, v, i) => (v && a.push(i), a), [])),
@@ -2433,7 +2506,7 @@ export class Sim {
       if (u.turn) u.torsoTurn = u.turn * TRAVERSE_RATIO; // refresh pre-lead saves
       // Older Crossing saves used a long retreat timer for the scripted flanker.
       if (u.independentContact && u.retreatT>1e5) { u.fixedRoute=true; u.retreatT=0; }
-      u.target = byId.get(u.target as unknown as number) ?? null; u.aim = byId.get(u.aim as unknown as number) ?? null; u.queue = ((u.queue ?? []) as unknown as ({ k: string; t?: number })[]).map(s => s.k === 'attack' ? { k: 'attack', t: byId.get(s.t as number) } : s).filter(s => s.k !== 'attack' || s.t) as Step[];
+      u.target = byId.get(u.target as unknown as number) ?? null; u.aim = byId.get(u.aim as unknown as number) ?? null; u.queue = ((u.queue ?? []) as unknown as ({ k: string; t?: number })[]).map(s => s.k === 'attack' ? { ...s, t: byId.get(s.t as number) } : s).filter(s => s.k !== 'attack' || s.t) as Step[];
       const f = u.fire as unknown as { x: number; y: number; b: number; surface?: FacadeOrder } | null;
       u.fire = f ? { ...f, b: f.b >= 0 ? this.map.buildings[f.b] : null } : null;
     }
@@ -2473,6 +2546,7 @@ export class Sim {
       if (u.lock && !this.hasContact(u,byId.get(u.lock)!)) u.lock=undefined;
       if (u.fpId && !this.hasContact(u,byId.get(u.fpId)!)) this.updateFacing(u);
       u.queue=u.queue?.filter(q=>q.k!=='attack'||this.hasContact(u,q.t));
+      if(u.releaseOn!==undefined && u.releaseOn>=0 && u.target?.id!==u.releaseOn)u.releaseOn=undefined;
     }
     return true;
   }
