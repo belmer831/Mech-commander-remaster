@@ -1,0 +1,24 @@
+import assert from 'node:assert/strict';
+import { runnerImport } from 'vite';
+const {observeContacts}= (await runnerImport('./src/tacticalPause.ts',{configFile:false})).module;
+
+const unit=(id,contactWave)=>({team:'enemy',group:'shared-radio',alive:true,id,contactWave});
+const a=unit(1,'east'), b=unit(2,'east'), solo=unit(3), boss=unit(4), next=unit(5,'west');
+const s={units:[a,b,solo,boss,next], contactHistory:{seen:[]},time:0,projs:[{}],events:[{e:'fire'}]};
+const spot=(...contacts)=>{ s.teamSees=(_,u)=>contacts.includes(u);return observeContacts(s); };
+assert.equal(spot(a),a);
+s.time+=.05;
+assert.equal(spot(a,solo),solo,'another contact during fire, immediately after the first');
+assert.equal(spot(solo,boss),boss,'no quiet period');
+assert.equal(spot(),null);
+a.alive=false;
+s.time+=45;
+s.contactHistory=JSON.parse(JSON.stringify(s.contactHistory));
+assert.equal(spot(b,solo,boss),null,'wave survives leader loss, fog and resume');
+assert.ok(s.contactHistory.seen.includes(b.id),'record each member for the HUD');
+assert.equal(spot(next),next);
+const d=unit(6), e=unit(7);
+s.units.push(d,e);
+assert.equal(spot(d,e),d);
+assert.equal(spot(d,e),null,'simultaneous sightings share Plan');
+console.log('PASS  first discovery, active combat, staggered waves, reappearance and same-tick sightings');

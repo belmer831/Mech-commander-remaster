@@ -29,11 +29,11 @@ try {
     assert.equal(finishFirstContact({salvage,player:[]}),null);
     return c;
   };
-  // One sentry, six tanks, two Raiders, one Jackal and the Warlord.
+  // One sentry, four tanks, one Raider and the Warlord.
   const yard=new Sim(TUTS.tut0.map(),tutSquad(TUTS.tut0));
-  const full=['turret',...Array(6).fill('tank'),'Raider','Raider','Jackal','Warlord']
+  const full=['turret',...Array(4).fill('tank'),'Raider','Warlord']
     .reduce((total,type)=>total+yard.wreckValue(yard.spawn({type,x:12,y:15,group:'test'})),0);
-  assert.equal(full,370);
+  assert.equal(full,230);
   for(const id of ['drum','focus']){
     const c=first(full);
     assert.deepEqual(available(),['drum','focus']);
@@ -45,7 +45,7 @@ try {
     assert(!startResearch('hac'));
     assert(startResearch(id));
     assert(!startResearch(id) && !startResearch(other));
-    assert.equal(c.salvage,ITEMS[other].research-10);
+    assert.equal(c.salvage,full-ITEMS[id].research);
     assert.equal(c.projects[id],id==='focus'?2:1);
     assert.equal(fitOptions(id).length,0);
     advanceResearch();
@@ -62,11 +62,11 @@ try {
     assert.deepEqual(c.reveals,[id]);
     assert.equal(projectStage(id),'complete');
     assert(!startResearch(other));
-    c.salvage+=10;
+    c.salvage+=ITEMS[other].research-c.salvage;
     assert(startResearch(other));
     assert.equal(c.salvage,0);
   }
-  for(const amount of [40,179,180,190,200,203,370]){
+  for(const amount of [40,179,180,190,200,203,230,370]){
     const c=first(amount), k=c.roster[0];
     k.armor.t=1;
     assert(repair(k));
@@ -74,7 +74,7 @@ try {
     assert.equal(startResearch('focus'),amount>=200);
     assert.equal(startResearch('drum'),amount>=180 && amount<200);
   }
-  console.log('PASS both opening choices, 10 short, repair protection, partial hauls, saved progress and second purchase');
+  console.log('PASS both opening choices, repair protection, partial hauls, saved progress and second purchase');
   const c=first(full);
   assert(startResearch('focus'));
   advanceResearch();
@@ -82,7 +82,7 @@ try {
   unlockMechs('Warden');
   advanceResearch();
   assert(equip('focus',1,0) && equip('focus',1,1) && equip('focus',0,1));
-  c.salvage+=10;
+  c.salvage+=ITEMS.drum.research-c.salvage;
   assert(startResearch('drum'));
   advanceResearch();
   assert(equip('drum',2,0) && equip('drum',2,1));
@@ -102,6 +102,10 @@ try {
     const squad=tutSquad(t);
     const s=new Sim(t.map(),squad),st={};
     setupTut(s,t,st);
+    if(t.id==='gateDrill'){
+      assert.deepEqual(s.player.map(u=>u.weapons.map(w=>w.itemId)),[['las','las'],['lrm']]);
+      continue;
+    }
     for(const [i,u] of s.player.entries()){
       const owned=c.roster.find(m=>m.chassis===u.name);
       assert.deepEqual(u.weapons.map(w=>w.itemId),owned.loadout.filter(Boolean),t.id);

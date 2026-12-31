@@ -590,9 +590,9 @@ export class Hangar extends Phaser.Scene {
       sheet.querySelector<HTMLElement>(`button[data-v="${v}"]`)?.focus({preventScroll:true});
       return;
     }
-    else if(a==='replay-crossing'){
+    else if(a==='replay-crossing' || (a==='gate-drill' && loadStars().tut0)){
       this.garageTab='bay';coverGame(this.game,false);
-      missionStore.set('tut1');
+      missionStore.set(a==='gate-drill' ? 'gateDrill' : 'tut1');
       return this.launchWorld();
     }
     else if (a === 'patch') { if (patchUp()) this.scene.restart(); return; }
@@ -830,7 +830,7 @@ export class Hangar extends Phaser.Scene {
         <button class="sm" style="width:100%;min-height:46px;color:#ffcf77" data-a="feedback">Submit feedback</button>
         <h3>Sound effects</h3>${toggle('sfx',sfx.enabled)}
         <h3>Music</h3>${toggle('music',music.enabled)}
-        <h3>Tactical pause</h3><div class="dim" style="margin-bottom:8px">Switch to Plan when your squad spots a new enemy outside combat.</div>${toggle('tactical',tacticalPausePref())}
+        <h3>Tactical pause</h3><div class="dim" style="margin-bottom:8px">Switch to Plan when your squad spots a new enemy. Enemies in the same wave trigger one pause.</div>${toggle('tactical',tacticalPausePref())}
         <h3>Interface size</h3><div class="dim" style="margin-bottom:8px">Scales buttons, panels and text, and how much of the battlefield fits on screen. It already adapts to your screen; this nudges it.</div><div class="seg">${sizes}</div>
         <h3>Practice</h3><button class="sm" style="min-height:44px;color:#8defff;width:100%" data-a="sim-setup">Combat simulator</button>
         <h3>Debug</h3><button class="sm" data-a="performance" aria-pressed="${frames.enabled}">${frames.enabled?'Hide':'Show'} performance</button>

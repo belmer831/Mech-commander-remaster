@@ -28,7 +28,7 @@ for (const automatic of [true,false]) {
   const b=s.player[1];
   assert.equal(s.dist(tank,post),0);
   s.orderAttack(b,tank); tank.active=true;
-  for (let i=0;i<160 && tank.hp===tank.maxHp;i++) tick();
+  for (let i=0;i<160 && tank.hp===91;i++) tick();
   assert.equal(tank.awareness?.state,'alert');
   assert.ok(!tank.target && !tank.awareness.lead.id,'impact gives a direction, not a lock');
   for (let i=0;i<100 && tank.awareness.state==='alert';i++) tick();
@@ -45,30 +45,46 @@ for (const automatic of [true,false]) {
   for (let i=0;i<80 && !coach().text;i++) tick();
   const cover=coach();
   assert.ok(cover.coverMark);
+  assert.equal(cover.pin,'A');
+  assert.match(cover.description,/from A\./);
   s.orderMove(k,cover.at.x,cover.at.y);
-  for (let i=0;i<500 && !s.contactHistory.seen.includes(st.one.id);i++) {
-    s.contactHistory.last=s.time; // even inside the previous encounter's quiet period
+  assert.ok(k.path.length,'the marked route has not yet completed');
+  for(let i=0;i<300 && k.path.length;++i){
+    assert.notEqual(coach().coverCue,'arc','no tip while moving to the marker');
     tick();
   }
-  assert.equal(view.paused,automatic);
-  if (automatic) {
-    const c=coach();
-    assert.equal(c.description,'Kestrel spotted a new tank, triggering a tactical pause.');
-    assert.equal(c.btn,'mode');
-    assert.equal(c.coverCue,undefined);
-    assert.equal(st.observations?.covered,undefined);
-    view.paused=false; delete st.pauseContact;
+  assert.ok(!k.path.length && s.dist(k,cover.at)<.1);
+  const arrived=coach();
+  assert.equal(arrived.coverCue,'arc');
+  assert.equal(arrived.shield,k);
+  assert.equal(arrived.pin,'A');
+  assert.equal(s.sides(Math.floor(k.x),Math.floor(k.y),s.size(k))[0],2);
+  assert.match(arrived.text,/green arc.*legs and torso/);
+  assert.ok(arrived.combatTip && !arrived.btn && !arrived.pause && !view.paused);
+  assert.ok(!s.teamSees('player',st.one) && !s.contactHistory.seen.includes(st.one.id));
+  const start=st.observations.covered;
+  assert.equal(start,s.time);
+  for (let i=0;i<500 && !s.contactHistory.seen.includes(st.one.id);i++) {
+    assert.equal(coach().pin,'A');
+    assert.notEqual(coach().title,'Incoming Fire');
+    tick();
   }
-  const tip=coach();
-  assert.equal(tip.coverCue,'arc');
-  assert.match(tip.text,/green arc.*legs and torso/);
-  assert.doesNotMatch(tip.text,/tactical pause/);
-  for (let i=0;i<101;i++) tick();
+  assert.equal(coach().pin,undefined);
+  assert.equal(st.observations.covered,start,'discovery does not restart the lesson');
+  assert.equal(view.paused,automatic,'a first sighting pauses even in cover');
+  if (automatic) {
+    assert.equal(st.pauseContact,st.one.id);
+    assert.equal(coach().btn,'mode');
+    view.paused=false;
+  }
+  for (let i=0;i<240 && coach().title!=='Incoming Fire';i++) tick();
   assert.equal(coach().title,'Incoming Fire');
+  assert.equal(st.observations.covered,start);
+  assert.equal(coach().coverCue.id,st.one.id);
   assert.match(coach().text,/red line.*green arcs/i);
   assert.doesNotMatch(coach().text,/arrow/i);
 }
-console.log('PASS  mobile heavy tank, salvage and separate discovery and cover tips');
+console.log('PASS  mobile heavy tank, salvage and cover discovery and tips');
 
 for (const spot of [[23.5,19.5],[19.5,19.5],[14.5,16.5],[24.5,24.5]]) {
   const t=TUTS.tut0, s=new Sim(t.map(),tutSquad(t)), st={};

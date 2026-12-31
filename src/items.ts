@@ -34,7 +34,7 @@ export const ITEMS: Record<string, Item> = Object.fromEntries([
 ITEMS.drum = { ...ITEMS.ac, id: 'drum', research: 180, name: 'Drum cannon', short: 'DC', project: 's3',
   blurb: 'Adapted from the S3 sentry cannon recovered in First Contact.' };
 
-// Both options together cost 10 more than all 370 salvage in First Contact.
+// First Contact funds either starter project. The pair costs more than the yard yields.
 // Inherit the installed laser's hardpoint, range, weight and arc. Heat here
 // is the final per-shot cost, like the already tuned value in ITEMS.las.
 ITEMS.focus = { ...ITEMS.las, id: 'focus', name: 'Focus laser', short: 'FCL',

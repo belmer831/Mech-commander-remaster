@@ -1,3 +1,4 @@
+import { firstLine as fc } from './firstContactText';
 import {line as airLine} from './ambush/airText';
 import { lab, drills, type Drill } from './awareness';
 import { THREAT } from './combatRules';
@@ -18,7 +19,7 @@ import { sfx } from './sound';
 import { rangeText, PC14 } from './items';
 import { EVADE_HOLD_MS } from './evade';
 import type { UI } from './ui';
-import { ABILITY, PING, OVERHEAT, chargeFraction, firePending, type Unit, type Weapon, type Objective, type Loc } from './sim';
+import { ABILITY, OUTRO_S, PING, OVERHEAT, chargeFraction, firePending, type Unit, type Weapon, type Objective, type Loc } from './sim';
 import { BASE_SPEED, RES, UIS } from './world';
 import { powered } from './radar';
 import { rangeName, exercise, instructions, missionExercise, selectExercise } from './range';
@@ -687,16 +688,6 @@ export class Portrait {
     w.frameTray();
   }
 
-  private systemEffects() {
-   const rows: [string, string[], string][] = [
-    ['Arms',['la','ra'],`If an arm is destroyed, its laser goes offline.`],
-    ['Legs',['ll','rl'],`If a leg is destroyed, Kestrel moves more slowly.`],
-    ['Torso',['t'],`Torso damage slows cooling. If the torso is destroyed, so is Kestrel.`]
-   ];
-   return '<ul class="system-effects">'+rows.map(([name,keys,detail])=>
-    `<li><svg viewBox="0 0 30 34" aria-hidden="true">${Object.entries(shape).map(([key,path])=>`<path fill="${keys.includes(key)?'#ffd25d':'#47616c'}" d="${path}"/>`).join('')}</svg><div><b>${name}</b>${detail}</div></li>`
-   ).join('')+'</ul>';
-  }
   private report(parts: Record<Loc, number>) {
    const value=(key: Loc, span=1)=>`<td colspan="${span}" style="color:${partColor(parts[key])}">${pct(parts[key])}</td>`;
    return `<div class="report">
@@ -704,10 +695,12 @@ export class Portrait {
    <table aria-label="Kestrel armor remaining after the turret fight">
     <thead><tr><th scope="col">Armor</th><th scope="col">Left</th><th scope="col">Right</th></tr></thead>
     <tbody><tr><th scope="row">Arms</th>${value('la')}${value('ra')}</tr>
+    <tr><td class="effect" colspan="3">${fc('damageArms')}</td></tr>
     <tr><th scope="row">Legs</th>${value('ll')}${value('rl')}</tr>
-    <tr><th scope="row">Torso</th>${value('t',2)}</tr></tbody>
-   </table></div>
-   <p class="damage-hint">The <strong>mech icon</strong> at the bottom left always shows current damage.</p>`;
+    <tr><td class="effect" colspan="3">${fc('damageLegs')}</td></tr>
+    <tr><th scope="row">Torso</th>${value('t',2)}</tr>
+    <tr><td class="effect" colspan="3">${fc('damageTorso')}</td></tr></tbody>
+   </table></div>`;
   }
 
   private card(u: Unit, i: number) {
@@ -785,7 +778,15 @@ export class Portrait {
   frame(now: number, dt: number, prompt: string) {
     const ui = this.ui, w = this.w, sim = w.sim;
     ui.hintT -= dt; ui.toastT -= dt;
-    this.root.toggleAttribute('hidden', !!sim.result || w.briefing);
+    const secured = w.mission === 'tut0' && sim.result === 'win' && !sim.over && sim.outro < OUTRO_S - .65;
+    this.root.classList.toggle('secured', secured);
+    this.root.toggleAttribute('hidden', (!!sim.result && !secured) || w.briefing);
+    if (secured) {
+      const banner = this.find('.coach');
+      banner.hidden = false;
+      setHTML(banner, `<small>${fc('victoryHeading')}</small><strong>${fc('victoryBody')}</strong>`);
+      return;
+    }
     if (this.root.hidden) return;
     const rewind=w.paused ? rewindProgress(w) : 0;
     const wipe=this.find('.rewind');
@@ -918,6 +919,7 @@ export class Portrait {
       this.find('.abilities').inert = !!c?.pauseLesson || !!w.air.defeat;
       this.find('.targeting').inert = !!c?.pauseLesson || !!w.air.defeat;
     }
+    coach.classList.toggle('flank', c?.step === 'rearAim' && !!c.next);
     coach.classList.toggle('alert', !!c?.alert);
     coach.classList.toggle('recon', c?.frameWith?.kind === 'tank');
     // Let the first pickup read before the damage report covers the yard.
@@ -933,10 +935,10 @@ export class Portrait {
         const style = cmd === 'Execute' ? 'execute' : ['Jump Jets','Overcharge','Sat Ping','Smoke'].includes(cmd) ? 'power' : 'command';
         return `<b class="${style}">${cmd}</b>`;
       });
-      const body = c.pauseLesson || c.combatTip || c.report || c.systems ? `<p class="coach-description">${c.text}</p>`
+      const body = c.pauseLesson || c.combatTip || c.report ? `<p class="coach-description">${c.text}</p>`
         : c.description ? `<p class="coach-description">${c.description}</p><p class="coach-instruction">${tapIcon}<span>${text}</span></p>`
         : `<p>${text}</p>`;
-      setHTML(coach, `<small>${c.step==='radio'?wave:''}${c.title}</small>${c.clock !== undefined ? '<em class="clock"></em>' : ''}${body}${c.report ? this.report(c.report) : c.systems ? this.systemEffects() : ''}${c.next ? button('coachnext',c.next.label) : ''}<small class="attack-notice" role="status"></small>`);
+      setHTML(coach, `<small>${c.step==='radio'?wave:''}${c.title}</small>${c.clock !== undefined ? '<em class="clock"></em>' : ''}${body}${c.report ? this.report(c.report) : ''}${c.next ? button('coachnext',c.next.label) : ''}<small class="attack-notice" role="status"></small>`);
       setText(coach.querySelector('.attack-notice')!,attackNotice);
       if (c.clock !== undefined) {
         const raid=w.sim.raid;

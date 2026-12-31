@@ -43,7 +43,7 @@ const assert = require('node:assert/strict');
     assert.notEqual(label,last);
     assert.equal(await previous.isDisabled(),j===0);
     if(j===1 || a.title==='Damage Report' || a.title==='Meet the Artillery' ||
-       a.step==='land' || a.step==='mop'){
+       a.step==='land' || a.title==='An Opening'){
       const count=Math.min(j,2);
       for(let i=j-1;i>=j-count;i--) await navigate(previous,visited[i]);
       for(let i=j-count+1;i<j;i++) await navigate(step,visited[i]);
@@ -64,14 +64,13 @@ const assert = require('node:assert/strict');
     }
     if(a.title==='Behind the Barricade'){
       const description=await page.locator('.coach-description').innerText();
-      if(a.paused) assert.equal(description,'Kestrel spotted a new tank, triggering a tactical pause.');
-      else {
-        assert.match(description,/green arc.*legs and torso/);
-        assert.doesNotMatch(description,/tactical pause/);
-      }
-      if(visited.at(-2).title==='Take cover') assert.ok(a.paused);
-      assert.equal(a.btn,a.paused?'mode':undefined);
+      if (a.paused) assert.equal(a.btn,'mode');
+      else assert.ok(a.held);
+      assert.match(description,/green arc.*legs and torso/);
+      assert.doesNotMatch(description,/tactical pause/);
     }
+    if (a.title==='Focus Fire') assert.ok(!a.paused && !a.btn && /Kestrel/.test(a.text));
+    if (a.title==='Warlord Spotted') assert.ok(a.paused);
     if(a.title==='Second Tank Spotted'){
       assert.match(a.text,/gold ring.*Kestrel.*other side/);
       assert.ok(await page.locator('[data-cmd=takeCover]').isVisible());
@@ -89,15 +88,16 @@ const assert = require('node:assert/strict');
       });
       assert.deepEqual(info,[true,exposed?0:2,true]);
       assert.equal(a.paused,false);
-      assert.match(await page.locator('.coach-description').innerText(),exposed?/red arrow/:/green arrow/);
+      assert.match(await page.locator('.coach-description').innerText(),exposed?/red|exposed/i:/green arc/i);
       assert.equal(await page.locator('.coach-instruction').count(),exposed?1:0);
       if(exposed) assert.ok(await page.locator('[data-cmd=takeCover]').isVisible());
     }
     if(a.title==='Collect Salvage') assert.ok(!a.paused);
     if(visited.at(-2)?.btn==='vent-0'){
       assert.equal(a.step,'rearAim');
-      assert.ok(a.paused && a.mode==='move' && !a.armed && a.btn==='ab0');
-      assert.match(a.text,/Jump Jets/);
+      assert.ok(a.paused && a.mode==='move' && !a.armed && !a.btn);
+      assert.match(a.text,/behind it/);
+      assert.equal(await page.locator('[data-cmd=coachnext]').innerText(),'Show me');
     }
     if(visited.at(-2)?.step==='rearAim' && visited.at(-2).btn==='ab0'){
       assert.equal(a.step,'rearAim');
@@ -132,8 +132,8 @@ const assert = require('node:assert/strict');
       await page.waitForTimeout(1050);
       await page.screenshot({path:'/tmp/step-'+width+'-'+j+'.png'});
     }
-    if(a.step==='mop'){
-      await page.tap('[data-cmd=coachnext]');
+    if(a.title==='Rear Hit'||a.title==='Ambush'){
+      await page.tap('[data-cmd=resumeReview]');
       await page.waitForFunction(()=>window.game.scene.getScene('world').sim.result==='win');
       assert.equal(await page.evaluate(()=>localStorage.getItem('mech-tutorial-stars')),null);
       break;
@@ -141,13 +141,14 @@ const assert = require('node:assert/strict');
     await step.tap({timeout:15000});
   }
   assert.ok(wall);
-  const sequence=visited.filter(a=>a.part===9);
+  assert.ok(visited.some(a=>a.part===10 && a.step==='scanner' && !a.paused && /south/.test(a.text)));
+  const sequence=visited.filter(a=>a.part===9 && a.step!=='scanner');
   assert.deepEqual(sequence.slice(0,4).map(a=>a.step || a.btn),['move','linkJump','land','mode']);
   assert.ok(sequence.slice(0,4).every(a=>a.time===sequence[0].time && a.paused));
   const lessons=visited.filter(a=>[7,8].includes(a.part)).map(a=>a.title);
   assert.deepEqual([...new Set(lessons)],['Take cover','Behind the Barricade','Incoming Fire','Second Tank Spotted','Switch Sides']);
   assert.ok(!titles.has('Back in cover') && !titles.has('Shot blocked'));
-  for(const title of ['Tactical Pause','Turret Spotted','Target locked','Collect Salvage','Damage Report','System Damage','Meet the Artillery','Reloading','Jump Jets','Overcharge','Incoming Wave','Yard Secure']) assert.ok(titles.has(title),title);
+  for(const title of ['Tactical Pause','Target locked','Collect Salvage','Damage Report','Meet the Artillery','Reloading','Jump Jets','Overcharge','An Opening']) assert.ok(titles.has(title),title);
   console.log('PASS',width);
  } finally {await browser.close()}
 })().catch(e=>{console.error(e);process.exitCode=1});

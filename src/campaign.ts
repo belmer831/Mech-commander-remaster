@@ -117,11 +117,11 @@ export function repairCost(m:RosterMech,loc?:Loc):number {
   return loc ? frameCost(m,loc)+armorCost(m,loc) : LOCS.reduce((n,l)=>n+repairCost(m,l),0);
 }
 
-// Only the opening squad's plating is eligible for the First Contact
-// research reserve. A frame or a Warden repair always costs full price.
+// The introductory research reserve can subsidize Kestrel's plating only.
+// Bastion and Warden always pay the standard per-part rate.
 export function repairCharge(m:RosterMech,loc?:Loc) {
   const c=campaign(), total=repairCost(m);
-  if(m.chassis==='Warden'||!c.s3Banked||c.crossingBanked||c.missions||
+  if(m.chassis!=='Kestrel'||!c.s3Banked||c.crossingBanked||c.missions||
       FIRST_PROJECTS.some(id=>c.projects?.[id]||c.researched.includes(id)))return loc?repairCost(m,loc):total;
   const frames=LOCS.reduce((n,l)=>n+frameCost(m,l),0), armor=total-frames;
   const due=Math.min(armor,Math.max(0,c.salvage-FIRST_PROJECT_TARGET-frames));

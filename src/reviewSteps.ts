@@ -77,12 +77,12 @@ function follow(w: World, c: Coach) {
       w.stopSelected();
       w.groupMove(p.x,p.y);
     }
-  } else if (c.free && c.step === 'ready' && w.paused) {
+  } else if (w.mission === 'gateDrill' && c.step === 'ready' && w.paused) {
     // Use the same defensive positions as the mission hint. Honor a plan
     // already made by the reviewer and let Execute be its own prompt.
     if (s.player.some(u => u.alive && u.path.length)) w.setPaused(false);
     else {
-      const gate = s.objectives[6];
+      const gate = s.objectives[0];
       for (const u of s.player) if (u.alive) {
         w.selected = [u];
         w.groupMove(gate.x + (u.name === 'Kestrel' ? 9 : 11), gate.y + (u.name === 'Kestrel' ? 4.5 : 2.5));
@@ -121,7 +121,7 @@ function defend(w: World) {
     if (u.hot && s.canVent(u)) s.ventHeat(u);
     if (!enemy) {
       // Walk toward the gate if the squad lost sight of the wave.
-      const gate = s.objectives[6];
+      const gate = s.objectives[0];
       if (!u.path.length && s.dist(u, gate) > 7) s.orderMove(u, gate.x + 4, gate.y + 1);
       continue;
     }
@@ -166,20 +166,31 @@ export function nextPrompt(w: World) {
   else w.ui.toast('No new prompt yet. Continue playing and try again.');
 }
 
-// Deep-link to the first covered position using the same orders as Next.
+// Deep-link to key First Contact decisions using the same orders as Next.
 // Consume the link once so Previous and a mission restart still work normally.
 const reviewAt = reviewBuild ? new URLSearchParams(location.search).get('review') : null;
-let seekCover = reviewAt === 'cover' || reviewAt === 'damage';
+let seeking = !!reviewAt && ['report','lift','cover','barricade','damage','scanner','flank'].includes(reviewAt);
+function reached(c: Coach) {
+  if (reviewAt === 'barricade') return c.part === 7 && !!c.coverMark;
+  if (reviewAt === 'report') return !!c.report;
+  if (reviewAt === 'lift') return c.part === 4 && !!c.next;
+  if (reviewAt === 'scanner') return c.part === 10 && c.step === 'scanner';
+  if (reviewAt === 'flank') return c.step === 'rearAim';
+  return c.coverCue === 'arc';
+}
 export function openCoverReview(w: World) {
-  if (!seekCover || w.mission !== 'tut0' || !w.ui?.portrait || !w.coach?.text || w.briefing) return;
-  seekCover = false;
-  for (let i = 0; i < 32 && w.coach && w.coach.part <= 7 && w.coach.coverCue !== 'arc'; i++) {
+  if (!seeking || w.mission !== 'tut0' || !w.ui?.portrait || !w.coach?.text || w.briefing) return;
+  seeking = false;
+  for (let i = 0; i < 64 && w.coach && !reached(w.coach) && !w.sim.result; i++) {
     const before = prompt(w.coach);
     nextPrompt(w);
     if (!w.coach || prompt(w.coach) === before) break;
   }
+  // Start timing reviews live, before the approach or order being tested.
+  if ((reviewAt === 'scanner' && w.coach?.step === 'scanner') ||
+      (reviewAt === 'barricade' && w.coach?.coverMark)) w.reviewHeld = false;
   // Start on the scout instead of panning all the way from the deployment zone.
-  const k = w.sim.player[0], point = toScreen(k.x,k.y);
+  const k = w.coach?.look ?? w.sim.player[0], point = toScreen(k.x,k.y);
   w.cameras.main.centerOn(point.x,point.y);
   if (reviewAt === 'damage') w.ui.portrait.showDamage();
 }

@@ -57,7 +57,7 @@ export interface GameMap {
   lockOn?: boolean;
 }
 // enemy placements: type, position, group (shares sightings by radio), optional patrol route
-export interface Spawn { network?: string; satelliteOf?: string; tankClass?: 'Light'|'Heavy'; type: 'roost' | 'radar' | 'turret' | 'tank' | 'Raider' | 'Warlord' | 'Jackal'; x: number; y: number; group: string; patrol?: { x: number; y: number }[]; tough?: number }
+export interface Spawn { contactWave?: string; network?: string; satelliteOf?: string; tankClass?: 'Light'|'Heavy'; type: 'roost' | 'radar' | 'turret' | 'tank' | 'Raider' | 'Warlord' | 'Jackal'; x: number; y: number; group: string; patrol?: { x: number; y: number }[]; tough?: number }
 // mission sites: destroy buildings, hold a spot, or extract
 // kill: take down every enemy of one group (the site follows them around)
 export interface Site { id: string; name: string; kind: 'destroy' | 'hold' | 'extract' | 'kill'; x: number; y: number; r: number; optional: boolean; blds: number[]; need: number; grp?: string }
@@ -135,7 +135,7 @@ export function makeMap(seed = 7): GameMap {
     { type: 'Jackal', x: 42.5, y: 46.5, group: 'C' }, { type: 'Raider', x: 46.5, y: 42.5, group: 'C' },
   ];
   const route = [{ x: 22.5, y: 22.5 }, { x: 32.5, y: 22.5 }, { x: 32.5, y: 32.5 }, { x: 22.5, y: 32.5 }];
-  spawns.push({ type: 'Raider', x: 24.5, y: 32.5, group: 'town', patrol: route }, { type: 'Warlord', x: 22.5, y: 31.5, group: 'town', patrol: route });
+  spawns.push({ type: 'Raider', x: 24.5, y: 32.5, group: 'town', contactWave:'town-patrol', patrol: route }, { type: 'Warlord', x: 22.5, y: 31.5, group: 'town', contactWave:'town-patrol', patrol: route });
   for (const sp of spawns) pad(sp.x, sp.y, 0.6);
   // walls (medium) and barricades (low): block movement; walls also stop direct fire
   const wall = (x: number, y: number, hh: 1 | 2) => {

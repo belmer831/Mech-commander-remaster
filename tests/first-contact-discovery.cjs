@@ -61,11 +61,8 @@ async function play(browser, direct, automatic) {
     // Speed up simulation ticks only. The normal HUD still handles every tap.
     await page.evaluate(() => { window.game.scene.getScene('world').speed = 3; });
     await tap('mode');
-    if (automatic) {
-      await check('Tactical Pause',true);
-      await tap('coachnext');
-    }
-    await check('Turret Spotted',automatic);
+    await check(automatic ? 'Tactical Pause' : 'Turret Spotted',automatic);
+    assert.equal(await page.locator('.coach [data-cmd=coachnext]').count(),0);
     assert.ok(await page.locator('.unit-focus').isVisible());
     assert.equal(await page.locator('.unit-focus svg').count(),0);
     await marker();
@@ -92,10 +89,8 @@ async function play(browser, direct, automatic) {
     await tap('pickup');
     await check('Damage Report',false);
     assert.deepEqual(await page.evaluate(() => window.pickupMoves),[crate]);
-    assert.equal(await page.locator('.report td').count(),5);
-    await tap('coachnext');
-    await check('System Damage',false);
-    assert.equal(await page.locator('.system-effects li').count(),3);
+    assert.equal(await page.locator('.report td:not(.effect)').count(),5);
+    assert.equal(await page.locator('.report td.effect').count(),3);
     await tap('coachnext');
     await check('Recon',false);
     await marker();
@@ -173,7 +168,7 @@ async function play(browser, direct, automatic) {
     await page.waitForFunction(()=>{const w=window.game.scene.getScene('world'); return !w.sim.crates.includes(w.tst.prize);});
     await check('Take cover',false);
     const destination = await page.evaluate(() => {
-      const w = window.game.scene.getScene('world'), pin = w.ui.texts.pin6;
+      const w = window.game.scene.getScene('world'), pin = w.ui.texts.approach;
       return {at:w.coach.at, time:w.sim.time, beacon:pin.visible && pin.text, edge:w.ui.W-pin.x,
         spotted:w.sim.teamSees('player',w.tst.one), selected:w.live().map(u=>u.name)};
     });
@@ -190,11 +185,22 @@ async function play(browser, direct, automatic) {
     });
     assert.deepEqual([moving.x,moving.y,moving.paused],[destination.at.x,destination.at.y,false]);
     assert.ok(moving.time > destination.time);
+    await check('Behind the Barricade',false);
+    await page.waitForFunction(()=>document.querySelector('.coach-description')?.textContent.includes('which side'));
+    const coverTip = await page.locator('.coach-description').innerText();
+    assert.match(coverTip,/green arc.*which side.*legs and torso/);
+    assert.doesNotMatch(coverTip,/tactical pause/i);
+    const arrival=await page.evaluate(()=>{
+      const w=game.scene.keys.world,k=w.sim.player[0];
+      return [w.coach.coverCue,k.path.length,w.coach.shield===k,w.sim.teamSees('player',w.tst.one),
+        w.ui.texts.approach.visible && w.ui.texts.approach.text];
+    });
+    assert.deepEqual(arrival,['arc',0,true,false,'A']);
     await page.waitForFunction(() => {
       const w = window.game.scene.getScene('world');
-      return w.sim.contactHistory.seen.includes(w.tst.one.id) && !w.ui.texts.pin6.visible;
+      return w.sim.contactHistory.seen.includes(w.tst.one.id) && !w.ui.texts.approach.visible;
     });
-    assert.equal(await page.evaluate(()=>window.game.scene.getScene('world').paused),automatic,'only discovery may pause the encounter');
+    assert.equal(await page.evaluate(()=>window.game.scene.getScene('world').paused),automatic,'first contact also applies in full cover');
     await page.waitForFunction(() => {
       const w = window.game.scene.getScene('world');
       return w.tst.step === 'coverContact' && !w.tst.look && !w.cameras.main.panEffect.isRunning;
@@ -213,20 +219,10 @@ async function play(browser, direct, automatic) {
     });
     assert.deepEqual(framing,[.882,automatic,true,true],'Kestrel and the incoming tank fit between the HUD panels at fixed zoom');
     console.log('PASS cover contact framing',page.viewportSize().width);
-    if (automatic) {
-      await check('Behind the Barricade',true);
-      assert.equal(await page.locator('.coach-description').innerText(),'Kestrel spotted a new tank, triggering a tactical pause.');
-      assert.match(await page.locator('.coach-instruction').innerText(),/Execute/);
-      await tap('mode');
-    }
-    await check('Behind the Barricade',false);
-    await page.waitForFunction(()=>document.querySelector('.coach-description')?.textContent.includes('which side'));
-    const coverTip = await page.locator('.coach-description').innerText();
-    assert.match(coverTip,/green arc.*which side.*legs and torso/);
-    assert.doesNotMatch(coverTip,/tactical pause/i);
+    if (automatic) await tap('mode');
     await check('Incoming Fire',false);
     assert.ok(await page.locator('.coach-instruction').isHidden());
-    // The second tank may arrive during the quiet-period cooldown.
+    // The second tank is a separate attack from the opposite side.
     await page.waitForFunction(()=>window.game.scene.getScene('world').coach?.part===8 &&
       window.game.scene.getScene('world').coach?.coverMark,null,{timeout:90000});
     if (await page.evaluate(()=>window.game.scene.getScene('world').paused)) {

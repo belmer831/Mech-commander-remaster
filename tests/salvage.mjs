@@ -80,6 +80,35 @@ assert.equal(m.armor.t,30);
 assert.ok(!c.wrecked(m) && !c.patchUp());
 assert.ok(!c.repair(m));
 assert.equal(team.salvage,0);
+// First Contact pays 230. Kestrel can use up the 30 above the opening
+// reserve. Bastion must still pay for both individual parts and Repair all.
+for (const first of [true,false]) {
+  c.resetCampaign();
+  c.finishFirstContact({salvage:230,player:[]});
+  const wallet=c.campaign(),[k,b]=wallet.roster;
+  k.armor.t=1; b.armor.t-=31; b.armor.ll-=15;
+  if (first) assert.ok(c.repair(k));
+  const balance=first?200:230;
+  assert.equal(wallet.salvage,balance);
+  assert.equal(c.repairCharge(b,'t'),11);
+  assert.equal(c.repairCharge(b,'ll'),5);
+  assert.equal(c.repairCharge(b),16);
+  assert.equal(c.repairStep(b).cost,16);
+  if (first) {
+    assert.ok(c.repair(b,'t'));
+    assert.equal(wallet.salvage,balance-11);
+    assert.equal(c.repairStep(b).cost,5);
+  }
+  assert.ok(c.repair(b));
+  assert.equal(wallet.salvage,balance-16);
+  assert.equal(JSON.parse(store.get(key)).salvage,balance-16);
+  assert.equal(c.damage(b),0);
+  wallet.salvage=0; b.armor.la-=1;
+  assert.equal(c.repairStep(b,'la').cost,1);
+  assert.ok(!c.repair(b) && !c.repair(b,'la'));
+  assert.equal(c.damage(b),1);
+}
+console.log('PASS Bastion full prices before research, both repair orders, single parts, bulk repairs and insufficient funds');
 console.log('PASS saved balances, depot migration, prices, actual haul, training aid and emergency repairs');
 
 // One uninterrupted pass down the middle lane should collect both shoulders.

@@ -13,6 +13,7 @@ export function missionAccess() {
 }
 
 const objectives: Record<TutId, string> = {
+  gateDrill: 'Defend the gate against two waves with an issued squad.',
   tut0: 'Take command of Kestrel and scout the scrapyard.',
   tut1: 'Coordinate Kestrel and Bastion to bring a stranded Warden home.',
   tutAir: 'Hunt the patrols and ambush the Warlord before it reaches the crossing.',
@@ -62,6 +63,7 @@ export function missionSheet(go:string) {
     <div class="hd"><h2>${garageLabels.missions}</h2></div>
     ${locked ? training : campaignCard + training}
     ${missingRescue ? `<button class="s3-mode" data-a="replay-crossing">${glyph('training')}<span><b>Rescue Warden</b><span class="mode-description">Play the new second training mission to bring Warden home.</span></span>${glyph('next')}</button>` : ''}
+    ${stars.tut0 ? `<button class="s3-mode" data-a="gate-drill">${glyph('training')}<span><b>Hold the Gate · Practice</b><span class="mode-description">${objectives.gateDrill}</span></span>${glyph('next')}</button>` : ''}
     ${simulatorCard()}
     ${locked ? `<p id="training-lock">Finish training to unlock the campaign.</p>
       <button class="s3-mode" data-a="deploy" disabled aria-describedby="training-lock">

@@ -342,8 +342,6 @@ body #sbx.arrival .acts .go{flex:2}
  font-weight:750;border-bottom:1px solid #34494f;padding-bottom:4px;white-space:nowrap}
 #combat .report tbody th{font-weight:550;color:#e1eef2}
 #combat .report tbody td{font-weight:750}
-#combat .coach p.damage-hint{margin:10px 15px 12px;font-size:15px;font-weight:450;color:#ecf3f3}
-#combat .damage-hint strong{font-weight:700;color:#ffda70}
 #combat .part-icon{display:flex;position:relative;flex:none}
 #combat article.show-damage-icon .part-icon{margin-right:4px}
 #combat:has(.show-damage-icon) .squadbar{padding-left:42px}
@@ -364,22 +362,38 @@ body #sbx.arrival .acts .go{flex:2}
  #combat .report svg{width:46px}
  #combat .report table{font-size:13px}
  #combat .report thead th{letter-spacing:.025em}
- #combat .coach p.damage-hint{margin:7px 12px 9px;line-height:1.25;font-size:14px}
 }
 
 #sbx.arrival button{touch-action:manipulation}
-#combat .system-effects{
- list-style:none;margin:0 15px 12px;padding:0 12px;background:#0b151a;
- border:1px solid #34494f;border-radius:4px;font-size:15px;line-height:1.28;font-weight:450
+#combat .coach:has(.report) .report{margin-bottom:10px}
+@media(max-width:370px), (max-height:600px){
+ #combat .coach:has(.report) .report{margin:0 8px 7px;gap:7px;padding:5px 7px}
+ #combat .coach:has(.report) .report svg{width:36px}
+ #combat .coach:has(.report) .report td.effect{font-size:12px;line-height:1.15;padding-bottom:3px}
 }
-#combat .system-effects li{display:flex;align-items:center;gap:13px;padding:9px 0}
-#combat .system-effects li+li{border-top:1px solid #31434a}
-#combat .system-effects svg{width:30px;flex:none}
-#combat .system-effects b{display:block;color:#ffda70;margin-bottom:1px;font-size:13px;font-weight:750}
-@media(max-height:700px),(max-width:350px){
- #combat .system-effects{margin:0 12px 8px;padding:0 9px;font-size:14px}
- #combat .system-effects li{gap:9px;padding:6px 0}
- #combat .system-effects svg{width:24px}
+#combat .report td.effect{text-align:left;font-weight:450;color:#bdd0d7;font-size:13px;line-height:1.22;padding:0 0 5px}
+#combat .report tr:has(.effect):not(:last-child){border-bottom:1px solid #263b42}
+#combat .report tr:last-child td{padding-bottom:0}
+
+/* Keep help secondary and leave the landing area clear. */
+#combat .coach.flank small{padding-right:85px}
+#combat .coach.flank [data-cmd=coachnext]{
+ position:absolute;top:0;right:0;width:auto;padding:0 15px;height:40px;
+ background:none;color:#a9d7ec;text-decoration:underline;text-underline-offset:3px;font-size:14px
+}
+#combat .coach.flank [data-cmd=coachnext]::after{display:none}
+#combat.secured>:not(.coach){display:none}
+#combat.secured .coach{
+ right:10px;top:calc(var(--header) + 10px);width:fit-content;max-width:90%;margin-inline:auto;
+ padding:10px 24px 13px;text-align:center;pointer-events:none;
+ background:linear-gradient(95deg,#0c1a20df,#10272cf7,#0c1a20df);
+ border:1px solid #72c8b874;border-top:2px solid var(--mint)
+}
+#combat.secured .coach small{color:var(--mint);letter-spacing:.14em}
+#combat.secured .coach strong{display:block;font-size:clamp(18px,5.5vw,24px);color:white;margin-top:3px}
+@media(prefers-reduced-motion:no-preference){
+ #combat.secured .coach{animation:secured-in .24s ease-out both}
+ @keyframes secured-in{from{opacity:0;transform:translateY(-6px)}}
 }
 
 /* Reserve the command tray on short phones, including when the player enters Plan. */
@@ -392,17 +406,11 @@ body #sbx.arrival .acts .go{flex:2}
  #combat .coach.recon{padding:6px 10px}
  #combat .coach.recon p{font-size:14px;line-height:1.22}
  #combat .coach.recon [data-cmd=coachnext]{height:40px;margin-top:4px}
- #combat .system-effects li{padding-block:3px}
- #combat .system-effects{font-size:13px;line-height:1.2}
- #combat .system-effects b{display:inline;margin-right:6px}
- #combat .coach:has(.system-effects,.report) .coach-description{font-size:14px;margin-top:3px}
+ #combat .coach:has(.report) .coach-description{font-size:14px;margin-top:3px}
 }
 @media(orientation:landscape){
  #combat.basics .coach{max-width:540px;margin-inline:auto}
- #combat.basics .coach:has(.report,.system-effects){max-width:840px}
- #combat .system-effects{display:flex}
- #combat .system-effects li{flex:1;align-items:start}
- #combat .system-effects li+li{border-top:0;border-left:1px solid #31434a;padding-left:8px}
+ #combat.basics .coach:has(.report){max-width:460px}
 }
 
 /* Review builds keep the debug controls out of the battlefield and coach. */

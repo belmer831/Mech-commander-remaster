@@ -1,3 +1,4 @@
+import { firstLine as fc } from '../firstContactText';
 import './field.css';
 import mark from './mark.svg?raw';
 
@@ -11,6 +12,6 @@ export function announceSentry(root: HTMLElement | undefined) {
   cue.setAttribute('role', 'status');
   cue.setAttribute('aria-live', 'polite');
   status.prepend(cue);
-  cue.innerHTML = `${mark}<div><small>New research collected</small><strong>S3 sentry cannon</strong></div>`;
+  cue.innerHTML = `${mark}<div><small>${fc('researchHeading')}</small><strong>${fc('researchItem')}</strong></div>`;
   window.setTimeout(() => cue.remove(), 3400);
 }

@@ -186,7 +186,7 @@ export function makeRange(c:Exercise):GameMap {
   const playerStart=c.rings?{x:30.5,y:30.5}:roost?{x:31.5,y:31.5}:relay?{x:37.5,y:37.5}:custom?{x:34.5,y:34.5}:{x:a-offset,y:a+offset};
   const practiceCamp=c.rings?{x:26,y:26}:custom?{x:23.5,y:23.5}:undefined;
   const {x,y}=practiceCamp??(roost?{x:25.5,y:25.5}:relay?{x:24.5,y:24.5}:{x:b+offset,y:b-offset});
-  const rangeWaves=opposition(c).map(wave=>wave.map((target,i):Spawn=>{
+  const rangeWaves=opposition(c).map((wave,n)=>wave.map((target,i):Spawn=>{
     // Five front positions and three more in a second rank. Keep clear of
     // the side barriers on all three terrains, even for a full formation.
     const lane=custom ? (wave.length===2 ? (i===0?-.9:.9) : [0,-1.5,1.5,-3,3,0,-2,2][i]) : [0,-1,1][i];
@@ -195,7 +195,7 @@ export function makeRange(c:Exercise):GameMap {
     // Each sentry only receives its own post’s signal.
     const [dx,dy]=relay ? [[0,0],[8,10],[10,8]][i] : [lane-back,-lane-back];
     const at=c.rings ? (i===0 ? {x:27.5,y:24.5} : {x:24.5,y:27.5}) : {x:x+dx,y:y+dy};
-    return {type:target==='heavy'?'tank':target,tankClass,...at,group:'target'};
+    return {type:target==='heavy'?'tank':target,tankClass,...at,group:'target',contactWave:'range-'+n};
   }));
   const spawns=[...rangeWaves[0]], need=rangeWaves.flat().length;
   if(relay) {

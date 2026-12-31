@@ -18,52 +18,38 @@ const assert = require('node:assert/strict');
       const box = await control(id).boundingBox();
       await touch('touchStart', { x: box.x + box.width / 2, y: box.y + box.height / 2 });
     };
-    await p.goto((process.env.URL || 'http://localhost:4173/') + '?training=first-contact');
-    await p.waitForSelector('#combat .coach:not([hidden])');
-    // Enter the actual pre-wave briefing with six completed objectives and
-    // both mechs. Leave time running as it is immediately after the Warlord.
+    await p.addInitScript(()=>localStorage.setItem('mech-tutorial-stars',JSON.stringify({tut0:1})));
+    await p.goto((process.env.URL || 'http://localhost:4173/') + '?training=gate');
+    await p.getByRole('button',{name:'Start wave now'}).waitFor();
+    assert.equal(await p.locator('.coach .clock').textContent(),'45s');
     await p.evaluate(() => {
-      const w = window.game.scene.keys.world, s = w.sim;
-      const squad = window.__tut.tutSquad({ squad: [{ c: 'Bastion', load: [null, null, 'lrm'], hold: true }] });
-      const b = s.raise(squad[0], 23, 29);
-      w.handleEvents(); s.events.length = 0; b.rise = 0;
-      for (const e of s.enemies) e.alive = false;
-      for (const o of s.objectives.slice(0, 6)) o.active = o.done = true;
-      w.selected = [b]; s.time = 170; s.salvage = 230;
-      w.tst.prep = true;
-      w.tut.track(s, w.tst);
-      Object.assign(s.player[0], { hot: true, heat: 87 });
-      w.updateCoach();
+      const w = window.game.scene.keys.world;
+      Object.assign(w.sim.player[0], { hot: true, heat: 87 });
       w.setPaused(false);
     });
-    await p.getByRole('button', { name: 'Plan defense' }).waitFor();
     await press('vent-0');
     // Let the Kestrel cool below the vent threshold with the finger still down.
     await control('vent-0').waitFor({ state: 'detached' });
     await touch('touchEnd');
     const state = () => p.evaluate(() => {
       const w = window.game.scene.keys.world;
-      return [w.paused, w.coach.step, w.tst.ready === true, w.sim.player[0].ventCD || 0];
+      return [w.paused, w.coach.step, w.sim.player[0].ventCD || 0];
     });
-    assert.deepEqual(await state(), [false, 'brief', false, 0]);
+    assert.deepEqual(await state(), [false, 'ready', 0]);
     await control('mode').tap();
-    assert.deepEqual(await state(), [true, 'brief', false, 0], 'Pause works after VENT disappears');
+    assert.deepEqual(await state(), [true, 'ready', 0], 'Pause works after VENT disappears');
     await press('mode');
     await touch('touchCancel');
-    assert.deepEqual(await state(), [true, 'brief', false, 0], 'cancellation never executes the order');
+    assert.deepEqual(await state(), [true, 'ready', 0], 'cancellation never executes the order');
     await control('mode').tap();
-    assert.deepEqual(await state(), [false, 'brief', false, 0]);
-    await control('coachnext').tap();
-    await p.getByRole('button', { name: 'Start wave now' }).waitFor();
-    assert.deepEqual(await state(), [true, 'ready', true, 0], 'Plan defense pauses and opens deployment');
-    assert.equal(await p.locator('.coach .clock').textContent(), '45s');
+    assert.deepEqual(await state(), [false, 'ready', 0]);
     await control('coachnext').tap();
     await p.waitForFunction(() => {
       const s = window.game.scene.keys.world.sim;
-      return s.objectives[6].active && s.enemies.filter(e => e.group === 'wave' && e.kind === 'tank' && e.alive).length === 2;
+      return s.objectives[0].active && s.enemies.filter(e => e.group === 'wave' && e.kind === 'tank' && e.alive).length === 2;
     });
     assert.deepEqual(errors, []);
     assert.equal(await p.evaluate(() => localStorage.getItem('mc_errors')), null);
-    console.log('PASS Disappearing VENT, Pause, touch cancellation, Plan defense and both incoming tanks');
+    console.log('PASS Disappearing VENT, Pause, touch cancellation, practice and both incoming tanks');
   } finally { await browser.close(); }
 })().catch(e => { console.error(e); process.exitCode = 1; });
