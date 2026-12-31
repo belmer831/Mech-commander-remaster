@@ -26,7 +26,7 @@ const shots=s=>s.events.filter(ev=>ev.e==='fire');
 {
   const {s,k,e}=field();
   s.designate(k,e);
-  assert.equal(label(k),'FIRE WHEN CLEAR');
+  assert.equal(label(k),'FIRE QUEUED');
   assert(k.holdFire);
   const planner=new Planner(),before=s.save();
   let forecast;

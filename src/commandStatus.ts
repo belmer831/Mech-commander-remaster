@@ -22,7 +22,7 @@ export function commandStatus(u:Unit,state?:EnemyState|null):Status|undefined {
     const vent=u.ventFrom!==undefined;
     return {text:(vent?'VENT ':'DOWN ')+Math.ceil(u.shutdown)+'s',color:vent?0x9adeff:0xff9474,icon:vent?'vent':'hold'};
   }
-  if (firePending(u)) return {text:'FIRE WHEN CLEAR',color:0xffce73,icon:'engaged'};
+  if (firePending(u)) return {text:'FIRE QUEUED',color:0xffce73,icon:'engaged'};
   if (u.holdFire) return {text:'HOLD FIRE',color:0xffce73,icon:'hold'};
 }
 

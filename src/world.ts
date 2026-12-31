@@ -872,9 +872,9 @@ export class World extends Phaser.Scene {
     return best;
   }
   // A squad gets one confirmation. Each mech keeps its own pending badge.
-  private confirmAttack(units:Unit[],name:string) {
+  private confirmAttack(units:Unit[]) {
     if(units.some(u=>u.holdFire && u.weapons.length))
-      this.ui.toast(`Hold Fire ends when ${name} is in range and guns are ready.`, 'attack');
+      this.ui.toast('Hold Fire lifts in range.', 'attack');
   }
   targetEnemy(u: Unit) {
     const sel = this.live();
@@ -883,7 +883,7 @@ export class World extends Phaser.Scene {
       if (this.paused) this.planned.add(m);
     }
     this.sim.setPace(sel);
-    this.confirmAttack(sel,u.name);
+    this.confirmAttack(sel);
     u.active = true;
   }
   // Anonymous pips have the same move gesture. Never read a hidden unit's
@@ -906,7 +906,7 @@ export class World extends Phaser.Scene {
         const guns=this.live().filter(canIntercept);
         if(!guns.length)this.ui.toast('Select a mech with an active laser or autocannon.');
         for(const u of guns)this.sim.designate(u,target);
-        this.confirmAttack(guns,'the H3');
+        this.confirmAttack(guns);
         return;
       }
     }
@@ -917,7 +917,7 @@ export class World extends Phaser.Scene {
         const shooters=this.live().filter(canIntercept);
         if(!shooters.length)this.ui.toast('Select a mech with an active laser or autocannon.');
         for(const u of shooters)this.sim.designate(u,d);
-        this.confirmAttack(shooters,'the Switch');
+        this.confirmAttack(shooters);
         return;
       }
     }
