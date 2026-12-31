@@ -2,11 +2,16 @@ import type Phaser from 'phaser';
 import { firePending, type Unit } from './sim';
 import { stateNames, type EnemyState } from './enemyAwareness';
 
-type Icon = EnemyState | 'hold' | 'vent' | 'intercept';
+type VisibleState = Exclude<EnemyState,'unaware'>;
+export function hasAwarenessLabel(state?:EnemyState|null):state is VisibleState {
+  return !!state && state!=='unaware';
+}
+
+type Icon = VisibleState | 'hold' | 'vent' | 'intercept';
 export type Status = {text:string; color:number; icon:Icon};
 export type StatusBox = {x:number; y:number; w:number; h:number};
-const colors:Record<EnemyState,number>={
-  unaware:0xb2c3c9, suspicious:0xffdf91, alert:0xffaa61, searching:0xffc766, engaged:0xff927c
+const colors:Record<VisibleState,number>={
+  suspicious:0xffdf91, alert:0xffaa61, searching:0xffc766, engaged:0xff927c
 };
 
 // Use the same clock as the fire lane. A null forecast means lost contact.
@@ -14,7 +19,7 @@ const colors:Record<EnemyState,number>={
 export function commandStatus(u:Unit,state?:EnemyState|null):Status|undefined {
   if (u.jump || u.overloadUntil) return;
   if (u.team==='enemy') {
-    if (!state || u.kind==='radar' || u.kind==='roost') return;
+    if (!hasAwarenessLabel(state) || u.kind==='radar' || u.kind==='roost') return;
     return {text:stateNames[state].toUpperCase(),color:colors[state],icon:state};
   }
   // Cooling takes priority over a standing hold-fire order.
@@ -50,10 +55,6 @@ function drawIcon(g:Phaser.GameObjects.Graphics,icon:Icon,cx:number,cy:number,k:
     case 'hold':
       g.strokeCircle(cx,cy,4.7*k);
       line(-2.4,2.4,2.4,-2.4);
-      break;
-    case 'unaware':
-      line(-5,-1,-2,1); line(-2,1,2,1); line(2,1,5,-1);
-      line(-3,.5,-4,2.5); line(3,.5,4,2.5); line(0,1,0,3.5);
       break;
     case 'suspicious':
       g.beginPath().arc(cx,cy-1.8*k,2.7*k,Math.PI,2.26*Math.PI);
