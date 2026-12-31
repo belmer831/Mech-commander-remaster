@@ -445,7 +445,11 @@ export class UI extends Phaser.Scene {
   }
   allHeld() {
     const sel=this.world.live();
-    return sel.some(u=>u.weapons.length) && sel.every(u=>!u.weapons.length || (u.holdFire && !firePending(u)) || u.held);
+    // Guided Open Fire steps explicitly ask for immediate release. Keep the
+    // button consistent with those instructions even after a target tap.
+    const guided=this.world.coach?.btn==='pause';
+    return sel.some(u=>u.weapons.length) && sel.every(u=>!u.weapons.length || u.held ||
+      (u.holdFire && (guided || !firePending(u))));
   }
   cmd(c: Cmd) {
     const w = this.world;
@@ -453,9 +457,9 @@ export class UI extends Phaser.Scene {
     if (c==='pause') {
       const on=!this.allHeld();
       const units=w.live();
-      const cancel=on && units.some(firePending);
+      const pending=units.some(firePending);
       for (const u of units) if (u.weapons.length) w.sim.setHoldFire(u,on);
-      if(cancel)this.toast('Hold Fire stays on.', 'attack');
+      if(pending)this.toast(on?'Hold Fire stays on.':'Hold Fire off.', 'attack');
       this.mode='move';
       return;
     }
