@@ -14,7 +14,7 @@ import { showMissionReport, showReport, hideReport } from './sandboxReport';
 import { showDebrief } from './debrief';
 import { showTutReport, nextTraining, retryFrom } from './tutorials';
 import { showBreakdown, unitIcon } from './damageReport';
-import { OVERHEAT, chargeFraction } from './sim';
+import { OVERHEAT, chargeFraction, firePending } from './sim';
 import { exercise, instructions } from './range';
 import { rangeHeading, rangeReadout } from './rangeScore';
 import { openRoostPicker } from './roostPicker';
@@ -102,6 +102,7 @@ export class UI extends Phaser.Scene {
   // ability aiming: the current aim point in tiles, and whether it is a drag out of the card
   aim: { x: number; y: number } | null = null; dragCast = false; downAt = { x: 0, y: 0 };
   sysOpen = false; sysFor: Unit | null = null; dbgOpen = false; cardHold: { i: number; t: number; swept: number[]; done: boolean; moved?: boolean } | null = null; abPrev = [0, 0, 0]; abFlash = [0, 0, 0]; pingFlash = 0;
+  attackNotice = false;
   toastT = 0; objLines: number[] = []; fpsOn = false; hintT = 9; W = 0; H = 0; stackTop = 0; rowH = 48;
   // Plan timeline: where it sits, its track, and whether a finger is scrubbing it
   tl = { x: 0, y: 0, w: 0, h: 0, t0: 0, t1: 0 }; scrub = false;
@@ -388,7 +389,11 @@ export class UI extends Phaser.Scene {
     this.toast(all[0].split('\n').slice(0, 2).join('\n').slice(0, 220) + '\n(copied)');
     navigator.clipboard?.writeText(all.join('\n\n')).catch(() => {});
   }
-  toast(msg: string) { this.texts.toast.setText(msg); this.toastT = 3.2; }
+  toast(msg: string, kind?:'attack') {
+    this.attackNotice=kind==='attack';
+    this.texts.toast.setText(msg);
+    this.toastT=3.2;
+  }
   lookAt(i: number) {
     const o = this.world.sim.objectives[this.objLines[i]]; if (!o) return;
     const point=this.world.sim.objectivePoint(o);
@@ -440,14 +445,17 @@ export class UI extends Phaser.Scene {
   }
   allHeld() {
     const sel=this.world.live();
-    return sel.some(u=>u.weapons.length) && sel.every(u=>!u.weapons.length || u.holdFire || u.held);
+    return sel.some(u=>u.weapons.length) && sel.every(u=>!u.weapons.length || (u.holdFire && !firePending(u)) || u.held);
   }
   cmd(c: Cmd) {
     const w = this.world;
     if (c === 'stop') { w.stopSelected(); this.clearAim(); this.mode = 'move'; return; }
     if (c==='pause') {
       const on=!this.allHeld();
-      for (const u of w.live()) if (u.weapons.length) w.sim.setHoldFire(u,on);
+      const units=w.live();
+      const cancel=on && units.some(firePending);
+      for (const u of units) if (u.weapons.length) w.sim.setHoldFire(u,on);
+      if(cancel)this.toast('Hold Fire stays on.', 'attack');
       this.mode='move';
       return;
     }
@@ -638,7 +646,7 @@ export class UI extends Phaser.Scene {
       T[`cn${i}`].setPosition(tx, cb.y + 3).setText(u.name).setAlpha(u.alive ? 1 : 0.5);
       // a lost weapon replaces the class line: "AC OFF" (what used to sit in the weapon strip)
       const offW = u.weapons.filter(wp => wp.off || wp.rest).map(wp => `${wp.short ?? SH[wp.name] ?? wp.name.slice(0, 3)} OFF`).join(' ');
-      T[`cc${i}`].setPosition(tx, cb.y + 17).setText(!u.alive ? 'Destroyed' : u.shutdown > 0 ? `${u.ventFrom === undefined ? 'Shutdown' : 'Vent'} ${Math.ceil(u.shutdown)}s` : u.heat >= OVERHEAT.full ? 'HEAT FULL' : u.hot ? 'Overheating' : u.held ? 'Waiting' : u.holdFire ? 'Fire held' : offW || (w.sim.sticking(u) && w.sim.atPost(u) ? 'In cover' : u.cls)).setColor(!u.alive ? '#ff5a36' : u.held ? '#ffc24a' : offW ? '#ff7a5a' : '#9ba5af');
+      T[`cc${i}`].setPosition(tx, cb.y + 17).setText(!u.alive ? 'Destroyed' : u.shutdown > 0 ? `${u.ventFrom === undefined ? 'Shutdown' : 'Vent'} ${Math.ceil(u.shutdown)}s` : u.heat >= OVERHEAT.full ? 'HEAT FULL' : u.hot ? 'Overheating' : u.held ? 'Waiting' : firePending(u) ? 'Fire queued' : u.holdFire ? 'Fire held' : offW || (w.sim.sticking(u) && w.sim.atPost(u) ? 'In cover' : u.cls)).setColor(!u.alive ? '#ff5a36' : u.held ? '#ffc24a' : offW ? '#ff7a5a' : '#9ba5af');
       if (u.parts) {
         const dx = cb.x + 6, dy = cb.y + (cb.h - 35 * k) / 2;
         const box: Record<string, number[]> = { la: [0, 3, 6, 14], t: [7, 0, 10, 18], ra: [18, 3, 6, 14], ll: [6, 19, 5, 16], rl: [13, 19, 5, 16] };

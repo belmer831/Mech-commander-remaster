@@ -1,5 +1,5 @@
 import type Phaser from 'phaser';
-import type { Unit } from './sim';
+import { firePending, type Unit } from './sim';
 import { stateNames, type EnemyState } from './enemyAwareness';
 
 type Icon = EnemyState | 'hold' | 'vent' | 'intercept';
@@ -22,6 +22,7 @@ export function commandStatus(u:Unit,state?:EnemyState|null):Status|undefined {
     const vent=u.ventFrom!==undefined;
     return {text:(vent?'VENT ':'DOWN ')+Math.ceil(u.shutdown)+'s',color:vent?0x9adeff:0xff9474,icon:vent?'vent':'hold'};
   }
+  if (firePending(u)) return {text:'FIRE WHEN CLEAR',color:0xffce73,icon:'engaged'};
   if (u.holdFire) return {text:'HOLD FIRE',color:0xffce73,icon:'hold'};
 }
 
@@ -74,39 +75,16 @@ function drawIcon(g:Phaser.GameObjects.Graphics,icon:Icon,cx:number,cy:number,k:
   }
 }
 
-// Reserve the entire badge, including its pointer, for the card layout.
-// In a tight formation slide sideways first, retaining the anchor at the feet.
-export function statusBox(x:number,y:number,width:number,k:number,occupied:StatusBox[],left:number,right:number) {
-  const w=width+2*k, h=23*k;
-  const clamp=(p:number)=>Math.max(left,Math.min(p,right-w));
-  const anchor=clamp(x-w/2);
-  let top=y-13*k;
-  for (;;) {
-    const row=occupied.filter(b=>b.y<top+h+2*k && b.y+b.h+2*k>top);
-    const candidates=[anchor];
-    for(const b of row) candidates.push(b.x-w-2*k,b.x+b.w+2*k);
-    candidates.sort((a,b)=>Math.abs(a-anchor)-Math.abs(b-anchor));
-    for(const a of candidates) {
-      if(a<left || a+w>right || Math.abs(a-anchor)>width/2-7*k) continue;
-      if(row.every(b=>a+w+k<=b.x || a>=b.x+b.w+k))return {x:a,y:top,w,h};
-    }
-    if(!row.length)return {x:anchor,y:top,w,h};
-    top=Math.min(...row.map(b=>b.y+b.h))+2*k;
-  }
-}
-
+// Every badge follows its unit. Only the target cards use these bounds to
+// choose a position, so passing neighbors never move a unit's label.
 export function drawStatus(g:Phaser.GameObjects.Graphics,label:Phaser.GameObjects.Text,
-                           status:Status,anchor:number,base:number,k:number,occupied:StatusBox[],
-                           left:number,right:number) {
+                           status:Status,x:number,y:number,k:number,occupied:StatusBox[]) {
   label.setText(status.text).setScale(k);
   const w=(label.width+23)*k;
-  const box=statusBox(anchor,base,w,k,occupied,left,right);
-  const x=box.x+box.w/2, y=box.y+13*k;
-  const tip=Math.max(x-w/2+6*k,Math.min(anchor,x+w/2-6*k));
   label.setPosition(x+7*k,y).setVisible(true);
   g.fillStyle(ink,.98).fillRoundedRect(x-w/2-k,y-10*k,w+2*k,20*k,2*k);
   g.fillStyle(status.color).fillRoundedRect(x-w/2,y-9*k,w,18*k,1.5*k);
-  g.fillTriangle(tip-4*k,y-9*k,tip,y-13*k,tip+4*k,y-9*k);
+  g.fillTriangle(x-4*k,y-9*k,x,y-13*k,x+4*k,y-9*k);
   drawIcon(g,status.icon,x-w/2+9*k,y,k);
-  occupied.push(box);
+  occupied.push({x:x-w/2-k,y:y-13*k,w:w+2*k,h:23*k});
 }

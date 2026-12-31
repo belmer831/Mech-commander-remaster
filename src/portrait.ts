@@ -17,7 +17,7 @@ import { sfx } from './sound';
 import { rangeText, PC14 } from './items';
 import { EVADE_HOLD_MS } from './evade';
 import type { UI } from './ui';
-import { ABILITY, PING, OVERHEAT, chargeFraction, type Unit, type Weapon, type Objective, type Loc } from './sim';
+import { ABILITY, PING, OVERHEAT, chargeFraction, firePending, type Unit, type Weapon, type Objective, type Loc } from './sim';
 import { BASE_SPEED, RES, UIS } from './world';
 import { powered } from './radar';
 import { rangeName, exercise, instructions, missionExercise, selectExercise } from './range';
@@ -136,7 +136,7 @@ export class Portrait {
     <div class="unit-focus" hidden>
       <button type="button" data-cmd="pickup" aria-label="Move to the salvage gear"></button>
       <button type="button" data-cmd="takeCover" aria-label="Move Kestrel into cover"></button>
-    </div><div class="coach" hidden></div><div class="notice"></div><div class="shade" hidden>
+    </div><div class="coach" hidden></div><div class="notice" role="status"></div><div class="shade" hidden>
       <svg class="card-link" aria-hidden="true"><path/><path/><circle r="4"/></svg><section><div class="heading"><strong></strong>${button('close','Close','×')}</div><main></main></section></div>`;
     document.body.appendChild(root);
     if (tactical) this.updateStudy();
@@ -535,7 +535,7 @@ export class Portrait {
   private weaponState(u: Unit, wp: Weapon, target: ReturnType<Portrait['currentTarget']>) {
     if (wp.off) return { blocked:false, label:'Offline' };
     if (wp.rest) return { blocked:false, label:limits.rest };
-    if (u.holdFire) return {blocked:true,label:'Fire held'};
+    if (u.holdFire) return {blocked:true,label:firePending(u)?'Fire queued':'Fire held'};
     const status = target ? this.w.sim.shotStatus(u,wp,target) : 'ok';
     if (status !== 'ok' && status !== 'off') return { blocked:true, label:limits[status] };
     if (wp.charge) return {blocked:false,label:'Charging '+(PC14.charge*(1-chargeFraction(wp,this.w.sim.tick))).toFixed(1)+'s'};
@@ -584,7 +584,7 @@ export class Portrait {
           <div class="choices">${[3,5,THREAT.cap,Infinity].map(n=>button('pressure-'+n,n===Infinity?'Uncapped':String(n))).join('')}</div>
           <p>Enemies see ahead and two tiles behind them. The red arrow and squad lock count follow the preview. Red ticks mark incoming locks. A mint diamond marks an ambush opportunity.</p>
           <p>An undetected rear attack deals ×2.5 damage on your first direct-fire salvo. Firing reveals you, even on a miss. Stay out of sight for five seconds to regain surprise.</p>
-          <p>Hold Fire keeps your mech moving. Stop clears its route. Drag a time track to inspect the forecast.</p></div>`;
+          <p>Hold Fire keeps your mech moving. Tap an enemy to fire when clear. Tap Hold Fire again to stay quiet. Stop clears the route. Drag a time track to inspect the forecast.</p></div>`;
       } else if(w.mission==='sandbox')body+='<p>'+instructions(exercise())+'</p>';
     } else if (this.panel === 'damage') {
       const u=ui.sysUnit();
@@ -725,7 +725,7 @@ export class Portrait {
     const rested = w.paused ? u.weapons.filter(wp=>wp.rest && !wp.off) : [];
     const sub = card.querySelector('small')!;
     const incoming=w.sim.enemies.filter(e=>lockAt(w,e)===u).length;
-    const status=u.holdFire?'Fire held':w.sim.enemySees.has(u)?'Spotted':w.sim.remembered(u)?'Tracked':'Unseen';
+    const status=firePending(u)?'Fire queued':u.holdFire?'Fire held':w.sim.enemySees.has(u)?'Spotted':w.sim.remembered(u)?'Tracked':'Unseen';
     sub.classList.toggle('targeted',incoming>0);
     const locks=incoming ? incoming+' lock'+(incoming>1?'s':'') : '';
     setText(sub, warning || locks || (rested.length===1 ? `${rested[0].short} off` : rested.length ? `${rested.length} guns off` : '') || (w.sim.sticking(u) && w.sim.atPost(u) ? 'In cover' : status));
@@ -924,6 +924,9 @@ export class Portrait {
     this.root.classList.toggle('basics',!!w.tut?.coach&&!w.air);
     this.root.classList.toggle('powers',!!c?.powers ||
       (['tut0','tut1'].includes(w.mission) && !c?.pauseLesson && w.live().some(u=>u.ability)));
+    // A guided lesson occupies the normal notice area. Keep the confirmation
+    // in that panel so it cannot obscure the next instruction.
+    const attackNotice=ui.attackNotice && ui.toastT>0 ? ui.texts.toast.text : '';
     if (c?.text) {
       const text = c.text.replace(/\b(Execute|Plan|Pause|Stop|Hold Fire|Open Fire|Vent|Jump Jets|Overcharge|Smoke|Sat Ping)\b/g, cmd => {
         const style = cmd === 'Execute' ? 'execute' : ['Jump Jets','Overcharge','Sat Ping','Smoke'].includes(cmd) ? 'power' : 'command';
@@ -932,7 +935,8 @@ export class Portrait {
       const body = c.pauseLesson || c.combatTip || c.report || c.systems ? `<p class="coach-description">${c.text}</p>`
         : c.description ? `<p class="coach-description">${c.description}</p><p class="coach-instruction">${tapIcon}<span>${text}</span></p>`
         : `<p>${text}</p>`;
-      setHTML(coach, `<small>${c.step==='radio'?wave:''}${c.title}</small>${c.clock !== undefined ? '<em class="clock"></em>' : ''}${body}${c.report ? this.report(c.report) : c.systems ? this.systemEffects() : ''}${c.next ? button('coachnext',c.next.label) : ''}`);
+      setHTML(coach, `<small>${c.step==='radio'?wave:''}${c.title}</small>${c.clock !== undefined ? '<em class="clock"></em>' : ''}${body}${c.report ? this.report(c.report) : c.systems ? this.systemEffects() : ''}${c.next ? button('coachnext',c.next.label) : ''}<small class="attack-notice" role="status"></small>`);
+      setText(coach.querySelector('.attack-notice')!,attackNotice);
       if (c.clock !== undefined) {
         const raid=w.sim.raid;
         const seconds=raid&&!raid.ended?raidCountdown(raid,w.sim.time,BASE_SPEED*w.speed):Math.ceil(c.clock);
@@ -943,7 +947,7 @@ export class Portrait {
     if (c?.btn) this.control(c.btn)?.classList.add('coach-tap');
     for (const el of this.root.querySelectorAll<HTMLElement>('.coach-point')) if ((el.dataset.cmd ?? el.dataset.point) !== c?.point) el.classList.remove('coach-point');
     if (c?.point) this.root.querySelector(`[data-cmd="${c.point}"],[data-point="${c.point}"]`)?.classList.add('coach-point');
-    setText(this.find('.notice'),ui.dragCast || armed || c ? '' : (sim.rangeCountdown ? waveNotice(sim,exercise()) : '') || prompt || (ui.toastT>0 ? ui.texts.toast.text : ui.hintT>0 ? ui.texts.hint.text : ''));
+    setText(this.find('.notice'),ui.dragCast || armed || c?.text ? '' : attackNotice || (sim.rangeCountdown ? waveNotice(sim,exercise()) : '') || prompt || (ui.toastT>0 ? ui.texts.toast.text : ui.hintT>0 ? ui.texts.hint.text : ''));
     if (this.panel && !this.pressing) this.sheet();
   }
 }

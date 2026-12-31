@@ -5,7 +5,7 @@ import { drawLane, fireLane, highlightLane, stopAtCover, type Anchor, type Attac
 import { forecastOpacity, posAt, rewindProgress } from './forecast';
 import { forecastOpponent } from './forecastFire';
 import { targetOf } from './intent';
-import type { Unit } from './sim';
+import { firePending, type Unit } from './sim';
 import type { World } from './world';
 
 type P={x:number;y:number};
@@ -148,10 +148,11 @@ export function drawIntent(view:Field,k:number,handoffs?:Handoffs,dt=0,deferred:
   // Only split the two directions of the exact same engagement. A third
   // shooter stays centered, even if it shares one of the endpoints.
   for (const actor of view.sim.player) {
-    if (!actor.alive || actor.held || actor.holdFire || actor.rise || actor.shutdown>0 ||
+    if (!actor.alive || actor.held || actor.rise || actor.shutdown>0 ||
         actor.overloadUntil || actor.fire) continue;
     const ordered=actor.order==='attack' && !actor.auto ? actor.target : undefined;
     const shot=forecastOpponent(view,actor);
+    if (actor.holdFire && !(shot && firePending(actor))) continue;
     const enemy=shot ?? ordered ?? actor.aim ?? actor.target;
     if (!enemy?.alive || !view.sim.playerSees.has(enemy)) continue;
     const lock=locks.get(enemy);
