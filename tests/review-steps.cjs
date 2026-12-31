@@ -1,6 +1,7 @@
 // Serve vite build --mode review, then run with the same setup as first-contact.cjs.
 const {chromium} = require('playwright');
 const assert = require('node:assert/strict');
+const copy = require('../src/firstContactText.json');
 (async () => {
  const browser = await chromium.launch();
  try {
@@ -52,13 +53,13 @@ const assert = require('node:assert/strict');
     visited.push(a);
     titles.add(a.title);
     last=label;
-    if(a.title==='Tank Spotted' && a.part===4){
+    if(a.title===copy.heavyHeading.text && a.part===4){
       assert.ok(a.seen && a.paused && a.n===1 && a.salvage>0);
       wall=true;
     }
     if(a.title==='Meet the Artillery') {
       assert.equal(a.n,2);
-      assert.equal(visited.at(-2).title,'Tank Spotted');
+      assert.equal(visited.at(-2).title,copy.heavyHeading.text);
       assert.equal(a.btn,'card1');
       assert.equal(a.paused,false);
     }
@@ -117,7 +118,7 @@ const assert = require('node:assert/strict');
         assert.match(a.text,/landing spot/);
       }
     }
-    if(process.env.SHOTS && ['Meet the Scout','Tank Spotted','Indirect fire','Jump Jets','Stay on Target','Damage Report','Overheating'].includes(a.title)){
+    if(process.env.SHOTS && ['Meet the Scout',copy.heavyHeading.text,'Indirect fire','Jump Jets','Stay on Target','Damage Report','Overheating'].includes(a.title)){
       await page.waitForTimeout(1050);
       assert.equal((await read()).time,a.time);
       await page.screenshot({path:'/tmp/step-'+width+'-'+j+'.png'});
@@ -132,7 +133,7 @@ const assert = require('node:assert/strict');
       await page.waitForTimeout(1050);
       await page.screenshot({path:'/tmp/step-'+width+'-'+j+'.png'});
     }
-    if(a.title==='Rear Hit'||a.title==='Ambush'){
+    if(a.title===copy.rearHitHeading.text||a.title==='Ambush'){
       await page.tap('[data-cmd=resumeReview]');
       await page.waitForFunction(()=>window.game.scene.getScene('world').sim.result==='win');
       assert.equal(await page.evaluate(()=>localStorage.getItem('mech-tutorial-stars')),null);

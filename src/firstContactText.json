@@ -125,7 +125,7 @@
     "mode": "Discovery",
     "when": "First sight of the turret with tactical pause enabled",
     "field": "Body",
-    "text": "This turret is down to 70% armor. Spotting a new enemy pauses the game once per wave."
+    "text": "Spotting a new enemy triggers a tactical pause so you can react."
   },
   "turretOrder": {
     "section": "02 · Turret",
@@ -149,7 +149,7 @@
     "mode": "Conditional",
     "when": "First sight without a tactical pause",
     "field": "Body",
-    "text": "Kestrel spotted a damaged turret at 70% armor."
+    "text": "Kestrel spotted a damaged turret."
   },
   "turretLockHeading": {
     "section": "02 · Turret",
@@ -181,7 +181,7 @@
     "mode": "Live",
     "when": "Kestrel closes and keeps firing",
     "field": "Body",
-    "text": "No new orders needed. Kestrel will close in and keep firing until the turret is down."
+    "text": "With a target assigned, Kestrel will close in and keep firing until the turret is down."
   },
   "lostTurretHeading": {
     "section": "02 · Turret",
@@ -317,7 +317,7 @@
     "mode": "Live",
     "when": "Scout the wall after the report",
     "field": "Heading",
-    "text": "Recon"
+    "text": "Recon from Cover"
   },
   "reconOrder": {
     "section": "04 · Heavy tank",
@@ -325,7 +325,7 @@
     "mode": "Live",
     "when": "Scout the wall after the report",
     "field": "Order",
-    "text": "Move up to the wall for a look."
+    "text": "Move up to the wall to scout beyond it."
   },
   "reconPlanOrder": {
     "section": "04 · Heavy tank",
@@ -341,7 +341,7 @@
     "mode": "Discovery",
     "when": "Kestrel sees the tank from the wall",
     "field": "Heading",
-    "text": "Tank Spotted"
+    "text": "Enemy Tank Spotted"
   },
   "heavyBody": {
     "section": "04 · Heavy tank",
@@ -349,7 +349,7 @@
     "mode": "Discovery",
     "when": "Kestrel sees the tank from the wall",
     "field": "Body",
-    "text": "The tank is also at 70% armor. Kestrel can see over the wall, but its lasers sit too low to fire over it."
+    "text": "Enemy tank sighted. Kestrel can see over the wall, but its lasers sit too low to fire over it."
   },
   "heavyButton": {
     "section": "04 · Heavy tank",
@@ -381,7 +381,7 @@
     "mode": "Conditional",
     "when": "Spot the tank from another angle",
     "field": "Body",
-    "text": "The heavy tank is already damaged. Call in Bastion for support."
+    "text": "The heavy tank is already damaged. Call in Bastion to finish it off."
   },
   "liftWarning": {
     "section": "05 · Bastion",
@@ -437,7 +437,7 @@
     "mode": "Live",
     "when": "Bastion has a missile rack",
     "field": "Body",
-    "text": "Bastion can fire rockets over barriers."
+    "text": "Bastion's rockets can fire over barriers."
   },
   "indirectOrder": {
     "section": "05 · Bastion",
@@ -501,7 +501,7 @@
     "mode": "Conditional",
     "when": "The heavy tank drops out of sight",
     "field": "Heading",
-    "text": "Lost sight of the tank"
+    "text": "Target Lost"
   },
   "lostTankOrder": {
     "section": "05 · Bastion",
@@ -509,7 +509,7 @@
     "mode": "Conditional",
     "when": "The heavy tank drops out of sight",
     "field": "Order",
-    "text": "Send Kestrel back to the wall."
+    "text": "Send Kestrel back to the wall to spot for Bastion."
   },
   "tankLootHeading": {
     "section": "06 · Salvage",
@@ -630,7 +630,7 @@
     "mode": "Live",
     "when": "Kestrel reaches the first marked cover tile. The green arc lights up immediately, even before the tank is visible.",
     "field": "Body",
-    "text": "The green arc shows which side of Kestrel’s legs and torso the barricade protects."
+    "text": "The green arc shows which side of Kestrel’s legs and torso that are protected by the barricade."
   },
   "incomingHeading": {
     "section": "07 · Cover",
@@ -646,7 +646,7 @@
     "mode": "Live",
     "when": "The tank fires at Kestrel",
     "field": "Body",
-    "text": "Follow the red line to see who is targeting Kestrel. The green arcs show which side the barricade protects."
+    "text": "The red line shows who is targeting Kestrel. Notice the shots are striking Kestral's protected side."
   },
   "secondHeading": {
     "section": "08 · Switch sides",
@@ -759,7 +759,7 @@
     "mode": "Plan",
     "when": "Attach Jump Jets to the move. The button instruction is also used for the flank.",
     "field": "Body",
-    "text": "Link a jump to the end of Kestrel’s move."
+    "text": "Kestral is equipped with Jump Jets to clear obstacles. Link a jump to the end of Kestrel’s move to quickly reach your target."
   },
   "jumpOrder": {
     "section": "09 · Jump Jets",
@@ -863,7 +863,7 @@
     "mode": "Live",
     "when": "The tank falls. C marks the south entrance until the Raider is spotted.",
     "field": "Body",
-    "text": "Enemy mechs are approaching from the south. Watch C.",
+    "text": "Enemy mechs are approaching from the south. Eyes on C.",
     "pin": "C"
   },
   "raiderHeading": {
@@ -904,7 +904,7 @@
     "mode": "Conditional",
     "when": "Bastion needs to reposition",
     "field": "Close",
-    "text": "Bastion needs room to fire. Targeting the Raider makes it back up."
+    "text": "Bastion needs room to fire. Targeting the nearby Raider will cause him to back up."
   },
   "rangeFar": {
     "section": "10 · Raider",
@@ -936,7 +936,7 @@
     "mode": "Plan",
     "when": "Bastion can use Overcharge",
     "field": "Body",
-    "text": "Bastion can reload twice as fast for {seconds} seconds."
+    "text": "Bastion is equipped with an Overcharge drive that allows him to reload all weapons twice as fast for {seconds} seconds."
   },
   "boostOrder": {
     "section": "10 · Raider",
@@ -1000,7 +1000,7 @@
     "mode": "Live",
     "when": "Bastion is firing and Kestrel has no current, queued or previous assistance against the Raider",
     "field": "Body",
-    "text": "You can send Kestrel to help Bastion take down the Raider."
+    "text": "Send Kestrel in to help Bastion finish off the Raider."
   },
   "heavyInboundBody": {
     "section": "11 · Warlord",
@@ -1025,7 +1025,7 @@
     "mode": "Discovery",
     "when": "First sight of the Warlord",
     "field": "Body",
-    "text": "Bring Kestrel’s lasers into the fight."
+    "text": "You'll need to combine Kestrel’s lasers and Bastion's missiles for this fight."
   },
   "engageBossHeading": {
     "section": "11 · Warlord",
@@ -1057,7 +1057,7 @@
     "mode": "Live",
     "when": "Kestrel approaches and the lasers fire",
     "field": "Body",
-    "text": "Watch Kestrel’s heat bar jump each time a laser fires."
+    "text": "Weapons generate heat. Notice that Kestrel’s heat bar jump each time a laser fires."
   },
   "ventHeading": {
     "section": "11 · Warlord",
@@ -1161,7 +1161,7 @@
     "mode": "Lesson pause",
     "when": "Kestrel has cooled and a rear jump is possible",
     "field": "Body",
-    "text": "The Warlord overheated. Its rear armor is vulnerable."
+    "text": "The Warlord has overheated. Its rear armor is vulnerable and it can't turn while inactive. "
   },
   "openingRearOrder": {
     "section": "12 · Rear armor",
@@ -1169,7 +1169,7 @@
     "mode": "Lesson pause",
     "when": "Kestrel has cooled and a rear jump is possible",
     "field": "Order",
-    "text": "Get Kestrel behind it before it restarts."
+    "text": "Move Kestrel behind it quickly before it can restart."
   },
   "openingRearButton": {
     "section": "12 · Rear armor",
@@ -1185,7 +1185,7 @@
     "mode": "Plan",
     "when": "The player chooses Show me and arms the jets",
     "field": "Heading",
-    "text": "Rear Armor"
+    "text": "Strike from Behind"
   },
   "rearOrder": {
     "section": "12 · Rear armor",
@@ -1201,7 +1201,7 @@
     "mode": "Live",
     "when": "A rear shot lands while detected",
     "field": "Heading",
-    "text": "Rear Hit"
+    "text": "Direct Hit!"
   },
   "rearHitBody": {
     "section": "12 · Rear armor",

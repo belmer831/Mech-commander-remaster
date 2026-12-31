@@ -1,6 +1,7 @@
 // After npm run build, serve dist and run with the same Playwright setup as first-contact.cjs.
 const { chromium } = require('playwright');
 const assert = require('node:assert/strict');
+const copy = require('../src/firstContactText.json');
 const url = process.env.URL || 'http://localhost:4173/';
 async function play(browser, direct, automatic) {
   const page = await browser.newPage({ viewport: direct ? { width: 320, height: 568 } : { width: 390, height: 844 }, hasTouch: true, isMobile: true });
@@ -92,9 +93,9 @@ async function play(browser, direct, automatic) {
     assert.equal(await page.locator('.report td:not(.effect)').count(),5);
     assert.equal(await page.locator('.report td.effect').count(),3);
     await tap('coachnext');
-    await check('Recon',false);
+    await check(copy.reconHeading.text,false);
     await marker();
-    await check('Tank Spotted',automatic);
+    await check(copy.heavyHeading.text,automatic);
     const contact = await page.evaluate(() => {
       const w = window.game.scene.getScene('world'), s = w.sim, k = s.player[0], tank = s.enemies[1];
       return { x:k.x, y:k.y, sight:s.teamSees('player',tank), blocked:!s.lof(k,k.x,k.y,tank),

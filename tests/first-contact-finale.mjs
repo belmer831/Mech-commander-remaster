@@ -1,5 +1,6 @@
 // Run from the repository root with node tests/first-contact-finale.mjs.
 import assert from 'node:assert/strict';
+import copy from '../src/firstContactText.json' with {type:'json'};
 import { runnerImport } from 'vite';
 
 const load = async name => (await runnerImport('./src/' + name + '.ts', {configFile:false})).module;
@@ -130,7 +131,8 @@ function guided(variant) {
       helped=true;
     }
     if(c.title==='Weapon Heat' && c.text){
-      assert.match(c.text,/heat bar jump each time a laser fires/);
+      assert.equal(c.text,copy.heatBody.text);
+      assert.match(c.text,/heat bar.*each time a laser fires/i);
       assert.equal(c.point,'heat-0');
       warming=true;
     }
@@ -171,7 +173,7 @@ function guided(variant) {
     if (st.tank.alive) assert.equal(st.mech,undefined);
     if (st.boss) assert.ok(defense.done && !st.mech.alive);
     if (c.at?.team === 'enemy') assert.ok(c.at.alive && s.teamSees('player',c.at));
-    if (c.title === 'Rear Hit') assert.ok(st.rear);
+    if (c.title === copy.rearHitHeading.text) assert.ok(st.rear);
     if (part === 9) {
       assert.doesNotMatch([c.title,c.description,c.text].join(' '),/damage|impact|stomp|rear|behind/i);
     }

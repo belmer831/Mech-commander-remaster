@@ -1,6 +1,7 @@
 // Deterministic regression: opposite approach lanes even when the Bastion
 // occupies a position that previously forced the second tank south of the wall.
 import assert from 'node:assert/strict';
+import copy from '../src/firstContactText.json' with {type:'json'};
 import { runnerImport } from 'vite';
 const {Sim}= (await runnerImport('./src/sim.ts',{configFile:false})).module;
 const {TUTS,tutSquad,setupTut}= (await runnerImport('./src/tutorials.ts',{configFile:false})).module;
@@ -81,7 +82,8 @@ for (const automatic of [true,false]) {
   assert.equal(coach().title,'Incoming Fire');
   assert.equal(st.observations.covered,start);
   assert.equal(coach().coverCue.id,st.one.id);
-  assert.match(coach().text,/red line.*green arcs/i);
+  assert.equal(coach().text,copy.incomingBody.text);
+  assert.match(coach().text,/red line.*protected side/i);
   assert.doesNotMatch(coach().text,/arrow/i);
 }
 console.log('PASS  mobile heavy tank, salvage and cover discovery and tips');
