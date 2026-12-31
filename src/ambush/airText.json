@@ -829,6 +829,36 @@
     "field": "Message",
     "text": "Watch the gap. The Warlord patrols the center lane."
   },
+  "warlordInPosition": {
+    "section": "Warlord",
+    "field": "Heading",
+    "text": "In position"
+  },
+  "warlordHoldPosition": {
+    "section": "Warlord",
+    "field": "Message",
+    "text": "We’re in position. Hold fire and let the Warlord come to us."
+  },
+  "warlordScanRunway": {
+    "section": "Warlord",
+    "field": "Heading",
+    "text": "Scan the runway"
+  },
+  "warlordScanReason": {
+    "section": "Warlord",
+    "field": "Message",
+    "text": "Let’s use a satellite ping to see when the Warlord’s coming down the runway."
+  },
+  "warlordTracking": {
+    "section": "Warlord",
+    "field": "Heading",
+    "text": "Here he comes"
+  },
+  "warlordWatchDiamond": {
+    "section": "Warlord",
+    "field": "Message",
+    "text": "Watch the red diamond. Hold fire until the cannon locks on to Warden."
+  },
   "warlordWatchTheRedTether": {
     "section": "Warlord",
     "field": "Message",
@@ -1047,12 +1077,12 @@
   "trySolo": {
     "section": "Mission",
     "field": "Debrief",
-    "text": "Now try it on your own."
+    "text": "Can you pull off the ambush without a single hint?"
   },
   "replaySolo": {
     "section": "Mission",
     "field": "Button",
-    "text": "Replay without prompts"
+    "text": "Try it on your own"
   },
   "replayGuided": {
     "section": "Mission",

@@ -130,7 +130,13 @@ function play(checkpoint=false){
       }
       if(beat==='land')assert(s.playerSees.has(r)&&!s.enemySees.has(k)&&r.y>26.5);
       if(beat==='withdraw')assert(air.ex.report.eastRear>0&&s.hasContact(r,k));
-      if(beat==='launch')assert.equal(h.weapons[2].charge.target,w.id);
+      if(beat==='launch'){
+        assert.equal(h.weapons[2].charge.target,w.id);
+        if(!checkpoint){
+          assert(scanStart && s.tick-scanStart>=7*TICK);
+          assert(s.pips.get(h.id).y>scanY+8);
+        }
+      }
       if(beat==='escape')assert(air.ex.report.rear>0&&h.weapons[2].charge.target===k.id);
       observations.push(beat);
       console.log('Observe',s.tick,beat,c.title,c.next.label);
@@ -188,7 +194,7 @@ function play(checkpoint=false){
     }else throw Error(air.lesson.beat+' '+c.title+' '+c.text);
     s.spread();
   }
-  let down,radio,raiderPlan,escapeLanding;
+  let down,radio,raiderPlan,escapeLanding,scanStart,scanY;
   while(s.tick<2350&&!s.result){
     if(v.paused){plan();continue}
     if(air.tick()){
@@ -199,6 +205,36 @@ function play(checkpoint=false){
       }
       planned.clear();
       for(const u of s.player)if(u.path.length||u.queue?.length||u.jump)planned.add(u);
+    }
+    // The second scan is a live order. Follow it on the full run and let
+    // it pass on the ambush checkpoint to check both paths to the lock.
+    if(air.lesson.beat==='stage'){
+      const h=s.enemies[2],c=air.coach(v);
+      if(c.btn==='ping'){
+        assert(s.canPing() && !s.playerSees.has(h));
+        assert(s.player.every(u=>!s.busy(u) && u.holdFire));
+        assert.match(c.description,/Warlord.*runway/);
+        if(!checkpoint){
+          ui.onPing();
+          v.scanning=ui.mode==='ping';
+          const aim=air.coach(v);
+          assert(aim.at && aim.groundMark && !aim.pause && !aim.next);
+          assert(w.castPing(aim.at.x,aim.at.y));
+          commands.push('ping','map');
+          ui.clearAim();
+          v.scanning=false;
+          scanStart=s.tick;
+          scanY=h.y;
+          assert.match(air.coach(v).text,/red diamond/);
+        }
+      }
+      if(scanStart){
+        const pip=s.pips.get(h.id);
+        assert(pip && s.pipState(pip).live && pip.t===s.time);
+        // The live scan runs before movement in each simulation tick.
+        assert(pip.y===h.y || pip.y===h.py);
+        assert(!s.playerSees.has(h) && !v.paused);
+      }
     }
     if(air.lesson.beat==='land' && s.player[1].jump)assert.equal(air.ex.report.eastRear,0);
     if(air.ex.report.jump && s.events.some(e=>e.e==='land'&&e.u===s.player[1]))escapeLanding=s.time;
@@ -230,8 +266,8 @@ function play(checkpoint=false){
     assert.equal(s.player[2].hp,s.player[2].maxHp);
     assert(air.ex.report.smoke && air.ex.report.jump);
     assert.deepEqual(pauses,['west','screenWest','east','screenEast','land','withdraw','stage','launch','screen','escape']);
-    assert(taps<=67,'count every coaching acknowledgement and command after the flyover');
-    assert.equal(s.ping.left,1);
+    assert(taps<=69,'two live scan taps and no additional planning step');
+    assert.equal(s.ping.left,0);
   }
   assert(deadAir.lessonVal(s,{air}).ok);
 }

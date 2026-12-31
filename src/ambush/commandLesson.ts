@@ -8,6 +8,7 @@ import {xy,type Pt} from './field';
 type Beat='west'|'screenWest'|'jackalDown'|'east'|'screenEast'|'land'|'withdraw'
   |'stage'|'launch'|'screen'|'escape'|'independent';
 const eastScreen:Pt=[26.5,31.5];
+const runway={x:18.5,y:10.5};
 // Start Kestrel farther inside the lane. The walk to the gap now gives
 // the cannon time to lose its lock while the smoke and flank run together.
 export const ambushPositions={
@@ -119,9 +120,9 @@ export class CommandLesson {
       const recap=this.observation();
       if(recap)return recap;
     }
-    const c=this.planning?this.plan(v):this.watch();
+    const c=this.planning?this.plan(v):this.watch(v);
     const step=[this.beat,c.btn||c.step||c.title,c.at?.x,c.at?.y].join('-');
-    return {part:this.part,parts:3,powers:true,heat:true,...c,step,...(!v.paused||this.planning?{}:{
+    return {part:this.part,parts:3,powers:true,heat:true,...c,step,...(!v.paused||this.planning||c.at?{}:{
       step:'resume-'+this.beat,btn:'mode',title:line('sharedPlan'),text:line('sharedTapExecuteToResume'),combatTip:false
     })};
   }
@@ -221,7 +222,7 @@ export class CommandLesson {
             ?line('wardenConcealed'):line('escortsWardenCanFireFrom')) ??
           silence(b,false,line('escortsIndirectFire'),line('escortsBastionCanLaunchRockets')) ??
           boost() ?? ready(line('escortsConcentrateFire'),line('escortsBothMechsCanEngage'));
-      case 'jackalDown':return this.watch();
+      case 'jackalDown':return this.watch(v);
       case 'east':
         return holdSquad(line('raiderHideTheScout'),line('raiderKestrelNeedsToGet')) ??
           route(k,line('raiderBehindTheWarehouse'),line('raiderTheWarehouseBlocksSight'),marks.hide) ??
@@ -271,7 +272,7 @@ export class CommandLesson {
       case 'independent':return {title:line('warlordYourCommand'),text:this.fallback,free:true,combatTip:true};
     }
   }
-  private watch():Cue{
+  private watch(v:CoachView):Cue{
     const {s,report}=this.ex;
     const tip=(title:string,text:string,pt?:Pt):Cue=>({title,text,combatTip:true,look:pt?xy(pt):undefined});
     switch(this.beat){
@@ -291,7 +292,28 @@ export class CommandLesson {
       case 'screenEast':return tip(line('raiderDrawTheRaiderSouth'),line('raiderWaitUntilTheRaider'),[28,26]);
       case 'land':return tip(line('raiderVolley'),line('raiderTheFirstVolleyReveals'),[29,26]);
       case 'withdraw':return tip(line('raiderBreakContact'),line('raiderWardenAndBastionCover'),[28,28]);
-      case 'stage':return tip(line('warlordSetTheAmbush'),line('warlordWatchTheGapThe'),[21,22]);
+      case 'stage':{
+        const [w,k,b]=s.player,h=s.enemies[2];
+        if(s.player.some(u=>s.busy(u)) || !near(w,ambushPositions.bait) ||
+           !near(k,ambushPositions.flank) || !near(b,marks.rockets))
+          return tip(line('warlordSetTheAmbush'),line('warlordWatchTheGapThe'),[21,22]);
+        // A scan on arrival would expire at the far turn. Cue the player
+        // on the return leg, when one live scan covers the rest of the run.
+        if(!s.playerSees.has(h) && Math.abs(h.x-runway.x)<1 && h.y>=6 && s.dist(h,runway)<=PING.r){
+          // Keep one camera frame through the button, marker and live pip.
+          const frame={look:runway,frameWaypoint:runway};
+          const pip=s.pips.get(h.id);
+          if(pip && s.pipState(pip).live)
+            return {...frame,title:line('warlordTracking'),text:line('warlordWatchDiamond'),combatTip:true};
+          if(s.canPing()){
+            const cue={...frame,title:line('warlordScanRunway'),description:line('warlordScanReason')};
+            return v.scanning?
+              {...cue,at:runway,groundMark:'move',text:line('jackalTapTheGoldMarker')}:
+              {...cue,btn:'ping',text:line('jackalTapSatPing')};
+          }
+        }
+        return tip(line('warlordInPosition'),line('warlordHoldPosition'));
+      }
       case 'launch':return tip(line('warlordCannonCharging'),line('warlordWatchTheRedTether'),[19,21]);
       case 'screen':return tip(report.smoke?line('warlordLockBroken'):line('warlordSmokeDeployed'),line('warlordKestrelIsMovingBehind'),[20,17]);
       case 'escape':return tip(line('warlordBreakContact'),line('warlordWatchTheRedTetherText'),[22,17]);
