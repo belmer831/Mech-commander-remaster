@@ -181,6 +181,12 @@ export const FACE_RELEASE = 10;
 export const OUTRO_S = 2.6;
 // how long the ground hatch takes: the doors open, the lift comes up, the mech steps clear of the lock
 export const RISE = { open: 1.4, lift: 3.4, lock: 0.7, get secs() { return this.open + this.lift + this.lock; } };
+// The plate, mech and terrain reveal all follow the same eased lift height.
+export function liftHeight(remaining = 0) {
+  const t = Math.max(0, Math.min(1, (RISE.secs - remaining - RISE.open) / RISE.lift));
+  return (1 - Math.cos(Math.PI * t)) / 2;
+}
+const CLOSE_SENSOR = 2;
 export const LANDING_RADIUS = 1.4;
 const SALVAGE_RADIUS = 1.7;
 export const AMBUSH = 2.5, CONTACT_MEMORY = 5;
@@ -352,7 +358,7 @@ export class Sim {
     u.maxRange = Math.max(1, ...u.weapons.map(w => w.range)); u.engage = Math.min(...u.weapons.map(w => w.range), 99) * 0.9;
     if (!u.weapons.length) u.engage = 1;
   }
-  // a squad mech arrives through a ground hatch at (x, y). Until it is up it can't be seen, ordered or shot, and sees nothing
+  // a squad mech arrives through a ground hatch at (x, y). Only terrain vision comes online before the lift locks.
   raise(r: RosterMech, x: number, y: number) {
     const u = this.mech(r.chassis, 'player', x, y);
     this.equip(u, r); u.face = u.pface = u.torso = u.ptorso = -Math.PI / 2; u.rise = RISE.secs;
@@ -1631,7 +1637,7 @@ export class Sim {
   // Only the torso's current bearing matters. The close sensor still respects terrain.
   sensorArc(u:Unit,x:number,y:number) {
     const dx=x-u.x, dy=y-u.y;
-    return u.kind!=='mech' || dx*dx+dy*dy<=4 || dx*Math.cos(u.torso)+dy*Math.sin(u.torso)>=-1e-8;
+    return u.kind!=='mech' || dx*dx+dy*dy<=CLOSE_SENSOR*CLOSE_SENSOR || dx*Math.cos(u.torso)+dy*Math.sin(u.torso)>=-1e-8;
   }
   observes(u:Unit,p:{x:number;y:number}) {
     return u.alive && !u.rise && u.kind!=='radar' && this.dist(u,p)<=this.sight(u) && this.sensorArc(u,p.x,p.y) && this.los(u.x,u.y,p.x,p.y,this.eye(u));
@@ -1705,9 +1711,13 @@ export class Sim {
     if (tiles) vis.fill(this.map.reveal ? 1 : 0);
     if (tiles && this.map.reveal) this.explored.fill(1);
     const players=this.player, enemies=this.enemies;
-    if (tiles) for (const u of players) {
-      if (!u.alive || this.map.reveal) continue;
-      const r = this.sight(u), x0 = Math.max(0, Math.floor(u.x - r)), x1 = Math.min(w - 1, Math.floor(u.x + r));
+    // Light the hatch as the doors open, then extend the regular sensor arc
+    // with the lift. Keep contacts and targeting on the active squad below.
+    if (tiles && !this.map.reveal) for (const u of this.units) {
+      if (!u.alive || u.team !== 'player') continue;
+      const range = this.sight(u);
+      const r = u.rise ? CLOSE_SENSOR + (range - CLOSE_SENSOR) * liftHeight(u.rise) : range;
+      const x0 = Math.max(0, Math.floor(u.x - r)), x1 = Math.min(w - 1, Math.floor(u.x + r));
       const y0 = Math.max(0, Math.floor(u.y - r)), y1 = Math.min(h - 1, Math.floor(u.y + r));
       for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
         if (vis[y * w + x] || Math.hypot(x + 0.5 - u.x, y + 0.5 - u.y) > r) continue;

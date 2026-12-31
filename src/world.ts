@@ -57,7 +57,7 @@ import { POST_TEXTURE, RadarField, RELAY_BASE, RELAY_TEXTURE, dishFrame, signalB
 import { exercise, makeRange, practiceSquad, stageRingReview } from './range';
 import { installRange, rangeWall } from './rangeArt';
 import { MISSIONS, type MissionId, type Building, type Prop } from './map';
-import { Sim, DT, chargeFraction, Unit, ABILITY, LANDING_RADIUS, SMOKE, PING, PING_COL, RISE, coolShare } from './sim';
+import { Sim, DT, chargeFraction, Unit, ABILITY, LANDING_RADIUS, SMOKE, PING, PING_COL, RISE, liftHeight, coolShare } from './sim';
 import type { UI } from './ui';
 import { recordRun } from './sandboxReport';
 import { preloadDrums } from './discovery';
@@ -1067,7 +1067,7 @@ export class World extends Phaser.Scene {
   // ---------- ground hatch ----------
   // how far below the ground a mech on the lift is, as a (negative) lift in px; masks its sprites to the opening on the way
   riseLift(v: View, s: { x: number; y: number }) {
-    const t = v.u.rise ? RISE.secs - v.u.rise : RISE.secs, k = Phaser.Math.Clamp((t - RISE.open) / RISE.lift, 0, 1);
+    const k = liftHeight(v.u.rise);
     if (k >= 1) { if (v.pit) { v.low.clearMask(); v.high.clearMask(); v.pit.destroy(); v.pit = undefined; } return 0; }
     if (!v.pit) {
       const rx = HATCH_R * TW, ry = rx / 2;
@@ -1075,7 +1075,7 @@ export class World extends Phaser.Scene {
       v.pit.fillStyle(0xffffff).fillPoints([{ x: s.x - rx, y: s.y - 400 }, { x: s.x + rx, y: s.y - 400 }, { x: s.x + rx, y: s.y }, { x: s.x, y: s.y + ry }, { x: s.x - rx, y: s.y }], true);
       const m = v.pit.createGeometryMask(); v.low.setMask(m); v.high.setMask(m);
     }
-    return -PIT_DEPTH * (1 - Phaser.Math.Easing.Sine.InOut(k));
+    return -PIT_DEPTH * (1 - k);
   }
   // two steel doors in the ground. They slide apart over a lit shaft, and the lift comes up to fill the gap
   drawHatch(gg: Phaser.GameObjects.Graphics) {
@@ -1089,7 +1089,7 @@ export class World extends Phaser.Scene {
     const quad = (x0: number, y0: number, x1: number, y1: number, c: number, down = 0) => { g.fillStyle(c, 1); g.fillPoints([P(x0, y0, down), P(x1, y0, down), P(x1, y1, down), P(x0, y1, down)], true); };
     const u = this.sim.units.find(q => q.rise), up = !u && this.sim.player.length > (this.tut?.squad.length ?? 9);
     const t = u ? RISE.secs - u.rise! : 0, open = u ? Phaser.Math.Easing.Sine.InOut(Math.min(1, t / RISE.open)) : up ? 1 : 0;
-    const k = up ? 1 : Phaser.Math.Clamp((t - RISE.open) / RISE.lift, 0, 1), down = PIT_DEPTH * (1 - Phaser.Math.Easing.Sine.InOut(k));
+    const down = PIT_DEPTH * (1 - (u ? liftHeight(u.rise) : up ? 1 : 0));
     if(art&&pit)art.setVisible(true).setFrame(Math.round(open*8));
     // Fallback rim for other training maps and missing sprite assets.
     if(!art){

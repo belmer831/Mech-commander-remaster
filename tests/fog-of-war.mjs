@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { runnerImport } from 'vite';
 const load=async n=>(await runnerImport('./src/'+n+'.ts',{configFile:false})).module;
-const {Sim,CONTACT_MEMORY}=await load('sim');
+const {Sim,CONTACT_MEMORY,RISE,DT}=await load('sim');
 const {TUT_LIST,setupTut,tutSquad}=await load('tutorials');
 const {MISSIONS}=await load('map');
 const {outlineAt,reportAt,footprint}=await load('recon');
@@ -39,6 +39,47 @@ for(const t of TUT_LIST) {
   s.updateVision();
   assert.equal(s.lastSeen.get(probe.id)?.lostAt,undefined,t.title);
 }
+// First Contact's lift opens the view from Bastion's position before it
+// joins the squad. Use the normal reinforcement order at the lookout.
+{
+  const t=TUT_LIST.find(t=>t.id==='tut0'), s=new Sim(t.map(),tutSquad(t)), st={};
+  setupTut(s,t,st);
+  const [k]=s.player, [gun,tank]=s.enemies;
+  gun.alive=false;
+  Object.assign(k,{x:18.5,y:24.2,face:-Math.PI/2,torso:-Math.PI/2});
+  s.updateVision();
+  const {x,y}=s.map.hatch, index=(dx,dy)=>(y+dy)*s.map.w+x+dx;
+  assert(!s.vis[index(0,0)] && s.teamSees('player',tank));
+  t.coach(s,{paused:true,selected:[k]},4,st).next.go();
+  const b=s.units.find(u=>u.rise);
+  const probe=s.mech('Raider','enemy',x+5.5,y-2.5);
+  probe.held=true;
+  // Put a tall obstruction in one of the lanes the scout cannot see.
+  s.map.height[index(1,-3)]=3;
+  const advance=seconds=>{
+    while(s.tick<Math.round(seconds/DT)) s.step();
+    assert(s.teamSees('player',tank),'scout keeps spotting');
+    assert.deepEqual(s.player,[k]);
+    assert(!s.teamSees('player',probe) && !s.teamSees('enemy',b));
+    assert(!s.events.some(ev=>ev.e==='risen'));
+  };
+  advance(RISE.open+.25);
+  assert(s.vis[index(0,0)] && !s.vis[index(4,-2)],'only the hatch is lit at first');
+  advance(RISE.open+RISE.lift*.55);
+  assert(s.vis[index(3,-3)] && !s.vis[index(7,-2)],'vision grows during ascent');
+  advance(RISE.open+RISE.lift+.3);
+  assert(s.vis[index(7,-2)] && s.explored[index(7,-2)]);
+  assert(!s.vis[index(0,3)] && !s.vis[index(9,-2)],'normal rear and range limits');
+  assert(!s.vis[index(2,-5)],'the building blocks the forward view');
+  const locked=s.vis.slice();
+  while(b.rise && s.tick<Math.ceil(RISE.secs/DT)+2) s.step();
+  assert.equal(s.player[1],b);
+  assert.equal(s.events.filter(ev=>ev.e==='risen').length,1);
+  assert.deepEqual(s.vis,locked,'no last-frame fog change on handoff');
+  assert(s.teamSees('player',probe),'normal contacts begin once online');
+}
+console.log('PASS First Contact lift reveals terrain before combat activation');
+
 const make=()=>new Sim(MISSIONS.dustline());
 const s=make(), k=s.player.find(u=>u.name==='Kestrel');
 s.units=[k];s.map.blocked.fill(0);s.map.height.fill(0);
