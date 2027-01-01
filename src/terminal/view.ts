@@ -40,7 +40,9 @@ export class TerminalView {
   private previous = -1;
   private anchor = toScreen(consoleCell.x+.5,consoleCell.y+.5);
 
-  constructor(w: World, readonly trial: GarageTrial) {
+  private display = -1;
+
+  constructor(private w: World, readonly trial: GarageTrial) {
     this.panel = prop(w,'terminal',this.anchor,34,67,16);
     this.panel.paint(drawTerminal);
     this.shutter = prop(w,'garage',toScreen(garage.x+1.5,garage.y+.5),70,111,36);
@@ -67,32 +69,82 @@ export class TerminalView {
     }
     this.panel.fade();
     this.shutter.fade();
-    const occupied = terminal.active || terminal.complete;
-    const tint = occupied ? 0x68fff3 : 0xffca47;
-    const p = terminal.pad;
-    const point = (x: number, y: number) => toScreen(p.x+x,p.y+y);
-    const g = this.marker.clear();
-    g.fillStyle(tint,.21).fillPoints([point(-.48,-.48),point(.48,-.48),point(.48,.48),point(-.48,.48)],true);
-    for (const a of [-1,1]) for (const b of [-1,1]) {
-      const corner = [point(.16*a,.47*b),point(.47*a,.47*b),point(.47*a,.16*b)];
-      g.lineStyle(3.7*k,0x20132b,.76).strokePoints(corner);
-      g.lineStyle(2.2*k,tint).strokePoints(corner);
+    // Use the simulation clock so pausing freezes the meter and every transition.
+    const live=terminal.active, done=terminal.complete, lost=terminal.interrupted;
+    const elapsed=terminal.fraction*terminal.seconds+this.w.acc;
+    const display=done ? 3 : live ? Math.floor(elapsed*7)%3 : -1;
+    if (display!==this.display) {
+      if (live && this.display<0) sfx.play('select',.8);
+      this.panel.paint(c=>drawTerminal(c,display));
+      this.display=display;
     }
-    if (!occupied) {
-      const arrow = [point(-.28,.025),point(0,-.29),point(.28,.025),point(.28,.29),point(0,-.025),point(-.28,.29)];
-      g.fillStyle(0x312138,.75).fillPoints(arrow.map(v=>({x:v.x,y:v.y+1.6*k})),true);
-      g.fillStyle(0xffd65d).fillPoints(arrow,true);
+    const planned=this.w.sim.player.some(u=>
+      (u.dest && terminal.onPad(u.dest)) || (u.jump && terminal.onPad({x:u.jump.tx,y:u.jump.ty})));
+    this.drawPad(k,planned);
+    this.drawMeter(k,elapsed,live,done,lost);
+  }
+
+  private drawPad(k:number, planned:boolean) {
+    const t=this.trial.terminal, p=t.pad, g=this.marker.clear();
+    if (t.complete && t.completedFor>=.36) return;
+    const a=t.complete ? 1-t.completedFor/.36 : 1;
+    const tint=t.active || t.complete ? 0x63ffea : 0xffce50;
+    // A single landing response. At rest both the arrow and tile are fixed.
+    const landing=t.active ? Math.sin(Math.PI*Math.min(1,t.fraction*t.seconds/.27)) : 0;
+    const at=(x:number,y:number)=>toScreen(p.x+x,p.y+y);
+    g.fillStyle(tint,(t.active ? .12+landing*.15 : .245)*a)
+      .fillPoints([at(-.48,-.48),at(.48,-.48),at(.48,.48),at(-.48,.48)],true);
+    const r=.475+.022*landing, inner=t.active ? .27 : .16, width=(t.active?1.75:2.3)*k;
+    for (const i of [-1,1]) for (const j of [-1,1]) {
+      const corner=[at(i*inner,j*r),at(i*r,j*r),at(i*r,j*inner)];
+      g.lineStyle(width+2*k,0x0c1a29,.75*a).strokePoints(corner);
+      g.lineStyle(width,tint,a).strokePoints(corner);
     }
-    const bar = this.meter.clear();
-    this.seconds.setVisible(terminal.active);
-    if (!terminal.active) return;
-    // k converts screen pixels to world pixels at the player's current zoom.
-    const {x,y} = this.anchor, top = y-75-34*k;
-    bar.fillStyle(0x101b32,.96).fillRoundedRect(x-36*k,top,72*k,29*k,5*k);
-    bar.lineStyle(k,0x80f6f9).strokeRoundedRect(x-36*k,top,72*k,29*k,5*k);
-    bar.fillStyle(0x3b526e).fillRect(x-30*k,top+20*k,60*k,5*k);
-    bar.fillStyle(0x59fcf1).fillRect(x-30*k,top+20*k,60*k*terminal.fraction,5*k);
-    const left = Math.ceil(10*terminal.seconds*(1-terminal.fraction)-1e-8)/10;
-    this.seconds.setPosition(x,top+10*k).setScale(.46*k).setText(left.toFixed(1)+'s');
+    // Leave the center clear for the game's destination marker and cover preview.
+    if (t.active || t.complete || planned) return;
+    const q=at(0,0);
+    const arrow=[[-14,.6],[-8,-2.65],[7.5,-2.65],[7.5,5],[1.5,8],[1.5,.6]]
+      .map(([x,y])=>({x:q.x+x,y:q.y+y-1}));
+    g.fillStyle(0x462d15,.86).fillPoints(arrow.map(v=>({x:v.x,y:v.y+1.75*k})),true);
+    g.fillStyle(0xffda56).fillPoints(arrow,true);
+    g.lineStyle(.7*k,0xffefaf,.9).strokePoints(arrow,true);
+  }
+
+  private drawMeter(k:number, elapsed:number, live:boolean, done:boolean, lost:boolean) {
+    const {terminal:t,open,lift}=this.trial, g=this.meter.clear();
+    this.seconds.setVisible(false);
+    if ((!live && !done && !lost) || (done && t.completedFor>=2)) return;
+    const alpha=done ? Math.min(1,(2-t.completedFor)/.3) : 1;
+    const accent=lost ? 0xffca60 : 0x63ffea;
+    // Keep the small callout above health and cover, with a leader back to the console.
+    const cx=this.anchor.x+16*k, cy=this.anchor.y-67-35*k;
+    const half=live ? 60 : 49, left=cx-half*k;
+    g.setAlpha(alpha);
+    for (const [width,color] of [[3.6,0x0c1a29],[1.5,accent]]) {
+      g.lineStyle(width*k,color).lineBetween(this.anchor.x,cy+15*k,this.anchor.x,this.anchor.y-55);
+    }
+    g.fillStyle(0x0c1a29,.98).fillRoundedRect(left,cy-15*k,half*2*k,30*k,5*k);
+    g.lineStyle(1.2*k,accent).strokeRoundedRect(left,cy-15*k,half*2*k,30*k,5*k);
+
+    let label:string;
+    if (live) {
+      const fraction=Math.min(1,elapsed/t.seconds);
+      const x=left+10*k, w=64*k;
+      g.fillStyle(0x344e60).fillRoundedRect(x,cy-3*k,w,6*k,1.5*k);
+      g.fillStyle(accent).fillRect(x,cy-3*k,w*fraction,6*k);
+      g.fillStyle(0xd7fffe).fillRect(x+w*fraction-1.3*k,cy-4*k,1.6*k,8*k);
+      const tenths=Math.max(1,Math.ceil((t.seconds-elapsed)*10-1e-6));
+      label=(tenths/10).toFixed(1)+'s';
+    } else if (done) {
+      g.lineStyle(2.4*k,accent).beginPath().moveTo(left+9*k,cy)
+        .lineTo(left+13*k,cy+4*k).lineTo(left+21*k,cy-5*k).strokePath();
+      label=lift!==Number(open) ? 'Linked' : open ? 'Open' : 'Closed';
+    } else {
+      g.lineStyle(2*k,accent).lineBetween(left+9*k,cy-4*k,left+18*k,cy+4*k);
+      g.lineBetween(left+18*k,cy-4*k,left+9*k,cy+4*k);
+      label='Link lost';
+    }
+    this.seconds.setVisible(true).setAlpha(alpha).setScale(14*k/32)
+      .setPosition(cx+(live?37:9)*k,cy).setText(label);
   }
 }

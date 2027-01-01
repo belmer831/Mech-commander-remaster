@@ -10,6 +10,8 @@ Mobile-first isometric real-time mech squad tactics. Phase 0 and 1 of the featur
 
 [Play the terminal drill](https://belmer831.github.io/Mech-commander-remaster/?training=terminal) or open `?training=terminal` locally. Tap the gold tile in front of the screen, then Execute. Hold for three seconds to open the shutter. Leaving early cancels the countdown. Step off and return to close it. The drill uses an issued Kestrel and leaves campaign progress alone.
 
+[Try the same terminal under fire](https://belmer831.github.io/Mech-commander-remaster/?training=terminal&fire=1). Tap the garage objective to restart with or without a sentry. The gold marker stays still until a route is set. Cyan corners confirm arrival. Plan freezes the transfer, and the checkmark appears only when the shutter is activated.
+
 ## Gate 07
 
 [Start on the bridge](https://belmer831.github.io/Mech-commander-remaster/?training=fortress&start=bridge) or [start behind the wall](https://belmer831.github.io/Mech-commander-remaster/?training=fortress). Tap **Cross gate** to slide both doors into the wall. The lights turn green when the bridge opens. **Walk wall** takes Kestrel along the inner face. Tap **Wall 27%** to compare visibility at 35% or with solid armor. **Reset** restores the starting position and closes the gate.
