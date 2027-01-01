@@ -213,6 +213,7 @@ export class World extends Phaser.Scene {
   // gesture state
   g: Gesture = 'none'; downAt = { x: 0, y: 0 }; downT = 0; startScroll = { x: 0, y: 0 };
   private groundTouch?: Phaser.Input.Pointer;
+  private beaconPress?: string;
   pinch0 = 0; zoom0 = 1; drawn: { x: number; y: number }[] = []; uiPointers = new Set<number>();
   private audio!: BattleSound;
   constructor() { super('world'); }
@@ -778,6 +779,7 @@ export class World extends Phaser.Scene {
   activePtrs() { return this.input.manager.pointers.filter(p => p.isDown && !this.uiPointers.has(p.id)); }
   onDown(p: Phaser.Input.Pointer) {
     if (this.coach?.pauseLesson || this.air?.defeat || this.ui.isOver(p.x / DPR, p.y / DPR) || this.sim.result) { this.uiPointers.add(p.id); return; }
+    this.beaconPress = undefined;
     if (reviewBuild) leaveReviewStep();
     this.reviewHeld = false;
     this.hoverTile = null;
@@ -790,7 +792,8 @@ export class World extends Phaser.Scene {
     }
     // armed ability: the finger aims (preview follows), release uses it
     if ((this.ui.mode === 'ability' && this.ui.abUnit) || this.ui.mode === 'ping') { this.g = 'aim'; this.ui.aim = this.aimPoint(p); return; }
-    if (p.wasTouch) {
+    if (this.ui.mode==='move') this.beaconPress=this.ui.beacons?.hit(p.x,p.y);
+    if (p.wasTouch && !this.beaconPress) {
       const e = this.unitAt(p.x, p.y);
       if (e && e.team === 'enemy' && e.alive) { this.hover = e; this.hoverT = 2; }
       if (!e && this.ui.mode === 'move' && this.live().length) this.groundTouch = p;
@@ -817,7 +820,7 @@ export class World extends Phaser.Scene {
     const moved = Phaser.Math.Distance.Between(p.x, p.y, this.downAt.x, this.downAt.y) / DPR;
     if (this.g === 'pending' && moved > MOVE_PX) {
       // dragging that starts on the selected mech draws a path; anywhere else pans
-      const hit = this.unitAt(this.downAt.x, this.downAt.y);
+      const hit = !this.beaconPress && this.unitAt(this.downAt.x, this.downAt.y);
       this.g = hit && this.selected.includes(hit) && hit.alive ? 'path' : 'pan';
     }
     if (this.g === 'pan') {
@@ -863,8 +866,11 @@ export class World extends Phaser.Scene {
       // Sliding past a unit or a patrol waypoint must not change the order type.
       if (this.ui.mode === 'move' && this.live().length && !this.sim.result)
         this.command('move', this.coachSnap(this.pickWorld(p.x,p.y)));
-    } else if (this.g === 'pending') this.tap(p.x, p.y);
-    else if (this.g === 'path' && this.live().length && this.drawn.length) {
+    } else if (this.g === 'pending') {
+      // An expired warning still consumes its tap. Never issue a move behind it.
+      if (this.beaconPress) this.ui.beacons?.focus(this.beaconPress);
+      else this.tap(p.x, p.y);
+    } else if (this.g === 'path' && this.live().length && this.drawn.length) {
       const pts = this.drawn.filter((_, i) => i % 2 === 1 || i === this.drawn.length - 1);
       const end = pts.pop()!;
       if (this.ui.mode === 'fire') this.ui.clearAim();

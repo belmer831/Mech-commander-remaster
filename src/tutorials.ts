@@ -3,6 +3,7 @@ import {line as airLine} from './ambush/airText';
 import { deadAir } from './ambush/mission';
 import { onDuty } from './enemyAwareness';
 import { checkpointDrill } from './checkpoint/drill';
+import type { SpawnBeacon } from './spawnBeacons';
 import { fortressDrill } from './fortress/drill';
 import { crossing } from './crossing';
 import { garageDrill } from './garage/drill';
@@ -37,6 +38,8 @@ export interface TutDef {
   setup?: (s: Sim, st: TutState) => void;
   // runs after every battle tick, while that tick's events are still on s.events
   track?: (s: Sim, st: TutState) => void;
+  // Only explicitly announced, pending arrivals belong on the HUD.
+  beacons?: (s: Sim, st: TutState) => SpawnBeacon[];
   lessonVal: (s: Sim, st: TutState) => { v: string; ok: boolean };
   // pick the vignette up from its checkpoint (st.mark) after a lost fight; the sim itself has been loaded from mark.sim
   resume?: (st: TutState, mark: Checkpoint) => void;
@@ -198,10 +201,11 @@ const PREP_S = 45;
 const GATE = L(-0.5, 10);
 // quiet between the last tank and the mechs
 const BREATHER_S = 6;
+const waveEntry = (i:number) => L(...entry('west-wave',i));
 function holdGate(s: Sim, st: TutState) {
   const [W] = s.objectives;
   const add = (type: Spawn['type'], i: number, o: Partial<Unit>, k: number, tough?: number) => {
-    const u = s.spawn({ type, ...L(...entry('west-wave',i)), group: 'wave', contactWave: type === 'tank' ? 'gate-armor' : 'gate-mechs', tough });
+    const u = s.spawn({ type, ...waveEntry(i), group: 'wave', contactWave: type === 'tank' ? 'gate-armor' : 'gate-mechs', tough });
     Object.assign(u, { active: true, hunts: true, ...o });
     const entryPoint=L(6.5,11.5);
     s.orderMove(u,entryPoint.x,entryPoint.y);
@@ -875,6 +879,12 @@ export const TUTS: Record<TutId, TutDef> = {
     ratio: 3.5,
     lesson: { name: 'Minimize losses', target: 'Lose less than 35% of the squad\'s armor to the attack wave', tip: 'Before the wave comes, put the Kestrel behind the sandbags that face the opening and give the Bastion room to fire. When it does, take on one enemy at a time.' },
     setup(s, st) { st.base = squadHp(s); },
+    beacons(s, st) {
+      if (st.second || (st.t0 && st.clear === undefined) || (st.eta <= 0 && !st.t0)) return [];
+      const kind = st.t0 ? 'mech' : 'tank';
+      const due = st.t0 ? st.clear + BREATHER_S : s.time + (st.eta ?? PREP_S);
+      return [0,1].map(i => ({ ...waveEntry(i), id:kind+i, kind, due }));
+    },
     track(s, st) {
       holdGate(s, st);
       st.salvageMax = s.salvage + s.crates.reduce((n,c)=>n+c.v,0) + s.enemies.reduce((n,u)=>n+(u.alive?s.wreckValue(u):0),0);
@@ -888,7 +898,7 @@ export const TUTS: Record<TutId, TutDef> = {
       const lead = s.player[0].alive ? s.player[0] : s.player[1], mid = s.player.every(u => u.alive) ? { x: (s.player[0].x + s.player[1].x) / 2, y: (s.player[0].y + s.player[1].y) / 2 } : lead;
       if (!st.t0) return { ...own, title: 'Hold the Gate', step: st.eta <= 0 ? 'go' : 'ready', pin: 'A', pinAt:GATE, combatTip:true,
         look: { x: (mid.x + GATE.x) / 2, y: (mid.y + GATE.y) / 2 }, run: st.eta <= 0, clock: st.eta ?? PREP_S,
-        text: !v.paused ? 'Watch the opening at A.' : s.player.some(u => u.alive && u.path.length) ? 'Tap Execute to move into position.' : 'Cover gate A. Tap Execute to start the countdown.',
+        text: !v.paused ? 'Watch the red tiles at gate A.' : s.player.some(u => u.alive && u.path.length) ? 'Tap Execute to move into position.' : 'Cover the red tiles at gate A. Tap Execute to start the countdown.',
         next: { label: 'Start wave now', go: () => { st.eta = 0; } } };
       if (v.paused && st.pauseContact && s.enemies.some(e=>e.id===st.pauseContact && e.group==='wave' && e.alive))
         return { ...own, step:st.second?'second':'wave', title:st.second?'Mechs Spotted':'Tanks Spotted',

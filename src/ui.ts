@@ -1,4 +1,5 @@
 import { forecastTime } from './forecast';
+import { SpawnBeaconView } from './spawnBeaconView';
 import { shotTicks } from './forecastFire';
 import { lab } from './awareness';
 import { feedback, milestone } from './playtest';
@@ -107,6 +108,7 @@ export class UI extends Phaser.Scene {
   // Plan timeline: where it sits, its track, and whether a finger is scrubbing it
   tl = { x: 0, y: 0, w: 0, h: 0, t0: 0, t1: 0 }; scrub = false;
   portrait?: Portrait;
+  beacons?: SpawnBeaconView;
   constructor() { super('ui'); }
   clearAim() { this.mode = 'move'; this.abUnit = null; this.aim = null; this.dragCast = false; }
   toggleEvade(u: Unit) {
@@ -135,6 +137,7 @@ export class UI extends Phaser.Scene {
   get world() { return this.scene.get('world') as World; }
 
   create() {
+    this.beacons = undefined;
     this.clearAim(); this.scrub = false; this.cardHold = null; this.downBtn = null; this.toastT = 0;
     this.report = false; if (!this.world?.briefing) hideReport();
     this.cameras.main.setOrigin(0, 0).setZoom(DPR);
@@ -823,6 +826,16 @@ export class UI extends Phaser.Scene {
 
   private battlefield(topY: number, ox: number, oy: number, objW: number, oh: number) {
     const w = this.world, sim = w.sim, end = sim.result, objs = sim.objectives, T = this.texts, g = this.g;
+    if (w.tut?.beacons) {
+      const arrivals = end || w.briefing ? [] : w.tut.beacons(sim,w.tst);
+      if (arrivals.length || this.beacons?.active) {
+        const left=SAFE.l*UIS, width=(this.W-SAFE.l-SAFE.r)*UIS;
+        const area=this.portrait?.beaconArea(left,width) ??
+          {left,width,top:topY*UIS,height:(this.stackTop-topY)*UIS};
+        this.beacons ??= new SpawnBeaconView(this);
+        this.beacons.draw(arrivals,area);
+      }
+    }
     // site pins: over the site when on screen, pinned to the screen edge with a pointer when not
     const cam = w.cameras.main, wv = cam.worldView, placed: { x: number; y: number }[] = [];
     const drawPin = (lab:Phaser.GameObjects.Text, o:{x:number;y:number;id:string;kind?:string;optional?:boolean}, approach?:{x:number;y:number}) => {
@@ -859,6 +872,8 @@ export class UI extends Phaser.Scene {
     const transient = !!cue?.pinAt && !cue.free;
     objs.forEach((o,i)=>{
       const lab=T[`pin${i}`], guided=!transient && cue?.pin===o.id;
+      // The two marked lanes already locate gate A during each countdown.
+      if(w.mission==='gateDrill' && o.id==='A' && this.beacons?.active){lab.setVisible(false);return;}
       // Dead Air's numbered targets move with the mechs. Keep their numbers
       // in Objectives so the pins never cover armor bars, even in free play.
       if(w.air && o.kind==='kill'){lab.setVisible(false);return;}

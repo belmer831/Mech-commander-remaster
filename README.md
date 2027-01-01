@@ -16,6 +16,12 @@ Mobile-first isometric real-time mech squad tactics. Phase 0 and 1 of the featur
 
 Run `node tests/checkpoint.mjs`, `node tests/checkpoint-response.mjs` and `node tests/urban-s3.mjs` to check both routes, floor effects, deployment and firing.
 
+### Spawn beacons
+
+Gate 07 and Hold the Gate show the enemy class above the time remaining on each red entry tile. Off-screen warnings follow the edge of the playable area. Tap an edge warning to center the camera without changing orders. Plan freezes the countdown. An occupied entry reads HOLD until it clears.
+
+For another timed wave, return pending entries from the mission's `beacons` callback. Each entry has a stable ID, a class (`tank`, `mech` or `turret`), tile coordinates and an absolute due time on the simulation clock. Remove it at spawn, at the start of a turret lift or on cancellation. Keep unannounced encounters out of the callback. Run `node tests/spawn-beacons.mjs` to check timing and placement.
+
 ## Salvage garage sandbox
 
 [Play GURA 07](https://belmer831.github.io/Mech-commander-remaster/?training=garage) or choose **Salvage garage** on the Missions tab's Sandbox card. Tap the gold tile and press **Execute**. Hold still for three simulation seconds. Once the shutter lifts, tap the gear on the short loading pallet to collect 30 scrap. The empty tray retracts and the bay stays open. Each reset issues a fresh Kestrel and a single cache. Campaign resources stay unchanged.

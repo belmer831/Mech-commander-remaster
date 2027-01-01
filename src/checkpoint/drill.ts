@@ -1,5 +1,6 @@
 import { friendlyRadius } from '../combatRules';
-import { tankEntries } from './reinforcements';
+import { tankDelay, tankEntries } from './reinforcements';
+import type { SpawnBeacon } from '../spawnBeacons';
 import { tile } from '../crossing';
 import { fortressDrill } from '../fortress/drill';
 import type { Gate } from '../fortress/gate';
@@ -127,5 +128,18 @@ export const checkpointDrill: TutDef = {
     for (const u of s.player) u.face=u.pface=u.torso=u.ptorso=-Math.PI/2;
   },
   track(s,st) { st.checkpoint.step(s); },
+  beacons(_,st) {
+    const {alarm,hatches,entries}: Checkpoint = st.checkpoint;
+    const pending: SpawnBeacon[] = [];
+    if (!alarm) return pending;
+    hatches.forEach(({x,y,turningAt},i)=>{
+      if (turningAt === undefined)
+        pending.push({id:'hatch'+i,kind:'turret',x,y,due:alarm.time+warningSeconds});
+    });
+    for (const {side,point,tank} of entries) {
+      if (!tank) pending.push({id:side,kind:'tank',...point,due:alarm.time+tankDelay});
+    }
+    return pending;
+  },
   lessonVal:(_,st)=>({ok:st.checkpoint.open,v:st.checkpoint.open?'Open':'Closed'}),
 };

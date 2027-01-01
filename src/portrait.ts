@@ -189,6 +189,21 @@ export class Portrait {
     return !!document.elementFromPoint(x * UIS, y * UIS)?.closest('#combat');
   }
   mapTop = 0;
+  mapBottom = 0;
+  // In a short landscape viewport the skill buttons can consume the whole
+  // remaining row. Use the space between them when the coach is clear.
+  beaconArea(left:number,width:number) {
+    const bottom=this.mapBottom*UIS;
+    let top=this.lossNoticeTop()*UIS;
+    if(bottom-top<70 && width>400 && !this.find('.coach').offsetHeight) {
+      const inset=Math.max(52,this.find('.abilities').offsetWidth+8);
+      const notice=this.find('.notice').getBoundingClientRect();
+      const head=this.find('header').getBoundingClientRect();
+      top=head.bottom+1;
+      return {left:left+inset,top,width:width-inset*2,height:Math.min(bottom,notice.top||bottom)-top};
+    }
+    return {left,top,width,height:bottom-top};
+  }
   lossNoticeTop() {
     const coach=this.find('.coach').getBoundingClientRect();
     const toast=this.find('.notice').getBoundingClientRect();
@@ -197,6 +212,7 @@ export class Portrait {
   coachBottom() { return this.find('.coach').getBoundingClientRect().bottom || this.find('header').getBoundingClientRect().bottom + 90; }
   private measure() {
     this.ui.stackTop = this.find('footer').getBoundingClientRect().top / UIS;
+    this.mapBottom = this.ui.stackTop - this.find('.battle-status').offsetHeight / UIS;
     const header = this.find('header').getBoundingClientRect().bottom;
     this.mapTop = (header + 47) / UIS;
     this.root.style.setProperty('--header', header + 'px');
