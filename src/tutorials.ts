@@ -6,6 +6,7 @@ import { checkpointDrill } from './checkpoint/drill';
 import type { SpawnBeacon } from './spawnBeacons';
 import { fortressDrill } from './fortress/drill';
 import { crossing } from './crossing';
+import { repairDrill } from './repair/drill';
 import { garageDrill } from './garage/drill';
 import { terminalDrill } from './terminal/drill';
 import { line, opening, radioWave } from './crossingCopy';
@@ -24,7 +25,7 @@ import { defaultBehavior } from './behavior';
 import { campaign, type RosterMech } from './campaign';
 import { ensureReportCss } from './sandboxReport';
 
-export type TutId = 'garage' | 'checkpoint' | 'fortress' | 'terminal' | 'gateDrill' | 'tut0' | 'tut1' | 'tutAir' | 'tut2' | 'tut3' | 'tut4' | 'tut5' | 'tut6' | 'tut7' | 'tut8' | 'tut9';
+export type TutId = 'repair' | 'garage' | 'checkpoint' | 'fortress' | 'terminal' | 'gateDrill' | 'tut0' | 'tut1' | 'tutAir' | 'tut2' | 'tut3' | 'tut4' | 'tut5' | 'tut6' | 'tut7' | 'tut8' | 'tut9';
 type Chassis = 'Warden' | 'Kestrel' | 'Bastion';
 interface SquadDef { c: Chassis; at: [number, number]; load?: (string | null)[]; armor?: Partial<Record<Loc, number>>; hold?: boolean }
 // per-run scratch a vignette's tracker keeps (first shots, wakes, ability pay-offs...)
@@ -263,6 +264,7 @@ function holdGate(s: Sim, st: TutState) {
 const BASTION: SquadDef = { c: 'Bastion', at: FIRST.hatch, load: [...BASTION_START], hold: true };
 // ---------------------------------------------------------------------------------------------------------------
 export const TUTS: Record<TutId, TutDef> = {
+  repair: repairDrill,
   garage: garageDrill,
   checkpoint: checkpointDrill,
   fortress: fortressDrill,
@@ -1229,12 +1231,12 @@ export const TUTS: Record<TutId, TutDef> = {
     },
   },
 };
-export const TUT_LIST = Object.values(TUTS).filter(t => t.id !== 'gateDrill' && t.id !== 'garage' && t.id !== 'terminal' && t.id !== 'fortress' && t.id !== 'checkpoint').sort((a, b) => a.n - b.n);
+export const TUT_LIST = Object.values(TUTS).filter(t => t.id !== 'gateDrill' && t.id !== 'repair' && t.id !== 'garage' && t.id !== 'terminal' && t.id !== 'fortress' && t.id !== 'checkpoint').sort((a, b) => a.n - b.n);
 export const isTut = (id: string): id is TutId => id in TUTS;
 
 // Keep lesson positions, armor and orders. Copy the owned chassis's fitted
 // slots, including empty mounts. Loaners use the mission's issued equipment.
-export function tutSquad(t: TutDef): RosterMech[] { return t.squad.map(d => squadOf(d, t.id === 'gateDrill' || t.id === 'garage' || t.id === 'terminal' || t.id === 'fortress' || t.id === 'checkpoint')); }
+export function tutSquad(t: TutDef): RosterMech[] { return t.squad.map(d => squadOf(d, t.id === 'gateDrill' || t.id === 'repair' || t.id === 'garage' || t.id === 'terminal' || t.id === 'fortress' || t.id === 'checkpoint')); }
 function squadOf(d: SquadDef, issued = false): RosterMech {
   const parts = CHASSIS[d.c].parts, armor = {} as Record<Loc, number>;
   for (const l of LOCS) armor[l] = Math.round(parts[l] * (d.armor?.[l] ?? 1));
@@ -1245,7 +1247,7 @@ function squadOf(d: SquadDef, issued = false): RosterMech {
 // The guided opening requires each scripted attacker to shoot. Later
 // exercises can still field an unarmed spotter alongside an armed teammate.
 export function trainingRefit(t: TutDef) {
-  if(t.id==='tutAir'||t.id==='gateDrill'||t.id==='garage'||t.id==='terminal'||t.id==='fortress'||t.id==='checkpoint')return; // Issued kits.
+  if(t.id==='tutAir'||t.id==='gateDrill'||t.id==='repair'||t.id==='garage'||t.id==='terminal'||t.id==='fortress'||t.id==='checkpoint')return; // Issued kits.
   const squad = t.id === 'tut0' ? [...t.squad, BASTION] : t.squad;
   const empty = squad.filter(d => !squadOf(d).loadout.some(Boolean));
   if (t.coach || empty.length === squad.length) return empty[0]?.c;

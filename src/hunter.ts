@@ -11,7 +11,7 @@ import { SPR } from './art';
 import { braceWarden, recoveryState, recoveryYaw, type Recovery } from './discovery/wardenRecovery';
 import { CHASSIS, DT, chargeFraction, type Unit, type Loc, type WKind, type Sim } from './sim';
 import { angDiff } from './iso';
-import { preloadHunter, RAIDER, renderer, type HunterRenderer, type ModelKey, type TriangleRange } from './hunterRenderer';
+import { preloadHunter, RAIDER, renderer, type FieldAttachment, type HunterRenderer, type ModelKey, type TriangleRange } from './hunterRenderer';
 
 const PI = Math.PI;
 const BASTION = 'bastion/h1-07a';
@@ -198,6 +198,12 @@ export class Hunter {
   private readonly reduceMotion?: MediaQueryList;
   private readonly tint: number;
   private rig?:Rig;
+  private fieldTool?:FieldAttachment;
+  setFieldTool(tool?:FieldAttachment) {
+    if (this.fieldTool===tool) return;
+    this.fieldTool=tool;
+    this.next=-1;
+  }
   private texture?: Phaser.Textures.Texture;
   private intake?:{image:Phaser.GameObjects.Image; texture:Phaser.Textures.CanvasTexture; x:number; y:number};
   private paintedCharge=-1;
@@ -520,7 +526,7 @@ export class Hunter {
         pilot:this.scene.cache.binary.get(pilotKey),
         time: this.reduceMotion?.matches ? 0 : this.elapsed + (this.light ? 0 : this.heavy ? 4 : 8)
       } : undefined;
-      if (!model.draw(this.rig.world,this.texture,this.radius,this.visibleTriangles,bay,fieldSlots,surge,this.scan)) return this.keepPose(true);
+      if (!model.draw(this.rig.world,this.texture,this.radius,this.visibleTriangles,bay,fieldSlots,surge,this.scan,this.fieldTool)) return this.keepPose(true);
       this.paintedCharge=-1;
       if(charge>=0) {
         const frame=boreFrame(this.rig.world,model.id.Missile_Bay);
