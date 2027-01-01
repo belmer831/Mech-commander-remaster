@@ -32,6 +32,7 @@ uniform vec4 refit;
 out vec2 service;
 out vec2 st;
 out vec3 local;
+out vec3 worldPosition;
 flat out highp int joint;
 out vec3 N;
 out float glow;
@@ -54,6 +55,7 @@ void main() {
   }
   st = uv;
   local = point / 4096.;
+  worldPosition=p;
   joint = int(bone);
   service = bone>=refit.x && bone<refit.y ? vec2(p.y-refit.z,refit.w) : vec2(100.,0.);
   N = mat3(m)*normal;
@@ -67,6 +69,8 @@ const fragment = (paintFunction: string, bay:boolean) => `#version 300 es
 precision highp float;
 in vec2 st;
 in vec3 N;
+in vec3 worldPosition;
+uniform vec4 uScan;
 in float glow;
 flat in vec3 coat;
 uniform sampler2D paint;
@@ -74,6 +78,33 @@ uniform vec4 lens;
 uniform vec3 bayTint;
 uniform float surge;
 out vec4 pixel;
+// Posed model space, before isometric projection.
+// scan.x is progress [0,1] or -1 for inactive, scan.y is crown height.
+// scan.z is final rim strength and scan.w is light on the soles.
+vec3 armorScan(vec3 base, vec3 p, vec3 n, vec3 eye, vec4 scan) {
+    float u=scan.x;
+    if (u < 0.0) return base;
+    float plane=mix(scan.y + 0.075, 0.0, min(u,1.0));
+    float d=p.y-plane;
+    float aa=clamp(fwidth(d),0.018,0.07);
+    float line=1.0-smoothstep(0.045,0.112+aa,abs(d));
+    float skirt=exp(-abs(d)*3.45);
+    float wake=smoothstep(-0.12,0.09,d)*(1.0-smoothstep(0.06,1.45,d));
+    float rim=pow(1.0-clamp(dot(n,eye),0.0,1.0),1.8);
+    float signal=(u<1.0?1.0:0.0)*smoothstep(0.0,0.032,u);
+    float tip=smoothstep(0.90,1.0,u);
+    vec3 rgb=base*(1.0-vec3(0.045,0.34,0.39)*wake);
+    rgb+=vec3(0.91,0.10,0.05)*(skirt*0.48+wake*(0.15+rim*0.85));
+    vec3 hot=mix(vec3(1.0,0.17,0.09),vec3(1.0,0.89,0.67),0.16+rim*0.67+0.16*tip);
+    rgb=mix(base,mix(rgb,hot,line*0.96),signal);
+    // The heel lights up precisely at launch. No hit tint or pose change.
+    float foot=(1.0-smoothstep(0.12,0.76,p.y))*scan.w;
+    rgb+=vec3(1.0,0.27,0.04)*foot*0.75;
+    rgb=mix(rgb,vec3(1.0,0.97,0.76),foot*0.89);
+    rgb+=vec3(1.0,0.28,0.065)*scan.z*(0.045+rim*0.93);
+    return rgb;
+}
+
 ${paintFunction}
 ${bay ? servicePlane : ''}
 void main() {
@@ -93,6 +124,7 @@ void main() {
     pixel.rgb += vec3(.19,.43,1.)*surge*(.12+1.3*rim+.22*abs(n.x));
   }
   if (lens.z > 0.) pixel.rgb *= bayTint;
+  else pixel.rgb=armorScan(pixel.rgb,worldPosition,n,eye,uScan);
   ${bay ? `
   if (service.x<50.) {
     vec3 edge=service.y<0. ? vec3(1.,.63,.17) : vec3(.25,1.,.82);
@@ -114,6 +146,18 @@ in vec2 st;
 uniform sampler2D silhouette;
 uniform highp sampler2D depthMap;
 uniform float radius;
+uniform float complete;
+// Called in the final outline pass. Retain premultiplied alpha.
+// Edge is the resolved silhouette neighbor coverage. Jump is model-space depth.
+vec4 scanFinish(vec4 color, float bodyAlpha, float edge, float jump, float strength) {
+    if(strength <= 0.0) return color;
+    float outer=max(0.0, edge-bodyAlpha);
+    float seam=smoothstep(0.27,0.56,jump)*bodyAlpha;
+    vec3 gold=mix(vec3(1.0,0.25,0.075),vec3(1.0,0.94,0.72),strength);
+    color.rgb=mix(color.rgb,gold*color.a,strength*min(1.0,outer+seam*0.66));
+    return color;
+}
+
 out vec4 pixel;
 float coverage(vec2 d) {
   vec2 a=d*radius;
@@ -146,6 +190,7 @@ void main() {
   float contact=(1.-smoothstep(.065,.20,abs(height)))*texture(silhouette,above).a;
   // Resolved colors are premultiplied. Black outside contributes alpha only.
   pixel=vec4(body.rgb*(1.-ink),max(body.a,max(.94*edge,contact)));
+  if(complete>0.) pixel=scanFinish(pixel,body.a,edge,jump,complete);
 }`;
 
 function link(gl:WebGL2RenderingContext,vertex:string,fragment:string) {
@@ -168,7 +213,7 @@ export type TriangleRange = readonly [first: number, count: number];
 function meshProgram(gl:WebGL2RenderingContext, finish:string, bay:boolean) {
   const program=link(gl,vertex,fragment(finish,bay));
   const uniform=(name:string)=>gl.getUniformLocation(program,name)!;
-  return {program,lens:uniform('lens'),bayTint:uniform('bayTint'),surge:uniform('surge'),
+  return {program,lens:uniform('lens'),bayTint:uniform('bayTint'),surge:uniform('surge'),scan:uniform('uScan'),
     pose:uniform('pose[0]'),refit:uniform('refit')};
 }
 function servicePlaneUniform(gl:WebGL2RenderingContext,location:WebGLUniformLocation,m:Float32Array,swap?:SwapLight) {
@@ -205,6 +250,7 @@ export class HunterRenderer {
   private bayMesh?:ReturnType<typeof meshProgram>;
   private outline:WebGLProgram;
   private radius:WebGLUniformLocation;
+  private complete:WebGLUniformLocation;
   readonly canvas = surface;
   private gl: WebGL2RenderingContext;
   readonly layout: Layout;
@@ -226,6 +272,7 @@ export class HunterRenderer {
     gl.useProgram(this.outline);
     gl.uniform1i(gl.getUniformLocation(this.outline,'silhouette'),1);
     this.radius=gl.getUniformLocation(this.outline,'radius')!;
+    this.complete=gl.getUniformLocation(this.outline,'complete')!;
     gl.uniform1i(gl.getUniformLocation(this.outline,'depthMap'),2);
     this.target=gl.createFramebuffer()!;
     const attachment=(unit:number,filter:number)=>{
@@ -364,7 +411,7 @@ export class HunterRenderer {
     out.bindTexture(out.TEXTURE_2D,previous);
     return true;
   }
-  draw(m:Float32Array, texture:Phaser.Textures.Texture | CanvasRenderingContext2D, radius:number, ranges?:readonly TriangleRange[], bay?:BayDraw, fieldSlots?:(string|null)[], surge=0) {
+  draw(m:Float32Array, texture:Phaser.Textures.Texture | CanvasRenderingContext2D, radius:number, ranges?:readonly TriangleRange[], bay?:BayDraw, fieldSlots?:(string|null)[], surge=0, scan?:{u:number;height:number;flash:number}) {
     const gl=this.gl;
     this.depthPose=undefined;
     if (gl.isContextLost()) return false;
@@ -380,6 +427,7 @@ export class HunterRenderer {
     const mesh=damage ? this.recovery!.mesh : bay?.swap ? this.bayMesh! : this.mesh;
     gl.useProgram(mesh.program);
     gl.uniform1f(mesh.surge,surge);
+    gl.uniform4f(mesh.scan,scan?.u??-1,scan?.height??1,scan?.flash??0,scan?.flash??0);
     if (bay) {
       if (damage) {
         this.recovery!.prepare(damage);
@@ -420,6 +468,7 @@ export class HunterRenderer {
       gl.disable(gl.DEPTH_TEST);
       gl.useProgram(this.outline);
       gl.uniform1f(this.radius,radius);
+      gl.uniform1f(this.complete,scan?.flash??0);
       gl.drawArrays(gl.TRIANGLES,0,3);
       gl.useProgram(mesh.program);
       gl.enable(gl.DEPTH_TEST);

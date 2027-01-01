@@ -230,6 +230,12 @@ export class Hunter {
   private hitAt=-100;
   private hitClip='Hit_Front';
   private cached=false;
+  private scan?:{u:number;height:number;flash:number};
+  setScan(u:number,flash=0) {
+    if ((u<0 && !this.scan) || (this.scan?.u===u && this.scan.flash===flash)) return;
+    this.scan=u<0 ? undefined : {u,height:this.light?7:7.13,flash};
+    this.next=-1; // Repaint stationary armor, including the first clean frame.
+  }
   private radius=0;
   private visibleTriangles?: TriangleRange[];
   private fractureRanges: TriangleRange[]=[];
@@ -514,7 +520,7 @@ export class Hunter {
         pilot:this.scene.cache.binary.get(pilotKey),
         time: this.reduceMotion?.matches ? 0 : this.elapsed + (this.light ? 0 : this.heavy ? 4 : 8)
       } : undefined;
-      if (!model.draw(this.rig.world,this.texture,this.radius,this.visibleTriangles,bay,fieldSlots,surge)) return this.keepPose(true);
+      if (!model.draw(this.rig.world,this.texture,this.radius,this.visibleTriangles,bay,fieldSlots,surge,this.scan)) return this.keepPose(true);
       this.paintedCharge=-1;
       if(charge>=0) {
         const frame=boreFrame(this.rig.world,model.id.Missile_Bay);

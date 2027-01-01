@@ -69,7 +69,7 @@ export class Hangar extends Phaser.Scene {
   private drillLink() {
     if (simulatorLinkConsumed || missionStore.linkedTraining) return;
     const drill=drillFromQuery(new URLSearchParams(location.search),import.meta.env.MODE==='ambush');
-    if (drill && (import.meta.env.MODE==='ambush' || !this.resuming())) return drill;
+    if (drill && (drill==='h1e' || import.meta.env.MODE==='ambush' || !this.resuming())) return drill;
   }
 
   private roostReview() {

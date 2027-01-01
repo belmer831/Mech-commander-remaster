@@ -60,7 +60,8 @@ import { POST_TEXTURE, RadarField, RELAY_BASE, RELAY_TEXTURE, dishFrame, signalB
 import { exercise, makeRange, practiceSquad, stageRingReview } from './range';
 import { installRange, rangeWall } from './rangeArt';
 import { MISSIONS, type MissionId, type Building, type Prop } from './map';
-import { Sim, DT, BASE_SPEED, chargeFraction, Unit, ABILITY, LANDING_RADIUS, SMOKE, PING, PING_COL, RISE, liftHeight, coolShare } from './sim';
+import { drawSight, sweep } from './tankSight';
+import { Sim, H1E, DT, BASE_SPEED, chargeFraction, Unit, ABILITY, LANDING_RADIUS, SMOKE, PING, PING_COL, RISE, liftHeight, coolShare } from './sim';
 import type { UI } from './ui';
 import { recordRun } from './sandboxReport';
 import { preloadDrums } from './discovery';
@@ -212,6 +213,10 @@ export class World extends Phaser.Scene {
     // Leave the bay on every deployment, including unscored missions.
     music.stop();
     preloadSalvage(this);
+    if(missionStore.get()==='tut1' || (missionStore.get()==='sandbox' && lab.drill==='h1e')){
+      preloadGarrison(this);
+      preloadHunter('tanks/H1E');
+    }
     if(missionStore.get()==='tutAir'){
       preloadDock(this);
       preloadHunter(RAIDER);preloadHunter('warlord/pc14');
@@ -221,8 +226,7 @@ export class World extends Phaser.Scene {
     if(missionStore.get()==='sandbox' && exercise().mission==='roost')preloadDesertKit(this);
     if (missionStore.get()==='terminal' || missionStore.get()==='fortress') preloadGarrison(this);
     if (['tut0','tut1','gateDrill'].includes(missionStore.get())) {
-      if (missionStore.get()==='tut1') preloadGarrison(this);
-      else preloadDesertKit(this);
+      if (missionStore.get()!=='tut1') preloadDesertKit(this);
       preloadHunter(RAIDER); // scripted ambush and gate reinforcements
       preloadHunter('warlord/w1'); // scripted reinforcement
       preloadHunter('tanks/L1A'); // the light flankers join after the salvage lesson
@@ -1312,7 +1316,7 @@ export class World extends Phaser.Scene {
   private rangeBounds(lift:number) {
     // Phaser clamps the whole canvas, including the part behind the opaque order tray.
     // Keep the playable center pannable across the platform even on a very tall phone.
-    const cam=this.cameras.main, hub=toScreen(28.5,28.5);
+    const cam=this.cameras.main, hub=this.sim.map.awareness==='h1e'?toScreen(20.5,29):toScreen(28.5,28.5);
     const halfW=Math.max(620,cam.displayWidth/2+215);
     const halfH=cam.displayHeight/2+260;
     cam.setBounds(hub.x-halfW,hub.y+lift-halfH,2*halfW,2*halfH);
@@ -1320,7 +1324,7 @@ export class World extends Phaser.Scene {
   private frameRange(available?:number) {
     const {playerStart,spawns,practiceCamp}=this.sim.map;
     const center=practiceCamp??spawns[0];
-    const p=toScreen(playerStart.x,playerStart.y), t=this.sim.map.awareness?toScreen(26.5,24.5):toScreen(center.x,center.y);
+    const p=toScreen(playerStart.x,playerStart.y), t=this.sim.map.awareness && this.sim.map.awareness!=='h1e'?toScreen(26.5,24.5):toScreen(center.x,center.y);
     // Include the rear rank without letting a later wave change the camera.
     const relay=spawns[0].type==='radar' && !practiceCamp;
     if(practiceCamp || relay)t.y=Math.min(...spawns.map(u=>toScreen(u.x,u.y).y));
@@ -1350,7 +1354,7 @@ export class World extends Phaser.Scene {
       : Math.min(fit,Math.max(practiceCamp ? .29 : .37,room/(p.y-t.y+(relay?2*top+90:exercise().mission==='roost'?207:168)))));
     const lift=available===undefined?0:this.focusY(0)+(this.scale.height/RES<640?19/UIS/this.zoom:0);
     this.rangeBounds(lift);
-    const offset=maneuver?8:this.sim.map.awareness==='rescue'?-9:top;
+    const offset=this.sim.map.awareness==='h1e'?-26:maneuver?8:this.sim.map.awareness==='rescue'?-9:top;
     this.cameras.main.centerOn((p.x+t.x)/2,(p.y+t.y)/2-offset+lift);
   }
   frameTray() {
@@ -2274,6 +2278,15 @@ export class World extends Phaser.Scene {
       this.fogV = this.sim.visVersion;
       if (changed) this.drawFog();
     }
+    const clock=this.sim.tick+a;
+    // Two H1Es can paint the same mech. Show the nearest release on its armor.
+    const scans=new Map<number,number>();
+    for(const e of this.sim.enemies) {
+      const lock=e.weapons[0]?.painting;
+      if(!lock || !e.alive) continue; // Warn the target even when the shooter is in fog.
+      const u=(clock-lock.start-H1E.search)/H1E.scan;
+      if(u>=0) scans.set(lock.target,Math.max(scans.get(lock.target)??0,u));
+    }
     const radarTime=this.sim.time+this.acc;
     const relays:Unit[]=[], receivers:Unit[]=[];
     for (const v of this.views) {
@@ -2314,9 +2327,15 @@ export class World extends Phaser.Scene {
       const outside = view.width > 0 && (s.x < view.left-160 || s.x > view.right+160 ||
         s.y < view.top-160 || s.y > view.bottom+280);
       const poseDt=this.air?.defeat?.unit===u ? dt : tour?.dt ?? (this.briefing ? 0 : sec*this.slow);
+      if(v.hunter && u.team==='player') {
+        const flash=u.alive && u.scannedAt!==undefined ? Math.max(0,1-(clock-u.scannedAt)*DT/(.105*BASE_SPEED)) : 0;
+        v.hunter.setScan(flash>0 ? 1 : scans.get(u.id)??-1,flash);
+      }
       const hunter = v.hunter?.battle(tour?.sim ?? this.sim, pose, poseDt,
         face, torso, collapse, this.zoom*UIS*this.scaleOf(u), a, outside && !v.reactor);
-      const tank = v.tank?.battle(x,y,face,torso,this.zoom*UIS,this.sim.time+this.acc,u.alive);
+      const gun=v.tank && u.weapons[0];
+      const yaw=gun?.painting ? torso+sweep(clock-gun.painting.start) : torso;
+      const tank = v.tank?.battle(x,y,face,yaw,this.zoom*UIS,this.sim.time+this.acc,u.alive,gun?.painter);
       let bob = 0;
       if (u.kind === 'mech') {
         // lost limbs stay visible: charred stumps on the sprite, and a thin smoke trail from a mech that has lost one
@@ -2497,6 +2516,15 @@ export class World extends Phaser.Scene {
     this.updateForecast(dt);
     // Cover uses the same movement cue, drawn above the barricade instead of behind it.
     const tg = this.top; tg.clear();
+    // Both sockets need this frame's transforms, including walk and jump height.
+    for(const v of this.views) {
+      const u=v.u, lock=v.tank && u.weapons[0]?.painting;
+      if(!lock || !u.alive || !this.seen(u)) continue;
+      const turret=v.tank?.muzzle('Turret');
+      const target=this.views.find(other=>other.u.id===lock.target && other.u.alive);
+      if(turret && target) drawSight(tg,turret,lerpAng(u.ptorso,u.torso,a),
+        {x:target.high.x,y:target.high.y-49*this.scaleOf(target.u)},clock-lock.start,this.zoom*UIS);
+    }
     const coach=this.coach;
     // Some lessons identify the unit only by its squad card. Resolve it for
     // rendering without changing the coach's camera or input coordinates.
