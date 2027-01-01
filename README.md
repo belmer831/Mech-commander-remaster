@@ -30,6 +30,8 @@ Use **Field** to check the garage at deployment zoom. Tap the objective to resta
 
 ## Gate 07
 
+[Inspect both corners](https://belmer831.github.io/Mech-commander-remaster/?training=fortress&start=corner) on the east wing. The one-tile supports turn the wall north and then east. They block movement, sight and jump jets even after the gate opens. Use **Center** to return to this view. The small quay outside the bend is accessible by jumping across the canal.
+
 [Start on the bridge](https://belmer831.github.io/Mech-commander-remaster/?training=fortress&start=bridge) or [start behind the wall](https://belmer831.github.io/Mech-commander-remaster/?training=fortress). Tap **Cross gate** to slide both doors into the wall. The lights turn green when the bridge opens. **Walk wall** takes Kestrel along the inner face. The wall fades to 25% opacity around Kestrel. Tap **Wall 25%** to see solid armor and **Solid** to restore the fade. **Reset** restores the starting position and closes the gate.
 
 Run the movement and collision checks with `node tests/fortress.mjs`.

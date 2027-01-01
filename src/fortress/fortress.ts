@@ -3,11 +3,12 @@ import type {World} from '../world';
 import {sunlight, type Shade} from '../sunlight';
 import {toScreen} from '../iso';
 import {paintA2} from './a2.js';
-import type {Gate} from './gate';
+import {returnRuns, type Gate} from './gate';
+import {paintCorner} from './corner.js';
 import {clearRadius, StripFade, wallOpacity, wallPipeline, type Reveal} from './wallFade';
 
 const res=3;
-type Layer={canvas:HTMLCanvasElement;x:number;y:number;kind:Parameters<typeof paintA2>[1];repaint:(level:number)=>void};
+type Layer={canvas:HTMLCanvasElement;x:number;y:number;kind:Parameters<typeof paintA2>[1] | 'outer' | 'inner';repaint:(level:number)=>void};
 type Strip={x:number;y:number;texture:Phaser.Textures.CanvasTexture;nearGate:boolean;last:string;fade?:StripFade};
 let serial=0;
 const width=64,height=248,pad=1;
@@ -34,6 +35,7 @@ export class Fortress {
       [g.x+g.width,1,3.3],[g.x+g.width+1,end-g.x-g.width-1,3.1]]){
       if(width>0) light.add({x,y,w:width,d:1},h*z);
     }
+    for (const run of returnRuns(g)) light.add(run,3.1*z);
     // The two leaves retract behind the jambs. Retire paired strips from
     // the centre outwards, updating only the chunks touching the opening.
     const step=g.width/16;
@@ -49,14 +51,28 @@ export class Fortress {
     this.add('door',g.width,g.x,3);
     this.add('rightPost',1,g.x+g.width,7);
     x=g.x+g.width+1;
-    while(x+2<=end){this.add('right',2,x,8);x+=2}
-    if(x<end)this.add('end',1,x,8);
+    const wing=g.returnWing;
+    if(wing){
+      const col=end-1;
+      this.add('link',col-x,x,0);
+      this.add('inner',1,col,0,wing.y);
+      this.add('return',g.y-wing.y-1,col,0,wing.y+1);
+      this.add('outer',1,col,0);
+      x=end;
+    }
+    const last=wing?.end ?? end;
+    while(x+2<=last){this.add('right',2,x,8,wing?.y);x+=2}
+    if(x<last)this.add('end',1,x,8,wing?.y);
     // Composite the opaque parts first. Adjacent faces cannot double-tint
     // a mech or leave an interior surface behind a transparent post.
     const origin=toScreen(start,g.y),door=toScreen(g.x,g.y);
-    const right=toScreen(end,g.y).x+2;
+    // Screen x increases along all three runs. The ground line changes
+    // slope at each bend. Use it for the strip bounds AND depth samples.
+    const right=toScreen(last,wing?.y ?? g.y).x+2;
+    const turn=toScreen(end-1,g.y).x, rise=wing?32*(g.y-wing.y):0;
+    const baseline=(x:number)=>origin.y+(x-origin.x)/2-Math.min(rise,Math.max(0,x-turn));
     for(let x=origin.x-34;x<right;x+=width){
-      const y=origin.y+(x-origin.x)/2-169;
+      const y=baseline(x)-169;
       const key='fortress-a2-'+(++serial);
       const texture=w.textures.createCanvas(key,(width+2*pad)*res,height*res)!;
       // Only the depth sort is sliced. The reveal is continuous in world
@@ -65,7 +81,7 @@ export class Fortress {
       for(const dx of [0,32]){
         const frame=String(dx);
         texture.add(frame,0,(dx+pad)*res,0,32*res,height*res);
-        images.push(w.add.image(x+dx,y,key,frame).setOrigin(0).setScale(1/res).setDepth(y+169+(dx+16)/2+16));
+        images.push(w.add.image(x+dx,y,key,frame).setOrigin(0).setScale(1/res).setDepth(baseline(x+dx+16)+16));
       }
       const fade=pipeline?new StripFade(pipeline,images):undefined;
       this.strips.push({x:x-pad,y,texture,fade,nearGate:x+width>=door.x-68&&x<=door.x+32*(g.width+1)+4,last:'new'});
@@ -87,10 +103,11 @@ export class Fortress {
     mask.fillStyle=fade;
     return mask;
   }
-  private add(kind:Layer['kind'],span:number,x:number,artX:number) {
+  private add(kind:Layer['kind'],span:number,x:number,artX:number,row=this.g.y) {
     const g=this.g;
-    const anchor=toScreen(x,g.y),ref=toScreen(artX,7),origin=toScreen(0,0);
-    const left=-34,top=-152,sw=(span+1)*32+4,sh=span*16+176;
+    const anchor=toScreen(x,row),ref=toScreen(artX,7),origin=toScreen(0,0);
+    const vertical=kind==='return';
+    const left=vertical?-32*span-2:-34,top=-152,sw=(span+1)*32+4,sh=span*16+176;
     const layer=canvas(sw*res,sh*res);
     const repaint=(level:number)=>{
       const ctx=layer.getContext('2d')!;
@@ -105,8 +122,14 @@ export class Fortress {
         ctx.lineTo(edge+side,span*16-92);ctx.lineTo(edge+side,span*16+18);
         ctx.lineTo(-34,span*16+18);ctx.closePath();ctx.clip();
       }
-      ctx.translate(origin.x-ref.x,origin.y-ref.y);
-      paintA2(ctx,kind,span,level===1,level);
+      if(kind==='inner'||kind==='outer'){
+        const dir=kind==='outer'?-1:1;
+        paintCorner(ctx,dir,dir);
+      }else{
+        if(vertical)ctx.scale(-1,1);
+        ctx.translate(origin.x-ref.x,origin.y-ref.y);
+        paintA2(ctx,kind,span,level===1,level);
+      }
       ctx.restore();
     };
     this.layers.push({canvas:layer,x:anchor.x+left,y:anchor.y+top,kind,repaint});
@@ -120,7 +143,11 @@ export class Fortress {
       if(!u.alive||(!low.visible&&!high.visible)||!w.seen(u))continue;
       // Follow the actual interpolated sprite. Ease off in the doorway
       // as the unit crosses onto the bridge, without a binary tile test.
-      const amount=smooth((g.y+1.22-u.y)/.82);
+      // Behind the stepped wall means north of the gate row AND
+      // either west of the return or north of the final run.
+      let distance=g.y+1-u.y;
+      if(g.returnWing)distance=Math.min(distance,Math.max(g.wallSpan[1]-u.x,g.returnWing.y+1-u.y));
+      const amount=smooth((distance+.22)/.82);
       if(!amount)continue;
       const mech=u.kind==='mech',size=mech?w.scaleOf(u)/.85:1;
       const x=Math.round(low.x*2)/2,y=Math.round((low.y-(mech?30*size:13))*2)/2;

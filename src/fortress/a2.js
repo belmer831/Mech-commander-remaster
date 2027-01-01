@@ -1,3 +1,17 @@
+// Cross-section in local tile coordinates, from the fascia to the rear lip.
+// The final entry of a pair supplies that strip's material on the two axes.
+export const crown = [
+  [.970,2.780],
+  [.970,2.975,'#c19991','#d1a493'],
+  [.820,3.090,'#ffe0bf'],
+  [.565,3.090,'#f8c8a9'],
+  [.565,3.111,'#21192f'],
+  // End at the visible edge. The vertical face behind this lip is
+  // hidden, but projecting it on separate sprites left a dark tooth.
+  [.265,3.080,'#30283e'],
+  [.018,3.080,'#ffe1be']
+];
+
 // Gate 07. Draw the approved A2 model into a sprite sheet once at scene creation.
 // Coordinates are in tiles, with the four-tile doorway at (3,7). Tile projection
 // matches iso.ts. Keep every armoured bay the same size on both sides.
@@ -50,17 +64,21 @@ function rib(x){
   stroke('#ffe0bd',.55,[L,7.907,.648],[L,7.907,2.70]);
   rail(x-.093,.186,[[8,2.925],[8,3.033,'#b34814'],[7.88,3.197,'#f47822'],[7.23,3.197,'#ff9d38']]);
 }
-function wing(x,w,left) {
+function wing(x,w,left,link=false,lit=false) {
   const a=x,b=x+w;
   // 2-tile repeat, with the outside face of each pier as the zero point.
-  const pitch=2,r=.22,side=left?-1:1,origin=left?b:a;
-  let count=Math.floor(w/pitch),first=origin+side*(pitch-2*r)/2;
+  // A post at each end replaces the final rib on a connecting run.
+  const count=link?Math.max(1,Math.round(w/2)):Math.floor(w/2);
+  const r=.22,pitch=link?(w+2*r)/count:2,half=pitch/2-r;
+  const side=left?-1:1,origin=left?b:a,first=origin+side*half;
   const body=shade(a,7.805,.16,2.48,'#62495e','#977584','#a5838d','#806275','#45354d');
-  prism(a,7,.01,w,.802,2.94,'#f6c9ac',body,'#ebb392');
+  if(link)face('#443247',a,7.802,.01,w,2.93);
+  else prism(a,7,.01,w,.802,2.94,'#f6c9ac',body,'#ebb392');
   face('#442d47',a,7.805,.125,w,2.47);
   for (let j=0;j<count;j++){
-    let m=first+side*pitch*j;let l=m-.78,u=m+.78;
-    face(shade(m,7.805,.18,2.47,'#624960','#927384','#a5858f','#8c7086','#493653'),l-.029,7.805,.18,1.618,2.47);
+    let m=first+side*pitch*j;let l=m-half,u=m+half;
+    face(shade(m,7.805,.18,2.47,'#624960','#927384','#a5858f','#8c7086','#493653'),l-.029,7.805,.18,2*half+.058,2.47);
+    if(lit)face('#ffb77126',l,7.805,.21,2*half,2.235);
     for(let h of [0,.046]) stroke(h?'#352842':'#c99a91',h?1.07:.53,[l-.02,7.806,1.23+h],[m+.27,7.806,1.23+h],[m+.48,7.806,1.13+h],[u+.02,7.806,1.13+h]);
     face('#57395477',l,7.806,.17,.065,2.55);
     face('#39223866',u-.07,7.806,.17,.07,2.55);
@@ -79,9 +97,14 @@ function wing(x,w,left) {
      face('#ff7917',m-.161,7.812,2.50,.322,.081);
      face('#ffbb3a',m-.148,7.812,2.514,.296,.056);c.restore();
   }
-  rail(a,w,[[7.97,2.78],[7.97,2.975,'#c19991'],[7.82,3.09,'#ffe0bf'],[7.565,3.09,'#f8c8a9'],[7.565,3.111,'#21192f'],[7.265,3.111,'#30283e'],[7.265,3.08,'#604657'],[7.018,3.08,'#ffe1be']]);
-  stroke('#ffe5b8',.51,[a,7.97,2.975],[b,7.97,2.975]);
-  for(let j=0;j<count;j++)rib(origin+side*(pitch-r+pitch*j));
+  rail(a,w,crown.map(([d,h,ink,sun])=>[7+d,h,lit&&sun?sun:ink]));
+  const [d,h]=crown[1];
+  stroke('#ffe5b8',.51,[a,7+d,h],[b,7+d,h]);
+  for(let j=0;j<count-(link?1:0);j++){
+    const x=origin+side*(pitch-r+pitch*j);
+    rib(x);
+    if(lit)face('#ffdbad5c',x-r,7.907,.648,2*r,2.057);
+  }
 }
 function pier(x,marked,ready=false) {
   cap(x,7,0,1,1,3.29,.093,'#ffddba','#b78f8a','#ebbaa3','#ddb09a');
@@ -148,6 +171,8 @@ function door(){
 
 switch(part){
   case 'door':door();break;
+  case 'link':wing(0,span,false,true);break;
+  case 'return':wing(0,span,false,true,true);break;
   case 'left':wing(0,2,true);break;
   case 'right':wing(8,2,false);break;
   case 'leftPost':pier(2,true,open);break;
