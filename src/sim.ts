@@ -1,3 +1,4 @@
+import { advanceGate, blocksJump } from './fortress/gate';
 // Fixed-tick simulation. No Phaser here, so it stays deterministic and easy to snapshot later.
 import { THREAT, enemyRadius, friendlyRadius, reserve, firstInterceptor, unitSize, shotHeight, HIT_ODDS, type Reservation } from './combatRules';
 import { alarm, incomingSalvo, searchSalvo, engageContact, gunshot, investigate, onDuty, type EnemyMind } from './enemyAwareness';
@@ -825,8 +826,10 @@ export class Sim {
       u.heat + JET_HEAT < OVERHEAT.shutdown && !u.queue?.some(q => q.k === 'ability') && !this.result;
   }
   // Keep the exact point on open ground. Only search nearby tiles when the pad
-  // is obstructed. A jump can cross walls, so check the footprint at touchdown only.
+  // is obstructed. A jump can cross low walls, but cannot clear a fortress.
   private jumpPad(u: Unit, from: { x: number; y: number }, x: number, y: number, landing = false) {
+    const gate = this.map.fortress;
+    if (gate && blocksJump(gate, from, x, y)) return { x, y, ok: false };
     const range = ABILITY.jump.range;
     const foes = landing ? this.units.filter(o => o.team !== u.team && o.alive && !o.jump && !o.rise) : this.opposing(u);
     const taken: Reservation[] = [];
@@ -840,6 +843,7 @@ export class Sim {
       }
     }
     const clear = (px: number, py: number) =>
+      (!gate || !blocksJump(gate, from, px, py)) &&
       clearLine(this.map, px, py, px, py) && !this.occupied(u, px, py, foes) &&
       !taken.some(o => Math.hypot(px - o.x, py - o.y) < friendlyRadius(u) + o.clearance - 1e-6);
     if (clear(x, y)) return { x, y, ok: true };
@@ -871,7 +875,7 @@ export class Sim {
     const a = u.ability!, A = ABILITY[a];
     if (A.target) { const t = this.abilityTarget(u, x, y); if (!t.ok) return false; x = t.x; y = t.y; }
     if (a === 'jump') {
-      // leap over anything to a free tile; the landing jars nearby enemies
+      // leap to a free tile; the landing jars nearby enemies
       const tx = x, ty = y;
       u.jump = { sx: u.x, sy: u.y, tx, ty, t: 0, dur: 0.6 + Math.hypot(tx - u.x, ty - u.y) * 0.08 };
       u.path = []; u.loop = null; u.post = null; u.order = u.target || u.fire ? u.order : 'idle'; u.dest = null; u.heat += JET_HEAT;
@@ -937,6 +941,7 @@ export class Sim {
     if (this.result && this.outro <= 0) return;
     if (this.result) this.outro -= DT;
     this.time += DT;
+    if (this.map.fortress?.opening && advanceGate(this.map, DT)) this.updateVision();
     for (const sm of this.smokes) sm.t -= DT;
     if (this.smokes.some(sm => sm.t <= 0)) { this.smokes = this.smokes.filter(sm => sm.t > 0); this.updateVision(); }
     // Sample contacts every combat tick. Only redraw the terrain fog at 5 Hz.

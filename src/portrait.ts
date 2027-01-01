@@ -110,6 +110,8 @@ export class Portrait {
     root.classList.toggle('watching',!!watching);
     const stations=watching ? this.w.sim.enemies.filter(s=>s.kind==='radar').sort((a,b)=>(a.x-a.y)-(b.x-b.y)) : [];
     root.classList.toggle('dockyard',!!this.w.air);
+    const fortress=this.w.mission==='fortress';
+    root.classList.toggle('fortress',fortress);
     root.classList.toggle('crossing',this.w.mission==='tut1');
     const review = reviewBuild && ['tut0','tut1'].includes(this.w.mission);
     root.classList.toggle('review', review);
@@ -117,7 +119,11 @@ export class Portrait {
       ${button('goals','Objectives','<b></b><span><strong></strong><small></small></span><i></i>')}
       ${review ? button('previous','Previous tutorial step','« Prev') + button('step','Next tutorial step','Next »') + button('resumeReview','Resume gameplay','Play') : ''}
       ${tactical?button('sim-reset','Reset drill','Reset'):''}
+      ${fortress?button('gate-reset','Reset gate','Reset'):''}
       ${button('slow','Game speed','1×')}${button('menu','More commands','•••')}
+      ${fortress?'<div class="wallbar">'+button('gate-walk','Walk along the inside of the wall','Walk wall')+
+        button('gate-cross','Cross gate')+button('gate-fade','Change wall opacity','Wall 27%')+
+        button('gate-center','Center camera on gate','Center')+'</div>':''}
     </header><div class="skills abilities"></div><div class="readout"></div>
     <div class="skills targeting">${button('fire','Force fire at a building or the ground',`<span>${icon('fire')}</span>`)}</div>
     <footer>
@@ -246,6 +252,7 @@ export class Portrait {
   private action(id: string) {
     const ui = this.ui, w = this.w;
     if (w.sim.result || w.briefing) return;
+    if (w.mission==='fortress' && id.startsWith('gate-')) return w.gateView?.command(id);
     if(w.air){
       if(id==='take-command'){this.open('');w.takeCommand();return}
       if(id==='air-demo'||id==='air-bay'||id==='air-lesson'){
@@ -559,6 +566,10 @@ export class Portrait {
         title='Canal garage';
         body='<p>Move onto the gold tile and hold for three seconds. Moving away interrupts the link. Return to operate the shutter again.</p>';
       }
+      if(w.mission==='fortress'){
+        title='Gate 07';
+        body='<p>Cross gate opens the doors and walks Kestrel through. Use Walk wall on the far bank to test visibility. Tap Reset to close the gate and restore the squad.</p>';
+      }
       if(w.mission==='tut1'){
         title='Pinned at the Crossing';
         const stage=rescueStage(sim.player.length>=3,w.tst.secured);
@@ -809,7 +820,19 @@ export class Portrait {
     const goals = sim.objectives;
     const current = goals.find(o=>o.active&&!o.done&&!o.optional) ?? goals.find(o=>o.active&&!o.done) ?? goals.filter(o=>o.done).pop() ?? goals[0];
     const header = this.control('goals');
-    if(w.mission==='sandbox') {
+    if (w.mission==='fortress' && w.gateView) {
+      const { gate, crossing, wall } = w.gateView;
+      const rear=sim.player[0].y<gate.y+.5;
+      const label=crossing?(w.paused?'Resume':'Opening…'):gate.progress<1?'Cross gate':rear?'To bridge':'Get behind';
+      const cross=this.control('gate-cross'),fade=this.control('gate-fade');
+      this.control('gate-walk').toggleAttribute('disabled',crossing || sim.player[0].y>=gate.y);
+      setText(cross,label);attribute(cross,'aria-label',label);
+      setText(fade,wall.alpha===1?'Solid':'Wall '+Math.round(wall.alpha*100)+'%');
+      attribute(fade,'aria-label','Change wall opacity, now '+Math.round(wall.alpha*100)+'%');
+      setText(header.querySelector('b')!,'07');
+      setText(header.querySelector('strong')!,'Gate 07');
+      setText(header.querySelector('small')!,gate.opening?'Opening':gate.progress===1?'Open':'Sealed');
+    } else if(w.mission==='sandbox'){
       const c=exercise();
       setText(header.querySelector('b')!,'SIM');
       if (sim.map.awareness) attribute(header,'aria-label','Drills and targeting');

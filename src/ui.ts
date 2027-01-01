@@ -234,7 +234,7 @@ export class UI extends Phaser.Scene {
         this.mode === 'ability' && this.abUnit?.ability === 'jump' && !this.dragCast) this.aim = null;
     else this.clearAim();
     // Guided steps use the HTML coach for Continue and other required actions.
-    if (this.world.air || this.world.sim.map.awareness || this.H > this.W || this.world.sim.map.watchRadar || this.world.mission === 'tut0' || this.world.mission === 'tut1' || this.world.mission === 'gateDrill' || this.world.mission === 'terminal') {
+    if (this.world.air || this.world.sim.map.awareness || this.H > this.W || this.world.sim.map.watchRadar || this.world.mission === 'tut0' || this.world.mission === 'tut1' || this.world.mission === 'gateDrill' || this.world.mission === 'terminal' || this.world.mission === 'fortress') {
       for (const t of Object.values(this.texts)) t.setVisible(false);
       this.portrait = new Portrait(this);
     }

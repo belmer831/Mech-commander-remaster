@@ -14,6 +14,7 @@ export interface Prop { x: number; y: number; kind: PKind; rot: number; alive: b
 // pointing into the arena. Both the floor art and spawn positions use this.
 export interface ApproachInlet { id: string; x: number; y: number; inward: [number,number] }
 export interface GameMap {
+  fortress?: import('./fortress/gate').Gate;
   w: number; h: number;
   ground: Uint8Array; blocked: Uint8Array; height: Uint8Array;
   // tiles on fire right now (1 = burning or about to catch); routes go round them when they can
