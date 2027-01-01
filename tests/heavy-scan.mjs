@@ -34,6 +34,8 @@ function release(s){
   assert.equal(s.projs.length,1);
   const p=s.projs[0];
   assert.equal(p.kind,'ballistic');
+  assert(p.heavyCannon);
+  assert(Math.abs(Math.hypot(p.tx-p.sx,p.ty-p.sy)/p.dur-20)<1e-6);
   assert.equal(p.dmg,45);
   assert.equal(p.arc,0);
   assert(p.dur>DT);
@@ -53,6 +55,19 @@ function release(s){
   for(let i=0;i<12;i++)s.step();
   assert.equal(k.maxHp-k.hp,45);
   assert(!gun.painting);
+  // Stay pointed at the same mech between shots and through the next scan.
+  for(let i=0;i<160 && !gun.painting;i++) {
+    assert.equal(gun.tracking,k.id);
+    s.step();
+  }
+  assert.equal(gun.painting?.target,k.id);
+  assert.equal(gun.tracking,k.id);
+  release(s);
+  assert.equal(gun.tracking,k.id);
+  for(const y of [26,27])s.map.height[y*s.map.w+21]=3;
+  s.updateVision();
+  s.step();
+  assert.equal(gun.tracking,undefined);
 }
 {
   const {s,k}=setup();

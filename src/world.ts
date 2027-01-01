@@ -60,7 +60,7 @@ import { POST_TEXTURE, RadarField, RELAY_BASE, RELAY_TEXTURE, dishFrame, signalB
 import { exercise, makeRange, practiceSquad, stageRingReview } from './range';
 import { installRange, rangeWall } from './rangeArt';
 import { MISSIONS, type MissionId, type Building, type Prop } from './map';
-import { drawSight, sweep } from './tankSight';
+import { drawSight } from './tankSight';
 import { Sim, H1E, DT, BASE_SPEED, chargeFraction, Unit, ABILITY, LANDING_RADIUS, SMOKE, PING, PING_COL, RISE, liftHeight, coolShare } from './sim';
 import type { UI } from './ui';
 import { recordRun } from './sandboxReport';
@@ -187,6 +187,7 @@ export class World extends Phaser.Scene {
   punch!: PunchFX;
   private fields!: ParticleFields;
   autocannon!: AutocannonFX;
+  private spotters!:Phaser.GameObjects.Graphics;
   evadeFX!: EvadeFX;
   crateViews = new Map<number, Phaser.GameObjects.Image>();
   fireViews = new Map<object, { lit: boolean; imgs: { img: Phaser.GameObjects.Image; s: number; ph: number }[] }>();
@@ -381,6 +382,7 @@ export class World extends Phaser.Scene {
     this.punch = new PunchFX(this);
     this.fields = new ParticleFields(this);
     this.autocannon = new AutocannonFX(this);
+    this.spotters = this.add.graphics().setDepth(90002); // Let muzzle fire obscure the sight.
     this.evadeFX = new EvadeFX(this);
     this.fx = this.add.graphics().setDepth(1e5);
     this.top = this.add.graphics().setDepth(2e5);
@@ -2284,7 +2286,9 @@ export class World extends Phaser.Scene {
     for(const e of this.sim.enemies) {
       const lock=e.weapons[0]?.painting;
       if(!lock || !e.alive) continue; // Warn the target even when the shooter is in fog.
-      const u=(clock-lock.start-H1E.search)/H1E.scan;
+      const age=clock-lock.start;
+      const u=e.weapons[0].tracking===lock.target
+        ? age/(H1E.search+H1E.scan) : (age-H1E.search)/H1E.scan;
       if(u>=0) scans.set(lock.target,Math.max(scans.get(lock.target)??0,u));
     }
     const radarTime=this.sim.time+this.acc;
@@ -2334,8 +2338,7 @@ export class World extends Phaser.Scene {
       const hunter = v.hunter?.battle(tour?.sim ?? this.sim, pose, poseDt,
         face, torso, collapse, this.zoom*UIS*this.scaleOf(u), a, outside && !v.reactor);
       const gun=v.tank && u.weapons[0];
-      const yaw=gun?.painting ? torso+sweep(clock-gun.painting.start) : torso;
-      const tank = v.tank?.battle(x,y,face,yaw,this.zoom*UIS,this.sim.time+this.acc,u.alive,gun?.painter);
+      const tank = v.tank?.battle(x,y,face,torso,this.zoom*UIS,this.sim.time+this.acc,u.alive,gun?.painter);
       let bob = 0;
       if (u.kind === 'mech') {
         // lost limbs stay visible: charred stumps on the sprite, and a thin smoke trail from a mech that has lost one
@@ -2516,14 +2519,17 @@ export class World extends Phaser.Scene {
     this.updateForecast(dt);
     // Cover uses the same movement cue, drawn above the barricade instead of behind it.
     const tg = this.top; tg.clear();
+    this.spotters.clear();
     // Both sockets need this frame's transforms, including walk and jump height.
     for(const v of this.views) {
-      const u=v.u, lock=v.tank && u.weapons[0]?.painting;
-      if(!lock || !u.alive || !this.seen(u)) continue;
+      const u=v.u, gun=v.tank && u.weapons[0];
+      const id=gun?.painting?.target ?? gun?.tracking;
+      if(!gun || id===undefined || !u.alive || !this.seen(u)) continue;
       const turret=v.tank?.muzzle('Turret');
-      const target=this.views.find(other=>other.u.id===lock.target && other.u.alive);
-      if(turret && target) drawSight(tg,turret,lerpAng(u.ptorso,u.torso,a),
-        {x:target.high.x,y:target.high.y-49*this.scaleOf(target.u)},clock-lock.start,this.zoom*UIS);
+      const target=this.views.find(other=>other.u.id===id && other.u.alive);
+      if(turret && target) drawSight(this.spotters,turret,lerpAng(u.ptorso,u.torso,a),
+        {x:target.high.x,y:target.high.y-49*this.scaleOf(target.u)},
+        gun.painting ? clock-gun.painting.start : undefined,this.zoom*UIS,gun.tracking===id);
     }
     const coach=this.coach;
     // Some lessons identify the unit only by its squad card. Resolve it for
