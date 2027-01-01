@@ -209,6 +209,7 @@ function link(gl:WebGL2RenderingContext,vertex:string,fragment:string) {
 // Share the WebGL context across chassis, even in the hangar. Each mesh
 // has its own vertex array, paint and outline attachments.
 const surface=document.createElement('canvas');
+export type FieldAttachment = (gl:WebGL2RenderingContext,pose:WebGLUniformLocation,world:Float32Array,id:Record<string,number>)=>void;
 export type TriangleRange = readonly [first: number, count: number];
 function meshProgram(gl:WebGL2RenderingContext, finish:string, bay:boolean) {
   const program=link(gl,vertex,fragment(finish,bay));
@@ -411,7 +412,7 @@ export class HunterRenderer {
     out.bindTexture(out.TEXTURE_2D,previous);
     return true;
   }
-  draw(m:Float32Array, texture:Phaser.Textures.Texture | CanvasRenderingContext2D, radius:number, ranges?:readonly TriangleRange[], bay?:BayDraw, fieldSlots?:(string|null)[], surge=0, scan?:{u:number;height:number;flash:number}) {
+  draw(m:Float32Array, texture:Phaser.Textures.Texture | CanvasRenderingContext2D, radius:number, ranges?:readonly TriangleRange[], bay?:BayDraw, fieldSlots?:(string|null)[], surge=0, scan?:{u:number;height:number;flash:number},attachment?:FieldAttachment) {
     const gl=this.gl;
     this.depthPose=undefined;
     if (gl.isContextLost()) return false;
@@ -454,6 +455,8 @@ export class HunterRenderer {
       gl.uniformMatrix4fv(mesh.pose,false,m);
       fitted.draw();
     }
+    // Draw field tools into the same depth buffer before resolving the silhouette.
+    attachment?.(gl,mesh.pose,m,this.id);
     if (damage) this.recovery!.hardware(damage);
     if (bay?.pilot) {
       if (bay.swap) servicePlaneUniform(gl,mesh.refit,m);

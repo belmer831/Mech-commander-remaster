@@ -52,6 +52,7 @@ import { CombatReactor, reactorTint } from './combatReactor';
 import { profileFor, wreckMask } from './reactorProfiles';
 import { RUPTURE } from './reactorChoreography';
 import { footShadow, makeArt, buildingKey, siteKey, wallKey, mechKey, SPR_CX, SPR_CY, SPR } from './art';
+import { RepairView } from './repair/view';
 import { GarageView } from './garage/view';
 import { TerminalView } from './terminal/view';
 import { toScreen, toWorld, dirIndex, angDiff, lerpAng, chassisScale, TW, TH, MAP_PX_W, MAP_PX_H, DIRS } from './iso';
@@ -241,7 +242,7 @@ export class World extends Phaser.Scene {
       preloadCheckpoint(this);
       preloadHunter('tanks/H1E');
     }
-    if (missionStore.get()==='garage' || missionStore.get()==='terminal' || missionStore.get()==='fortress') preloadGarrison(this);
+    if (missionStore.get()==='repair' || missionStore.get()==='garage' || missionStore.get()==='terminal' || missionStore.get()==='fortress') preloadGarrison(this);
     if (['tut0','tut1','gateDrill'].includes(missionStore.get())) {
       if (missionStore.get()!=='tut1') preloadDesertKit(this);
       preloadHunter(RAIDER); // scripted ambush and gate reinforcements
@@ -309,7 +310,7 @@ export class World extends Phaser.Scene {
         Object.assign(this.tst, frame.state, { reviewed: true, look: frame.focus, at: '', lookT: this.time.now + 60 });
       }
       const unarmed = trainingRefit(this.tut);
-      this.briefing = this.mission !== 'garage' && this.mission !== 'checkpoint' && this.mission !== 'fortress' && this.mission !== 'terminal' && this.mission !== 'gateDrill' && !frame && !takeCheckpoint(sim, this.tut, this.tst) && (!!unarmed || missionStore.linkedTraining !== 'tut0');
+      this.briefing = this.mission !== 'repair' && this.mission !== 'garage' && this.mission !== 'checkpoint' && this.mission !== 'fortress' && this.mission !== 'terminal' && this.mission !== 'gateDrill' && !frame && !takeCheckpoint(sim, this.tut, this.tst) && (!!unarmed || missionStore.linkedTraining !== 'tut0');
       if(reviewBuild && this.mission==='tut1' && !frame && crossingBeat==='d7'){
         stageSwitchReview(sim,this.tst);
         this.briefing=false;
@@ -379,6 +380,7 @@ export class World extends Phaser.Scene {
     this.alarmView = trial ? new AlarmView(this,trial) : undefined;
     this.gateView = map.fortress ? new GateView(this, map.fortress) : undefined;
     this.wireView = trial ? new TripwireView(this,trial.wire,false) : undefined;
+    this.repairView = this.mission==='repair' ? new RepairView(this,this.tst.repair) : undefined;
     this.garageView = this.mission==='garage' ? new GarageView(this,this.tst.garage) : undefined;
     const link = trial ?? this.garageView?.bay;
     this.terminalView = link ? new TerminalView(this,link,false) : this.mission==='terminal' ? new TerminalView(this,this.tst.garage) : undefined;
@@ -439,6 +441,8 @@ export class World extends Phaser.Scene {
     if (trial) {
       this.selected=[sim.player[0]];
       this.frameCheckpoint();
+    } else if (this.repairView) {
+      this.frameRepair(true);
     } else if (this.garageView) {
       this.frameGarage(true);
     } else if (this.mission === 'fortress') {
@@ -478,6 +482,7 @@ export class World extends Phaser.Scene {
     this.events.once('shutdown', () => document.removeEventListener('visibilitychange', vis));
   }
 
+  private repairView?: RepairView;
   private garageView?: GarageView;
   private terminalView?: TerminalView;
   private crossingField?:CrossingField;
@@ -597,7 +602,8 @@ export class World extends Phaser.Scene {
     cam.panEffect.reset();
     cam.setSize(size.width, size.height);
     this.setZoom(this.zoom);
-    if (this.garageView) this.frameGarage(this.garageView.detail);
+    if (this.repairView) this.frameRepair(this.repairView.detail);
+    else if (this.garageView) this.frameGarage(this.garageView.detail);
     else cam.centerOn(x, y - this.trayOffset);
     this.trayOffset = 0;
     if(this.mission==='sandbox') {
@@ -984,6 +990,14 @@ export class World extends Phaser.Scene {
       if(last && this.live().length) {
         this.ui.mode='move';
         this.command(action,{x:last.x,y:last.y});return;
+      }
+    }
+    if (this.repairView && action==='move' && this.live().length) {
+      const rig=this.repairView.rig;
+      if (rig.near(this.pickWorld(sx,sy))) {
+        this.groupMove(rig.center.x,rig.center.y);
+        this.mark(rig.center.x,rig.center.y,0x8fe388);
+        return;
       }
     }
     if (this.terminalView && action==='move' && this.live().length) {
@@ -1408,6 +1422,16 @@ export class World extends Phaser.Scene {
     const offset=this.sim.map.awareness==='h1e'?-26:maneuver?8:this.sim.map.awareness==='rescue'?-9:top;
     this.cameras.main.centerOn((p.x+t.x)/2,(p.y+t.y)/2-offset+lift);
   }
+  frameRepair(detail:boolean) {
+    if (!this.repairView) return;
+    this.repairView.detail=detail;
+    const cam=this.cameras.main, pad=this.repairView.rig.center;
+    cam.panEffect.reset();
+    const z=Math.max(.42,Math.min(detail?3.6:ZOOM,cam.width/DPR/168,Math.max(120,cam.height/RES-235)/249/UIS));
+    this.setZoom(z);
+    const p=toScreen(pad.x,pad.y);
+    cam.centerOn(p.x,p.y+17+58/(z*UIS));
+  }
   frameGarage(detail: boolean) {
     if (!this.garageView) return;
     this.garageView.detail=detail;
@@ -1433,7 +1457,7 @@ export class World extends Phaser.Scene {
     // Dead Air's opening and coach targets already own the camera. Mounting
     // the command tray must not bump the squad shot on short phones.
     if(this.air)return;
-    if(this.garageView)return;
+    if(this.garageView || this.repairView)return;
     if(this.mission==='checkpoint'){
       if(!this.rangeFramed && !this.sim.time){ this.frameCheckpoint(); this.rangeFramed=true; }
       return;
@@ -2420,6 +2444,7 @@ export class World extends Phaser.Scene {
         const flash=u.alive && u.scannedAt!==undefined ? Math.max(0,1-(clock-u.scannedAt)*DT/(.105*BASE_SPEED)) : 0;
         v.hunter.setScan(flash>0 ? 1 : scans.get(u.id)??-1,flash);
       }
+      if(this.repairView && v.hunter && u.team==='player') this.repairView.bind(v.hunter,u);
       const hunter = v.hunter?.battle(tour?.sim ?? this.sim, pose, poseDt,
         face, torso, collapse, this.zoom*UIS*this.scaleOf(u), a, outside && !v.reactor);
       const gun=v.tank && u.weapons[0];
@@ -2798,6 +2823,7 @@ export class World extends Phaser.Scene {
     this.punch.finish();
     this.beams = this.beams.filter(b => b.t > 0);
 
+    this.repairView?.draw();
     this.garageView?.draw();
     this.terminalView?.draw(1/(this.zoom*UIS));
     if(this.mission==='tut1')this.crossingField?.draw(this,gg,tg,1/(this.zoom*UIS));

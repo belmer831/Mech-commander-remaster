@@ -645,10 +645,10 @@ export class Hangar extends Phaser.Scene {
       missionStore.set(mission.id);
       return this.launchWorld();
     }
-    else if (a === 'salvage-garage') {
+    else if (a === 'salvage-garage' || a === 'field-repair') {
       this.garageTab='bay';
       coverGame(this.game,false);
-      missionStore.linkedTraining='garage';
+      missionStore.linkedTraining=a==='field-repair' ? 'repair' : 'garage';
       return this.launchWorld();
     }
     else if (a === 'sim-setup') { openRangePanel(()=>this.launchSimulator()); return; }

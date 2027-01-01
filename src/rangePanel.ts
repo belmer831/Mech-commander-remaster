@@ -21,6 +21,7 @@ export function simulatorCard(){
       <button data-a="sandbox">${fieldTest()?'Test PC-14':'Quick drill'}</button>
     </div>
     <button class="garage-drill" data-a="salvage-garage">${glyph('salvage')}Salvage garage</button>
+    <button class="garage-drill" data-a="field-repair">${glyph('repair')}Field repair</button>
   </section>`;
 }
 const icons = {

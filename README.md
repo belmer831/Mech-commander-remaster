@@ -22,6 +22,12 @@ Gate 07 and Hold the Gate show the enemy class above the time remaining on each 
 
 For another timed wave, return pending entries from the mission's `beacons` callback. Each entry has a stable ID, a class (`tank`, `mech` or `turret`), tile coordinates and an absolute due time on the simulation clock. Remove it at spawn, at the start of a turret lift or on cancellation. Keep unannounced encounters out of the callback. Run `node tests/spawn-beacons.mjs` to check timing and placement.
 
+## Field repair sandbox
+
+[Try field repair](https://belmer831.github.io/Mech-commander-remaster/?training=repair) or choose **Missions → Sandbox → Field repair**. Tap the white cross and press **Execute**. The loaner Kestrel starts at 42% armor. Three welds restore up to 35% of maximum armor, bringing it to 77% if it takes no further damage. Moving off the plate interrupts the crane. Return to use the remaining charge. Destroyed parts stay offline.
+
+Tap the objective to reset, exit or [try it under sentry fire](https://belmer831.github.io/Mech-commander-remaster/?training=repair&fire=1). Use **Field** and **Detail** to switch camera distance. Run `node tests/repair.mjs` to check repairs, interruptions, sentry fire and the crane's clearance inside the 2×2 pad.
+
 ## Salvage garage sandbox
 
 [Play GURA 07](https://belmer831.github.io/Mech-commander-remaster/?training=garage) or choose **Salvage garage** on the Missions tab's Sandbox card. Tap the gold tile and press **Execute**. Hold still for three simulation seconds. Once the shutter lifts, tap the gear on the short loading pallet to collect 30 scrap. The empty tray retracts and the bay stays open. Each reset issues a fresh Kestrel and a single cache. Campaign resources stay unchanged.

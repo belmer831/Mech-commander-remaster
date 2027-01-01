@@ -13,6 +13,7 @@ export function missionAccess() {
 }
 
 const objectives: Record<TutId, string> = {
+  repair: 'Park Kestrel on the plate to restore armor.',
   garage: 'Open the garage and collect the salvage.',
   terminal: 'Operate a garage shutter from the marked tile.',
   checkpoint: 'Test the alarm at the canal checkpoint.',
