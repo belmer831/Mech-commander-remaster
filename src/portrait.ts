@@ -19,7 +19,7 @@ import { sfx } from './sound';
 import { rangeText, PC14 } from './items';
 import { EVADE_HOLD_MS } from './evade';
 import type { UI } from './ui';
-import { ABILITY, OUTRO_S, PING, OVERHEAT, chargeFraction, firePending, type Unit, type Weapon, type Objective, type Loc } from './sim';
+import { ABILITY, DT, H1E, OUTRO_S, PING, OVERHEAT, chargeFraction, firePending, type Unit, type Weapon, type Objective, type Loc } from './sim';
 import { BASE_SPEED, RES, UIS } from './world';
 import type { GarageTrial } from './terminal/drill';
 import { powered } from './radar';
@@ -591,7 +591,9 @@ export class Portrait {
         const predicted=w.paused?w.outlook?.shifts.filter(a=>a.t>0).map(a=>
           `<div>~${a.t.toFixed(1)}s · ${sim.units.find(u=>u.id===a.enemy)?.name} → ${sim.units.find(u=>u.id===a.target)?.name??'Lost contact'} · ${a.why}</div>`).join(''):'';
         body=`<div class="intel-detail"><div class="choices">${(Object.keys(drills) as Drill[]).map(d=>button('drill-'+d,drills[d])).join('')}</div>
-          <p>KST (Kestrel) and BST (Bastion) follow your routes. Red arrows show enemy targets. Enemies stay at their observed positions.</p>
+          ${sim.map.awareness==='h1e'
+            ? '<p>Your squad starts on Hold Fire. The cannon fires as the scan reaches your feet. Break sight behind the divider, arm evasion, or move Bastion into the line of fire. Choose Select All and Open Fire to fight back.</p>'
+            : '<p>KST (Kestrel) and BST (Bastion) follow your routes. Red arrows show enemy targets. Enemies stay at their observed positions.</p>'}
           <p>Tap Forecast to compare shot styles. Tap a cyan tick to inspect a salvo. Key marks first shots, ambushes, target changes and fire resuming after three seconds. All and Off change the ticks alone.</p>
           <h4>At the start of the plan</h4>
           ${rows||'<p>No enemy in sight.</p>'}
@@ -825,7 +827,7 @@ export class Portrait {
       setText(header.querySelector('b')!,'SIM');
       if (sim.map.awareness) attribute(header,'aria-label','Drills and targeting');
       setText(header.querySelector('strong')!,sim.map.awareness?drills[sim.map.awareness]:rangeHeading(c));
-      setText(header.querySelector('small')!,sim.map.awareness?clock(sim.time)+'  ·  Drills & targeting':rangeReadout(sim,c,clock(sim.time)));
+      setText(header.querySelector('small')!,sim.map.awareness==='h1e'?`${H1E.damage} damage  ·  ${((H1E.search+H1E.scan)*DT/BASE_SPEED).toFixed(1)} s at 1×  ·  Drills`:sim.map.awareness?clock(sim.time)+'  ·  Drills & targeting':rangeReadout(sim,c,clock(sim.time)));
       if(sim.map.watchRadar) {
         const hub=sim.enemies.find(s=>s.network);
         for(const s of sim.enemies) if(s.kind==='radar') {

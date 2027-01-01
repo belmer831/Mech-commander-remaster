@@ -53,7 +53,7 @@ const group = (s:Sim,id:string) => s.enemies.find(e=>e.group===id);
 const targeting = (u:Unit,t:Unit) => u.target===t || u.queue?.some(a=>a.k==='attack' && a.t===t);
 const lesson = 'Coordinate a patrol with Bastion’s covering fire and escort Warden home.';
 
-function arena():GameMap {
+export function arena():GameMap {
   const w=MW,h=MH,n=w*h,ground=new Uint8Array(n),blocked=new Uint8Array(n).fill(1),
     height=new Uint8Array(n),island=new Uint8Array(n);
   const map:GameMap = {w,h,ground,blocked,height,island,theme:'garrison',noDrop:true,
@@ -101,7 +101,7 @@ function arena():GameMap {
 }
 
 function tank(s:Sim,id:string,x:number,y:number,hp:number,dx:number,dy:number,light=false){
-  const u=s.spawn({type:'tank',...tile(x,y),group:id});
+  const u=s.spawn({type:'tank',...tile(x,y),group:id,tankClass:light?undefined:'Heavy'});
   u.active=true; u.hp=u.maxHp=hp;u.approach=tile(dx,dy);
   u.face=u.torso=x>8?Math.PI:0;
   if(light){u.name='Light tank';u.weapons[0].dmg=id==='sentry'?5:7;}

@@ -59,7 +59,7 @@ export class TankView {
     }
   }
 
-  battle(x:number,y:number,face:number,torso:number,scale:number,time:number,alive:boolean) {
+  battle(x:number,y:number,face:number,torso:number,scale:number,time:number,alive:boolean,painter=false) {
     const model=renderer(this.asset);
     if(!model?.layout.drive)return false;
     if(this.rig?.model!==model) { this.rig=new Rig(model); this.last=undefined; }
@@ -91,6 +91,12 @@ export class TankView {
       this.drive(rig);
       if(recoil) {
         rig.clip('MainFire',age*60);
+        if(painter) {
+          // Sharper barrel kick on release. The hull and tracks stay planted.
+          const back=1-Math.pow(1-Math.min(1,age/.055),2);
+          const t=Math.max(0,Math.min(1,(age-.095)/.26));
+          rig.local[id.Main_Recoil*12+11]+=1.04*(t*t*(3-2*t)-back);
+        }
         if(id.Auto_Recoil!==undefined && age>=SUPPORT[0])
           rig.clip('AutoFire',(age-(age>=SUPPORT[1]?SUPPORT[1]:SUPPORT[0]))*60);
       }

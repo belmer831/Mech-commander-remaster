@@ -1,10 +1,11 @@
+import { arena, tile } from './crossing';
 import { THREAT } from './combatRules';
 import { type Sim, type Unit } from './sim';
 import { makeRange, practiceSquad, selectExercise, type Exercise } from './range';
 import type { GameMap } from './map';
 import { defaultShotStyle, type ShotStyle, type TickMode } from './forecastFire';
 
-export const drills = { maneuver:'Maneuver', ambush:'Rear ambush', rescue:'Draw fire', crossfire:'Crossfire' };
+export const drills = { maneuver:'Maneuver', ambush:'Rear ambush', rescue:'Draw fire', crossfire:'Crossfire', h1e:'Heavy tank' };
 export type Drill=keyof typeof drills;
 export function drillFromQuery(query:URLSearchParams,preview:boolean):Drill|undefined {
   if (query.has('training')) return;
@@ -24,16 +25,33 @@ export const lab = {
   },
 };
 export function recipe(d:Drill):Exercise {
-  return {course:'range',targets:d==='crossfire'?['Warlord','Raider']:['Warlord'],trial:true,live:true,fog:true};
+  return {course:'range',targets:d==='h1e'?['heavy']:d==='crossfire'?['Warlord','Raider']:['Warlord'],trial:true,live:true,fog:true};
 }
 // The routes need these two chassis in this order. Use the same detached
 // refits as the range, borrowing stock mechs for any missing squad slots.
 export function drillSquad(d:Drill) {
+  if(d==='h1e')return practiceSquad(recipe(d)).sort((a,b)=>Number(b.chassis==='Kestrel')-Number(a.chassis==='Kestrel'));
   const config=recipe(d), owned=practiceSquad({...config,trial:false});
   const stock=practiceSquad(config);
   return (['Kestrel','Bastion'] as const).map(cls=>owned.find(m=>m.chassis===cls)??stock.find(m=>m.chassis===cls)!);
 }
 export function drillMap(d:Drill):GameMap {
+  if(d==='h1e'){
+    const map=arena(), at=tile(7.5,12.5);
+    map.awareness=d;
+    map.playerStart=tile(13,13.5);
+    // South of the lane, a solid divider lets the squad break sight.
+    for (const y of [15,16]) {
+      const p=tile(11,y), i=p.y*map.w+p.x;
+      map.walls.push({...p,h:2});
+      map.blocked[i]=1;
+      map.height[i]=2;
+    }
+    map.spawns=[{type:'tank',tankClass:'Heavy',...at,group:'target'}];
+    map.rangeWaves=[map.spawns];
+    map.sites=[{id:'T',name:'Destroy the heavy tank',kind:'kill',...at,r:1,optional:false,blds:[],need:1,grp:'target'}];
+    return map;
+  }
   const map=makeRange(recipe(d));
   map.awareness=d;
   map.lockOn=false;
@@ -63,7 +81,16 @@ export function deploy(s:Sim,d:Drill) {
   s.pressureCap=lab.cap;
   // The terrain is mapped. Actual contacts still need a spotter.
   s.explored.fill(1);
-  if (d==='rescue') {
+  if (d==='h1e') {
+    // Leave a clear lane and a free flank. Hold the squad's fire until the
+    // player chooses to engage, so a patient player can study repeated shots.
+    for(const u of s.player){
+      const p=u===k?s.map.playerStart:u.cls==='Heavy'?tile(11.5,17.5):tile(14.5,17.5);
+      place(u,p.x,p.y,e,0);
+      s.setHoldFire(u,true);
+    }
+    place(e,e.x,e.y,k,.4);
+  } else if (d==='rescue') {
     place(k,29.5,32.5,e,.65);
     place(b,32.5,31.5,e,.15);
     k.holdFire=true;
@@ -76,7 +103,7 @@ export function deploy(s:Sim,d:Drill) {
     place(k,26.5,24.5,e,.65);
     place(b,30.5,32.5,e,1.6);
   }
-  place(e,e.x,e.y,d==='rescue'?k:b,1.1);
+  if(d!=='h1e')place(e,e.x,e.y,d==='rescue'?k:b,1.1);
   if (r) place(r,r.x,r.y,k,1.2);
   s.updateVision();
   for (const foe of s.enemies) s.enemyAI(foe,s.player.filter(p=>s.hasContact(foe,p)));

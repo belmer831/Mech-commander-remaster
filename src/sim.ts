@@ -90,7 +90,15 @@ export interface CoverInfo { x: number; y: number; h: number; parts: Loc[]; lvl:
 export const MISSILE_COVER = 0.25;
 // min: closest it can hit (0 = point blank)
 // arc: radians either side of where the torso points that the weapon can be brought to bear (Math.PI = all round)
+// Round the on-screen timing at 1x to whole combat ticks so Plan and live fire agree.
+const searchTicks=Math.round(.65*BASE_SPEED*TICK);
+export const H1E = {
+  search:searchTicks, scan:Math.round(2.25*BASE_SPEED*TICK)-searchTicks,
+  damage:45, reload:6.5,
+} as const;
 export interface Weapon {
+  painter?:boolean;
+  painting?:{target:number; start:number};
   itemId?: string;
   charge?: { start: number; target?: number; x: number; y: number };
   short?: string; name: string; kind: WKind; range: number; min: number; arc: number; cd: number; t: number; rate?: number; dmg: number; shots: number; heat: number; loc: Loc; off: boolean; rest?: boolean } // rate: how fast this reload fills (see RELOAD)
@@ -101,6 +109,7 @@ export interface Actor { name: string; kind: Kind | 'fuel' | 'air'; team: Team; 
 export interface HitLog { s: number; by: Actor; to: Actor; how: HitHow; n: number }
 export interface LossLog { s: number; name: string; team: Team }
 export interface Unit {
+  scannedAt?:number;
   network?:string; satelliteOf?:string; signalOff?:boolean; offline?:boolean;
   vx?: number; vy?: number; // tiles/s on the last successful stride, used only while walking
   evadeArmed?: boolean; slip?: Slip;
@@ -402,6 +411,9 @@ export class Sim {
     if (sp.tankClass && u.kind==='tank') {
       u.cls=sp.tankClass;
       u.name=sp.tankClass+' tank';
+      if(sp.tankClass==='Heavy' && this.map.theme==='garrison'){
+        Object.assign(u.weapons[0],{painter:true,cd:H1E.reload,dmg:H1E.damage,name:'Heavy cannon'});
+      }
       if(sp.tankClass==='Light') {
         u.speed=2; u.hp=u.maxHp=150; u.weapons[0].dmg=7;
       }
@@ -977,7 +989,7 @@ export class Sim {
     // its permission to the next drone or a ground target.
     if(u.releaseOn!==undefined && u.releaseOn<0 &&
        this.wing?.locks[u.id]!==u.releaseOn && this.raid?.locks[u.id]!==u.releaseOn)u.releaseOn=undefined;
-    if (u.overloadUntil) return;
+    if (u.overloadUntil) { for(const w of u.weapons) if(w.painting) w.painting=undefined; return; }
     if (u.kind==='roost') { dispatchH3(this,u); return; }
     if (u.kind==='radar') return; // stationary support, no lock or attack orders
     const foes = this.units.filter(o => o.alive && !o.rise && o.team !== u.team &&
@@ -1010,7 +1022,10 @@ export class Sim {
       // Waiting for visual contact here would freeze a sound-only investigation.
       this.enemyAI(u, foes);
     }
-    if (!u.active) return;
+    if (!u.active) {
+      if(u.weapons[0]?.painting) u.weapons[0].painting=undefined;
+      return;
+    }
     if (u.abT > 0) u.abT -= DT;
     if ((u.ventCD ?? 0) > 0) u.ventCD = Math.max(0, u.ventCD! - DT);
     if (u.slip) { slide(this,u,DT); return; }
@@ -1140,7 +1155,21 @@ export class Sim {
         if (this.onOpening && status==='wait' && u.holdFire && !air && aim &&
             w.itemId!==PC14.id && w.kind!=='missile' && this.canAmbush(u,aim)) this.onOpening(u,aim);
         if (w.charge) w.charge=undefined;
+        if (w.painting) w.painting=undefined;
         continue;
+      }
+      if (w.painter) {
+        // A new target must get a complete warning. The normal shot gates
+        // above cancel acquisition on a broken sight line, smoke or lost aim.
+        if (!aim?.alive) { w.painting=undefined; continue; }
+        if (w.painting?.target!==aim.id) {
+          w.painting={start:this.tick,target:aim.id};
+          continue;
+        }
+        if (this.tick-w.painting.start<H1E.search+H1E.scan) continue;
+        w.painting=undefined;
+        aim.scannedAt=this.tick;
+        // Fall through to fire() so every existing ballistic rule still applies.
       }
       // A drone has a negative ID, distinct from the ground target an air
       // lock can temporarily supersede. Only fixed fire orders track x/y.
@@ -2296,6 +2325,8 @@ export class Sim {
     if (u.hp <= 0) this.kill(u);
   }
   kill(u: Unit) {
+    for(const w of u.weapons) w.painting=undefined;
+    for(const e of this.enemies) for(const w of e.weapons) if(w.painting?.target===u.id) w.painting=undefined;
     u.overloadUntil=undefined;
     for(const w of u.weapons) w.charge=undefined;
     u.gone = this.teamSees(u.team === 'player' ? 'enemy' : 'player', u);
