@@ -43,7 +43,15 @@ export function drawTerminal(c: Canvas, display = -1) {
   c.lineJoin='round';
   box(c,-.45,-.42,0,.9,.84,.09,steel);
   box(c,-.37,-.34,.09,.74,.68,.5,cream);
-  box(c,-.375,-.345,.24,.75,.69,.085,orange);
+  // Paint the band flush on the two visible walls. A solid box would
+  // draw its top through the pedestal and leave a shelf under the keyboard.
+  const band = (origin: Vertex, across: Vertex, color: string) =>
+    plane(c,origin,across,[0,0,1],()=>{
+      c.fillStyle=color;
+      c.fillRect(0,0,1,.085);
+    });
+  band([-.37,.34,.255],[.74,0,0],orange[1]);
+  band([.37,.34,.255],[0,-.68,0],orange[2]);
   box(c,-.215,.345,.10,.43,.024,.43,steel);
   for (let i=0;i<5;i++) box(c,-.194,.37,.13+i*.076,.388,.02,.031,steel);
   for (const x of [-.392,.392]) for (const y of [-.375,.375])
@@ -57,8 +65,8 @@ export function drawTerminal(c: Canvas, display = -1) {
   for (let i=52;i>=0;i--) {
     const d=i*.008;
     front(d,()=>{
-      const edge = i>47 ? '#ae472b' : i>40 ? '#ff8535' : '#e8c6af';
-      const crown = i>47 ? '#e95e29' : i>40 ? '#ffaf4a' : '#ffe9d0';
+      const edge = i>49 ? '#ae472b' : i>45 ? '#ff8535' : '#e8c6af';
+      const crown = i>49 ? '#e95e29' : i>45 ? '#ffaf4a' : '#ffe9d0';
       rounded(c,-.461,0,.922,.713,.142,edge);
       rounded(c,-.46,0,.875,.32,.13,crown);
     });
