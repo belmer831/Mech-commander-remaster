@@ -118,10 +118,11 @@ export class ContactMarkers {
     for(const {report:r,label,outline} of this.pins.values()){
       const p=toScreen(r.x,r.y),ghost=!!outline && outlineAt(r,time);
       outline?.setPosition(p.x,p.y).setVisible(ghost);
-      g.save().translateCanvas(p.x,p.y);
-      if(ghost) g.lineStyle(1.3/zoom,AMBER,.85).strokeEllipse(0,0,50,24);
-      else {g.scaleCanvas(1/zoom,1/zoom);contactGlyph(g,r.kind);}
-      g.restore();
+      if(!ghost) {
+        g.save().translateCanvas(p.x,p.y).scaleCanvas(1/zoom,1/zoom);
+        contactGlyph(g,r.kind);
+        g.restore();
+      }
       // Display age inline in Plan. No inspection handler competes with orders.
       const labelY=p.y-(ghost?85+6/zoom:37/zoom);
       const show=plan && !placed.some(q=>Math.abs(q.x-p.x)*zoom<105 && Math.abs(q.y-labelY)*zoom<21);
