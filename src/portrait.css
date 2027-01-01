@@ -11,6 +11,10 @@
 #combat header,#combat footer,#combat .shade { position:absolute; left:0; right:0; pointer-events:auto; background:var(--bg) }
 #combat header { position:fixed; top:0; display:flex; gap:5px; align-items:center; padding:calc(3px + var(--safe-top)) 8px 3px; border-bottom:1px solid var(--edge); z-index:3 }
 #combat header button { width:42px; min-height:44px }
+#combat.garage-drill header strong {font-size:clamp(13px,3.5vw,16px)}
+#combat.garage-drill header small {font-size:clamp(11px,3vw,13px)}
+#combat.garage-drill [data-cmd=garage-lens] {width:50px}
+@media(max-width:372px){#combat.garage-drill header b{display:none}}
 #combat [data-cmd=slow][data-rate="0.5"] { color:var(--blue); border-color:currentColor }
 #combat [data-cmd=slow][data-rate="1.5"] { color:var(--gold); border-color:currentColor }
 #combat [data-cmd=goals] { display:flex; align-items:center; text-align:left; gap:8px; flex:1; min-width:0; border:none; background:none }

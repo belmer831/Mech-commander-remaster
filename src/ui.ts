@@ -163,7 +163,7 @@ export class UI extends Phaser.Scene {
     this.hintT = this.scale.height > this.scale.width && this.world.mission === 'dustline' ? 0 : 9; this.mode = 'move';
     if(this.world.mission==='sandbox') this.hintT=this.scale.height>this.scale.width && window.innerHeight<640?0:5;
     if (this.world.sim.map.awareness) this.hintT=0;
-    if (this.world.tut) { this.texts.hint.setText(this.world.tut.hint); this.hintT = this.world.briefing || this.world.air?.mode==='free' ? 0 : 14; }
+    if (this.world.tut) { this.texts.hint.setText(this.world.tut.hint); this.hintT = this.world.mission==='garage' || this.world.briefing || this.world.air?.mode==='free' ? 0 : 14; }
     if (this.world.resumed) { this.hintT = 0; this.toast('Mission resumed where you left off'); }
     t('feedback', 12).setOrigin(0.5);
     t('tactical', 12).setOrigin(0.5);
@@ -234,7 +234,7 @@ export class UI extends Phaser.Scene {
         this.mode === 'ability' && this.abUnit?.ability === 'jump' && !this.dragCast) this.aim = null;
     else this.clearAim();
     // Guided steps use the HTML coach for Continue and other required actions.
-    if (this.world.air || this.world.sim.map.awareness || this.H > this.W || this.world.sim.map.watchRadar || this.world.mission === 'tut0' || this.world.mission === 'tut1' || this.world.mission === 'gateDrill' || this.world.mission === 'terminal' || this.world.mission === 'fortress' || this.world.mission === 'checkpoint') {
+    if (this.world.air || this.world.sim.map.awareness || this.H > this.W || this.world.sim.map.watchRadar || this.world.mission === 'tut0' || this.world.mission === 'tut1' || this.world.mission === 'gateDrill' || this.world.mission === 'garage' || this.world.mission === 'terminal' || this.world.mission === 'fortress' || this.world.mission === 'checkpoint') {
       for (const t of Object.values(this.texts)) t.setVisible(false);
       this.portrait = new Portrait(this);
     }

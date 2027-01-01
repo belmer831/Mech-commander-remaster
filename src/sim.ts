@@ -257,7 +257,7 @@ export type Ev =
   | { e: 'ability'; u: Unit; a: Ability; x: number; y: number }
   | { e: 'land'; u: Unit; hits: number[] }
   | { e: 'obj'; o: Objective }
-  | { e: 'salvage'; u: Unit; v: number; x: number; y: number; sourceId?: number }
+  | { e: 'salvage'; u: Unit; pallet?: boolean; v: number; x: number; y: number; sourceId?: number }
   | { e: 'reinforce'; x: number; y: number }
   | { e: 'hatch'; u: Unit } // a hatch starts opening with this mech below
   | { e: 'risen'; u: Unit }
@@ -267,7 +267,7 @@ export type Ev =
 export interface Objective extends Site { done: boolean; prog: number; active: boolean }
 // an enemy the squad knows about: in view now, or remembered where it was last seen
 export interface Threat { u: Unit; x: number; y: number; reach: number; now: boolean }
-export interface Crate { id: number; x: number; y: number; v: number; sourceId?: number }
+export interface Crate { pallet?: boolean; id: number; x: number; y: number; v: number; sourceId?: number }
 
 // Brent (2026-12-23): matching weapons (the Kestrel's two lasers) should go off slightly apart, not as one. Every reload fills
 // up to `vary` faster or slower than the catalog says, rolled again each shot, so the average rate of fire stays the same.
@@ -2385,7 +2385,7 @@ export class Sim {
       // Check the path to the item itself, without the walking hull's clearance.
       const m = live.find(u => this.dist(u, c) <= SALVAGE_RADIUS &&
         clearLine(this.map, u.x, u.y, c.x, c.y, 0));
-      if (m) { this.salvage += c.v; this.events.push({ e: 'salvage', u: m, v: c.v, x: c.x, y: c.y, sourceId: c.sourceId }); c.v = 0; }
+      if (m) { this.salvage += c.v; this.events.push({ e: 'salvage', u: m, pallet: c.pallet, v: c.v, x: c.x, y: c.y, sourceId: c.sourceId }); c.v = 0; }
     }
     this.crates = this.crates.filter(c => c.v > 0);
     for (const o of this.objectives) {

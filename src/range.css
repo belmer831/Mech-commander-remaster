@@ -27,7 +27,9 @@ body #hud .sim-projection {position:absolute;pointer-events:none;z-index:-1;top:
 body #hud .sim-actions {display:flex;gap:8px}
 body #hud.s3-garage .sim-card button {min-height:45px;display:flex;gap:7px;align-items:center;justify-content:center;font:700 15px S3Body,sans-serif;background:#153440;color:#bdeff9;border-color:#42869a;min-width:32%;padding:0 10px}
 body #hud.s3-garage .s3-deploy.sim-card button.go {flex:1;background:#82e4f5;color:#092531;border-color:#a6edfc}
-body #hud .sim-actions svg {width:17px;height:17px}
+body #hud .sim-actions svg,body #hud .garage-drill svg {width:17px;height:17px}
+body #hud .sim-card .garage-drill {width:100%;margin-top:8px}
+body #hud .sim-card .sim-projection {bottom:calc(32% + 32px)}
 dialog.sim-config, #sbx.sim-results {
   color-scheme:dark;color:#e9f7f6;font:500 15px/1.34 S3Body,system-ui,sans-serif;
   -webkit-tap-highlight-color:transparent;box-sizing:border-box;overscroll-behavior:contain;
