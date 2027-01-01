@@ -1,3 +1,4 @@
+import { tooNarrow } from './clearance';
 import { floorMuzzle, headFrame, SEAT, S3_KEY } from './checkpoint/sentry';
 import { SunLayer, sunlight, type Shade } from './sunlight';
 import { levelSun, coverRise, buildingRise } from './levelSun';
@@ -868,7 +869,6 @@ export class World extends Phaser.Scene {
       const end = pts.pop()!;
       if (this.ui.mode === 'fire') this.ui.clearAim();
       this.groupMove(end.x, end.y, pts);
-      this.mark(end.x, end.y, 0x8fe388);
     }
     this.g = 'none'; this.drawn = [];
   }
@@ -985,7 +985,6 @@ export class World extends Phaser.Scene {
       const t=this.mission==='checkpoint' ? this.tst.checkpoint.padAt(cell) : this.terminalView.trial.terminal;
       if (t?.onPad(cell) && !(this.garageView && t.complete)) {
         this.groupMove(t.pad.x,t.pad.y);
-        this.mark(t.pad.x,t.pad.y,0x8fe388);
         return;
       }
     }
@@ -1029,7 +1028,6 @@ export class World extends Phaser.Scene {
     }
     if (mode === 'attackmove') { this.command('attackmove', w); return; }
     this.groupMove(w.x, w.y);
-    this.mark(w.x, w.y, 0x8fe388);
   }
   // a tap (or move order) on a waypoint of a selected mech's own route turns that route into a patrol loop:
   // from the tapped point through the rest of the route and back again, until it gets another order
@@ -1068,8 +1066,7 @@ export class World extends Phaser.Scene {
     const sel = this.live(); if (!sel.length) return;
     if (kind === 'stop') this.stopSelected();
     else if (kind === 'fire') { for (const m of sel) { m.queue = []; this.sim.orderFire(m, w.x, w.y); } this.mark(w.x, w.y, 0xff5a36); }
-    else if (kind === 'move') { this.groupMove(w.x, w.y); this.mark(w.x, w.y, 0x8fe388); }
-    else { this.groupMove(w.x, w.y, [], true); this.mark(w.x, w.y, 0xff7a4a); }
+    else this.groupMove(w.x,w.y,[],kind!=='move');
   }
   // A tap inside the tutorial ring gets the same landing as the preview.
   jumpAim(x: number, y: number) {
@@ -1253,16 +1250,25 @@ export class World extends Phaser.Scene {
         if(point && Math.hypot(x-point.x,y-point.y)<.85){x=point.x;y=point.y;}
       }
     }
-    const sel = this.live(), offs = [[0, 0], [-1.2, 1.2], [1.2, -1.2], [1.3, 1.3]];
+    // Test the actual tap before applying formation offsets or clearing orders.
+    const selected = this.live();
+    const blocked = selected.filter(u => tooNarrow(this.sim.map,u,x,y));
+    if (blocked.length) {
+      this.ui.toast('Too narrow for ' + blocked.map(u => u.name).join(', '));
+      this.mark(x,y,0xff5a36);
+      if (blocked.length===selected.length) return;
+    }
+    const sel = selected.filter(u => !blocked.includes(u)), offs = [[0, 0], [-1.2, 1.2], [1.2, -1.2], [1.3, 1.3]];
     sel.forEach((m, i) => {
       const o = sel.length > 1 ? offs[i % offs.length] : [0, 0];
-      const f = this.sim.freeSpot(x + o[0], y + o[1]) ?? { x: Math.floor(x), y: Math.floor(y) };
-      const tx = i === 0 || sel.length === 1 ? x : f.x + 0.5, ty = i === 0 || sel.length === 1 ? y : f.y + 0.5;
+      const f = i ? this.sim.freeSpot(x + o[0], y + o[1], m) : null;
+      const tx = f ? f.x + .5 : x, ty = f ? f.y + .5 : y;
       if (this.paused && this.planned.has(m) && !via.length) this.sim.plan(m, { k: 'move', x: tx, y: ty, atk: attack });
       else { m.queue = []; if (attack) this.sim.orderAttackMove(m, tx, ty); else this.sim.orderMove(m, tx, ty, via); }
       if (this.paused) this.planned.add(m);
     });
     this.sim.setPace(sel);
+    if (!blocked.length) this.mark(x,y,attack ? 0xff7a4a : 0x8fe388);
   }
   // jump jets: dotted flight arc from a to b (tile coords), the landing pad and the area the landing jars
   jumpArc(gg: Phaser.GameObjects.Graphics, a: { x: number; y: number }, b: { x: number; y: number }, col: number, al = 1) {

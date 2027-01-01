@@ -27,7 +27,7 @@ export function patrolReturn(sim: Sim, u: Unit) {
   if (!u.loop?.length || !u.dest) return [];
   const path: P[] = [u.dest], remaining = sim.routePts(u);
   for (const point of u.loop) {
-    const prev = path[path.length - 1], to = sim.cool(point);
+    const prev = path[path.length - 1], to = sim.cool(point,u);
     const leg = sim.movePath(u, prev.x, prev.y, to.x, to.y);
     if (!leg.length && sim.dist(prev, to) > 1) break;
     path.push(...leg);

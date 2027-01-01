@@ -12,7 +12,7 @@ const runway={x:18.5,y:10.5};
 // Start Kestrel farther inside the lane. The walk to the gap now gives
 // the cannon time to lose its lock while the smoke and flank run together.
 export const ambushPositions={
-  bait:[18.5,24.5], flank:[24.5,17.5], support:[17.5,24.5], volley:[20,14.5]
+  bait:[17.5,24.5], flank:[24.5,17.5], support:[18.5,24.5], volley:[20,14.5]
 } satisfies Record<string,Pt>;
 // Keep the patrols moving through the collapse and radio line. Using combat
 // ticks keeps the Raider in the same place at every playback speed.

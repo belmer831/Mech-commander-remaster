@@ -40,7 +40,8 @@ function dustline(escape) {
   const restored=new Sim(makeMap()), plan=clone(s);
   assert.ok(restored.load(s.save()));
   const pose=s=>patrol(s).map(e=>[stateOf(e),e.x,e.y,e.torso,e.dest,e.patrolI]);
-  for (const sim of [s,restored,plan]) advance(sim,10.5);
+  // Allow the Warlord to clear the wider turn before checking its first probe.
+  for (const sim of [s,restored,plan]) advance(sim,11);
   assert.deepEqual(pose(restored),pose(s));
   assert.deepEqual(pose(plan),pose(s));
   assert.ok(!s.remembered(k));
@@ -65,14 +66,17 @@ function dustline(escape) {
   advance(s,10);
   const t=a.torso;
   assert.equal(stateOf(a),'searching');
-  advance(s,11.7);
+  // Wait for line of sight on the revised route within the same search window.
+  const deadline=a.awareness.lead.time+SEARCH_SECONDS;
+  while(!a.target && s.time<deadline)s.step(false);
+  assert(s.time<deadline);
   assert.ok(Math.abs(a.torso-t)>.2);
   assert.equal(a.target,k,'Doubling back within sight should lead to reacquisition');
   assert.equal(stateOf(b),'alert');
   assert.equal(b.awareness.lead.id,k.id);
   assert.ok(s.enemySees.has(k) && !s.hasContact(b,k) && !s.canTarget(b,k));
   assert.ok(!b.aim && !b.target && !b.lock);
-  advance(s,14);
+  advance(s,s.time+2.3);
   assert.equal(b.target,k);
 }
 console.log('PASS Dustline split search, escape, resume patrol, save/plan copies, reacquisition and radio warning');
