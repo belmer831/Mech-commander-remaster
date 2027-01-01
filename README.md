@@ -14,7 +14,7 @@ Mobile-first isometric real-time mech squad tactics. Phase 0 and 1 of the featur
 
 ## Gate 07
 
-[Start on the bridge](https://belmer831.github.io/Mech-commander-remaster/?training=fortress&start=bridge) or [start behind the wall](https://belmer831.github.io/Mech-commander-remaster/?training=fortress). Tap **Cross gate** to slide both doors into the wall. The lights turn green when the bridge opens. **Walk wall** takes Kestrel along the inner face. Tap **Wall 27%** to compare visibility at 35% or with solid armor. **Reset** restores the starting position and closes the gate.
+[Start on the bridge](https://belmer831.github.io/Mech-commander-remaster/?training=fortress&start=bridge) or [start behind the wall](https://belmer831.github.io/Mech-commander-remaster/?training=fortress). Tap **Cross gate** to slide both doors into the wall. The lights turn green when the bridge opens. **Walk wall** takes Kestrel along the inner face. The wall fades to 25% opacity around Kestrel. Tap **Wall 25%** to see solid armor and **Solid** to restore the fade. **Reset** restores the starting position and closes the gate.
 
 Run the movement and collision checks with `node tests/fortress.mjs`.
 
