@@ -21,8 +21,17 @@ export class Fortress {
   private mask=canvas(width+2*pad,height).getContext('2d')!;
   private progress=-1;
   private lit=false;
-  alpha=.27;
+  solid=false;
+  get alpha(){return this.solid?1:.25}
   constructor(private w:World,private g:Gate){
+    // Reuse one alpha-only ramp across strips. Ease in and out of the
+    // transition so neither the clear center nor the rim has a hard edge.
+    const fade=this.mask.createRadialGradient(0,0,0,0,0,1);
+    for(let i=0;i<=16;i++){
+      const t=i/16;
+      fade.addColorStop(.30+.70*t,`rgba(0,0,0,${1-smooth(t)})`);
+    }
+    this.mask.fillStyle=fade;
     const [start,end]=g.wallSpan;
     // Anchor the repeat at each pier. Cap any unmatched perimeter tile.
     let x=g.x-1;
@@ -93,7 +102,8 @@ export class Fortress {
       if(!amount)continue;
       const mech=u.kind==='mech',size=mech?w.scaleOf(u)/.85:1;
       const x=Math.round(low.x*2)/2,y=Math.round((low.y-(mech?30*size:13))*2)/2;
-      spots.push({x,y,rx:mech?65*size:74,ry:mech?94*size:60,amount});
+      // Extend the tail while keeping the midpoint near the previous radius.
+      spots.push({x,y,rx:mech?81*size:92,ry:mech?117*size:75,amount});
     }
     return spots;
   }
@@ -116,11 +126,7 @@ export class Fortress {
       m.clearRect(0,0,W,height);
       for(const s of local){
         m.save();m.translate(s.x-x,s.y-y);m.scale(s.rx,s.ry);m.globalAlpha=s.amount;
-        const f=m.createRadialGradient(0,0,0,0,0,1);
-        f.addColorStop(0,'#000');f.addColorStop(.52,'#000');
-        f.addColorStop(.63,'rgba(0,0,0,.90)');f.addColorStop(.76,'rgba(0,0,0,.53)');
-        f.addColorStop(.90,'rgba(0,0,0,.12)');f.addColorStop(1,'rgba(0,0,0,0)');
-        m.fillStyle=f;m.fillRect(-1,-1,2,2);m.restore();
+        m.fillRect(-1,-1,2,2);m.restore();
       }
       c.save();c.globalCompositeOperation='destination-out';c.globalAlpha=1-this.alpha;
       c.drawImage(m.canvas,0,0,W*res,height*res);c.restore();

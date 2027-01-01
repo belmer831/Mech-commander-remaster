@@ -31,7 +31,7 @@ export class GateView {
     if (id === 'gate-reset') return w.ui.restart();
     if (id === 'gate-center') return this.frame();
     if (id === 'gate-fade') {
-      this.wall.alpha = this.wall.alpha === .27 ? .35 : this.wall.alpha === .35 ? 1 : .27;
+      this.wall.solid = !this.wall.solid;
       return;
     }
     if (!u.alive || u.jump || (id !== 'gate-walk' && id !== 'gate-cross')) return;

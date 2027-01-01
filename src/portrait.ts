@@ -122,7 +122,7 @@ export class Portrait {
       ${fortress?button('gate-reset','Reset gate','Reset'):''}
       ${button('slow','Game speed','1×')}${button('menu','More commands','•••')}
       ${fortress?'<div class="wallbar">'+button('gate-walk','Walk along the inside of the wall','Walk wall')+
-        button('gate-cross','Cross gate')+button('gate-fade','Change wall opacity','Wall 27%')+
+        button('gate-cross','Cross gate')+button('gate-fade','Change wall opacity','Wall 25%')+
         button('gate-center','Center camera on gate','Center')+'</div>':''}
     </header><div class="skills abilities"></div><div class="readout"></div>
     <div class="skills targeting">${button('fire','Force fire at a building or the ground',`<span>${icon('fire')}</span>`)}</div>
