@@ -16,7 +16,9 @@ export class FlankPin {
   draw(elapsed: number) {
     const { w, entry: { point, tank } } = this, g = this.ink.clear();
     this.text.setVisible(false);
-    if (elapsed < 0 || (tank && (!tank.alive || elapsed > tankDelay + 5))) return;
+    // The alarm announces entry streets. Once a tank arrives only a real
+    // sighting can supply its position, even when it is off screen.
+    if (elapsed < 0 || (tank && (!tank.alive || elapsed > tankDelay + 5 || !w.seen(tank)))) return;
     const p = toScreen((tank ?? point).x, (tank ?? point).y);
     const k = 1 / (w.zoom * UIS), o = w.toWorldPx(0,0);
     const width = w.cameras.main.width / DPR * UIS;

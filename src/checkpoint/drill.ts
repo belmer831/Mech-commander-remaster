@@ -40,7 +40,7 @@ export class Hatch {
     }
     if (s.time-this.turningAt+1e-7<turnSeconds) return;
     // The live S3 takes over collision, damage, traverse and target choice.
-    const u=s.spawn({type:'turret',x:this.x,y:this.y,group:'checkpoint'});
+    const u=s.spawn({type:'turret',x:this.x,y:this.y,group:'checkpoint',contactWave:'checkpoint-sentries'});
     u.face=u.pface=u.torso=u.ptorso=this.facing;
     u.active=true;
     u.weapons[0].t=.7;
@@ -104,6 +104,8 @@ export const checkpointDrill: TutDef = {
   ratio:0, lesson:{name:'Canal checkpoint',target:'Open Gate 07',tip:'The left console shuts down the laser. The right one opens the gate.'},
   map() {
     const map=fortressDrill.map();
+    // The wall inspection drill reveals the city. Here the squad scouts it.
+    map.reveal=false;
     // Clear sightlines to the near pad and the west entrance, only in this drill.
     for (const corner of [tile(6,19),tile(4,13)]) {
       const b=map.buildings.find(b=>b.x===corner.x && b.y===corner.y);
@@ -122,6 +124,8 @@ export const checkpointDrill: TutDef = {
     return map;
   },
   setup(s,st) {
+    // This unnumbered sandbox uses normal recon, including last sightings.
+    s.map.guidedTerrain=false;
     st.reviewed=true;
     st.checkpoint=new Checkpoint(s);
     for (const u of s.player) u.face=u.pface=u.torso=u.ptorso=-Math.PI/2;

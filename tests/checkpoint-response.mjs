@@ -7,6 +7,8 @@ const { TUTS, tutSquad, setupTut, TUT_LIST } = await load('tutorials');
 const { findPath } = await load('path');
 const { warningSeconds, turnSeconds } = await load('checkpoint/alarm');
 const { tankDelay } = await load('checkpoint/reinforcements');
+const { advanceGate } = await load('fortress/gate');
+const { observeContacts } = await load('tacticalPause');
 
 const t = TUTS.checkpoint;
 assert(!TUT_LIST.includes(t));
@@ -31,6 +33,39 @@ function deploy() {
   }
   const move = p => s.orderMove(u,p.x,p.y);
   return { s,c,u,tick,until,move };
+}
+
+// The sandbox uses squad vision while the separate wall viewer stays lit.
+{
+  const {s,c,u} = deploy(), g=c.gate;
+  const tile = p => Math.floor(p.y)*s.map.w + Math.floor(p.x);
+  assert(s.shroud && s.canPing());
+  assert(TUTS.fortress.map().reveal);
+  assert(s.vis[tile(c.bypass.pad)] && s.vis[tile(c.terminal.pad)]);
+  assert(!s.explored[g.y*s.map.w+g.x]);
+
+  // A contact straight across the bridge is in range, but behind the doors.
+  const x=g.x+2.5;
+  Object.assign(u,{x,px:x,y:g.y+2.5,py:g.y+2.5,torso:-Math.PI/2});
+  const foe=s.spawn({type:'turret',group:'probe',x,y:g.y-1.5});
+  s.updateVision();
+  assert(s.usePing(foe.x,foe.y) && s.pips.has(foe.id));
+  assert(!s.vis[tile(foe)] && !s.explored[tile(foe)]);
+  assert(!s.canTarget(u,foe) && !s.lastSeen.has(foe.id));
+  assert.equal(observeContacts(s),null);
+
+  g.opening=true;
+  advanceGate(s.map,g.travel);
+  s.updateVision();
+  assert(s.vis[tile(foe)] && s.teamSees('player',foe));
+  assert.equal(observeContacts(s),foe);
+  u.torso=Math.PI/2;
+  s.updateVision();
+  assert(!s.vis[tile(foe)] && s.explored[tile(foe)]);
+  assert(!s.teamSees('player',foe) && s.lastSeen.get(foe.id)?.lostAt!==undefined);
+  u.torso=-Math.PI/2;
+  s.updateVision();
+  assert.equal(observeContacts(s),null,'reacquisition is not a new discovery');
 }
 
 // Use normal movement orders, including interruption, completion and travel

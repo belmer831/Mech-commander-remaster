@@ -127,6 +127,17 @@ export function drawCanalFog(map: GameMap, vis: Uint8Array, pen: Phaser.GameObje
   fog.clear().fill(CANAL_SKY).erase(cuts).setAlpha(fogStrength);
 }
 
+// Apply identical fog to cached art and procedural surfaces, preserving alpha.
+export function shadeCanal(ctx: CanvasRenderingContext2D) {
+  ctx.save();
+  ctx.resetTransform();
+  ctx.globalCompositeOperation = 'source-atop';
+  ctx.fillStyle = '#' + CANAL_SKY.toString(16);
+  ctx.globalAlpha = fogStrength;
+  ctx.fillRect(0,0,ctx.canvas.width,ctx.canvas.height);
+  ctx.restore();
+}
+
 // Fog belongs to a structure's footprint, never to the ground projected
 // behind its upper floors. Share a single shaded atlas across all 42 pieces.
 // Source-atop preserves alpha, including the holes in the damaged facades,
@@ -137,18 +148,19 @@ export function lightCanalCover(img: Phaser.GameObjects.Image, lit: boolean) {
     img.setTint(lit ? 0xffffff : 0x777e87);
     return;
   }
-  const key = lit ? kit : shaded;
+  lightCanalSprite(img,lit,kit,shaded);
+}
+
+export function lightCanalSprite(img: Phaser.GameObjects.Image, lit: boolean, source: string, fogged: string) {
+  const key = lit ? source : fogged;
   if (img.texture.key === key) return;
   const textures = img.scene.textures;
   if (!textures.exists(key)) {
-    const src = textures.get(kit).getSourceImage() as HTMLImageElement;
-    const copy = textures.createCanvas(shaded,src.width,src.height)!;
+    const src = textures.get(source).getSourceImage() as HTMLImageElement;
+    const copy = textures.createCanvas(fogged,src.width,src.height)!;
     const ctx = copy.context;
     ctx.drawImage(src,0,0);
-    ctx.globalCompositeOperation = 'source-atop';
-    ctx.fillStyle = '#' + CANAL_SKY.toString(16);
-    ctx.globalAlpha = fogStrength;
-    ctx.fillRect(0,0,src.width,src.height);
+    shadeCanal(ctx);
     copy.refresh();
     copy.setFilter(0);
   }

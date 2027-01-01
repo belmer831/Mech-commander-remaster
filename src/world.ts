@@ -1447,7 +1447,7 @@ export class World extends Phaser.Scene {
   tacticalPause = true;
   get supportsTacticalPause() {
     return this.mission !== 'sandbox' && !this.sim.map.reveal &&
-      (!this.tut || (this.air?.mode==='free') || this.mission === 'tut0' || this.mission === 'tut1' || this.mission === 'gateDrill');
+      (!this.tut || (this.air?.mode==='free') || this.mission === 'tut0' || this.mission === 'tut1' || this.mission === 'gateDrill' || this.mission === 'checkpoint');
   }
   toggleTacticalPause() {
     this.tacticalPause = !this.tacticalPause;
@@ -1490,7 +1490,7 @@ export class World extends Phaser.Scene {
     if(this.air?.defeat)return true;
     if(prompted){this.setPaused(true);return true}
     if (!enemy || !this.supportsTacticalPause || !this.tacticalPause) return false;
-    if (this.tut&&!this.air) {
+    if (this.tut&&!this.air && this.mission!=='checkpoint') {
       this.tst.pauseContact = enemy.id;
       if (this.mission === 'tut0' && enemy === this.sim.enemies[0]) this.tst.turretPaused = true;
     } else {
@@ -1916,6 +1916,7 @@ export class World extends Phaser.Scene {
     this.dockHaze?.();
     if (this.sim.map.theme === 'garrison') {
       drawCanalFog(this.sim.map, this.sim.vis, this.fog, this.fogRT, this.district);
+      if (this.sim.shroud) this.gateView?.wall.applyFog(this.sim.vis);
       for (const bl of this.blds) this.tintBld(bl);
       for (const r of this.rocks) lightCanalCover(r.img, this.tileState(r.x,r.y) === 2);
       return;
