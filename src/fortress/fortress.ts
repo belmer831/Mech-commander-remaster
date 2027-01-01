@@ -110,7 +110,8 @@ export class Fortress {
       if(!amount)continue;
       const mech=u.kind==='mech',size=mech?w.scaleOf(u)/.85:1;
       const x=Math.round(low.x*2)/2,y=Math.round((low.y-(mech?30*size:13))*2)/2;
-      spots.push({x,y,rx:mech?89*size:101,ry:mech?129*size:83,amount});
+      const radiusScale=1.15*size;
+      spots.push({x,y,rx:(mech?89:101)*radiusScale,ry:(mech?129:83)*radiusScale,amount});
     }
     return spots;
   }
