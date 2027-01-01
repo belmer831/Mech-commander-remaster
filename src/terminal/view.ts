@@ -2,7 +2,7 @@ import Phaser from 'phaser';
 import { toScreen } from '../iso';
 import { sfx } from '../sound';
 import type { World } from '../world';
-import { consoleCell, garage, type GarageTrial } from './drill';
+import { garage, type Terminal } from './drill';
 import { drawGarage, drawTerminal } from './model';
 
 const density = 2;
@@ -31,28 +31,33 @@ function prop(w: World, name: string, point: {x:number; y:number}, half: number,
   };
 }
 
+type Link = { terminal: Terminal; open: boolean; lift: number }
+  | { terminal: Terminal; linkedLabel: string };
+
 export class TerminalView {
   private marker: Phaser.GameObjects.Graphics;
   private meter: Phaser.GameObjects.Graphics;
   private seconds: Phaser.GameObjects.Text;
   private panel: ReturnType<typeof prop>;
-  private shutter: ReturnType<typeof prop>;
+  private shutter?: ReturnType<typeof prop>;
   private previous = -1;
-  private anchor = toScreen(consoleCell.x+.5,consoleCell.y+.5);
+  private anchor: ReturnType<typeof toScreen>;
 
   private display = -1;
 
-  constructor(private w: World, readonly trial: GarageTrial) {
-    this.panel = prop(w,'terminal',this.anchor,34,67,16);
+  constructor(private w: World, readonly trial: Link, showGarage=true) {
+    const consoleCell = trial.terminal.cell;
+    this.anchor = toScreen(consoleCell.x+.5,consoleCell.y+.5);
+    this.panel = prop(w,'terminal-'+consoleCell.x+'-'+consoleCell.y,this.anchor,34,67,16);
     this.panel.paint(drawTerminal);
-    this.shutter = prop(w,'garage',toScreen(garage.x+1.5,garage.y+.5),70,111,36);
+    if (showGarage) this.shutter = prop(w,'garage',toScreen(garage.x+1.5,garage.y+.5),70,111,36);
     // Match the southwest shadows baked into the canal pavement.
     const shadows = w.add.graphics().setDepth(-61).fillStyle(0x332241,.25);
     function shadow(x: number, y: number, width: number, length: number) {
       shadows.fillPoints([toScreen(x,y),toScreen(x+width,y),toScreen(x+width,y+1),
         toScreen(x+width-length,y+1+length),toScreen(x-length,y+1+length),toScreen(x-length,y+length)],true);
     }
-    shadow(garage.x,garage.y,3,.69);
+    if (showGarage) shadow(garage.x,garage.y,3,.69);
     shadow(consoleCell.x,consoleCell.y,1,.41);
     this.marker = w.add.graphics().setDepth(-56);
     this.meter = w.add.graphics().setDepth(200020);
@@ -60,15 +65,27 @@ export class TerminalView {
       .setOrigin(.5).setDepth(200021);
   }
 
-  draw(k: number) {
-    const {terminal, lift} = this.trial;
-    if (this.previous!==lift) {
+  draw(k: number, offline = false) {
+    const {terminal} = this.trial;
+    const lift='lift' in this.trial ? this.trial.lift : 0;
+    this.marker.setVisible(!offline);
+    this.meter.setVisible(!offline);
+    if (offline) {
+      this.panel.fade();
+      this.seconds.setVisible(false);
+      if (this.display!==-1) {
+        this.panel.paint(drawTerminal);
+        this.display=-1;
+      }
+      return;
+    }
+    if (this.shutter && this.previous!==lift) {
       if (this.previous===0 || this.previous===1) sfx.play('refit',.55);
       this.shutter.paint(c=>drawGarage(c,lift*lift*(3-2*lift)));
       this.previous=lift;
     }
     this.panel.fade();
-    this.shutter.fade();
+    this.shutter?.fade();
     // Use the simulation clock so pausing freezes the meter and every transition.
     const live=terminal.active, done=terminal.complete, lost=terminal.interrupted;
     const elapsed=terminal.fraction*terminal.seconds+this.w.acc;
@@ -111,7 +128,7 @@ export class TerminalView {
   }
 
   private drawMeter(k:number, elapsed:number, live:boolean, done:boolean, lost:boolean) {
-    const {terminal:t,open,lift}=this.trial, g=this.meter.clear();
+    const {terminal:t}=this.trial, g=this.meter.clear();
     this.seconds.setVisible(false);
     if ((!live && !done && !lost) || (done && t.completedFor>=2)) return;
     const alpha=done ? Math.min(1,(2-t.completedFor)/.3) : 1;
@@ -138,7 +155,9 @@ export class TerminalView {
     } else if (done) {
       g.lineStyle(2.4*k,accent).beginPath().moveTo(left+9*k,cy)
         .lineTo(left+13*k,cy+4*k).lineTo(left+21*k,cy-5*k).strokePath();
-      label=lift!==Number(open) ? 'Linked' : open ? 'Open' : 'Closed';
+      const link=this.trial;
+      label='linkedLabel' in link ? link.linkedLabel :
+        link.lift!==Number(link.open) ? 'Linked' : link.open ? 'Open' : 'Closed';
     } else {
       g.lineStyle(2*k,accent).lineBetween(left+9*k,cy-4*k,left+18*k,cy+4*k);
       g.lineBetween(left+18*k,cy-4*k,left+9*k,cy+4*k);

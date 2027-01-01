@@ -6,6 +6,16 @@ Mobile-first isometric real-time mech squad tactics. Phase 0 and 1 of the featur
 - `npm install`, then `npm run dev` and open the printed URL on your phone (same Wi-Fi), or `npm run build`.
 - Stack: TypeScript, Phaser 3.90, Vite. Capacitor wrapping for iOS/Android comes later.
 
+## Canal checkpoint
+
+[Play Gate 07](https://belmer831.github.io/Mech-commander-remaster/?training=checkpoint) with Kestrel, Bastion and Warden. Start in Plan. Tap a gold tile and press **Execute**. A stationary pilot links in three simulation seconds. Moving away interrupts the link.
+
+- For a quiet crossing, hold the left tile to disarm the LT-07. Then hold the right tile to slide open the fortress doors. Jumping clear also bypasses the beam, leaving it armed for the next mech.
+- For an alarm, walk directly to the right tile. The siren and floor pulses start two S3 hatch timers. The hatches begin to open after five seconds and wait if occupied. One H1E tank rolls in from each side after eight seconds. Opening the gate does not cancel an alarm.
+- **Plan** freezes the encounter. **Reset** closes the gate and restores the original squad, defenses and terminals.
+
+Run `node tests/checkpoint.mjs`, `node tests/checkpoint-response.mjs` and `node tests/urban-s3.mjs` to check both routes, floor effects, deployment and firing.
+
 ## Canal garage
 
 [Play the terminal drill](https://belmer831.github.io/Mech-commander-remaster/?training=terminal) or open `?training=terminal` locally. Tap the gold tile in front of the screen, then Execute. Hold for three seconds to open the shutter. Leaving early cancels the countdown. Step off and return to close it. The drill uses an issued Kestrel and leaves campaign progress alone.

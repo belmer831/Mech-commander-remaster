@@ -14,6 +14,7 @@ export function missionAccess() {
 
 const objectives: Record<TutId, string> = {
   terminal: 'Operate a garage shutter from the marked tile.',
+  checkpoint: 'Test the alarm at the canal checkpoint.',
   fortress: 'Try the canal crossing and its fortress gate.',
   gateDrill: 'Defend the gate against two waves with an issued squad.',
   tut0: 'Take command of Kestrel and scout the scrapyard.',

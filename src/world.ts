@@ -1,3 +1,6 @@
+import { floorMuzzle, headFrame, SEAT, S3_KEY } from './checkpoint/sentry';
+import { AlarmView, preloadCheckpoint } from './checkpoint/view';
+import { TripwireView, preloadTripwire } from './tripwire/view';
 import { GateView } from './fortress/view';
 import { firstLine as fc } from './firstContactText';
 import {coversCaster,smokeAim,onSelf} from './smokeAim';
@@ -169,6 +172,8 @@ const AIR_DEFEAT_MS = 1800;
 const HATCH_R = 1.15, PIT_DEPTH = 125;
 const FINALE_SLOW = 0.35, FINALE_MS = 2300;
 export class World extends Phaser.Scene {
+  private wireView?: TripwireView;
+  private alarmView?: AlarmView;
   gateView?: GateView;
   sim!: Sim; mission: Mid = 'dustline';
   // training: the vignette, its tracker's scratch state, its grade once over, and whether its brief is still up (the battle waits)
@@ -225,6 +230,12 @@ export class World extends Phaser.Scene {
     // Jackals can enter mid-fight through a wave or a dropship.
     preloadHunter('jackal/g2');
     if(missionStore.get()==='sandbox' && exercise().mission==='roost')preloadDesertKit(this);
+    if (missionStore.get()==='checkpoint') {
+      preloadGarrison(this);
+      preloadTripwire(this);
+      preloadCheckpoint(this);
+      preloadHunter('tanks/H1E');
+    }
     if (missionStore.get()==='terminal' || missionStore.get()==='fortress') preloadGarrison(this);
     if (['tut0','tut1','gateDrill'].includes(missionStore.get())) {
       if (missionStore.get()!=='tut1') preloadDesertKit(this);
@@ -293,7 +304,7 @@ export class World extends Phaser.Scene {
         Object.assign(this.tst, frame.state, { reviewed: true, look: frame.focus, at: '', lookT: this.time.now + 60 });
       }
       const unarmed = trainingRefit(this.tut);
-      this.briefing = this.mission !== 'fortress' && this.mission !== 'terminal' && this.mission !== 'gateDrill' && !frame && !takeCheckpoint(sim, this.tut, this.tst) && (!!unarmed || missionStore.linkedTraining !== 'tut0');
+      this.briefing = this.mission !== 'checkpoint' && this.mission !== 'fortress' && this.mission !== 'terminal' && this.mission !== 'gateDrill' && !frame && !takeCheckpoint(sim, this.tut, this.tst) && (!!unarmed || missionStore.linkedTraining !== 'tut0');
       if(reviewBuild && this.mission==='tut1' && !frame && crossingBeat==='d7'){
         stageSwitchReview(sim,this.tst);
         this.briefing=false;
@@ -359,8 +370,11 @@ export class World extends Phaser.Scene {
     this.paused = !map.watchRadar && this.air?.mode!=='demo'; this.planned.clear(); this.speed = 1; this.resumed = resumed;
     this.rewardUntil = 0; this.fxNow = 0; this.slow = 1; this.slowT = 0; this.finale = false; this.tweens.timeScale = 1; this.time.timeScale = 1;
     const island = this.drawTerrain(map);
+    const trial = this.mission==='checkpoint' ? this.tst.checkpoint : undefined;
+    this.alarmView = trial ? new AlarmView(this,trial) : undefined;
     this.gateView = map.fortress ? new GateView(this, map.fortress) : undefined;
-    this.terminalView = this.mission==='terminal' ? new TerminalView(this,this.tst.garage) : undefined;
+    this.wireView = trial ? new TripwireView(this,trial.wire,false) : undefined;
+    this.terminalView = trial ? new TerminalView(this,trial,false) : this.mission==='terminal' ? new TerminalView(this,this.tst.garage) : undefined;
     this.wingView=sim.wing?new WingView(this):undefined;
     for (const u of this.sim.units) this.addView(u);
     const previousHurt = sim.onHurt;
@@ -415,7 +429,10 @@ export class World extends Phaser.Scene {
       this.air && (this.briefing || this.air.start==='free') ? squadView(this) :
       this.air && ['stage','screen'].includes(this.air.lesson.beat)?toScreen(19,21):toScreen(this.sim.player[0].x + 3, this.sim.player[0].y);
     this.trayOffset = 0; this.rangeFramed=false;
-    if (this.mission === 'fortress') {
+    if (trial) {
+      this.selected=[sim.player[0]];
+      this.frameCheckpoint();
+    } else if (this.mission === 'fortress') {
       this.speed = .8;
       this.gateView!.frame();
     } else if (practice) {
@@ -951,8 +968,9 @@ export class World extends Phaser.Scene {
       }
     }
     if (this.terminalView && action==='move' && this.live().length) {
-      const t=this.terminalView.trial.terminal;
-      if (t.onPad(this.pickWorld(sx,sy))) {
+      const cell=this.pickWorld(sx,sy);
+      const t=this.mission==='checkpoint' ? this.tst.checkpoint.padAt(cell) : this.terminalView.trial.terminal;
+      if (t?.onPad(cell)) {
         this.groupMove(t.pad.x,t.pad.y);
         this.mark(t.pad.x,t.pad.y,0x8fe388);
         return;
@@ -1069,6 +1087,7 @@ export class World extends Phaser.Scene {
     const shadow = this.add.image(0, 0, 'shadow').setDepth(-50).setScale(u.kind === 'tank' ? 1.5 : 1.3);
     const relay = u.kind === 'radar';
     const drum = u.kind === 'turret' && this.textures.exists(DRUM_TURRET);
+    const floorSentry = drum && u.group === 'checkpoint' && this.textures.exists(S3_KEY);
     const lowKey = u.satelliteOf ? POST_TEXTURE : relay ? RELAY_TEXTURE : u.kind === 'mech' ? `legs_${team}_0` : u.kind === 'tank' ? 'hull_0' : drum ? DRUM_TURRET : 'tbase';
     const highKey = relay ? RELAY_TEXTURE : u.kind === 'mech' ? `torso_${team}_0` : u.kind === 'tank' ? 'tturret_0' : drum ? DRUM_TURRET : 'tgun_0';
     const low = this.add.image(0, 0, lowKey, relay && !u.satelliteOf ? RELAY_BASE : drum ? DIRS : undefined).setOrigin(SPR_CX / SPR, SPR_CY / SPR);
@@ -1077,6 +1096,11 @@ export class World extends Phaser.Scene {
     // The drum sits directly on its footing. Keep the contact patch close to
     // the casting and match the warm, light shadow of the surrounding cover.
     if (relay || u.kind === 'turret') shadow.setScale(.93 * k, 1.04 * k).setTintFill(0x35251d).setAlpha(.48);
+    if (floorSentry) {
+      low.setTexture(S3_KEY,SEAT).setScale(.5).setOrigin(.5,2/3);
+      high.setTexture(S3_KEY,headFrame(u.torso,0)).setScale(.5).setOrigin(.5,2/3);
+      shadow.setAlpha(0); // The square footing includes a contact shadow.
+    }
     const hunter = u.name === 'Raider' ? new Hunter(this, low, high, false, RAIDER)
       : u.name === 'Jackal' ? new Hunter(this, low, high, false, 'jackal/g2')
       : u.name === 'Warlord' ? new Hunter(this, low, high, false, u.weapons.some(w=>w.itemId==='pc14')?'warlord/pc14':'warlord/w1')
@@ -1359,10 +1383,23 @@ export class World extends Phaser.Scene {
     const offset=this.sim.map.awareness==='h1e'?-26:maneuver?8:this.sim.map.awareness==='rescue'?-9:top;
     this.cameras.main.centerOn((p.x+t.x)/2,(p.y+t.y)/2-offset+lift);
   }
+  private frameCheckpoint() {
+    const cam=this.cameras.main, wire=this.tst.checkpoint.wire;
+    const top=this.ui?.portrait?.mapTop ?? 54/UIS;
+    const bottom=this.ui?.stackTop || cam.height/DPR-210/UIS;
+    const p=toScreen(wire.source.x+3.85,wire.source.y-.35);
+    const z=Math.max(.42,Math.min(1.12,cam.width/DPR/530,(bottom-top)/480));
+    this.setZoom(z);
+    cam.centerOn(p.x,p.y-43+(cam.height/DPR-top-bottom)/(2*z));
+  }
   frameTray() {
     // Dead Air's opening and coach targets already own the camera. Mounting
     // the command tray must not bump the squad shot on short phones.
     if(this.air)return;
+    if(this.mission==='checkpoint'){
+      if(!this.rangeFramed && !this.sim.time){ this.frameCheckpoint(); this.rangeFramed=true; }
+      return;
+    }
     if(this.mission==='fortress' && this.gateView){
       if(!this.rangeFramed && !this.sim.time){ this.gateView.frame(); this.rangeFramed=true; }
       return;
@@ -2016,6 +2053,8 @@ export class World extends Phaser.Scene {
     // The S3 baked cannon tip is x=24.4, y=0, z=12.6 in model units.
     // Match the displayed 16-way head and its centered barrel.
     if (u.kind === 'turret' && this.textures.exists(DRUM_TURRET)) {
+      if (u.group === 'checkpoint' && this.textures.exists(S3_KEY))
+        return floorMuzzle(u.x,u.y,u.torso,3*recoil/DRUM_RECOIL_TRAVEL);
       const th = dirIndex(u.torso) * 2 * Math.PI / DIRS;
       const c = Math.cos(th), n = Math.sin(th);
       const k = this.scaleOf(u);
@@ -2383,7 +2422,8 @@ export class World extends Phaser.Scene {
       else if (this.textures.exists(DRUM_TURRET)) {
         const direction = dirIndex(u.torso); // match muzzle direction even between simulation ticks
         const pose = u.alive && v.recoilAt !== undefined ? drumRecoilPose(this.fxNow - v.recoilAt) : 0;
-        v.high.setTexture(DRUM_TURRET, pose ? DIRS + 1 + (pose - 1) * DIRS + direction : direction);
+        if (v.low.texture.key === S3_KEY) v.high.setFrame(headFrame(u.torso,pose));
+        else v.high.setTexture(DRUM_TURRET, pose ? DIRS + 1 + (pose - 1) * DIRS + direction : direction);
       }
       else v.high.setTexture(`tgun_${ti}`);
       // jump jets: an arc above the ground with a jet trail; the shadow stays on the ground
@@ -2439,6 +2479,8 @@ export class World extends Phaser.Scene {
       }
     }
     this.gateView?.draw();
+    this.alarmView?.draw(this.combatHeld ? 0 : this.speed*this.slow);
+    this.wireView?.draw(this);
     // see-through buildings: fade any building standing in front of a live unit
     for (const b of this.blds) b.img.setAlpha(1);
     for (const v of this.views) {

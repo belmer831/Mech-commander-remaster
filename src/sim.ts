@@ -2509,10 +2509,10 @@ export class Sim {
     u.path = u.flee = p; u.mv = 'spot'; return true;
   }
   // plan the unit's route again if it crosses burning tiles, keeping its waypoints; one that ends in the fire stops short of it
-  goRound(u: Unit) {
+  goRound(u: Unit, blockedRoute = false) {
     let ax = u.x, ay = u.y, hit = false;
     for (const p of u.path) { if (crossesFire(this.map, ax, ay, p.x, p.y)) { hit = true; break; } ax = p.x; ay = p.y; }
-    if (!hit) return;
+    if (!hit && !blockedRoute) return;
     const route = (u.order === 'move' || u.order === 'attackmove') && !!u.dest, pts = [...(route ? u.wps ?? [] : []), u.path[u.path.length - 1]];
     const path: { x: number; y: number }[] = [], ends: { x: number; y: number }[] = []; let cx = u.x, cy = u.y;
     for (const p0 of pts) {
