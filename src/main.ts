@@ -33,11 +33,12 @@ async function start() {
   let density = RES, lowerDetail = false;
   const smokeLab = import.meta.env.MODE === 'smoke';
   const deadAir = query.get('training')==='dead-air' && (import.meta.env.MODE==='review' || !!tut.loadStars().tut1);
+  const terminal = query.get('training')==='terminal';
   const gate = query.get('training')==='gate' && (import.meta.env.MODE==='review' || !!tut.loadStars().tut0);
   const crossing = query.get('training')==='crossing' && (import.meta.env.MODE==='review' || !!tut.loadStars().tut0);
   const recovery=import.meta.env.MODE==='review' && crossing && ['47','48'].includes(query.get('beat')??'');
   if(recovery)previewRecovery(rescueArmor,query.get('beat')==='48');
-  const direct = !recovery && (gate || deadAir || crossing || query.get('training') === 'first-contact') && query.get('vfx') !== 'bastion';
+  const direct = !recovery && (terminal || gate || deadAir || crossing || query.get('training') === 'first-contact') && query.get('vfx') !== 'bastion';
   const resuming=!direct && import.meta.env.MODE!=='ambush' && !!saveStore.get();
   const drill=!resuming && drillFromQuery(query,import.meta.env.MODE==='ambush');
   const bay = !demolition && !drill && !direct && !smokeLab && query.get('vfx') !== 'bastion' && !resuming;
@@ -82,7 +83,7 @@ async function start() {
   const s = size();
   // Resolve the link once per page load, before the hangar checks for a save.
   if (direct) {
-    missionStore.linkedTraining = gate ? 'gateDrill' : deadAir ? 'tutAir' : crossing ? 'tut1' : 'tut0';
+    missionStore.linkedTraining = terminal ? 'terminal' : gate ? 'gateDrill' : deadAir ? 'tutAir' : crossing ? 'tut1' : 'tut0';
   }
   if (!demolition && !drill && !smokeLab && query.get('vfx') !== 'bastion') updates.start();
   const scenes = demolition ? [await (await import('./demolition/scene')).prepareRange()] :
