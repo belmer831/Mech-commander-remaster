@@ -20,6 +20,7 @@ export function simulatorCard(){
       <button data-a="sim-setup" class="go">Open simulator</button>
       <button data-a="sandbox">${fieldTest()?'Test PC-14':'Quick drill'}</button>
     </div>
+    <button class="garage-drill" data-a="salvage-garage">${glyph('salvage')}Salvage garage</button>
   </section>`;
 }
 const icons = {

@@ -1,25 +1,25 @@
 import { HW, HH } from '../iso';
 
-type Canvas = CanvasRenderingContext2D;
-type Vertex = [number, number, number];
-type Paint = [string, string, string];
+export type Canvas = CanvasRenderingContext2D;
+export type Vertex = [number, number, number];
+export type Paint = [string, string, string];
 const rise = Math.sqrt(2 * (HW * HW - HH * HH));
-const project = ([x,y,z]: Vertex) => [(x-y)*HW, (x+y)*HH-z*rise] as const;
+export const project = ([x,y,z]: Vertex) => [(x-y)*HW, (x+y)*HH-z*rise] as const;
 const cream: Paint = ['#fff0d8','#d6b9aa','#f2d6bf'];
-const steel: Paint = ['#726578','#292638','#453e54'];
+export const steel: Paint = ['#726578','#292638','#453e54'];
 const orange: Paint = ['#ffc25e','#db5026','#ff8137'];
-const ink = '#1c1a32';
+export const ink = '#1c1a32';
 
 // The same ground basis as toScreen. A local plane can be sloped, e.g. the glass,
 // without changing its perspective relative to the keyboard or pavement.
-function plane(c: Canvas, origin: Vertex, u: Vertex, v: Vertex, draw: () => void) {
+export function plane(c: Canvas, origin: Vertex, u: Vertex, v: Vertex, draw: () => void) {
   c.save();
   c.transform(...project(u), ...project(v), ...project(origin));
   draw();
   c.restore();
 }
 
-function box(c: Canvas, x: number, y: number, z: number, w: number, d: number, h: number, colors: Paint) {
+export function box(c: Canvas, x: number, y: number, z: number, w: number, d: number, h: number, colors: Paint) {
   const X=x+w, Y=y+d, Z=z+h;
   function face(fill: string, ...corners: Vertex[]) {
     c.beginPath();
@@ -33,7 +33,7 @@ function box(c: Canvas, x: number, y: number, z: number, w: number, d: number, h
   face(colors[0],[x,y,Z],[X,y,Z],[X,Y,Z],[x,Y,Z]);
 }
 
-function rounded(c: Canvas, x: number, y: number, w: number, h: number, r: number, color: string) {
+export function rounded(c: Canvas, x: number, y: number, w: number, h: number, r: number, color: string) {
   c.fillStyle=color;
   c.beginPath(); c.roundRect(x,y,w,h,r); c.fill();
 }

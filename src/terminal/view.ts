@@ -5,8 +5,7 @@ import type { World } from '../world';
 import { garage, type Terminal } from './drill';
 import { drawGarage, drawTerminal } from './model';
 
-const density = 2;
-function prop(w: World, name: string, point: {x:number; y:number}, half: number, top: number, bottom: number) {
+export function prop(w: World, name: string, point: {x:number; y:number}, half: number, top: number, bottom: number, density=2) {
   const key = 'canal-' + name;
   const texture = w.textures.createCanvas(key, 2*half*density, (top+bottom)*density)!;
   texture.setFilter(Phaser.Textures.FilterMode.LINEAR);

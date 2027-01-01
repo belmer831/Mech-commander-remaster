@@ -49,6 +49,7 @@ import { CombatReactor, reactorTint } from './combatReactor';
 import { profileFor, wreckMask } from './reactorProfiles';
 import { RUPTURE } from './reactorChoreography';
 import { footShadow, makeArt, buildingKey, siteKey, wallKey, mechKey, SPR_CX, SPR_CY, SPR } from './art';
+import { GarageView } from './garage/view';
 import { TerminalView } from './terminal/view';
 import { toScreen, toWorld, dirIndex, angDiff, lerpAng, chassisScale, TW, TH, MAP_PX_W, MAP_PX_H, DIRS } from './iso';
 
@@ -236,7 +237,7 @@ export class World extends Phaser.Scene {
       preloadCheckpoint(this);
       preloadHunter('tanks/H1E');
     }
-    if (missionStore.get()==='terminal' || missionStore.get()==='fortress') preloadGarrison(this);
+    if (missionStore.get()==='garage' || missionStore.get()==='terminal' || missionStore.get()==='fortress') preloadGarrison(this);
     if (['tut0','tut1','gateDrill'].includes(missionStore.get())) {
       if (missionStore.get()!=='tut1') preloadDesertKit(this);
       preloadHunter(RAIDER); // scripted ambush and gate reinforcements
@@ -304,7 +305,7 @@ export class World extends Phaser.Scene {
         Object.assign(this.tst, frame.state, { reviewed: true, look: frame.focus, at: '', lookT: this.time.now + 60 });
       }
       const unarmed = trainingRefit(this.tut);
-      this.briefing = this.mission !== 'checkpoint' && this.mission !== 'fortress' && this.mission !== 'terminal' && this.mission !== 'gateDrill' && !frame && !takeCheckpoint(sim, this.tut, this.tst) && (!!unarmed || missionStore.linkedTraining !== 'tut0');
+      this.briefing = this.mission !== 'garage' && this.mission !== 'checkpoint' && this.mission !== 'fortress' && this.mission !== 'terminal' && this.mission !== 'gateDrill' && !frame && !takeCheckpoint(sim, this.tut, this.tst) && (!!unarmed || missionStore.linkedTraining !== 'tut0');
       if(reviewBuild && this.mission==='tut1' && !frame && crossingBeat==='d7'){
         stageSwitchReview(sim,this.tst);
         this.briefing=false;
@@ -374,7 +375,9 @@ export class World extends Phaser.Scene {
     this.alarmView = trial ? new AlarmView(this,trial) : undefined;
     this.gateView = map.fortress ? new GateView(this, map.fortress) : undefined;
     this.wireView = trial ? new TripwireView(this,trial.wire,false) : undefined;
-    this.terminalView = trial ? new TerminalView(this,trial,false) : this.mission==='terminal' ? new TerminalView(this,this.tst.garage) : undefined;
+    this.garageView = this.mission==='garage' ? new GarageView(this,this.tst.garage) : undefined;
+    const link = trial ?? this.garageView?.bay;
+    this.terminalView = link ? new TerminalView(this,link,false) : this.mission==='terminal' ? new TerminalView(this,this.tst.garage) : undefined;
     this.wingView=sim.wing?new WingView(this):undefined;
     for (const u of this.sim.units) this.addView(u);
     const previousHurt = sim.onHurt;
@@ -432,6 +435,8 @@ export class World extends Phaser.Scene {
     if (trial) {
       this.selected=[sim.player[0]];
       this.frameCheckpoint();
+    } else if (this.garageView) {
+      this.frameGarage(true);
     } else if (this.mission === 'fortress') {
       this.speed = .8;
       this.gateView!.frame();
@@ -469,6 +474,7 @@ export class World extends Phaser.Scene {
     this.events.once('shutdown', () => document.removeEventListener('visibilitychange', vis));
   }
 
+  private garageView?: GarageView;
   private terminalView?: TerminalView;
   private crossingField?:CrossingField;
   private dockHaze?:()=>void;
@@ -583,7 +589,8 @@ export class World extends Phaser.Scene {
     cam.panEffect.reset();
     cam.setSize(size.width, size.height);
     this.setZoom(this.zoom);
-    cam.centerOn(x, y - this.trayOffset);
+    if (this.garageView) this.frameGarage(this.garageView.detail);
+    else cam.centerOn(x, y - this.trayOffset);
     this.trayOffset = 0;
     if(this.mission==='sandbox') {
       this.rangeFramed=false;
@@ -970,7 +977,7 @@ export class World extends Phaser.Scene {
     if (this.terminalView && action==='move' && this.live().length) {
       const cell=this.pickWorld(sx,sy);
       const t=this.mission==='checkpoint' ? this.tst.checkpoint.padAt(cell) : this.terminalView.trial.terminal;
-      if (t?.onPad(cell)) {
+      if (t?.onPad(cell) && !(this.garageView && t.complete)) {
         this.groupMove(t.pad.x,t.pad.y);
         this.mark(t.pad.x,t.pad.y,0x8fe388);
         return;
@@ -1383,6 +1390,18 @@ export class World extends Phaser.Scene {
     const offset=this.sim.map.awareness==='h1e'?-26:maneuver?8:this.sim.map.awareness==='rescue'?-9:top;
     this.cameras.main.centerOn((p.x+t.x)/2,(p.y+t.y)/2-offset+lift);
   }
+  frameGarage(detail: boolean) {
+    if (!this.garageView) return;
+    this.garageView.detail=detail;
+    const cam=this.cameras.main, pad=this.garageView.bay.terminal.pad;
+    cam.panEffect.reset();
+    // Leave room for the entire roof and Kestrel above the planning tray.
+    const fit=Math.max(.51/UIS, (cam.height/RES-240)/319/UIS);
+    const z=Math.min(detail ? 2.25 : ZOOM, cam.width/DPR/305, fit);
+    this.setZoom(z);
+    const p=toScreen(pad.x-1.43,pad.y+.18);
+    cam.centerOn(p.x,p.y-49+64/(z*UIS));
+  }
   private frameCheckpoint() {
     const cam=this.cameras.main, wire=this.tst.checkpoint.wire;
     const top=this.ui?.portrait?.mapTop ?? 54/UIS;
@@ -1396,6 +1415,7 @@ export class World extends Phaser.Scene {
     // Dead Air's opening and coach targets already own the camera. Mounting
     // the command tray must not bump the squad shot on short phones.
     if(this.air)return;
+    if(this.garageView)return;
     if(this.mission==='checkpoint'){
       if(!this.rangeFramed && !this.sim.time){ this.frameCheckpoint(); this.rangeFramed=true; }
       return;
@@ -2755,6 +2775,7 @@ export class World extends Phaser.Scene {
     this.punch.finish();
     this.beams = this.beams.filter(b => b.t > 0);
 
+    this.garageView?.draw();
     this.terminalView?.draw(1/(this.zoom*UIS));
     if(this.mission==='tut1')this.crossingField?.draw(this,gg,tg,1/(this.zoom*UIS));
     if (this.canalOverview || (this.air&&this.briefing)) return; // No combat labels, radar pips or contacts on the tour.

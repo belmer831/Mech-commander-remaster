@@ -10,10 +10,19 @@ const GUIDE = 'salvage-guided';
 const SCALE = .39;
 const URL_02B = new URL('./assets/salvage-02b.png', import.meta.url).href;
 
-// Shift to the camera-facing edge of the wreck. The HUD uses this same anchor.
-export function salvagePoint(c: {x: number; y: number}) {
+// The loaded pallet carries the unoutlined model until the pickup is live.
+const deckY = -6;
+export function palletGear(scene: Phaser.Scene) {
+  const gear = scene.textures.get(MODEL).getSourceImage() as HTMLImageElement;
+  return (c: CanvasRenderingContext2D, x: number, y: number) => {
+    c.drawImage(gear, x-64*SCALE, y+deckY+(68-200*.74)*SCALE, 128*SCALE, 128*SCALE);
+  };
+}
+
+// Only wrecks need a camera-facing offset. The HUD uses the same anchor.
+export function salvagePoint(c: {x: number; y: number; pallet?: boolean}) {
   const p = toScreen(c.x, c.y);
-  return { x: p.x + 10, y: p.y + 17 };
+  return c.pallet ? { x: p.x, y: p.y + deckY } : { x: p.x + 10, y: p.y + 17 };
 }
 
 export function preloadSalvage(scene: Phaser.Scene) {

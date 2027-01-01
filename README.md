@@ -16,6 +16,12 @@ Mobile-first isometric real-time mech squad tactics. Phase 0 and 1 of the featur
 
 Run `node tests/checkpoint.mjs`, `node tests/checkpoint-response.mjs` and `node tests/urban-s3.mjs` to check both routes, floor effects, deployment and firing.
 
+## Salvage garage sandbox
+
+[Play GURA 07](https://belmer831.github.io/Mech-commander-remaster/?training=garage) or choose **Salvage garage** on the Missions tab's Sandbox card. Tap the gold tile and press **Execute**. Hold still for three simulation seconds. Once the shutter lifts, tap the gear on the short loading pallet to collect 30 scrap. The empty tray retracts and the bay stays open. Each reset issues a fresh Kestrel and a single cache. Campaign resources stay unchanged.
+
+Use **Field** to check the garage at deployment zoom. Tap the objective to restart or [try the sentry encounter](https://belmer831.github.io/Mech-commander-remaster/?training=garage&fire=1). Run `node tests/garage.mjs` to check the link, pallet, collection, and reset.
+
 ## Canal garage
 
 [Play the terminal drill](https://belmer831.github.io/Mech-commander-remaster/?training=terminal) or open `?training=terminal` locally. Tap the gold tile in front of the screen, then Execute. Hold for three seconds to open the shutter. Leaving early cancels the countdown. Step off and return to close it. The drill uses an issued Kestrel and leaves campaign progress alone.

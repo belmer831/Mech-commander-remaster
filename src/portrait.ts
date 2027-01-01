@@ -22,6 +22,7 @@ import type { UI } from './ui';
 import { ABILITY, DT, H1E, OUTRO_S, PING, OVERHEAT, chargeFraction, firePending, type Unit, type Weapon, type Objective, type Loc } from './sim';
 import { BASE_SPEED, RES, UIS } from './world';
 import type { Checkpoint } from './checkpoint/drill';
+import { cacheValue, type SalvageGarage } from './garage/drill';
 import type { GarageTrial } from './terminal/drill';
 import { powered } from './radar';
 import { rangeName, exercise, instructions, missionExercise, selectExercise } from './range';
@@ -113,6 +114,7 @@ export class Portrait {
     root.classList.toggle('dockyard',!!this.w.air);
     const fortress=this.w.mission==='fortress';
     root.classList.toggle('fortress',fortress);
+    root.classList.toggle('garage-drill',this.w.mission==='garage');
     root.classList.toggle('crossing',this.w.mission==='tut1');
     const review = reviewBuild && ['tut0','tut1'].includes(this.w.mission);
     root.classList.toggle('review', review);
@@ -120,6 +122,7 @@ export class Portrait {
       ${button('goals','Objectives','<b></b><span><strong></strong><small></small></span><i></i>')}
       ${review ? button('previous','Previous tutorial step','« Prev') + button('step','Next tutorial step','Next »') + button('resumeReview','Resume gameplay','Play') : ''}
       ${tactical?button('sim-reset','Reset drill','Reset'):''}
+      ${this.w.mission==='garage'?button('garage-lens','Switch to field view','Field'):''}
       ${this.w.mission==='checkpoint'?button('checkpoint-reset','Reset checkpoint','Reset'):''}
       ${fortress?button('gate-reset','Reset gate','Reset'):''}
       ${button('slow','Game speed','1×')}${button('menu','More commands','•••')}
@@ -343,7 +346,7 @@ export class Portrait {
     }
     this.inspect = '';
     if (id.startsWith('vent-')) { const u = w.sim.player[+id.slice(5)]; if (u) ui.emergencyVent([u]); return; }
-    if((id==='intel'||id==='goals') && (w.sim.map.awareness || w.mission==='checkpoint' || w.mission==='terminal') && !w.paused) w.setPaused(true);
+    if((id==='intel'||id==='goals') && (w.sim.map.awareness || w.mission==='checkpoint' || w.mission==='garage' || w.mission==='terminal') && !w.paused) w.setPaused(true);
     if(id==='intel') return this.open('goals');
     if(id.startsWith('drill-')) {
       lab.select(id.slice(6) as Drill);
@@ -379,8 +382,16 @@ export class Portrait {
       return;
     }
     if (w.mission==='checkpoint' && id==='checkpoint-reset') { ui.restart(); return; }
-    if (w.mission==='terminal' && id==='terminal-restart') { ui.restart(); return; }
-    if (w.mission==='terminal' && id==='terminal-switch') {
+    if (w.mission==='garage' && id==='garage-lens') {
+      const b=this.control('garage-lens'), close=b.textContent==='Detail';
+      w.frameGarage(close);
+      setText(b,close?'Field':'Detail');
+      attribute(b,'aria-label',close?'Switch to field view':'Switch to detail view');
+      return;
+    }
+    if (w.mission==='garage' && id==='garage-exit') { ui.toHangar(); return; }
+    if ((w.mission==='garage' || w.mission==='terminal') && id==='terminal-restart') { ui.restart(); return; }
+    if ((w.mission==='garage' || w.mission==='terminal') && id==='terminal-switch') {
       const url = new URL(location.href);
       if (w.sim.enemies.length) url.searchParams.delete('fire');
       else url.searchParams.set('fire','1');
@@ -577,6 +588,12 @@ export class Portrait {
         title='Canal checkpoint';
         body='<p>Hold the left gold tile for three seconds to disarm the laser. The right tile opens Gate 07. Moving off a tile interrupts the link.</p>'+
           '<p>To test the alarm, walk straight through the red beam. Two floor turrets deploy, then heavy tanks arrive from both sides. Opening the gate won’t stop the reinforcements.</p>';
+      }
+      if(w.mission==='garage'){
+        title='Salvage garage';
+        body='<p>Stand on the gold tile for 3 seconds. Moving away early resets the link. Tap the gear outside the open door to collect '+cacheValue+' scrap. Sandbox rewards and damage stay here.</p>'
+          + button('terminal-switch',sim.enemies.length?'Restart without the sentry':'Restart under fire')
+          + button('terminal-restart','Restart garage') + button('garage-exit','Exit sandbox');
       }
       if(w.mission==='terminal'){
         title='Canal garage';
@@ -799,7 +816,7 @@ export class Portrait {
     // Idle and destroyed mechs still own a lane. Forecast omits stationary units, so join by identity.
     const f = w.fc.find(f=>f.u===u), span = w.fcSpan || 1;
     const nextLock=w.outlook?.shifts.find(a=>a.target===u.id&&a.t>0);
-    const consolePad = w.mission==='checkpoint' ? w.tst.checkpoint.padAt(u) : w.mission==='terminal' ? w.tst.garage.terminal : undefined;
+    const consolePad = w.mission==='checkpoint' ? w.tst.checkpoint.padAt(u) : (w.mission==='garage' || w.mission==='terminal') ? w.tst.garage.terminal : undefined;
     const linking = consolePad?.active && consolePad.onPad(u) && !f && !u.fire && !u.held && !u.shutdown;
     const label = !u.alive ? 'Offline' : linking ? 'Linking' : u.shutdown > 0 ? `${u.ventFrom === undefined ? 'Shut down' : 'Venting'} · ${u.shutdown.toFixed(1)}s` : u.held ? 'Wait' : u.fire ? 'Force fire' : !f ? u.holdFire?'Fire held':nextLock?'Targeted · '+nextLock.t.toFixed(1)+'s':'Idle' :
       (f.segs.some(s=>s.arc) ? 'Jump' : u.order==='attack'?'Attack':'Move') + ' · ' + f.end.toFixed(1)+'s';
@@ -892,6 +909,11 @@ export class Portrait {
       setText(header.querySelector('b')!,'07');
       setText(header.querySelector('strong')!,heading);
       setText(header.querySelector('small')!,detail);
+    } else if(w.mission==='garage'){
+      const garage: SalvageGarage = w.tst.garage;
+      setText(header.querySelector('b')!,sim.enemies.length?'LIVE':'07');
+      setText(header.querySelector('strong')!,garage.title);
+      setText(header.querySelector('small')!,garage.prompt(w.paused,sim.player[0]));
     } else if(w.mission==='terminal'){
       const trial: GarageTrial = w.tst.garage;
       setText(header.querySelector('b')!,sim.enemies.length?'LIVE':'07');
