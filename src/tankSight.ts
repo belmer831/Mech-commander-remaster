@@ -29,15 +29,30 @@ export function drawSight(g:Phaser.GameObjects.Graphics, turret:Point, torso:num
       const trail=ray(sweep(age-.114/seconds));
       g.fillStyle(0xff4b36,.13*on).fillTriangle(x,y,trail.x,trail.y,end.x,end.y);
     }
-    g.lineStyle(2.1*w,0x250e18,.6*on).lineBetween(x,y,end.x,end.y);
-    g.lineStyle(1.1*w,0xff6055,on).lineBetween(x,y,end.x,end.y);
-    g.fillStyle(0xff9374,on).fillCircle(end.x,end.y,(1.5+lock)*w);
+    // Keep a hairline white-hot center inside the red spill. All layers
+    // share the same endpoints, so nothing travels along the beam.
+    const beam=(width:number, color:number, alpha:number)=>
+      g.lineStyle(width*w,color,alpha*on).lineBetween(x,y,end.x,end.y);
+    beam(8,0xff261a,.055);
+    beam(5,0xff271a,.12);
+    beam(3,0xff241b,.30);
+    beam(1.8,0xff3529,.95);
+    beam(.8,0xffd8bf,1);
+    glint(g,end.x,end.y,(.8+.32*lock)*w,on);
   }
   const blink=!tracked && t<.1 ? 1 : on;
   g.fillStyle(0x531820).fillCircle(x,y,2.5*w);
-  g.fillStyle(0xff3c26,.23*blink).fillCircle(x,y,(4+lock)*w);
-  g.fillStyle(0xff4939,blink).fillCircle(x,y,2*w);
-  g.fillStyle(0xffefd3,blink).fillCircle(x,y,1.15*w);
+  glint(g,x,y,w,blink);
+}
+
+// A small lens glint at the emitter and where the beam meets the armor.
+function glint(g:Phaser.GameObjects.Graphics,x:number,y:number,w:number,alpha:number) {
+  if(alpha<=0) return;
+  g.fillStyle(0xff3224,.09*alpha).fillCircle(x,y,7*w);
+  g.fillStyle(0xff3523,.24*alpha).fillCircle(x,y,4*w);
+  g.fillStyle(0xff4939,alpha).fillCircle(x,y,2*w);
+  g.lineStyle(.7*w,0xffac85,.85*alpha).lineBetween(x-5*w,y,x+5*w,y);
+  g.fillStyle(0xfff5de,alpha).fillCircle(x,y,1.16*w);
 }
 
 // Render once per sight mode. The game's phase mixer scrubs these buffers
