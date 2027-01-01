@@ -95,10 +95,11 @@ export const MISSILE_COVER = 0.25;
 const searchTicks=Math.round(.65*BASE_SPEED*TICK);
 export const H1E = {
   search:searchTicks, scan:Math.round(2.25*BASE_SPEED*TICK)-searchTicks,
-  damage:45, reload:6.5,
+  damage:45, reload:6.5, speed:20,
 } as const;
 export interface Weapon {
   painter?:boolean;
+  tracking?:number; // Valid sight held through reload, independent of scan progress.
   painting?:{target:number; start:number};
   itemId?: string;
   charge?: { start: number; target?: number; x: number; y: number };
@@ -211,6 +212,7 @@ const SALVAGE_RADIUS = 1.7;
 export const AMBUSH = 2.5, CONTACT_MEMORY = 5;
 export const REAR = 1.75, REAR_ARC = Math.PI * 2 / 3;
 export interface Proj {
+  heavyCannon?:boolean;
   surface?: FacadeShot;
   weaponId?: string; // Keep the firing weapon through delayed impacts for the debrief.
   threat?: {id:number;x:number;y:number}; dodged?:boolean;
@@ -994,7 +996,10 @@ export class Sim {
     // its permission to the next drone or a ground target.
     if(u.releaseOn!==undefined && u.releaseOn<0 &&
        this.wing?.locks[u.id]!==u.releaseOn && this.raid?.locks[u.id]!==u.releaseOn)u.releaseOn=undefined;
-    if (u.overloadUntil) { for(const w of u.weapons) if(w.painting) w.painting=undefined; return; }
+    if (u.overloadUntil) {
+      for(const w of u.weapons) if(w.painter) w.tracking=w.painting=undefined;
+      return;
+    }
     if (u.kind==='roost') { dispatchH3(this,u); return; }
     if (u.kind==='radar') return; // stationary support, no lock or attack orders
     const foes = this.units.filter(o => o.alive && !o.rise && o.team !== u.team &&
@@ -1028,7 +1033,7 @@ export class Sim {
       this.enemyAI(u, foes);
     }
     if (!u.active) {
-      if(u.weapons[0]?.painting) u.weapons[0].painting=undefined;
+      if(u.weapons[0]?.painter) u.weapons[0].tracking=u.weapons[0].painting=undefined;
       return;
     }
     if (u.abT > 0) u.abT -= DT;
@@ -1147,6 +1152,10 @@ export class Sim {
     this.reload(u, u.over > 0 ? 2 : 1);
     for (const w of u.weapons) {
       if (spot?.surface && u.fire!==spot) break; // a previous beam demolished its target
+      // Track through reload, but a different mech or a broken line of sight
+      // must earn a fresh acquisition. A live lock never shortens the warning.
+      if (w.tracking!==undefined && (!aim?.alive || aim.id!==w.tracking ||
+          this.weaponStatus(u,w,aim)!=='ok')) w.tracking=undefined;
       let status=tgt && w.t<=0 ? this.shotStatus(u,w,tgt) : undefined;
       // 'wait' is the final check after range, sight, aim, reload and heat.
       // Release on the requested shot (or charge), never a fallback target.
@@ -1173,6 +1182,7 @@ export class Sim {
         }
         if (this.tick-w.painting.start<H1E.search+H1E.scan) continue;
         w.painting=undefined;
+        w.tracking=aim.id;
         aim.scannedAt=this.tick;
         // Fall through to fire() so every existing ballistic rule still applies.
       }
@@ -2110,7 +2120,7 @@ export class Sim {
       spread = 1.2 - .48 * t ** 2.5;
     }
     if (assisted) spread *= RELAY.spread;
-    const speed = w.kind === 'missile' ? 7 : 15;
+    const speed = w.kind === 'missile' ? 7 : w.painter ? H1E.speed : 15;
     for (let i = 0; i < w.shots; i++) {
       const delay = i * .12;
       const surface=lock ? this.facades?.shot(lock,w.kind,u.id) : undefined;
@@ -2148,6 +2158,7 @@ export class Sim {
       }
       this.projs.push({
         ...(surface ? { surface } : {}),
+        ...(w.painter ? { heavyCannon:true } : {}),
         weaponId: this.battle && u.team === 'player' ? w.itemId : undefined,
         id: this.nid++, kind: w.kind, team: u.team, x: u.x, y: u.y, px: u.x, py: u.y, z: 0, pz: 0,
         sx: u.x, sy: u.y, tx, ty, t: 0, dur: Math.hypot(tx - u.x, ty - u.y) / speed * (sidewinder ? 1.16 : 1), delay,
@@ -2330,8 +2341,9 @@ export class Sim {
     if (u.hp <= 0) this.kill(u);
   }
   kill(u: Unit) {
-    for(const w of u.weapons) w.painting=undefined;
-    for(const e of this.enemies) for(const w of e.weapons) if(w.painting?.target===u.id) w.painting=undefined;
+    for(const w of u.weapons) w.tracking=w.painting=undefined;
+    for(const e of this.enemies) for(const w of e.weapons)
+      if(w.tracking===u.id || w.painting?.target===u.id) w.tracking=w.painting=undefined;
     u.overloadUntil=undefined;
     for(const w of u.weapons) w.charge=undefined;
     u.gone = this.teamSees(u.team === 'player' ? 'enemy' : 'player', u);

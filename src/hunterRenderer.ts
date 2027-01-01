@@ -80,12 +80,12 @@ uniform float surge;
 out vec4 pixel;
 // Posed model space, before isometric projection.
 // scan.x is progress [0,1] or -1 for inactive, scan.y is crown height.
-// scan.z is final rim strength and scan.w is light on the soles.
+// scan.z is final rim strength and scan.w is light on the crown.
 vec3 armorScan(vec3 base, vec3 p, vec3 n, vec3 eye, vec4 scan) {
     float u=scan.x;
     if (u < 0.0) return base;
-    float plane=mix(scan.y + 0.075, 0.0, min(u,1.0));
-    float d=p.y-plane;
+    float plane=mix(0.0, scan.y + 0.075, min(u,1.0));
+    float d=plane-p.y;
     float aa=clamp(fwidth(d),0.018,0.07);
     float line=1.0-smoothstep(0.045,0.112+aa,abs(d));
     float skirt=exp(-abs(d)*3.45);
@@ -97,10 +97,10 @@ vec3 armorScan(vec3 base, vec3 p, vec3 n, vec3 eye, vec4 scan) {
     rgb+=vec3(0.91,0.10,0.05)*(skirt*0.48+wake*(0.15+rim*0.85));
     vec3 hot=mix(vec3(1.0,0.17,0.09),vec3(1.0,0.89,0.67),0.16+rim*0.67+0.16*tip);
     rgb=mix(base,mix(rgb,hot,line*0.96),signal);
-    // The heel lights up precisely at launch. No hit tint or pose change.
-    float foot=(1.0-smoothstep(0.12,0.76,p.y))*scan.w;
-    rgb+=vec3(1.0,0.27,0.04)*foot*0.75;
-    rgb=mix(rgb,vec3(1.0,0.97,0.76),foot*0.89);
+    // The crown lights up precisely at launch. No hit tint or pose change.
+    float crown=smoothstep(scan.y-1.0,scan.y-0.18,p.y)*scan.w;
+    rgb+=vec3(1.0,0.27,0.04)*crown*0.75;
+    rgb=mix(rgb,vec3(1.0,0.97,0.76),crown*0.89);
     rgb+=vec3(1.0,0.28,0.065)*scan.z*(0.045+rim*0.93);
     return rgb;
 }

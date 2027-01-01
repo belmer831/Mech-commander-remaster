@@ -74,6 +74,7 @@ export class BattleSound {
         const p = ev.projectile, muzzle = { x: p.sx, y: p.sy };
         if (p.team === 'player' || this.visible(muzzle)) {
           if (p.kind === 'missile') this.at('sidewinder', muzzle, .61);
+          else if (p.heavyCannon) this.at('heavy_cannon',muzzle,1.17);
           else this.at('autocannon', muzzle, p.dmg >= 15 ? .96 : .76);
         }
         break;

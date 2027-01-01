@@ -185,7 +185,7 @@ export function drawIntent(view:Field,k:number,handoffs?:Handoffs,dt=0,deferred:
   for (const [unit,target] of targets) mark(unit,target,incoming.get(unit)!,alpha);
   for (const [source,{lane:shaft,phase,target,from,to}] of locks) {
     // The live spotter replaces just the ground shaft, keeping the cover and incoming cues.
-    if (source.weapons.some(w=>w.painting?.target===target.id)) continue;
+    if (source.weapons.some(w=>w.painting?.target===target.id || w.tracking===target.id)) continue;
     if (!shaft) continue;
     const threat=cuts.get(target)??goals?.get(target)?.threat;
     const level=threat?.sides && coverAt(bearing(to,from),threat.sides);

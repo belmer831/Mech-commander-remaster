@@ -86,12 +86,34 @@ export class AutocannonFX {
     for(const b of this.bursts)this.burst(b,Math.max(0,now-b.start));
     this.lights.finish();
   }
-  private muzzle(f:Flight,t:number) {
+  private muzzle(f:Flight & {support?:boolean},t:number) {
     const {origin:{x,y},end,p,power:q}=f,a=Math.atan2(end.y-y,end.x-x),c=Math.cos(a),s=Math.sin(a);
-    const hot=clamp(1-t/.095),flare=clamp(1-t/.115);
+    const heavy=p.heavyCannon && !f.support;
+    if(heavy) {
+      // The brake vents sideways at discharge. Gas rolls out after the white core fades.
+      const pulse=clamp(1-t/.085), reach=1-(1-clamp(t/.14))**3;
+      this.glow(x+c*6,y+s*6,106,78,0xff8c36,.91*pulse,a);
+      this.glow(x+c*10,y+s*10,48,31,0xffedac,pulse,a);
+      for(const side of [-1,1]){
+        const dir=a+side*1.32, dx=Math.cos(dir), dy=Math.sin(dir);
+        const l=15+17*reach;
+        if(pulse>0) {
+          this.spike(this.hot,x+dx*l,y+dy*l,dir,l+2,7*pulse,0xff8c26,pulse);
+          this.spike(this.hot,x+dx*l*.71,y+dy*l*.71,dir,l*.72,3.8*pulse,0xffefb9,pulse);
+        }
+        const u=clamp(t/.34);
+        for(let i=0;i<3;i++) {
+          const d=(9+i*9)*reach, r=(4+8*u)*(1+i*.16);
+          const px=x+dx*d+c*(i*3+u*8), py=y+dy*d+s*(i*3+u*8)-u*9;
+          this.ink.fillStyle(0x70655d,.44*(1-u)**1.6).fillEllipse(px,py,r*2.3,r*1.7);
+          this.ink.fillStyle(0xffd5a1,.34*(1-u)**3).fillEllipse(px,py-r*.38,r*1.7,r);
+        }
+      }
+    }
+    const hot=clamp(1-t/(heavy?.112:.095)),flare=clamp(1-t/(heavy?.14:.115));
     if(hot>0){
       // Angular blast with a white core and orange lobes; not a round fireball.
-      const l=(20+8*(1-hot))*q,w=(5+4*hot)*q;
+      const l=(20+8*(1-hot))*q*(heavy?1.48:1),w=(5+4*hot)*q*(heavy?1.42:1);
       this.spike(this.hot,x+c*l,y+s*l,a,l,w,0xff6319,hot);
       this.spike(this.hot,x+c*l*.73,y+s*l*.73,a,l*.73,w*.48,0xfff2ba,hot);
       for(const sign of [-1,1]) {
@@ -103,8 +125,8 @@ export class AutocannonFX {
     }
     if(flare>0){
       // A handful of short hot propellant streaks follow the barrel.
-      for(let i=0;i<6;i++){
-        const r=noise(p.id*37+i),ang=a+(r-.5)*1.25,d=(8+14*noise(p.id*3+i))*q*(1-flare);
+      for(let i=0;i<(heavy?12:6);i++){
+        const r=noise(p.id*37+i),ang=a+(r-.5)*1.25,d=(8+14*noise(p.id*3+i))*q*(heavy?1.85:1)*(1-flare);
         const px=x+Math.cos(ang)*d,py=y+Math.sin(ang)*d;
         this.hot.lineStyle(1,0xffc870,flare*.84).lineBetween(px,py,px-Math.cos(ang)*5*flare,py-Math.sin(ang)*5*flare);
       }

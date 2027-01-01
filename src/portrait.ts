@@ -603,7 +603,7 @@ export class Portrait {
           `<div>~${a.t.toFixed(1)}s · ${sim.units.find(u=>u.id===a.enemy)?.name} → ${sim.units.find(u=>u.id===a.target)?.name??'Lost contact'} · ${a.why}</div>`).join(''):'';
         body=`<div class="intel-detail"><div class="choices">${(Object.keys(drills) as Drill[]).map(d=>button('drill-'+d,drills[d])).join('')}</div>
           ${sim.map.awareness==='h1e'
-            ? '<p>Your squad starts on Hold Fire. The cannon fires as the scan reaches your feet. Break sight behind the divider, arm evasion, or move Bastion into the line of fire. Choose Select All and Open Fire to fight back.</p>'
+            ? '<p>Your squad starts on Hold Fire. The cannon fires as the scan reaches the top of your mech. Break sight behind the divider, arm evasion, or move Bastion into the line of fire. Choose Select All and Open Fire to fight back.</p>'
             : '<p>KST (Kestrel) and BST (Bastion) follow your routes. Red arrows show enemy targets. Enemies stay at their observed positions.</p>'}
           <p>Tap Forecast to compare shot styles. Tap a cyan tick to inspect a salvo. Key marks first shots, ambushes, target changes and fire resuming after three seconds. All and Off change the ticks alone.</p>
           <h4>At the start of the plan</h4>

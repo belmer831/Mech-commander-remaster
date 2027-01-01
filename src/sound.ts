@@ -11,7 +11,7 @@ export type Cue =
   | 'kestrel_step' | 'warden_step' | 'bastion_step'
   | 'jump_jets' | 'landing' | 'smoke' | 'overcharge'
   | 'pc_blast' | 'pc_arc' | 'pc_charge'
-  | 'laser' | 'autocannon' | 'sidewinder'
+  | 'laser' | 'autocannon' | 'heavy_cannon' | 'sidewinder'
   | 'armor' | 'ricochet' | 'ground' | 'detonation' | 'component' | 'reactor'
   | 'refit' | 'salvage' | 'select' | 'contact' | 'execute' | 'heat';
 
@@ -125,6 +125,15 @@ class SoundEffects {
       group.push(buffer);
       this.clips.set(cue, group);
       if (cue === 'power_on' || cue === this.firstTap?.cue) this.online();
+      // Pair decoded takes once. One spatial voice keeps both layers on the same tick.
+      if (cue==='autocannon' || cue==='detonation') {
+        const cracks=this.clips.get('autocannon'), booms=this.clips.get('detonation');
+        const shots=this.clips.get('heavy_cannon')??[];
+        if(cracks && booms && shots.length<Math.min(cracks.length,booms.length)) {
+          shots.push(bank.heavyReport(ctx,cracks[shots.length],booms[shots.length]));
+          this.clips.set('heavy_cannon',shots);
+        }
+      }
     })).then(complete => {
       if (!request.signal.aborted) this.complete = complete;
     }).catch(e => console.warn('Sound effects unavailable', e))
@@ -256,6 +265,7 @@ class SoundEffects {
   }
 
   play(cue: Cue, gain = 1, pan = 0, offset = 0, duration?: number) {
+    if (cue==='heavy_cannon' && !this.clips.has(cue)) cue='autocannon';
     const ctx = this.context, clips = this.clips.get(cue);
     if (!this.enabled || !ctx || !this.master || this.away || document.hidden) return;
     if (!clips?.length || ctx.state !== 'running') {
@@ -264,7 +274,7 @@ class SoundEffects {
     }
     const now = ctx.currentTime;
     if (now - (this.last.get(cue) ?? -Infinity) < (gap[cue] ?? .035)) return;
-    const priority = cue === 'bastion_online' || cue === 'pc_blast' ? 4
+    const priority = cue === 'bastion_online' || cue === 'pc_blast' || cue==='heavy_cannon' ? 4
       : cue === 'salvage' || cue === 'power_on' || cue === 'reactor' || cue === 'contact' || cue === 'heat' || cue === 'shutdown' ? 3
       : cue.endsWith('_step') || cue === 'traverse' ? 0 : gain < .45 ? 1 : 2;
     // Reserve room for alerts, direct fire and a dying reactor in a busy fight.
