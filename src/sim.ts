@@ -95,7 +95,7 @@ export const MISSILE_COVER = 0.25;
 const searchTicks=Math.round(.65*BASE_SPEED*TICK);
 export const H1E = {
   search:searchTicks, scan:Math.round(2.25*BASE_SPEED*TICK)-searchTicks,
-  damage:45, reload:6.5, speed:20,
+  damage:45, reload:6, speed:20,
 } as const;
 export interface Weapon {
   painter?:boolean;

@@ -1,4 +1,5 @@
 import { PC14 } from './items';
+import { scanSignal } from './tankSight';
 import { opening } from './launch';
 import { LiftAudio, type LiftPhase } from './liftAudio';
 import { music } from './music';
@@ -76,6 +77,7 @@ class SoundEffects {
       disconnect();
       this.master = this.context = undefined;
       this.clips.clear();
+      this.scans.clear();
       this.decoded.clear();
       this.complete = false;
     });
@@ -175,10 +177,21 @@ class SoundEffects {
     this.lift.sync(phase, paused || this.away || !this.enabled, this.clips.get('bastion_lift')?.[0], this.master);
   }
 
+  private scans = new Map<boolean,AudioBuffer>();
+  syncScan(offset:number|undefined, locked:boolean, rate:number) {
+    const ctx=this.context;
+    let buffer=this.scans.get(locked);
+    if(!buffer && ctx && offset!==undefined && this.enabled && rate>0) {
+      buffer=scanSignal(ctx,locked);
+      this.scans.set(locked,buffer);
+    }
+    this.syncPhase('h1e',offset,rate,buffer);
+  }
+
   // Follow the visible PC-14's actual simulation cursor
   // instead of allowing the audio clock to complete a cancelled/paused charge.
   private phases = new Map<string,{source:AudioBufferSourceNode; gain:GainNode; start:number; rate:number; offset:number}>();
-  syncPhase(cue:'pc_charge'|'pc_arc'|'siren', offset:number|undefined, rate:number, buffer?:AudioBuffer) {
+  syncPhase(cue:'pc_charge'|'pc_arc'|'siren'|'h1e', offset:number|undefined, rate:number, buffer?:AudioBuffer) {
     const ctx=this.context, clip=buffer??this.clips.get(cue)?.[0], master=this.master, old=this.phases.get(cue);
     // Map both the playback cursor and rate to the recording, including resumes.
     if(cue==='pc_charge' && clip && offset!==undefined) {
@@ -190,7 +203,7 @@ class SoundEffects {
       offset!==undefined && offset>=0 && offset<clip.duration && rate>0;
     if(old) {
       const time=old.gain.context.currentTime;
-      if(audible && old.rate===rate && Math.abs(offset!-old.offset-(time-old.start)*rate)<.10)return;
+      if(audible && old.source.buffer===clip && old.rate===rate && Math.abs(offset!-old.offset-(time-old.start)*rate)<.10)return;
       old.gain.gain.cancelScheduledValues(time);
       old.gain.gain.setTargetAtTime(0,time,.009);
       old.source.stop(time+.043);
@@ -257,6 +270,7 @@ class SoundEffects {
     this.syncPhase('pc_charge',undefined,0);
     this.syncPhase('pc_arc',undefined,0);
     this.syncPhase('siren',undefined,0);
+    this.syncPhase('h1e',undefined,0);
     if (resetLift) this.lift.stop(); else this.lift.pause();
     this.activation = false;
     this.firstTap = undefined;
