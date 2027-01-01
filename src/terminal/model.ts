@@ -38,7 +38,8 @@ function rounded(c: Canvas, x: number, y: number, w: number, h: number, r: numbe
   c.beginPath(); c.roundRect(x,y,w,h,r); c.fill();
 }
 
-export function drawTerminal(c: Canvas) {
+// -1 is the idle prompt, 0..2 the transfer scan, 3 the latched check.
+export function drawTerminal(c: Canvas, display = -1) {
   c.lineJoin='round';
   box(c,-.45,-.42,0,.9,.84,.09,steel);
   box(c,-.37,-.34,.09,.74,.68,.5,cream);
@@ -83,8 +84,18 @@ export function drawTerminal(c: Canvas) {
     c.beginPath();c.moveTo(.1,.1);c.lineTo(.27,.1);c.lineTo(-.13,.61);c.lineTo(-.30,.61);c.fill();
     c.restore();
     c.strokeStyle='#78fff6';c.lineWidth=.072;
-    c.beginPath();c.moveTo(-.216,.219);c.lineTo(-.055,.35);c.lineTo(-.216,.473);
-    c.moveTo(.014,.464);c.lineTo(.225,.464);c.stroke();
+    if (display === 3) {
+      c.strokeStyle='#a1fff1'; c.lineWidth=.088;
+      c.beginPath();c.moveTo(-.213,.342);c.lineTo(-.06,.477);c.lineTo(.208,.194);c.stroke();
+    } else if (display >= 0) {
+      for (let row=0; row<3; row++) {
+        c.fillStyle = display===row ? '#a5fff5' : '#29adb2';
+        c.fillRect(-.223,.201+row*.116,.446,.065);
+      }
+    } else {
+      c.beginPath();c.moveTo(-.216,.219);c.lineTo(-.055,.35);c.lineTo(-.216,.473);
+      c.moveTo(.014,.464);c.lineTo(.225,.464);c.stroke();
+    }
   });
   box(c,-.447,.151,.55,.894,.325,.113,steel);
   box(c,-.38,.476,.574,.76,.011,.048,['#b2ffff','#5afaf9','#29b7d6']);
