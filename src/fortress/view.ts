@@ -26,7 +26,11 @@ export class GateView {
     const top = (w.ui?.portrait?.mapTop || 58 / UIS) + 44 / UIS;
     const bottom = w.ui?.stackTop || cam.height / DPR - 200 / UIS;
     const z = Math.max(.50, Math.min(2.05, cam.width / DPR / 454, (bottom - top + 28 / UIS) / 344));
-    const p = toScreen(this.gate.x + 2.45, this.gate.y + .88);
+    const wing = this.gate.returnWing;
+    const corner = new URLSearchParams(location.search).get('start') === 'corner';
+    const p = corner && wing
+      ? toScreen(this.gate.wallSpan[1] - .5, (this.gate.y + wing.y + 1) / 2)
+      : toScreen(this.gate.x + 2.45, this.gate.y + .88);
     w.setZoom(z);
     cam.centerOn(p.x, p.y - 38 + (cam.height / DPR - top - bottom + 25 / UIS) / (2 * z));
   }

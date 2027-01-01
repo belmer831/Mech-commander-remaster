@@ -28,7 +28,20 @@ export const fortressDrill: TutDef = {
     const row = (origin.y - 1) * map.w;
     map.height.fill(0, row + left, row + right);
     map.blocked.fill(0, row + left, row + right);
-    placeFortress(map, { ...origin, width: 4, wallSpan: [left, right], progress: 0, travel: 1.2, opening: false });
+    // The east wing steps back five rows. Remove the 2×2 block
+    // on the new alignment in the two Gate 07 sandboxes only.
+    const corner = tile(12, 2);
+    map.buildings = map.buildings.filter(b => {
+      if (b.x !== corner.x+1 || b.y !== corner.y) return true;
+      for (let y=b.y; y<b.y+b.d; y++) {
+        const i = y*map.w + b.x;
+        map.blocked.fill(0,i,i+b.w);
+        map.height.fill(0,i,i+b.w);
+      }
+      return false;
+    });
+    placeFortress(map, { ...origin, width: 4, wallSpan: [left, corner.x+1],
+      returnWing: { y: corner.y, end: right }, progress: 0, travel: 1.2, opening: false });
     return map;
   },
   setup(sim, state) {
