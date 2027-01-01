@@ -3,11 +3,11 @@ import type {World} from '../world';
 import {toScreen} from '../iso';
 import {paintA2} from './a2.js';
 import type {Gate} from './gate';
+import {clearRadius, StripFade, wallOpacity, wallPipeline, type Reveal} from './wallFade';
 
 const res=3;
 type Layer={canvas:HTMLCanvasElement;x:number;y:number;kind:Parameters<typeof paintA2>[1];repaint:(level:number)=>void};
-type Strip={x:number;y:number;texture:Phaser.Textures.CanvasTexture;nearGate:boolean;last:string};
-type Reveal={x:number;y:number;rx:number;ry:number;amount:number};
+type Strip={x:number;y:number;texture:Phaser.Textures.CanvasTexture;nearGate:boolean;last:string;fade?:StripFade};
 let serial=0;
 const width=64,height=248,pad=1;
 function canvas(w:number,h:number){
@@ -18,20 +18,14 @@ function smooth(t:number){t=Math.max(0,Math.min(1,t));return t*t*(3-2*t)}
 export class Fortress {
   private layers:Layer[]=[];
   private strips:Strip[]=[];
-  private mask=canvas(width+2*pad,height).getContext('2d')!;
+  private mask?:CanvasRenderingContext2D;
+  private local:Reveal[]=[];
   private progress=-1;
   private lit=false;
   solid=false;
-  get alpha(){return this.solid?1:.25}
+  get alpha(){return this.solid?1:wallOpacity}
   constructor(private w:World,private g:Gate){
-    // Reuse one alpha-only ramp across strips. Ease in and out of the
-    // transition so neither the clear center nor the rim has a hard edge.
-    const fade=this.mask.createRadialGradient(0,0,0,0,0,1);
-    for(let i=0;i<=16;i++){
-      const t=i/16;
-      fade.addColorStop(.30+.70*t,`rgba(0,0,0,${1-smooth(t)})`);
-    }
-    this.mask.fillStyle=fade;
+    const pipeline=wallPipeline(w.game);
     const [start,end]=g.wallSpan;
     // Anchor the repeat at each pier. Cap any unmatched perimeter tile.
     let x=g.x-1;
@@ -53,17 +47,31 @@ export class Fortress {
       const texture=w.textures.createCanvas(key,(width+2*pad)*res,height*res)!;
       // Only the depth sort is sliced. The reveal is continuous in world
       // coordinates. Sample a small gutter on each side under linear filtering.
+      const images:Phaser.GameObjects.Image[]=[];
       for(const dx of [0,32]){
         const frame=String(dx);
         texture.add(frame,0,(dx+pad)*res,0,32*res,height*res);
-        w.add.image(x+dx,y,key,frame).setOrigin(0).setScale(1/res).setDepth(y+169+(dx+16)/2+16);
+        images.push(w.add.image(x+dx,y,key,frame).setOrigin(0).setScale(1/res).setDepth(y+169+(dx+16)/2+16));
       }
-      this.strips.push({x:x-pad,y,texture,nearGate:x+width>=door.x-68&&x<=door.x+32*(g.width+1)+4,last:'new'});
+      const fade=pipeline?new StripFade(pipeline,images):undefined;
+      this.strips.push({x:x-pad,y,texture,fade,nearGate:x+width>=door.x-68&&x<=door.x+32*(g.width+1)+4,last:'new'});
     }
     w.events.once('shutdown',()=>{
       for(const a of this.strips)w.textures.remove(a.texture.key);
       this.layers=[];this.strips=[];
     });
+  }
+  private createMask(){
+    // Reuse one alpha-only ramp across strips. Ease in and out of the
+    // transition so neither the clear center nor the rim has a hard edge.
+    const mask=canvas(width+2*pad,height).getContext('2d')!;
+    const fade=mask.createRadialGradient(0,0,0,0,0,1);
+    for(let i=0;i<=16;i++){
+      const t=i/16;
+      fade.addColorStop(clearRadius+(1-clearRadius)*t,`rgba(0,0,0,${1-smooth(t)})`);
+    }
+    mask.fillStyle=fade;
+    return mask;
   }
   private add(kind:Layer['kind'],span:number,x:number,artX:number) {
     const g=this.g;
@@ -102,14 +110,20 @@ export class Fortress {
       if(!amount)continue;
       const mech=u.kind==='mech',size=mech?w.scaleOf(u)/.85:1;
       const x=Math.round(low.x*2)/2,y=Math.round((low.y-(mech?30*size:13))*2)/2;
-      // Extend the tail while keeping the midpoint near the previous radius.
-      spots.push({x,y,rx:mech?81*size:92,ry:mech?117*size:75,amount});
+      spots.push({x,y,rx:mech?89*size:101,ry:mech?129*size:83,amount});
     }
     return spots;
   }
   private compose(strip:Strip,spots:Reveal[],changed:boolean){
     const {x,y,texture}=strip,W=width+2*pad;
-    const local=spots.filter(p=>p.x+p.rx>x&&p.x-p.rx<x+W&&p.y+p.ry>y&&p.y-p.ry<y+height);
+    const local=this.local;
+    local.length=0;
+    for(const p of spots){
+      if(p.x+p.rx>x&&p.x-p.rx<x+W&&p.y+p.ry>y&&p.y-p.ry<y+height)local.push(p);
+    }
+    // In WebGL, moving the reveal changes uniforms only. The original art
+    // stays on the GPU unless the door moves or a Canvas mask needs clearing.
+    if(strip.fade?.update(local,x,y,W,height))local.length=0;
     const signature=local.length?this.alpha+'|'+local.map(s=>[s.x,s.y,s.rx,s.ry,s.amount].join(',')).join('|'):'';
     if(strip.last===signature&&!(changed&&strip.nearGate))return;
     strip.last=signature;
@@ -122,7 +136,7 @@ export class Fortress {
     if(local.length){
       // All units contribute to one mask. The chosen opacity is applied
       // once even when two mechs overlap or straddle an armour joint.
-      const m=this.mask;
+      const m=this.mask??=this.createMask();
       m.clearRect(0,0,W,height);
       for(const s of local){
         m.save();m.translate(s.x-x,s.y-y);m.scale(s.rx,s.ry);m.globalAlpha=s.amount;

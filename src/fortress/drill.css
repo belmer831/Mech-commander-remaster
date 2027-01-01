@@ -13,3 +13,8 @@
 @media(max-width:410px){#combat.fortress .wallbar button{font-size:12px;padding:0 1px}}
 @media(max-width:340px){#combat.fortress .wallbar{gap:3px}#combat.fortress .wallbar button{font-size:11px}}
 @media(min-width:760px){#combat.fortress .wallbar{order:0;flex-basis:414px;margin:0}#combat.fortress header{flex-wrap:nowrap}}
+
+#performance-meter.fortress-meter { top:calc(var(--safe-top, 0px) + 149px);left:6px }
+@media(min-width:760px) {
+  #performance-meter.fortress-meter { top:calc(var(--safe-top, 0px) + 56px);left:52px }
+}

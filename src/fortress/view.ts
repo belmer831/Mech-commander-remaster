@@ -3,6 +3,7 @@ import { DPR, UIS, type World } from '../world';
 import { Fortress } from './fortress';
 import type { Gate } from './gate';
 import { sfx } from '../sound';
+import { frames } from '../performance';
 import './drill.css';
 
 export class GateView {
@@ -10,6 +11,15 @@ export class GateView {
   private destination?: { x: number; y: number };
   constructor(private w: World, readonly gate: Gate) {
     this.wall = new Fortress(w, gate);
+    if (w.mission === 'fortress' && new URLSearchParams(location.search).get('perf') === '1' && !frames.enabled) {
+      frames.toggle();
+      const meter = document.getElementById('performance-meter');
+      if (meter) {
+        meter.classList.add('fortress-meter');
+        meter.style.top = meter.style.left = '';
+      }
+      w.events.once('shutdown', () => { if (frames.enabled) frames.toggle(); });
+    }
   }
   frame() {
     const w = this.w, cam = w.cameras.main;
