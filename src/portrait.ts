@@ -21,6 +21,7 @@ import { EVADE_HOLD_MS } from './evade';
 import type { UI } from './ui';
 import { ABILITY, OUTRO_S, PING, OVERHEAT, chargeFraction, firePending, type Unit, type Weapon, type Objective, type Loc } from './sim';
 import { BASE_SPEED, RES, UIS } from './world';
+import type { GarageTrial } from './terminal/drill';
 import { powered } from './radar';
 import { rangeName, exercise, instructions, missionExercise, selectExercise } from './range';
 import { rangeHeading, rangeReadout, waveNotice } from './rangeScore';
@@ -554,6 +555,10 @@ export class Portrait {
       title = w.mission==='sandbox' ? rangeName(exercise()) : `Objectives · ${goals.filter(o=>o.done).length} of ${goals.length} complete`;
       body = goals.map((o,i) => button('goal-'+i,o.name,
         `<b>${o.done?'✓':o.id}</b><span>${o.name}${o.optional?' · Optional':''}</span><small>${progress(o)}</small>`)).join('');
+      if(w.mission==='terminal'){
+        title='Canal garage';
+        body='<p>Move onto the gold tile and hold for three seconds. Moving away interrupts the link. Return to operate the shutter again.</p>';
+      }
       if(w.mission==='tut1'){
         title='Pinned at the Crossing';
         const stage=rescueStage(sim.player.length>=3,w.tst.secured);
@@ -827,6 +832,11 @@ export class Portrait {
       const status=down ? '✓ '+down.name :
         w.air.mode==='demo'?airLine('practice'):w.air.mode==='lesson'?[airLine('goalWest'),airLine('goalEast'),airLine('goalBoss')][done]??airLine('goalEnd'):airLine('freeMode');
       setText(header.querySelector('small')!,status);
+    } else if(w.mission==='terminal'){
+      const trial: GarageTrial = w.tst.garage;
+      setText(header.querySelector('b')!,'07');
+      setText(header.querySelector('strong')!,trial.terminal.complete ? (trial.open?'Garage open':'Garage closed') : (trial.open?'Close garage':'Open garage'));
+      setText(header.querySelector('small')!,trial.prompt(w.paused,sim.player[0]));
     } else if(w.mission==='tut1'){
       const leg=w.tst.secured??0, number=w.coach?.part??1;
       const stage=rescueStage(sim.player.length>=3,leg);

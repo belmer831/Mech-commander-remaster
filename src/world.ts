@@ -45,6 +45,7 @@ import { CombatReactor, reactorTint } from './combatReactor';
 import { profileFor, wreckMask } from './reactorProfiles';
 import { RUPTURE } from './reactorChoreography';
 import { footShadow, makeArt, buildingKey, siteKey, wallKey, mechKey, SPR_CX, SPR_CY, SPR } from './art';
+import { TerminalView } from './terminal/view';
 import { toScreen, toWorld, dirIndex, angDiff, lerpAng, chassisScale, TW, TH, MAP_PX_W, MAP_PX_H, DIRS } from './iso';
 
 // S3 / P2 drum sentry: rest 0..15, fixed foundation 16, barrel-only recoil poses 17..64.
@@ -216,6 +217,7 @@ export class World extends Phaser.Scene {
     // Jackals can enter mid-fight through a wave or a dropship.
     preloadHunter('jackal/g2');
     if(missionStore.get()==='sandbox' && exercise().mission==='roost')preloadDesertKit(this);
+    if (missionStore.get()==='terminal') preloadGarrison(this);
     if (['tut0','tut1','gateDrill'].includes(missionStore.get())) {
       if (missionStore.get()==='tut1') preloadGarrison(this);
       else preloadDesertKit(this);
@@ -284,7 +286,7 @@ export class World extends Phaser.Scene {
         Object.assign(this.tst, frame.state, { reviewed: true, look: frame.focus, at: '', lookT: this.time.now + 60 });
       }
       const unarmed = trainingRefit(this.tut);
-      this.briefing = this.mission !== 'gateDrill' && !frame && !takeCheckpoint(sim, this.tut, this.tst) && (!!unarmed || missionStore.linkedTraining !== 'tut0');
+      this.briefing = this.mission !== 'terminal' && this.mission !== 'gateDrill' && !frame && !takeCheckpoint(sim, this.tut, this.tst) && (!!unarmed || missionStore.linkedTraining !== 'tut0');
       if(reviewBuild && this.mission==='tut1' && !frame && crossingBeat==='d7'){
         stageSwitchReview(sim,this.tst);
         this.briefing=false;
@@ -350,6 +352,7 @@ export class World extends Phaser.Scene {
     this.paused = !map.watchRadar && this.air?.mode!=='demo'; this.planned.clear(); this.speed = 1; this.resumed = resumed;
     this.rewardUntil = 0; this.fxNow = 0; this.slow = 1; this.slowT = 0; this.finale = false; this.tweens.timeScale = 1; this.time.timeScale = 1;
     const island = this.drawTerrain(map);
+    this.terminalView = this.mission==='terminal' ? new TerminalView(this,this.tst.garage) : undefined;
     this.wingView=sim.wing?new WingView(this):undefined;
     for (const u of this.sim.units) this.addView(u);
     const previousHurt = sim.onHurt;
@@ -399,7 +402,8 @@ export class World extends Phaser.Scene {
     cam.setBounds(-200, -100, MAP_PX_W + 400, MAP_PX_H + 200);
     // Tutorial cues can pan at the deployment scale. Reserve zoom changes for flyovers.
     this.setZoom(this.air||this.mission==='tut1'?0.76:ZOOM);
-    const p = this.air && (this.briefing || this.air.start==='free') ? squadView(this) :
+    const p = this.terminalView ? toScreen(this.terminalView.trial.terminal.pad.x-1, this.terminalView.trial.terminal.pad.y) :
+      this.air && (this.briefing || this.air.start==='free') ? squadView(this) :
       this.air && ['stage','screen'].includes(this.air.lesson.beat)?toScreen(19,21):toScreen(this.sim.player[0].x + 3, this.sim.player[0].y);
     this.trayOffset = 0; this.rangeFramed=false;
     if (practice) {
@@ -436,6 +440,7 @@ export class World extends Phaser.Scene {
     this.events.once('shutdown', () => document.removeEventListener('visibilitychange', vis));
   }
 
+  private terminalView?: TerminalView;
   private crossingField?:CrossingField;
   private dockHaze?:()=>void;
   private demolition?:MissionCity;
@@ -931,6 +936,14 @@ export class World extends Phaser.Scene {
       if(last && this.live().length) {
         this.ui.mode='move';
         this.command(action,{x:last.x,y:last.y});return;
+      }
+    }
+    if (this.terminalView && action==='move' && this.live().length) {
+      const t=this.terminalView.trial.terminal;
+      if (t.onPad(this.pickWorld(sx,sy))) {
+        this.groupMove(t.pad.x,t.pad.y);
+        this.mark(t.pad.x,t.pad.y,0x8fe388);
+        return;
       }
     }
     if (this.patrolSelf(sx, sy)) return;
@@ -2651,6 +2664,7 @@ export class World extends Phaser.Scene {
     this.punch.finish();
     this.beams = this.beams.filter(b => b.t > 0);
 
+    this.terminalView?.draw(1/(this.zoom*UIS));
     if(this.mission==='tut1')this.crossingField?.draw(this,gg,tg,1/(this.zoom*UIS));
     if (this.canalOverview || (this.air&&this.briefing)) return; // No combat labels, radar pips or contacts on the tour.
     // Cards replace the health bar alone. Keep the same foot label on either side of Plan.

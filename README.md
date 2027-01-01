@@ -6,6 +6,10 @@ Mobile-first isometric real-time mech squad tactics. Phase 0 and 1 of the featur
 - `npm install`, then `npm run dev` and open the printed URL on your phone (same Wi-Fi), or `npm run build`.
 - Stack: TypeScript, Phaser 3.90, Vite. Capacitor wrapping for iOS/Android comes later.
 
+## Canal garage
+
+[Play the terminal drill](https://belmer831.github.io/Mech-commander-remaster/?training=terminal) or open `?training=terminal` locally. Tap the gold tile in front of the screen, then Execute. Hold for three seconds to open the shutter. Leaving early cancels the countdown. Step off and return to close it. The drill uses an issued Kestrel and leaves campaign progress alone.
+
 ## Layout
 - `src/sim.ts`: fixed 20 Hz simulation (units, orders, weapons, projectiles, damage). No Phaser, so it can be snapshotted for suspend/resume.
 - `src/path.ts`: A* pathfinding with string pulling.
