@@ -97,13 +97,24 @@ try {
   scout.loadout[1]='las';
   heavy.loadout[1]=null;
   const before=structuredClone(c);
+  // Optional drills supply their own kits, even after a campaign refit.
+  const scoutKit=['las','las'], heavyKit=[null,null,'lrm'], unarmed=[null,null,null];
+  const issued={
+    gateDrill:[scoutKit,heavyKit],
+    garage:[scoutKit],
+    terminal:[scoutKit],
+    fortress:[scoutKit,heavyKit,unarmed],
+    checkpoint:[scoutKit,heavyKit,unarmed]
+  };
   for(const t of Object.values(TUTS)){
     assert.equal(trainingRefit(t),undefined);
     const squad=tutSquad(t);
     const s=new Sim(t.map(),squad),st={};
     setupTut(s,t,st);
-    if(t.id==='gateDrill'){
-      assert.deepEqual(s.player.map(u=>u.weapons.map(w=>w.itemId)),[['las','las'],['lrm']]);
+    if(issued[t.id]){
+      assert.deepEqual(squad.map(m=>m.loadout),issued[t.id],t.id);
+      assert.deepEqual(s.player.map(u=>u.weapons.map(w=>w.itemId)),issued[t.id].map(kit=>kit.filter(Boolean)),t.id);
+      assert.deepEqual(c,before,t.id+' must leave campaign equipment unchanged');
       continue;
     }
     for(const [i,u] of s.player.entries()){

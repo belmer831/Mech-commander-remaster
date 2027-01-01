@@ -1,4 +1,5 @@
 import type {World} from '../world';
+import { useMissionTextures } from '../missionTextures';
 import type {Building, GameMap} from '../map';
 import {toScreen,OX,OY} from '../iso';
 import {routes} from './field';
@@ -10,11 +11,12 @@ import {PC14} from '../items';
 import atlas from './art/frames.json';
 
 const frames:Record<string,number[]> = atlas;
-const quay='air-quay', cargo='air-stack';
+const quay='air-quay', cargo='air-stack', haze='air-harbor-haze';
 const address=(b:Building)=>[b.x,b.y,b.w,b.d].join(',');
 export const DOCK_SKY=0x031727;
 
 export function preloadDock(w:World){
+  useMissionTextures(w,quay,cargo,haze);
   if(!w.textures.exists(quay))w.load.image(quay,new URL('./art/quay.webp',import.meta.url).href);
   if(!w.textures.exists(cargo))w.load.image(cargo,new URL('./art/cargo.webp',import.meta.url).href);
 }
@@ -62,10 +64,9 @@ export function hitsDock(img:Phaser.GameObjects.Image,x:number,y:number){
 // Only the off-board portion is softly shaded. The on-board shroud, pings
 // and last-known contacts remain entirely under the simulation's control.
 function dockHaze(w:World,map:GameMap){
-  const key='air-harbor-haze';
-  const tex=(w.textures.exists(key)?w.textures.get(key):w.textures.createCanvas(key,880,504)) as Phaser.Textures.CanvasTexture;
+  const tex=(w.textures.exists(haze)?w.textures.get(haze):w.textures.createCanvas(haze,880,504)) as Phaser.Textures.CanvasTexture;
   tex.setFilter(0);
-  const overlay=w.add.image(OX,OY+512,key).setScale(4).setDepth(-42).setVisible(false);
+  const overlay=w.add.image(OX,OY+512,haze).setScale(4).setDepth(-42).setVisible(false);
   const ctx=tex.context;
   let last='';
   return ()=>{

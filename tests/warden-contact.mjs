@@ -15,7 +15,7 @@ const {module:game}=await runnerImport('./src/world.ts',{
       if(id==='./sound')return '\0effects';
     },
     load(id){
-      if(id==='\0scene')return 'export default { Scene:class{}, Math:{Clamp:(v,lo,hi)=>Math.max(lo,Math.min(hi,v))} }';
+      if(id==='\0scene')return 'export default { Scene:class{}, Renderer:{WebGL:{Pipelines:{SinglePipeline:class{}}}}, Math:{Clamp:(v,lo,hi)=>Math.max(lo,Math.min(hi,v))} }';
       if(id==='\0style')return 'export default {}';
       if(id==='\0effects')return 'export const sfx={warden:globalThis.testRadio,play(){},flyby(){}}';
     },

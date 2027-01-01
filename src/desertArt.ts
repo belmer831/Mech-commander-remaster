@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import { useMissionTextures } from './missionTextures';
 import { OX, OY, TW, TH, toScreen } from './iso';
 import type { GameMap, Building } from './map';
 import { DESERT_COVER_PX } from './desertLayout';
@@ -33,6 +34,7 @@ const DESERT_SPRITES = {
 export const DESERT_HATCH_KEY='desert-hatch-frames';
 const HATCH_ATLAS=new URL('./assets/desert/hatch.webp',import.meta.url).href;
 const floorURL = new URL('./assets/desert/first-contact-ground.webp',import.meta.url).href;
+const floorKey = 'desert-island-v6-first-contact-v7';
 let warmed = false;
 export function warmDesert() {
   if (warmed || (navigator as Navigator & {connection?:{saveData?:boolean}}).connection?.saveData) return;
@@ -46,8 +48,8 @@ export function warmDesert() {
 export function preloadDesertKit(scene:Phaser.Scene) {
   // Only this version of the First Contact layout matches the baked floor.
   // A missing file or a new layout falls through to desertFloor's canvas renderer.
-  const floor = 'desert-island-v6-first-contact-v7';
-  if (!scene.textures.exists(floor)) scene.load.image(floor,floorURL);
+  useMissionTextures(scene,floorKey,DESERT_HATCH_KEY,...Object.keys(DESERT_SPRITES));
+  if (!scene.textures.exists(floorKey)) scene.load.image(floorKey,floorURL);
   if(!scene.textures.exists(DESERT_HATCH_KEY))scene.load.spritesheet(DESERT_HATCH_KEY,HATCH_ATLAS,{frameWidth:384,frameHeight:224});
   for (const [key,url] of Object.entries(DESERT_SPRITES)) if(!scene.textures.exists(key)) scene.load.image(key,url);
 }
@@ -240,6 +242,7 @@ export function desertFloor(scene:Phaser.Scene,m:GameMap) {
   }
   x0=Math.floor(x0)-2;y0=Math.floor(y0)-2;
   const w=Math.ceil(x1-x0)+3,h=Math.ceil(y1-y0)+34,key='desert-island-v6-'+(m.desert?.key ?? 'default');
+  if (key!==floorKey) useMissionTextures(scene,key);
   const has=(x:number,y:number)=>x>=0&&y>=0&&x<m.w&&y<m.h&&!!mask[y*m.w+x];
   if(!scene.textures.exists(key)){
     const tex=scene.textures.createCanvas(key,w,h)!;const ctx=tex.context;

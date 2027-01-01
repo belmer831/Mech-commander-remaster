@@ -1,5 +1,6 @@
 import { TerminalView } from '../terminal/view';
 import { FlankPin } from './flanks';
+import { useMissionTextures } from '../missionTextures';
 import type Phaser from 'phaser';
 import { toScreen } from '../iso';
 import { sfx } from '../sound';
@@ -13,6 +14,7 @@ import siren from './siren-b.wav';
 const cue='checkpoint-siren';
 
 export function preloadCheckpoint(scene: Phaser.Scene) {
+  useMissionTextures(scene,S3_KEY);
   if (!scene.cache.audio.exists(cue)) scene.load.audio(cue,siren);
   if (!scene.textures.exists(S3_KEY)) scene.load.spritesheet(S3_KEY,sheet,S3_FRAME);
 }
