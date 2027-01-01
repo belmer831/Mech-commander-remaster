@@ -13,19 +13,19 @@ export function sweep(age:number) {
 }
 
 export function drawSight(g:Phaser.GameObjects.Graphics, turret:Point, torso:number,
-                          chest:Point, age:number|undefined, scale:number, tracked:boolean) {
+                          chest:Point, age:number, scale:number, tracked:boolean) {
   // Project the original left lamp relative to the rotating turret socket.
-  const angle=tracked || age===undefined ? 0 : sweep(age), yaw=torso+Math.PI/4+.68;
+  const angle=tracked ? 0 : sweep(age), yaw=torso+Math.PI/4+.68;
   const x=turret.x+15*Math.cos(yaw), y=turret.y+7.5*Math.sin(yaw)-6.35;
-  const t=(age??0)*seconds, on=age===undefined ? .42 : tracked ? 1 : clamp((t-.145)/.046);
+  const t=age*seconds, on=tracked ? 1 : clamp((t-.145)/.046);
   const w=Math.min(2.1,Math.max(.75,1/scale));
-  const lock=tracked || age===undefined || age<H1E.search ? 0 : clamp(1-(age-H1E.search)*seconds/.13);
+  const lock=tracked || age<H1E.search ? 0 : clamp(1-(age-H1E.search)*seconds/.13);
   if(on>0) {
     const dx=chest.x-x, dy=2*(chest.y-y);
     const ray=(a:number)=>({x:x+dx*Math.cos(a)-dy*Math.sin(a),
       y:y+.5*(dx*Math.sin(a)+dy*Math.cos(a))});
     const end=ray(angle);
-    if(angle>0 && age!==undefined) {
+    if(angle>0) {
       const trail=ray(sweep(age-.114/seconds));
       g.fillStyle(0xff4b36,.13*on).fillTriangle(x,y,trail.x,trail.y,end.x,end.y);
     }
