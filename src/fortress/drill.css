@@ -1,0 +1,15 @@
+#combat.fortress header strong {font-size:15px}
+#combat.fortress header small {font-size:12px;line-height:1.2}
+#combat.fortress [data-cmd=gate-reset] {width:58px;color:#ffcf83;font-size:14px}
+@media(max-width:450px){#combat.fortress header b {display:none}#combat.fortress header small{font-size:11px}#combat.fortress header i {margin-right:4px}}
+@media(max-width:350px){#combat.fortress header button {width:37px}#combat.fortress [data-cmd=gate-reset]{width:43px}}
+#combat.fortress header{flex-wrap:wrap}
+#combat.fortress .wallbar{display:flex;flex-basis:100%;gap:5px;height:40px;margin:0 0 4px}
+#combat.fortress .wallbar button{width:auto;flex:1 0 0;min-height:38px;font-size:14px;line-height:1;justify-content:center;color:#e2ebea;padding:0 4px;white-space:nowrap;touch-action:manipulation;border-radius:5px}
+#combat.fortress .wallbar [data-cmd=gate-cross]{flex-grow:1.22}
+#combat.fortress .wallbar [data-cmd=gate-walk]{flex-grow:1.14;background:#4b321e;color:#ffda98;border-color:#c5914d}
+#combat.fortress .wallbar [data-cmd=gate-fade]{color:#a9e6ff;flex-grow:1.1}
+#combat.fortress .wallbar button:disabled{opacity:.5}
+@media(max-width:410px){#combat.fortress .wallbar button{font-size:12px;padding:0 1px}}
+@media(max-width:340px){#combat.fortress .wallbar{gap:3px}#combat.fortress .wallbar button{font-size:11px}}
+@media(min-width:760px){#combat.fortress .wallbar{order:0;flex-basis:414px;margin:0}#combat.fortress header{flex-wrap:nowrap}}

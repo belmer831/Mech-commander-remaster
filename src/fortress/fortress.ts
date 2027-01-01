@@ -1,0 +1,141 @@
+import type Phaser from 'phaser';
+import type {World} from '../world';
+import {toScreen} from '../iso';
+import {paintA2} from './a2.js';
+import type {Gate} from './gate';
+
+const res=3;
+type Layer={canvas:HTMLCanvasElement;x:number;y:number;kind:Parameters<typeof paintA2>[1];repaint:(level:number)=>void};
+type Strip={x:number;y:number;texture:Phaser.Textures.CanvasTexture;nearGate:boolean;last:string};
+type Reveal={x:number;y:number;rx:number;ry:number;amount:number};
+let serial=0;
+const width=64,height=248,pad=1;
+function canvas(w:number,h:number){
+  const c=document.createElement('canvas');c.width=w;c.height=h;return c;
+}
+function smooth(t:number){t=Math.max(0,Math.min(1,t));return t*t*(3-2*t)}
+
+export class Fortress {
+  private layers:Layer[]=[];
+  private strips:Strip[]=[];
+  private mask=canvas(width+2*pad,height).getContext('2d')!;
+  private progress=-1;
+  private lit=false;
+  alpha=.27;
+  constructor(private w:World,private g:Gate){
+    const [start,end]=g.wallSpan;
+    // Anchor the repeat at each pier. Cap any unmatched perimeter tile.
+    let x=g.x-1;
+    while(x-2>=start){this.add('left',2,x-2,0);x-=2}
+    if(x>start)this.add('end',1,start,8);
+    this.add('leftPost',1,g.x-1,2);
+    this.add('door',g.width,g.x,3);
+    this.add('rightPost',1,g.x+g.width,7);
+    x=g.x+g.width+1;
+    while(x+2<=end){this.add('right',2,x,8);x+=2}
+    if(x<end)this.add('end',1,x,8);
+    // Composite the opaque parts first. Adjacent faces cannot double-tint
+    // a mech or leave an interior surface behind a transparent post.
+    const origin=toScreen(start,g.y),door=toScreen(g.x,g.y);
+    const right=toScreen(end,g.y).x+2;
+    for(let x=origin.x-34;x<right;x+=width){
+      const y=origin.y+(x-origin.x)/2-169;
+      const key='fortress-a2-'+(++serial);
+      const texture=w.textures.createCanvas(key,(width+2*pad)*res,height*res)!;
+      // Only the depth sort is sliced. The reveal is continuous in world
+      // coordinates. Sample a small gutter on each side under linear filtering.
+      for(const dx of [0,32]){
+        const frame=String(dx);
+        texture.add(frame,0,(dx+pad)*res,0,32*res,height*res);
+        w.add.image(x+dx,y,key,frame).setOrigin(0).setScale(1/res).setDepth(y+169+(dx+16)/2+16);
+      }
+      this.strips.push({x:x-pad,y,texture,nearGate:x+width>=door.x-68&&x<=door.x+32*(g.width+1)+4,last:'new'});
+    }
+    w.events.once('shutdown',()=>{
+      for(const a of this.strips)w.textures.remove(a.texture.key);
+      this.layers=[];this.strips=[];
+    });
+  }
+  private add(kind:Layer['kind'],span:number,x:number,artX:number) {
+    const g=this.g;
+    const anchor=toScreen(x,g.y),ref=toScreen(artX,7),origin=toScreen(0,0);
+    const left=-34,top=-152,sw=(span+1)*32+4,sh=span*16+176;
+    const layer=canvas(sw*res,sh*res);
+    const repaint=(level:number)=>{
+      const ctx=layer.getContext('2d')!;
+      ctx.resetTransform();ctx.clearRect(0,0,sw*res,sh*res);ctx.save();
+      ctx.scale(res,res);ctx.translate(-left,-top);
+      // Only exposed parts of the end faces belong to the pier or the
+      // previous module. Otherwise their solid sides reappear through faded bays.
+      if(kind==='rightPost'||kind==='left'||kind==='right'){
+        const edge=32*(span-1), side=kind==='rightPost'?6.2:6;
+        ctx.beginPath();ctx.moveTo(-34,-152);ctx.lineTo(sw,-152);
+        ctx.lineTo(sw,span*16-106);ctx.lineTo(edge+32,span*16-105);
+        ctx.lineTo(edge+side,span*16-92);ctx.lineTo(edge+side,span*16+18);
+        ctx.lineTo(-34,span*16+18);ctx.closePath();ctx.clip();
+      }
+      ctx.translate(origin.x-ref.x,origin.y-ref.y);
+      paintA2(ctx,kind,span,level===1,level);
+      ctx.restore();
+    };
+    this.layers.push({canvas:layer,x:anchor.x+left,y:anchor.y+top,kind,repaint});
+    if(kind!=='door')repaint(g.progress);
+  }
+  private reveals():Reveal[]{
+    const spots:Reveal[]=[];
+    if(this.alpha===1)return spots;
+    const {w,g}=this;
+    for(const {u,low,high} of w.views){
+      if(!u.alive||(!low.visible&&!high.visible)||!w.seen(u))continue;
+      // Follow the actual interpolated sprite. Ease off in the doorway
+      // as the unit crosses onto the bridge, without a binary tile test.
+      const amount=smooth((g.y+1.22-u.y)/.82);
+      if(!amount)continue;
+      const mech=u.kind==='mech',size=mech?w.scaleOf(u)/.85:1;
+      const x=Math.round(low.x*2)/2,y=Math.round((low.y-(mech?30*size:13))*2)/2;
+      spots.push({x,y,rx:mech?65*size:74,ry:mech?94*size:60,amount});
+    }
+    return spots;
+  }
+  private compose(strip:Strip,spots:Reveal[],changed:boolean){
+    const {x,y,texture}=strip,W=width+2*pad;
+    const local=spots.filter(p=>p.x+p.rx>x&&p.x-p.rx<x+W&&p.y+p.ry>y&&p.y-p.ry<y+height);
+    const signature=local.length?this.alpha+'|'+local.map(s=>[s.x,s.y,s.rx,s.ry,s.amount].join(',')).join('|'):'';
+    if(strip.last===signature&&!(changed&&strip.nearGate))return;
+    strip.last=signature;
+    const c=texture.context;
+    c.clearRect(0,0,W*res,height*res);
+    for(const layer of this.layers){
+      if(layer.x>=x+W||layer.x+layer.canvas.width/res<=x)continue;
+      c.drawImage(layer.canvas,(layer.x-x)*res,(layer.y-y)*res);
+    }
+    if(local.length){
+      // All units contribute to one mask. The chosen opacity is applied
+      // once even when two mechs overlap or straddle an armour joint.
+      const m=this.mask;
+      m.clearRect(0,0,W,height);
+      for(const s of local){
+        m.save();m.translate(s.x-x,s.y-y);m.scale(s.rx,s.ry);m.globalAlpha=s.amount;
+        const f=m.createRadialGradient(0,0,0,0,0,1);
+        f.addColorStop(0,'#000');f.addColorStop(.52,'#000');
+        f.addColorStop(.63,'rgba(0,0,0,.90)');f.addColorStop(.76,'rgba(0,0,0,.53)');
+        f.addColorStop(.90,'rgba(0,0,0,.12)');f.addColorStop(1,'rgba(0,0,0,0)');
+        m.fillStyle=f;m.fillRect(-1,-1,2,2);m.restore();
+      }
+      c.save();c.globalCompositeOperation='destination-out';c.globalAlpha=1-this.alpha;
+      c.drawImage(m.canvas,0,0,W*res,height*res);c.restore();
+    }
+    texture.refresh();
+  }
+  draw(){
+    const g=this.g,changed=this.progress!==g.progress;
+    if(changed){
+      for(const a of this.layers){
+        if(a.kind==='door'||(a.kind.endsWith('Post')&&this.lit!==(g.progress===1)))a.repaint(g.progress);
+      }
+      this.lit=g.progress===1;this.progress=g.progress;
+    }
+    const spots=this.reveals();
+    for(const strip of this.strips)this.compose(strip,spots,changed);
+  }
+}

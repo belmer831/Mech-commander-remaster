@@ -1,3 +1,4 @@
+import { GateView } from './fortress/view';
 import { firstLine as fc } from './firstContactText';
 import {coversCaster,smokeAim,onSelf} from './smokeAim';
 import {AirMission,type AirStart} from './ambush/mission';
@@ -167,6 +168,7 @@ const AIR_DEFEAT_MS = 1800;
 const HATCH_R = 1.15, PIT_DEPTH = 125;
 const FINALE_SLOW = 0.35, FINALE_MS = 2300;
 export class World extends Phaser.Scene {
+  gateView?: GateView;
   sim!: Sim; mission: Mid = 'dustline';
   // training: the vignette, its tracker's scratch state, its grade once over, and whether its brief is still up (the battle waits)
   air?:AirMission;
@@ -217,7 +219,7 @@ export class World extends Phaser.Scene {
     // Jackals can enter mid-fight through a wave or a dropship.
     preloadHunter('jackal/g2');
     if(missionStore.get()==='sandbox' && exercise().mission==='roost')preloadDesertKit(this);
-    if (missionStore.get()==='terminal') preloadGarrison(this);
+    if (missionStore.get()==='terminal' || missionStore.get()==='fortress') preloadGarrison(this);
     if (['tut0','tut1','gateDrill'].includes(missionStore.get())) {
       if (missionStore.get()==='tut1') preloadGarrison(this);
       else preloadDesertKit(this);
@@ -286,7 +288,7 @@ export class World extends Phaser.Scene {
         Object.assign(this.tst, frame.state, { reviewed: true, look: frame.focus, at: '', lookT: this.time.now + 60 });
       }
       const unarmed = trainingRefit(this.tut);
-      this.briefing = this.mission !== 'terminal' && this.mission !== 'gateDrill' && !frame && !takeCheckpoint(sim, this.tut, this.tst) && (!!unarmed || missionStore.linkedTraining !== 'tut0');
+      this.briefing = this.mission !== 'fortress' && this.mission !== 'terminal' && this.mission !== 'gateDrill' && !frame && !takeCheckpoint(sim, this.tut, this.tst) && (!!unarmed || missionStore.linkedTraining !== 'tut0');
       if(reviewBuild && this.mission==='tut1' && !frame && crossingBeat==='d7'){
         stageSwitchReview(sim,this.tst);
         this.briefing=false;
@@ -352,6 +354,7 @@ export class World extends Phaser.Scene {
     this.paused = !map.watchRadar && this.air?.mode!=='demo'; this.planned.clear(); this.speed = 1; this.resumed = resumed;
     this.rewardUntil = 0; this.fxNow = 0; this.slow = 1; this.slowT = 0; this.finale = false; this.tweens.timeScale = 1; this.time.timeScale = 1;
     const island = this.drawTerrain(map);
+    this.gateView = map.fortress ? new GateView(this, map.fortress) : undefined;
     this.terminalView = this.mission==='terminal' ? new TerminalView(this,this.tst.garage) : undefined;
     this.wingView=sim.wing?new WingView(this):undefined;
     for (const u of this.sim.units) this.addView(u);
@@ -406,7 +409,10 @@ export class World extends Phaser.Scene {
       this.air && (this.briefing || this.air.start==='free') ? squadView(this) :
       this.air && ['stage','screen'].includes(this.air.lesson.beat)?toScreen(19,21):toScreen(this.sim.player[0].x + 3, this.sim.player[0].y);
     this.trayOffset = 0; this.rangeFramed=false;
-    if (practice) {
+    if (this.mission === 'fortress') {
+      this.speed = .8;
+      this.gateView!.frame();
+    } else if (practice) {
       this.frameRange();
     } else if(reviewBuild && !frame && sim.raid){
       const depot=toScreen(zones[1].center.x,zones[1].center.y);
@@ -1351,6 +1357,10 @@ export class World extends Phaser.Scene {
     // Dead Air's opening and coach targets already own the camera. Mounting
     // the command tray must not bump the squad shot on short phones.
     if(this.air)return;
+    if(this.mission==='fortress' && this.gateView){
+      if(!this.rangeFramed && !this.sim.time){ this.gateView.frame(); this.rangeFramed=true; }
+      return;
+    }
     if(this.mission==='sandbox'){
       if(!this.rangeFramed && (!this.sim.time || this.sim.map.watchRadar)) {
         this.frameRange(this.ui.stackTop-(this.ui.portrait?.mapTop??0));
@@ -2406,6 +2416,7 @@ export class World extends Phaser.Scene {
         if (v.smokeT <= 0 && sec > 0) { v.smokeT = 0.35 + Math.random() * 0.3; this.puffs(s.x, s.y - 8, 1, 0x3e3a36); }
       }
     }
+    this.gateView?.draw();
     // see-through buildings: fade any building standing in front of a live unit
     for (const b of this.blds) b.img.setAlpha(1);
     for (const v of this.views) {
