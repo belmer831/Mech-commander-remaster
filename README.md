@@ -10,6 +10,8 @@ Mobile-first isometric real-time mech squad tactics. Phase 0 and 1 of the featur
 
 [Play the terminal drill](https://belmer831.github.io/Mech-commander-remaster/?training=terminal) or open `?training=terminal` locally. Tap the gold tile in front of the screen, then Execute. Hold for three seconds to open the shutter. Leaving early cancels the countdown. Step off and return to close it. The drill uses an issued Kestrel and leaves campaign progress alone.
 
+[Try the same terminal under fire](https://belmer831.github.io/Mech-commander-remaster/?training=terminal&fire=1). Tap the garage objective to restart with or without a sentry. The gold marker stays still until a route is set. Cyan corners confirm arrival. Plan freezes the transfer, and the checkmark appears only when the shutter is activated.
+
 ## Layout
 - `src/sim.ts`: fixed 20 Hz simulation (units, orders, weapons, projectiles, damage). No Phaser, so it can be snapshotted for suspend/resume.
 - `src/path.ts`: A* pathfinding with string pulling.

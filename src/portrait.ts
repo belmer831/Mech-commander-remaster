@@ -334,7 +334,7 @@ export class Portrait {
     }
     this.inspect = '';
     if (id.startsWith('vent-')) { const u = w.sim.player[+id.slice(5)]; if (u) ui.emergencyVent([u]); return; }
-    if((id==='intel'||id==='goals') && w.sim.map.awareness && !w.paused) w.setPaused(true);
+    if((id==='intel'||id==='goals') && (w.sim.map.awareness || w.mission==='terminal') && !w.paused) w.setPaused(true);
     if(id==='intel') return this.open('goals');
     if(id.startsWith('drill-')) {
       lab.select(id.slice(6) as Drill);
@@ -368,6 +368,14 @@ export class Portrait {
       next?.go();
       w.updateCoach();
       return;
+    }
+    if (w.mission==='terminal' && id==='terminal-restart') { ui.restart(); return; }
+    if (w.mission==='terminal' && id==='terminal-switch') {
+      const url = new URL(location.href);
+      if (w.sim.enemies.length) url.searchParams.delete('fire');
+      else url.searchParams.set('fire','1');
+      history.replaceState(history.state, '', url);
+      ui.restart(); return;
     }
     if (id === 'music') { music.setEnabled(!music.enabled); return; }
     if (id === 'mode') { w.togglePause(); ui.hintT = 0; return; }
@@ -557,7 +565,9 @@ export class Portrait {
         `<b>${o.done?'✓':o.id}</b><span>${o.name}${o.optional?' · Optional':''}</span><small>${progress(o)}</small>`)).join('');
       if(w.mission==='terminal'){
         title='Canal garage';
-        body='<p>Move onto the gold tile and hold for three seconds. Moving away interrupts the link. Return to operate the shutter again.</p>';
+        body='<p>Stand on the gold tile for three seconds. Moving away cancels the link. Step off and return to operate the shutter again.</p>'
+          + button('terminal-switch',sim.enemies.length?'Restart without the sentry':'Restart under fire')
+          + button('terminal-restart','Restart drill');
       }
       if(w.mission==='tut1'){
         title='Pinned at the Crossing';
@@ -768,7 +778,8 @@ export class Portrait {
     // Idle and destroyed mechs still own a lane. Forecast omits stationary units, so join by identity.
     const f = w.fc.find(f=>f.u===u), span = w.fcSpan || 1;
     const nextLock=w.outlook?.shifts.find(a=>a.target===u.id&&a.t>0);
-    const label = !u.alive ? 'Offline' : u.shutdown > 0 ? `${u.ventFrom === undefined ? 'Shut down' : 'Venting'} · ${u.shutdown.toFixed(1)}s` : u.held ? 'Wait' : u.fire ? 'Force fire' : !f ? u.holdFire?'Fire held':nextLock?'Targeted · '+nextLock.t.toFixed(1)+'s':'Idle' :
+    const linking = w.mission==='terminal' && w.tst.garage.terminal.active && !f && !u.fire && !u.held && !u.shutdown;
+    const label = !u.alive ? 'Offline' : linking ? 'Linking' : u.shutdown > 0 ? `${u.ventFrom === undefined ? 'Shut down' : 'Venting'} · ${u.shutdown.toFixed(1)}s` : u.held ? 'Wait' : u.fire ? 'Force fire' : !f ? u.holdFire?'Fire held':nextLock?'Targeted · '+nextLock.t.toFixed(1)+'s':'Idle' :
       (f.segs.some(s=>s.arc) ? 'Jump' : u.order==='attack'?'Attack':'Move') + ' · ' + f.end.toFixed(1)+'s';
     const opening=w.outlook?.openings.find(a=>a.actor===u.id);
     const intel=(opening?`<i class="opportunity" style="left:${pct(opening.t/span)}"></i>`:'')+
@@ -834,7 +845,7 @@ export class Portrait {
       setText(header.querySelector('small')!,status);
     } else if(w.mission==='terminal'){
       const trial: GarageTrial = w.tst.garage;
-      setText(header.querySelector('b')!,'07');
+      setText(header.querySelector('b')!,sim.enemies.length?'LIVE':'07');
       setText(header.querySelector('strong')!,trial.terminal.complete ? (trial.open?'Garage open':'Garage closed') : (trial.open?'Close garage':'Open garage'));
       setText(header.querySelector('small')!,trial.prompt(w.paused,sim.player[0]));
     } else if(w.mission==='tut1'){
