@@ -197,7 +197,7 @@ export class Collapse {
     }
   }
 
-  update(dt:number,base:Phaser.GameObjects.Image,shadow?:Phaser.GameObjects.Image){
+  update(dt:number,base:Phaser.GameObjects.Image,shadow?:import('../sunlight').Shade){
     this.age+=dt;
     const phase=this.age/this.end;
     if(!this.partial){

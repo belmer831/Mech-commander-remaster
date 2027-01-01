@@ -22,7 +22,7 @@ export function preloadGarrison(scene: Phaser.Scene, includeFloor=true) {
 }
 
 // The plate includes the canal, extraction markings, transit line, off-board
-// district and shadows of permanent cover. Keep every playable object separate.
+// district. Street shadows come from the surviving pieces in this level.
 export function placeGarrison(scene: Phaser.Scene) {
   if (!scene.textures.exists(floor) || !scene.textures.exists(kit)) return false;
   // These oversampled surfaces pan at fractional zoom, unlike the pixel icons.

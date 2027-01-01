@@ -230,73 +230,6 @@ function shoulderStones(c:CanvasRenderingContext2D,p:Project,m:GameMap){
   }
 }
 
-// A single nonzero winding fill produces one cast shadow across connected
-// tiles. Contacts are local to the footprint. No per-frame shadow objects.
-function castShadows(c:CanvasRenderingContext2D,p:Project,m:GameMap,building?:Building) {
-  const cast=new Path2D();
-  for(let y=0;y<m.h;y++)for(let x=0;x<m.w;x++){
-    const i=y*m.w+x;
-    if(!m.island![i]||!m.blocked[i]||!m.height[i])continue;
-    if(building ? x<building.x || y<building.y || x>=building.x+building.w || y>=building.y+building.d : m.height[i]===3)continue;
-    const rise=DESERT_COVER_PX[Math.min(3,m.height[i]) as 1|2|3];
-    const style=m.desert?.scrap?.find(r=>r.x===x&&r.y===y)?.style;
-    // Irregular silhouettes have shorter shadows than a flat roof.
-    const taper=style===7 ? .68 : style===11 ? .56 : 1;
-    const q=p(x+.5,y+.5),dx=-rise*.76*taper,dy=rise*.29*taper;
-    const gap=m.height[i]===1 ? .061 : .024;
-    // Cast paired obstacles as a unit. Each tile retains its own contact
-    // shadow, fog state and depth so the two ends sort independently.
-    if(style===8){
-      // The rounded shadow comes almost to a point at the broken lip.
-      const a=p(x+.06,y+.49),b=p(x+1.94,y+.49);
-      cast.moveTo(a.x,a.y);cast.lineTo(b.x,b.y);
-      cast.bezierCurveTo(b.x-4,b.y+7,b.x-21,b.y+15,b.x-37,b.y+9);
-      cast.lineTo(a.x-29,a.y+12);
-      cast.quadraticCurveTo(a.x-39,a.y+5,a.x,a.y);
-      cast.closePath();
-    }else if(style!==9 && style!==12){
-      const spanY=style===11 ? 2 : 1;
-      const a=p(x+gap,y+gap),b=p(x+1-gap,y+gap),d=p(x+1-gap,y+spanY-gap),e=p(x+gap,y+spanY-gap);
-      cast.moveTo(a.x,a.y);cast.lineTo(b.x,b.y);cast.lineTo(d.x,d.y);
-      if(taper<1){
-        cast.lineTo(d.x+dx*.79,d.y+dy);
-        cast.quadraticCurveTo(e.x+dx-5,e.y+dy,a.x+dx,a.y+dy);
-      }else{
-        cast.lineTo(d.x+dx,d.y+dy);cast.lineTo(e.x+dx,e.y+dy);cast.lineTo(a.x+dx,a.y+dy);
-      }
-      cast.closePath();
-    }
-    c.save();c.translate(q.x-2,q.y+1);c.scale(1,.53);
-    const shade=c.createRadialGradient(0,0,3,0,0,42);
-    shade.addColorStop(0,'rgba(35,18,29,.75)');shade.addColorStop(.55,'rgba(43,19,24,.48)');
-    shade.addColorStop(1,'rgba(64,32,24,0)');
-    c.fillStyle=shade;c.fillRect(-43,-43,86,86);c.restore();
-  }
-  c.fillStyle='rgba(35,21,50,.42)';c.fill(cast);
-}
-
-
-// The depot can collapse. Its clipped shadow has its own small texture,
-// so removing it never requires repainting the ground during combat.
-export function desertBuildingShadow(scene:Phaser.Scene,m:GameMap,b:Building){
-  const origin=toScreen(b.x,b.y);
-  const x0=origin.x-b.d*TW/2-96,y0=origin.y-16;
-  const key=`depot-shadow-${m.desert?.key}-${b.x}-${b.y}-${b.w}-${b.d}`;
-  if(!scene.textures.exists(key)){
-    const tex=scene.textures.createCanvas(key,(b.w+b.d)*TW/2+128,(b.w+b.d)*TH/2+64)!;
-    const c=tex.context;
-    const p=(x:number,y:number)=>{const q=toScreen(x,y);return {x:q.x-x0,y:q.y-y0};};
-    c.save();c.beginPath();
-    for(let y=0;y<m.h;y++)for(let x=0;x<m.w;x++)if(m.island![y*m.w+x]){
-      const q=p(x,y);
-      c.moveTo(q.x,q.y);c.lineTo(q.x+TW/2,q.y+TH/2);
-      c.lineTo(q.x,q.y+TH);c.lineTo(q.x-TW/2,q.y+TH/2);c.closePath();
-    }
-    c.clip();castShadows(c,p,m,b);c.restore();tex.refresh();
-  }
-  return scene.add.image(x0,y0,key).setOrigin(0).setDepth(-98);
-}
-
 // Single static canvas texture. Continuous world-space material sampling avoids
 // checkerboard seams. It is baked once, never recalculated during a fight.
 export function desertFloor(scene:Phaser.Scene,m:GameMap) {
@@ -418,7 +351,6 @@ export function desertFloor(scene:Phaser.Scene,m:GameMap) {
       tc.drawImage(scene.textures.get('desert-mesh-impact').getSourceImage() as CanvasImageSource,-129,-64,258,158);
       tc.restore();
     }
-    castShadows(tc,p,m);
     shoulderStones(tc,p,m);
     // Curated environmental storytelling. Tiny scrap is baked, not simulated:
     // no extra collision, cover, draw objects or lane restrictions.

@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import { sunlight } from '../sunlight';
 import { toScreen } from '../iso';
 import { sfx } from '../sound';
 import type { World } from '../world';
@@ -50,14 +51,9 @@ export class TerminalView {
     this.panel = prop(w,'terminal-'+consoleCell.x+'-'+consoleCell.y,this.anchor,34,67,16);
     this.panel.paint(drawTerminal);
     if (showGarage) this.shutter = prop(w,'garage',toScreen(garage.x+1.5,garage.y+.5),70,111,36);
-    // Match the southwest shadows baked into the canal pavement.
-    const shadows = w.add.graphics().setDepth(-61).fillStyle(0x332241,.25);
-    function shadow(x: number, y: number, width: number, length: number) {
-      shadows.fillPoints([toScreen(x,y),toScreen(x+width,y),toScreen(x+width,y+1),
-        toScreen(x+width-length,y+1+length),toScreen(x-length,y+1+length),toScreen(x-length,y+length)],true);
-    }
-    if (showGarage) shadow(garage.x,garage.y,3,.69);
-    shadow(consoleCell.x,consoleCell.y,1,.41);
+    const light=sunlight(w);
+    if(showGarage) light.add({...garage,w:3,d:1},79);
+    light.add({x:consoleCell.x+.14,y:consoleCell.y+.14,w:.72,d:.72},46);
     this.marker = w.add.graphics().setDepth(-56);
     this.meter = w.add.graphics().setDepth(200020);
     this.seconds = w.add.text(0,0,'',{fontFamily:'Arial, sans-serif',fontStyle:'bold',fontSize:'32px',color:'#ffffff'})

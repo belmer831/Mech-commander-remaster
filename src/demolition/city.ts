@@ -1,7 +1,8 @@
 import type Phaser from 'phaser';
 import masks from '../assets/garrison/sight.json';
 import { tile } from '../crossing';
-import { desertBuildingShadow } from '../desertArt';
+import { SunLayer,sunlight,type Shade } from '../sunlight';
+import { levelSun } from '../levelSun';
 import { garrisonBuilding, garrisonCover, garrisonTextures, lightCanalCover } from '../garrisonArt';
 import { toScreen } from '../iso';
 import type { Building, GameMap } from '../map';
@@ -15,13 +16,13 @@ import { blockName, origin } from './combat';
 
 type Image=Phaser.GameObjects.Image;
 type StreetViews={
-  blds:{b:Building;img:Image;shadow?:Image}[];
+  blds:{b:Building;img:Image;shadow?:Shade}[];
   rocks:(Point & {img:Image})[];
 };
 type Sheet={source:HTMLImageElement; alpha:Uint8Array};
 type Crop={x:number;y:number;width:number;height:number};
 type Surface={
-  site:Site;depth:number;atlas:Sheet;crop:Crop;original?:Image;shadow?:Image;
+  site:Site;depth:number;atlas:Sheet;crop:Crop;original?:Image;shadow?:Shade;
   damage?:Structure;paint?:Phaser.Textures.CanvasTexture;result?:Image;loose?:Panel[];
   rooms?:HTMLCanvasElement;failure?:Point;
 };
@@ -70,13 +71,14 @@ export class City {
   }
 
   constructor(private scene:Phaser.Scene,map:GameMap,private plate:HTMLImageElement,private views?:StreetViews){
+    const shadows=views?sunlight(scene):new SunLayer(scene,map,toScreen,levelSun(map,'tut1'));
     this.debris=new Debris(scene,map);
     this.fires=new FacadeFires(scene);
     this.edges=new HotEdges(scene);
     const {kit,skyline}=garrisonTextures;
     scene.textures.get(kit).setFilter(0);
     const street=sheet(scene,kit),sky=sheet(scene,skyline);
-    const add=(img:Image,foot:Point,kind:Site['kind'],name:string,building?:Building,shadow?:Image)=>{
+    const add=(img:Image,foot:Point,kind:Site['kind'],name:string,building?:Building,shadow?:Shade)=>{
       const {cutX:x,cutY:y,cutWidth:width,cutHeight:height}=img.frame;
       const crop={x,y,width,height};
       const site:Site={kind,name,x:img.x-width/4,y:img.y-height/2,width:width/2,height:height/2,foot,
@@ -86,12 +88,15 @@ export class City {
     map.buildings.forEach((b,i)=>{
       const view=views?.blds.find(v=>v.b===b);
       if(views && !view)return;
-      add(view?.img??garrisonBuilding(scene,b),toScreen(b.x+b.w,b.y+b.d),
-        'block',blockName(i),b,view?view.shadow:desertBuildingShadow(scene,map,b));
+      const img=view?.img??garrisonBuilding(scene,b);
+      add(img,toScreen(b.x+b.w,b.y+b.d),'block',blockName(i),b,
+        view?view.shadow:shadows.add(b,b.w===2?106:82,img));
     });
     [...map.walls,...map.rocks.map(p=>({...p,h:2 as const}))].forEach(({x,y,h},i)=>{
       const view=views?.rocks.find(v=>v.x===x && v.y===y);
-      add(view?.img??garrisonCover(scene,x,y,h),toScreen(x+1,y+1),'cover','Barrier '+String(i+1).padStart(2,'0'));
+      const img=view?.img??garrisonCover(scene,x,y,h);
+      add(img,toScreen(x+1,y+1),'cover','Barrier '+String(i+1).padStart(2,'0'),undefined,
+        view?shadows.forSprite(img):shadows.add({x,y,w:1,d:1},h===2?54:36,img));
     });
     for(const [key,rect] of Object.entries(masks)){
       if(!/^(block|rail)\d+$/.test(key) && key!=='bend' && key!=='portal')continue;
