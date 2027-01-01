@@ -10,7 +10,7 @@ export const {module:game}=await runnerImport('./src/world.ts',{configFile:false
   },
   load(id){
     if(id==='\0debrief')return 'export function showDebrief(){throw Error("Unexpected campaign report")}';
-    if(id==='\0mock')return 'export default {Scene:class{},Textures:{FilterMode:{LINEAR:1}},Math:{Clamp:(n,lo,hi)=>Math.max(lo,Math.min(n,hi))}}; export const sfx={play(){}}';
+    if(id==='\0mock')return 'export default {Scene:class{},Renderer:{WebGL:{Pipelines:{SinglePipeline:class{}}}},Textures:{FilterMode:{LINEAR:1}},Math:{Clamp:(n,lo,hi)=>Math.max(lo,Math.min(n,hi))}}; export const sfx={play(){}}';
   },
   transform(code,id){
     code=code.replaceAll("'phaser'","'virtual:scene'");
