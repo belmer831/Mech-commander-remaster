@@ -5,13 +5,31 @@ const load=async name=>(await runnerImport('./src/'+name+'.ts',{configFile:false
 const {Sim,DT,H1E,BASE_SPEED}=await load('sim');
 const {deploy,drillMap,drillSquad,drillFromQuery}=await load('awareness');
 const {copyForPlan,fromPlan}=await load('intent');
-const {sweep}=await load('tankSight');
+const {sweep,scanSignal}=await load('tankSight');
 assert.equal(drillFromQuery(new URLSearchParams('sim=h1e'),false),'h1e');
 const warning=H1E.search+H1E.scan;
 assert(Math.abs(warning*DT/BASE_SPEED-2.25)<DT/BASE_SPEED);
 assert.equal(sweep(H1E.search),0);
 for(let i=1;i<=H1E.search;i++) assert(sweep(i)<=sweep(i-1));
 
+// Both sound modes run until the same firing tick, independently of device rate.
+for(const sampleRate of [44100,48000]){
+  const ctx={sampleRate,createBuffer(channels,n,rate){
+    assert.equal(channels,1);assert.equal(rate,sampleRate);
+    const pcm=new Float32Array(n);
+    return {getChannelData:()=>pcm};
+  }};
+  const acquire=scanSignal(ctx,false).getChannelData(0);
+  const repeat=scanSignal(ctx,true).getChannelData(0);
+  for(const pcm of [acquire,repeat]){
+    assert.equal(pcm.length,Math.round(sampleRate*warning*DT/BASE_SPEED));
+    assert(pcm.every(x=>Math.abs(x)<1));
+    assert(pcm.slice(0,sampleRate*.2).some(x=>Math.abs(x)>.05));
+    assert(pcm.slice(-sampleRate*.17).some(x=>Math.abs(x)>.1));
+    assert(pcm.slice(-sampleRate*.01).every(x=>x===0),'silence before muzzle transient');
+  }
+  assert.notDeepEqual(acquire.subarray(0,5000),repeat.subarray(0,5000));
+}
 function setup(){
   const s=new Sim(drillMap('h1e'),drillSquad('h1e'));
   deploy(s,'h1e');
@@ -51,7 +69,9 @@ function release(s){
   assert.equal(shot.src,e.id);
   assert.equal(k.scannedAt,s.tick);
   assert.equal(k.hp,k.maxHp,'damage must wait for impact');
+  assert.equal(H1E.reload,6);
   assert(gun.t>H1E.reload-.1);
+  const firstShot=s.tick;
   for(let i=0;i<12;i++)s.step();
   assert.equal(k.maxHp-k.hp,45);
   assert(!gun.painting);
@@ -63,6 +83,7 @@ function release(s){
   assert.equal(gun.painting?.target,k.id);
   assert.equal(gun.tracking,k.id);
   release(s);
+  assert((s.tick-firstShot)*DT < 8,'shorter firing cycle even at low reload rate');
   assert.equal(gun.tracking,k.id);
   for(const y of [26,27])s.map.height[y*s.map.w+21]=3;
   s.updateVision();

@@ -2322,14 +2322,18 @@ export class World extends Phaser.Scene {
     const clock=this.sim.tick+a;
     // Two H1Es can paint the same mech. Show the nearest release on its armor.
     const scans=new Map<number,number>();
+    let firstShotAge=-1, retained=false;
     for(const e of this.sim.enemies) {
       const lock=e.weapons[0]?.painting;
       if(!lock || !e.alive) continue; // Warn the target even when the shooter is in fog.
-      const age=clock-lock.start;
-      const u=e.weapons[0].tracking===lock.target
-        ? age/(H1E.search+H1E.scan) : (age-H1E.search)/H1E.scan;
+      const age=clock-lock.start, locked=e.weapons[0].tracking===lock.target;
+      const u=locked ? age/(H1E.search+H1E.scan) : (age-H1E.search)/H1E.scan;
       if(u>=0) scans.set(lock.target,Math.max(scans.get(lock.target)??0,u));
+      // Keep one warning for the earliest launch, even with several scanners.
+      if(age>firstShotAge) { firstShotAge=age; retained=locked; }
     }
+    sfx.syncScan(firstShotAge<0 ? undefined : firstShotAge*DT/BASE_SPEED,retained,
+      this.combatHeld ? 0 : this.speed*this.slow);
     const radarTime=this.sim.time+this.acc;
     const relays:Unit[]=[], receivers:Unit[]=[];
     for (const v of this.views) {
