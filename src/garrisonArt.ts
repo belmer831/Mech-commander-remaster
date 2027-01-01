@@ -1,4 +1,5 @@
 import type Phaser from 'phaser';
+import { useMissionTextures } from './missionTextures';
 import { G, type Building, type GameMap } from './map';
 import { bounds, tile } from './crossing';
 import { HW, HH, toScreen } from './iso';
@@ -16,6 +17,7 @@ const skylineURL = new URL('./assets/garrison/sight.png', import.meta.url).href;
 export const garrisonTextures = { floor, floorURL, kit, skyline };
 
 export function preloadGarrison(scene: Phaser.Scene, includeFloor=true) {
+  useMissionTextures(scene,kit,shaded,skyline,...(includeFloor ? [floor] : []));
   if (includeFloor && !scene.textures.exists(floor)) scene.load.image(floor, floorURL);
   if (!scene.textures.exists(kit)) scene.load.image(kit, kitURL);
   if (!scene.textures.exists(skyline)) scene.load.image(skyline, skylineURL);

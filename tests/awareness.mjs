@@ -1,5 +1,6 @@
 // Run with node tests/awareness.mjs. No DOM, save slot or live campaign required.
 import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
 import { runnerImport } from 'vite';
 const load=async name=>(await runnerImport('./src/'+name+'.ts',{configFile:false})).module;
 const {Sim, DT, REAR, AMBUSH}=await load('sim');
@@ -404,10 +405,23 @@ for (const d of ['maneuver','ambush','rescue','crossfire']) {
     if (key==='createRadialGradient'||key==='createLinearGradient') return ()=>({addColorStop(){}});
     return ()=>{};
   }});
-  const scene={textures:{exists:()=>false,createCanvas:()=>({context:ctx,refresh(){},setFilter(){}})},
+  const loaded=new Set();
+  const scene={events:new EventEmitter(),textures:{exists:key=>loaded.has(key),remove:key=>loaded.delete(key),
+    createCanvas:key=>{loaded.add(key);return {context:ctx,refresh(){},setFilter(){}}}},
     add:{image:()=>({setOrigin(){return this},setDepth(){}})}};
   for (const d of ['maneuver','ambush','rescue','crossfire']) installRange(scene,drillMap(d),recipe(d));
   installRange(scene,makeRange(recipe('ambush')),recipe('ambush'));
+  const floors=()=>[...loaded].filter(key=>key.startsWith('sim-surface-'));
+  assert.equal(floors().length,5);
+  scene.events.emit('shutdown');
+    assert.equal(floors().length,5,'Keep the floor through display list cleanup');
+    installRange(scene,makeRange(recipe('ambush')),recipe('ambush'));
+    await Promise.resolve();
+    assert.equal(floors().length,1,'An immediate retry retains only its own floor');
+    scene.events.emit('shutdown');
+  await Promise.resolve();
+  assert.equal(floors().length,0);
+    assert.deepEqual([...loaded].sort(),['sim-barrier-1','sim-barrier-2'],'Reusable wall sprites stay resident');
   console.log('Ground arrows, lock counts, visibility and clean simulator floors passed');
 }
 const ticks=(s,n)=>{for(let i=0;i<n;i++)s.step()};

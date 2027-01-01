@@ -4,6 +4,7 @@ import { BASE_SPEED } from '../sim';
 import { sfx } from '../sound';
 import type { World } from '../world';
 import { sunlight } from '../sunlight';
+import { useMissionTextures } from '../missionTextures';
 import { along, contact, lensOffset, type Point, type Ray, type Tripwire } from './wire';
 import atlas from './lt07.webp';
 
@@ -17,6 +18,7 @@ const lens = (p:Point) => { const q=screen(p); q.y-=height; return q; };
 type Pen = CanvasRenderingContext2D;
 
 export function preloadTripwire(scene: Phaser.Scene) {
+  useMissionTextures(scene,key);
   if (!scene.textures.exists(key)) scene.load.spritesheet(key,atlas,{frameWidth:256,frameHeight:256});
 }
 
@@ -25,7 +27,13 @@ export function preloadTripwire(scene: Phaser.Scene) {
 function layer(w: World, name: string, origin: Point, end: Point, depth: number) {
   const x=Math.floor(Math.min(origin.x,end.x))-24, y=Math.floor(Math.min(origin.y,end.y))-32;
   const width=Math.ceil(Math.abs(origin.x-end.x))+50, h=Math.ceil(Math.abs(origin.y-end.y))+66;
-  const texture=w.textures.createCanvas(name,width*3,h*3)!;
+  // The first burst of stroked arcs can stall GPU canvas rasterization.
+  // Request a CPU-backed beam before Phaser acquires its 2D context. Keep
+  // the same pixel density, placement and single upload per changed frame.
+  const canvas=document.createElement('canvas');
+  canvas.width=width*3; canvas.height=h*3;
+  if (name==='lt07-beam') canvas.getContext('2d',{willReadFrequently:true});
+  const texture=w.textures.addCanvas(name,canvas)!;
   texture.setFilter(Phaser.Textures.FilterMode.LINEAR);
   const image=w.add.image(x,y,name).setOrigin(0,0).setScale(1/3).setDepth(depth);
   const c=texture.context;

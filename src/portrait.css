@@ -74,8 +74,16 @@
 #combat .guns .inspect svg { display:none }
 #combat .guns .inspect em { display:block; position:relative; font-style:normal }
 #combat .guns:has(.inspect) button:not(.inspect) { visibility:hidden }
-#combat .guns .off b { text-decoration:line-through }
-#combat .guns .off { border-color:#ff857a; color:#ffd7d3; background:repeating-linear-gradient(135deg,#391f24 0 4px,#99413f 4px 7px) }
+/* Reuse a 3x stripe tile and strike through with a plain rule. This keeps
+   the label shadow without a cold gradient or blurred decoration on hit. */
+#combat .guns .off b::after {
+  content:""; position:absolute; inset:calc(50% - .5px) 0 auto; height:1px; background:currentColor;
+  box-shadow:0 1px #160d13ad,0 -1px #160d1366;
+}
+#combat .guns .off {
+  border-color:#ff857a; color:#ffd7d3;
+  background:#391f24 url("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAB4AAAAeCAIAAAC0Ujn1AAAAlUlEQVR42rXMQQqAIBAF0LlJm3ZCRDtX0j26QEfqtiUIokyZzv/w1k/8NHc53HLtoelcNyG9fpqF9HbUve/feuD9VY+97Xr4bdSW96s2vq+1/dVryKvUqLeugW9RY99cw99UM95Yk95Yk97DLUJ6rz0I6W3UlverNr6vtf3Va8ir1Ki3roFvUWPfXMPfVDPeWJPep74BLnSgx8+TF4gAAAAASUVORK5CYII=") 0 0 / 10px 10px repeat;
+}
 #combat .guns .rest { border:1px dashed #7b8d94; color:#8fa0a6; background:#0b1114 }
 #combat .guns .rest b { opacity:.75 }
 #combat .switch { min-width:42px; padding:4px 0; text-align:center; border-radius:4px; border:1px solid #7b8d94; color:#a9b8bd!important }

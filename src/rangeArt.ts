@@ -1,6 +1,7 @@
 // The preview and the live field use the same tile coordinates and cover heights.
 // Bake the floor once per layout. Obstacles stay separate for unit occlusion.
 import type Phaser from 'phaser';
+import { useMissionTextures } from './missionTextures';
 import type { GameMap } from './map';
 import { signalTiles } from './radar';
 import { fieldGeometry } from './radarArt';
@@ -86,6 +87,7 @@ function barrier(c:C,h:1|2) {
 export const rangeWall=(h:number)=>'sim-barrier-'+h;
 export function installRange(scene:Phaser.Scene,map:GameMap,config:Exercise) {
   const key='sim-surface-'+(map.awareness?'drill-'+map.awareness+'-':map.practiceCamp?'camp-':config.mission==='radar'?'relay-':'')+config.course;
+  useMissionTextures(scene,key);
   function texture(k:string,w:number,h:number,paint:(c:C)=>void){
     if(scene.textures.exists(k))return;
     const tex=scene.textures.createCanvas(k,w,h)!;
