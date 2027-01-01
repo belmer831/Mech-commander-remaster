@@ -2589,13 +2589,14 @@ export class World extends Phaser.Scene {
     // Both sockets need this frame's transforms, including walk and jump height.
     for(const v of this.views) {
       const u=v.u, gun=v.tank && u.weapons[0];
-      const id=gun?.painting?.target ?? gun?.tracking;
-      if(!gun || id===undefined || !u.alive || !this.seen(u)) continue;
+      // A retained lock lets the next scan skip the sweep. Only painting lights the laser.
+      if(!gun?.painting || !u.alive || !this.seen(u)) continue;
+      const {target:id,start}=gun.painting;
       const turret=v.tank?.muzzle('Turret');
       const target=this.views.find(other=>other.u.id===id && other.u.alive);
       if(turret && target) drawSight(this.spotters,turret,lerpAng(u.ptorso,u.torso,a),
         {x:target.high.x,y:target.high.y-49*this.scaleOf(target.u)},
-        gun.painting ? clock-gun.painting.start : undefined,this.zoom*UIS,gun.tracking===id);
+        clock-start,this.zoom*UIS,gun.tracking===id);
     }
     const coach=this.coach;
     // Some lessons identify the unit only by its squad card. Resolve it for

@@ -79,6 +79,20 @@ function captureThreats(view,pixel=1) {
   assert.equal(strokes.length,0);
   return {tips,rings,lines};
 }
+// The H1E's spotter is separate from the normal enemy-to-target HUD line.
+{
+  const {s,e}=setup('h1e'), gun=e.weapons[0];
+  let scanned=false, reloaded=false, repeated=false;
+  for(let tick=0;tick<220 && !repeated;tick++){
+    s.step();
+    const view={sim:s,paused:false};
+    assert.equal(captureThreats(view).lines.length,1,'H1E line missing at tick '+s.tick);
+    if(gun.painting && gun.tracking===undefined) scanned=true;
+    if(scanned && gun.tracking!==undefined && !gun.painting) reloaded=true;
+    if(reloaded && gun.painting) repeated=true;
+  }
+  assert(repeated,'Checked the initial sweep, reload and next scan');
+}
 const redTips=(view,pixel)=>captureThreats(view,pixel).tips;
 const centers=view=>captureThreats(view).rings.map(({x,y})=>({x,y}));
 {
