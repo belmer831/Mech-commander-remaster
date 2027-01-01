@@ -582,7 +582,7 @@
   "warlordFollowTheOutsideLane": {
     "section": "Warlord",
     "field": "Message",
-    "text": "Stage Kestrel behind the stacks. He’ll slip through the gap on foot and save his jets for the escape."
+    "text": "Only light units fit between these stacks. Stage Kestrel here and save his jets for the escape."
   },
   "warlordGiveItATarget": {
     "section": "Warlord",
@@ -657,7 +657,7 @@
   "warlordBringBastionThroughThe": {
     "section": "Warlord",
     "field": "Message",
-    "text": "Bring Bastion through the opening to support Warden as the rockets fly."
+    "text": "Bastion needs two tiles. Send him through the wide opening to support Warden as the rockets fly."
   },
   "warlordStartTheBarrage": {
     "section": "Warlord",

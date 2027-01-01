@@ -124,6 +124,11 @@ for (const name of ['Kestrel','Warden','Bastion']) {
     {x:24.5,y:26.9,v:30}, {x:27.5,y:30.15,v:40},
     {x:27.5,y:26.79,v:50}, {x:21.5,y:26.5,v:60},
   ]);
+  // Remove the tip of one barrier so all three classes follow the same
+  // straight line. A two-tile throat would center Bastion between rows.
+  const i=27*s.map.w+23;
+  s.map.blocked[i]=s.map.height[i]=0;
+  s.map.walls=s.map.walls.filter(w=>w.x!==23 || w.y!==27);
   const u=s.mech(name,'player',15.5,28.5);
   s.orderMove(u,30.5,28.5);
   for(let i=0;i<400 && u.path.length;i++) {

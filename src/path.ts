@@ -1,4 +1,5 @@
 import type { GameMap } from './map';
+import { aligned, lanePoint } from './clearance';
 
 export function isBlocked(m: GameMap, x: number, y: number) {
   if (x < 0 || y < 0 || x >= m.w || y >= m.h) return true;
@@ -42,6 +43,7 @@ export function clearLine(m: GameMap, ax: number, ay: number, bx: number, by: nu
   const d = Math.hypot(bx - ax, by - ay), steps = Math.ceil(d / 0.2);
   for (let i = 0; i <= steps; i++) {
     const t = steps ? i / steps : 0, x = ax + (bx - ax) * t, y = ay + (by - ay) * t;
+    if (!aligned(m,x,y)) return false;
     for (const [ox, oy] of [[0, 0], [rad, 0], [-rad, 0], [0, rad], [0, -rad]])
       if (isBlocked(m, Math.floor(x + ox), Math.floor(y + oy))) return false;
   }
@@ -75,18 +77,22 @@ export function findPath(m: GameMap, sx: number, sy: number, gx: number, gy: num
       const ni = ny * W + nx, ng = g[c] + (dx && dy ? 1.414 : 1) + (isHot(m, nx, ny) ? FIRE_COST : 0);
       if (ng >= g[ni] || closed[ni]) continue;
       // The first edge starts at the actual position, which may lie against a moving obstacle.
-      if (clearStep && !clearStep(c === s ? sx : cx+.5, c === s ? sy : cy+.5, nx+.5, ny+.5)) continue;
+      if (clearStep) {
+        const a=c===s ? {x:sx,y:sy} : lanePoint(m,cx+.5,cy+.5), b=lanePoint(m,nx+.5,ny+.5);
+        if (!clearStep(a.x,a.y,b.x,b.y)) continue;
+      }
       g[ni] = ng; came[ni] = c; f[ni] = ng + hcost(ni); open.push(ni);
     }
   }
   if (came[t] === -1 && s !== t) return [];
   const raw: { x: number; y: number }[] = [];
-  for (let c = t, k = 0; c !== s && c !== -1 && k < n; c = came[c], k++) raw.push({ x: (c % W) + 0.5, y: ((c / W) | 0) + 0.5 });
+  for (let c = t, k = 0; c !== s && c !== -1 && k < n; c = came[c], k++) raw.push(lanePoint(m, (c % W) + .5, ((c / W) | 0) + .5));
   raw.reverse();
   // final point: exact goal if it was a free spot
   if (raw.length && Math.floor(gx) === goal.x && Math.floor(gy) === goal.y) {
     const prev = raw[raw.length - 2] ?? { x: sx, y: sy };
-    if (!clearStep || clearStep(prev.x, prev.y, gx, gy)) raw[raw.length - 1] = { x: gx, y: gy };
+    const end = lanePoint(m,gx,gy);
+    if (!clearStep || clearStep(prev.x, prev.y, end.x, end.y)) raw[raw.length - 1] = end;
   }
   // string pulling
   const out: { x: number; y: number }[] = [];
@@ -111,7 +117,8 @@ export function nearestTile(m: GameMap, sx: number, sy: number, ok: (x: number, 
     const c = open[bi]; open[bi] = open[open.length - 1]; open.pop();
     if (closed[c]) continue; closed[c] = 1;
     const cx = c % W, cy = (c / W) | 0;
-    if (!isHot(m, cx, cy) && ok(cx + 0.5, cy + 0.5)) return { x: cx + 0.5, y: cy + 0.5 };
+    const point = lanePoint(m,cx+.5,cy+.5);
+    if (!isHot(m, cx, cy) && ok(point.x,point.y)) return point;
     for (const [dx, dy] of N8) {
       const nx = cx + dx, ny = cy + dy;
       if (isBlocked(m, nx, ny) || (dx && dy && (isBlocked(m, nx, cy) || isBlocked(m, cx, ny)))) continue;

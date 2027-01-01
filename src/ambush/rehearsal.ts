@@ -4,13 +4,13 @@ import {type Unit,type Sim,TICK,SMOKE} from '../sim';
 export const marks:Record<string,Pt>={
   scan:[7.5,19.5], west:[8.5,28.5], east:[27.5,28.5],
   hide:[33.5,28.5], drop:[29.5,25.5], retreat:[32.5,25.5],
-  rockets:[15.5,29.5], flank:[24.5,15.5], bait:[17.5,24.5],
+  rockets:[20.5,29.5], flank:[24.5,15.5], bait:[17.5,24.5],
   exit:[25.5,17.5], screen:[9.5,31.5]
 };
 // The automatic demonstration and the standalone study use these routes.
 // The player-led tutorial uses single destinations in CommandLesson.
 export const wardenApproach:Pt[]=[[18.5,31.5],[18.5,25.5],marks.bait];
-export const closeSupport:Pt[]=[[18.5,29.5],[18.5,25.5],[18.5,24.5]];
+export const closeSupport:Pt[]=[[19,29.5],[19,25.5],[19.5,24.5]];
 export const flankRoute:Pt[]=[[24.5,14.5],[18.5,14.5]];
 export const raiderTrigger=marks.drop[1]+1.5;
 export const screenTicks=1.15*TICK;

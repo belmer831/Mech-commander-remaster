@@ -1,4 +1,5 @@
 import type { Sim, Unit } from './sim';
+import { tooNarrow } from './clearance';
 import { THREAT } from './combatRules';
 import { isBlocked, isHot } from './path';
 
@@ -55,7 +56,7 @@ function direction(s:Sim,u:Unit,source:Point):Clue {
   let point:Point=u;
   for (let d=.5; d<=2.5; d+=.5) {
     const p=along(u,heading,d);
-    if (isBlocked(s.map,Math.floor(p.x),Math.floor(p.y)) || isHot(s.map,p.x,p.y)) break;
+    if (tooNarrow(s.map,u,p.x,p.y) || isBlocked(s.map,Math.floor(p.x),Math.floor(p.y)) || isHot(s.map,p.x,p.y)) break;
     point=p;
   }
   return {x:point.x,y:point.y,heading,time:s.time};
@@ -153,7 +154,7 @@ export function searchSalvo(s:Sim,u:Unit,foes:Unit[]) {
       let dest:Point=clue;
       for (let d=5;d>=2.5;d-=.5) {
         const p=along(u,clue.heading,d);
-        if (!isBlocked(s.map,Math.floor(p.x),Math.floor(p.y)) && !isHot(s.map,p.x,p.y)) {dest=p;break;}
+        if (!tooNarrow(s.map,u,p.x,p.y) && !isBlocked(s.map,Math.floor(p.x),Math.floor(p.y)) && !isHot(s.map,p.x,p.y)) {dest=p;break;}
       }
       s.orderMove(u,dest.x,dest.y);
     }
@@ -214,7 +215,7 @@ function probe(s:Sim,u:Unit,m:EnemyMind,lead:Clue) {
     for (const radius of [3.5,2]) {
       const p=along(lead,angle,radius);
       const x=Math.floor(p.x), y=Math.floor(p.y);
-      if (isBlocked(s.map,x,y) || isHot(s.map,x,y)) continue;
+      if (tooNarrow(s.map,u,p.x,p.y) || isBlocked(s.map,x,y) || isHot(s.map,x,y)) continue;
       const dest={x:x+.5,y:y+.5};
       if (s.dist(u,dest)<1 || s.enemies.some(e=>e!==u && e.alive && s.dist(e.dest??e,dest)<.9)) continue;
       s.orderMove(u,dest.x,dest.y);

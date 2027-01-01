@@ -1,3 +1,4 @@
+import { walkMap, terrainStep, tooNarrow, lanePoint } from './clearance';
 import { advanceGate, blocksJump } from './fortress/gate';
 // Fixed-tick simulation. No Phaser here, so it stays deterministic and easy to snapshot later.
 import { THREAT, enemyRadius, friendlyRadius, reserve, firstInterceptor, unitSize, shotHeight, HIT_ODDS, type Reservation } from './combatRules';
@@ -467,7 +468,7 @@ export class Sim {
     return foes.some(o => Math.hypot(o.x - x, o.y - y) < u.radius + o.radius - 1e-6);
   }
   // Only route searches get the temporary grid. Leave sight, cover and permanent terrain alone.
-  private movementMap(u: Unit, sx = u.x, sy = u.y, base = this.map, foes = this.opposing(u)): GameMap {
+  private movementMap(u: Unit, sx = u.x, sy = u.y, base = walkMap(this.map,u), foes = this.opposing(u)): GameMap {
     if (!foes.length) return base;
     const m = { ...base, blocked: base.blocked.slice() };
     for (const o of foes) {
@@ -481,7 +482,10 @@ export class Sim {
     if (x >= 0 && y >= 0 && x < m.w && y < m.h) m.blocked[y*m.w+x] = base.blocked[y*m.w+x];
     return m;
   }
-  movePath(u: Unit, sx: number, sy: number, gx: number, gy: number, base = this.map) {
+  movePath(u: Unit, sx: number, sy: number, gx: number, gy: number, base = walkMap(this.map,u)) {
+    // Refuse a pinched destination instead of letting nearestFree silently
+    // order a move to a different side of the doorway.
+    if (tooNarrow(this.map,u,gx,gy)) return [];
     const foes = this.opposing(u);
     if (!foes.length) return findPath(base, sx, sy, gx, gy);
     const m = this.movementMap(u, sx, sy, base, foes);
@@ -513,8 +517,11 @@ export class Sim {
     }
     return prefix;
   }
-  // Sweep the full segment. When already touching, allow movement away from contact.
   private stepClear(u: Unit, x: number, y: number, sx = u.x, sy = u.y, foes = this.units, margin = 0) {
+    return terrainStep(this.map,u,sx,sy,x,y) && this.clearOfFoes(u,x,y,sx,sy,foes,margin);
+  }
+  // Sweep the full segment. When already touching, allow movement away from contact.
+  private clearOfFoes(u: Unit, x: number, y: number, sx = u.x, sy = u.y, foes = this.units, margin = 0) {
     const dx = x-sx, dy = y-sy, len = dx*dx+dy*dy;
     for (const o of foes) {
       if (!o.alive || o.team === u.team || o.jump || o.rise) continue;
@@ -555,6 +562,7 @@ export class Sim {
 
   // ---- orders ----
   orderMove(u: Unit, x: number, y: number, via: { x: number; y: number }[] = []) {
+    if (tooNarrow(this.map,u,x,y)) return;
     u.releaseOn=undefined;
     u.searchId=undefined;
     const pts = [...via, { x, y }];
@@ -594,7 +602,7 @@ export class Sim {
   // one lap: from where it stands through every loop point (each one but the last becomes a waypoint)
   lap(u: Unit) {
     const L = u.loop!; let cx = u.x, cy = u.y, path: { x: number; y: number }[] = []; const wps: { x: number; y: number }[] = [];
-    for (const p0 of L) { const p = this.cool(p0), seg = this.movePath(u, cx, cy, p.x, p.y); if (!seg.length) continue; path = path.concat(seg); const e = seg[seg.length - 1]; wps.push(e); cx = e.x; cy = e.y; }
+    for (const p0 of L) { const p = this.cool(p0,u), seg = this.movePath(u, cx, cy, p.x, p.y); if (!seg.length) continue; path = path.concat(seg); const e = seg[seg.length - 1]; wps.push(e); cx = e.x; cy = e.y; }
     if (!path.length) { u.loop = null; return false; }
     u.path = path; u.dest = wps.pop()!; u.wps = wps; return true;
   }
@@ -657,10 +665,10 @@ export class Sim {
   private ownSpot(u: Unit, ask: { x: number; y: number }, taken: Reservation[], now: { x: number; y: number } = ask) {
     const foes = this.opposing(u);
     if (!taken.some(o => this.dist(o, ask) < friendlyRadius(u) + o.clearance - 1e-6) && !this.occupied(u,ask.x,ask.y,foes)) return ask;
-    const m = this.map, ax = Math.floor(ask.x), ay = Math.floor(ask.y), size = this.size(u), cover = this.hasCover(ask, size);
+    const m = walkMap(this.map,u), ax = Math.floor(ask.x), ay = Math.floor(ask.y), size = this.size(u), cover = this.hasCover(ask, size);
     let best = ask, bs = 1e9;
     for (let y = ay - 4; y <= ay + 4; y++) for (let x = ax - 4; x <= ax + 4; x++) {
-      const c = { x: x + 0.5, y: y + 0.5 };
+      const c = lanePoint(m,x+.5,y+.5);
       if (isBlocked(m, x, y) || isHot(m, x, y) || taken.some(o => this.dist(o, c) < friendlyRadius(u) + o.clearance - 1e-6) || this.occupied(u,c.x,c.y,foes)) continue;
       const s = this.dist(c, ask) + (clearLine(m, ask.x, ask.y, c.x, c.y) ? 0 : 5) + (cover && !this.hasCover(c, size) ? 0.2 : 0) + 0.01 * this.dist(c, u) - (this.dist(c, now) < 0.05 ? 0.3 : 0);
       if (s < bs) { bs = s; best = c; }
@@ -677,12 +685,12 @@ export class Sim {
     if (left < j.left - 0.15) { j.left = left; j.t = this.time; return; }
     if (this.time - j.t < 2) return;
     j.t = this.time; j.n++;
-    const m = this.map, i = mates.map(o => Math.floor(o.y) * m.w + Math.floor(o.x)).filter(k => !m.blocked[k] && k !== Math.floor(u.y) * m.w + Math.floor(u.x));
+    const terrain = walkMap(this.map,u), m = {...terrain,blocked:terrain.blocked.slice()};
+    const i = mates.map(o => Math.floor(o.y) * m.w + Math.floor(o.x)).filter(k => !m.blocked[k] && k !== Math.floor(u.y) * m.w + Math.floor(u.x));
     if (j.n === 1) {
       const stops = [...(u.wps ?? []), u.dest!], path: { x: number; y: number }[] = [], ends: { x: number; y: number }[] = []; let ok = true, from: { x: number; y: number } = u;
       for (const k of i) m.blocked[k] = 1;
       for (const p of stops) { const seg = this.movePath(u, from.x, from.y, p.x, p.y, m), e = seg[seg.length - 1]; if (!e || this.dist(e, p) > 0.05) { ok = false; break; } path.push(...seg); ends.push(e); from = e; }
-      for (const k of i) m.blocked[k] = 0;
       if (ok) { u.path = path; u.dest = ends.pop()!; u.wps = ends; j.left = 1e9; return; }
     }
     if (this.dist(u, u.dest!) < 3) { const p = this.ownSpot(u, { x: u.x, y: u.y }, mates.map(o=>reserve(o,o))); u.wps = []; u.ask = { x: p.x, y: p.y }; this.endAt(u, p); j.left = 1e9; }
@@ -730,6 +738,10 @@ export class Sim {
   busy(u: Unit) { return !!u.jump || u.path.length > 0 || (u.order === 'attack' && (!!u.target?.alive || !!u.fire)); }
   // add a step: a walk straight after a walk extends the route (the old end becomes a waypoint); anything else waits its turn
   plan(u: Unit, s: Step) {
+    if (s.k === 'move') {
+      if (tooNarrow(this.map,u,s.x,s.y)) return;
+      s={...s,...lanePoint(walkMap(this.map,u),s.x,s.y)};
+    }
     const q = (u.queue ??= []);
     if (s.k === 'move' && !q.length && !u.jump && u.path.length && (u.order === 'move' || u.order === 'attackmove')) { this.appendMove(u, s.x, s.y, s.atk); return; }
     if (!q.length && !this.busy(u) && this.runStep(u, s)) return;
@@ -780,7 +792,7 @@ export class Sim {
     u.order = 'attack'; u.target = null; u.repath = 0; u.dest = null; u.path = []; u.auto = false; u.mv = ''; u.loop = null; u.held = false;
   }
   buildingAt(tx: number, ty: number) { return this.map.buildings.find(b => b.alive && tx >= b.x && tx < b.x + b.w && ty >= b.y && ty < b.y + b.d) ?? null; }
-  orderAttackMove(u: Unit, x: number, y: number) { this.orderMove(u, x, y); if (u.path.length) u.order = 'attackmove'; }
+  orderAttackMove(u: Unit, x: number, y: number) { if (tooNarrow(this.map,u,x,y)) return; this.orderMove(u, x, y); if (u.path.length) u.order = 'attackmove'; }
   // keep a group together: everyone moves at the slowest member's pace until their next solo order
   setPace(us: Unit[]) { const p = us.length > 1 ? Math.min(...us.map(u => u.speed)) : 0; for (const u of us) u.pace = p; }
   // Range and visibility drive AI movement. A mech turning, cooling or reloading
@@ -858,7 +870,7 @@ export class Sim {
     }
     const clear = (px: number, py: number) =>
       (!gate || !blocksJump(gate, from, px, py)) &&
-      clearLine(this.map, px, py, px, py) && !this.occupied(u, px, py, foes) &&
+      !tooNarrow(this.map,u,px,py) && clearLine(this.map, px, py, px, py) && !this.occupied(u, px, py, foes) &&
       !taken.some(o => Math.hypot(px - o.x, py - o.y) < friendlyRadius(u) + o.clearance - 1e-6);
     if (clear(x, y)) return { x, y, ok: true };
 
@@ -1126,7 +1138,7 @@ export class Sim {
         if (d > u.engage || blind || back) {
           if ((u.repath -= DT) <= 0) {
             const spotOk = (x: number, y: number) => { const r = Math.hypot(goal.x - x, goal.y - y); return r <= u.engage && r >= clear; };
-            const p = (arc && nearestTile(this.map, u.x, u.y, spotOk)) || (back ? null : goal);
+            const p = (arc && nearestTile(walkMap(this.map,u), u.x, u.y, spotOk)) || (back ? null : goal);
             u.path = p ? this.movePath(u, u.x, u.y, p.x, p.y) : []; u.repath = 1;
           }
         }
@@ -1298,7 +1310,7 @@ export class Sim {
     const ws = this.guns(u), missile = ws.some(w => w.kind === 'missile'), gun = ws.some(w => w.kind !== 'missile'), eyes = this.sight(u) - 0.5, min = this.minMissile(u);
     const clear = min > 0 ? min + STEP_BACK : 0; // some room to spare, so one step by the target doesn't put it out of reach again
     const taken = this.units.filter(o => o !== u && o.alive && o.team === u.team).map(o => o.path.length ? o.path[o.path.length - 1] : o);
-    const p = nearestTile(this.map, from.x, from.y, (x, y) => {
+    const p = nearestTile(walkMap(this.map,u), from.x, from.y, (x, y) => {
       const d = Math.hypot(at.x - x, at.y - y);
       if (d > reach || taken.some(o => Math.hypot(o.x - x, o.y - y) < 0.9)) return false; // leave a squadmate's spot to them
       return (missile && d >= clear && (seen || (d <= eyes && this.los(x, y, at.x, at.y, this.eye(u)))))
@@ -1545,7 +1557,7 @@ export class Sim {
     // the walkable route to tile i, straightened wherever the short cut is no more exposed than the tiles it skips
     const path = (i: number) => {
       const raw: number[] = []; for (let c = i; c !== s && c !== -1; c = came[c]) raw.push(c); raw.reverse();
-      const pt = (c: number) => ({ x: ox + (c % S) + 0.5, y: oy + ((c / S) | 0) + 0.5 });
+      const pt = (c: number) => lanePoint(m,ox + (c % S) + .5,oy + ((c / S) | 0) + .5);
       const lineOk = (ax: number, ay: number, b: { x: number; y: number }, cap: number) => {
         if (!clearLine(m, ax, ay, b.x, b.y) || crossesFire(m, ax, ay, b.x, b.y)) return false;
         const d = Math.hypot(b.x - ax, b.y - ay), k = Math.ceil(d / 0.5);
@@ -1629,11 +1641,12 @@ export class Sim {
   findCover(u: Unit, t: Unit, want: number, R: number, min?: number, minLvl = 1) {
     const r = this.effRange(u), lo = min ?? (r === 'long' ? want - 2.5 : r === 'close' ? 0.8 : Math.max(1.2, want - 3.5));
     let best: { x: number; y: number } | null = null, bs = 1e9;
+    const m = walkMap(this.map,u);
     const ux = Math.floor(u.x), uy = Math.floor(u.y);
     for (let dy = -R; dy <= R; dy++) for (let dx = -R; dx <= R; dx++) {
       const x = ux + dx, y = uy + dy;
-      if (x < 0 || y < 0 || x >= this.map.w || y >= this.map.h || this.map.blocked[y * this.map.w + x] || isHot(this.map, x, y)) continue;
-      const cx = x + 0.5, cy = y + 0.5, dt = Math.hypot(cx - t.x, cy - t.y), walk = Math.hypot(cx - u.x, cy - u.y);
+      if (isBlocked(m,x,y) || isHot(m,x,y)) continue;
+      const {x:cx,y:cy}=lanePoint(m,x+.5,y+.5), dt = Math.hypot(cx - t.x, cy - t.y), walk = Math.hypot(cx - u.x, cy - u.y);
       if (walk > R + 0.5 || dt > want + 0.3 || dt < lo) continue;
       const lvl = Math.min(2, this.coverInfo({ x: cx, y: cy }, t.x, t.y, this.size(u))?.lvl ?? 0);
       if (lvl < minLvl || !this.canHitFrom(u, cx, cy, t)) continue;
@@ -1903,7 +1916,7 @@ export class Sim {
       if (ha !== hb) {
         const m = ha ? b : a, o = ha ? a : b, g = m.path[0]; if (!g) continue;
         // the corner it was making for is taken: go on to the next point as soon as there is a clear way to it
-        if (m.path.length > 1 && this.dist(g, o) < min && clearLine(this.map, m.x, m.y, m.path[1].x, m.path[1].y)) { m.path.shift(); if (m.wps?.[0] === g) m.wps.shift(); continue; }
+        if (m.path.length > 1 && this.dist(g, o) < min && clearLine(walkMap(this.map,m), m.x, m.y, m.path[1].x, m.path[1].y)) { m.path.shift(); if (m.wps?.[0] === g) m.wps.shift(); continue; }
         const gx = g.x - m.x, gy = g.y - m.y, gl = Math.hypot(gx, gy) || 1, nx = -gy / gl, ny = gx / gl;
         if ((o.x - m.x) * gx + (o.y - m.y) * gy <= 0) continue; // already past it
         const side = (m.x - o.x) * nx + (m.y - o.y) * ny < 0 ? -0.06 : 0.06;
@@ -1951,8 +1964,9 @@ export class Sim {
     const arrived = d < 0.08 && (u.path.length > 1 ||
       (Math.floor(wp.x)===Math.floor(u.x) && Math.floor(wp.y)===Math.floor(u.y)));
     if (arrived || there) { const r = u.path.shift(); if (r && u.wps?.length && u.wps[0] === r) u.wps.shift(); if (!u.path.length) { u.wps = []; if (!u.loop?.length && (u.order === 'move' || u.order === 'attackmove')) this.settle(u); } return; }
-    // Replan before contact so a turning mech has room to take the detour.
-    if (d > .1 && !this.stepClear(u, u.x+dx*Math.min(1,.65/d), u.y+dy*Math.min(1,.65/d))) {
+    // Look ahead for moving enemies. A turning tank follows its hull, so
+    // check terrain on the actual stride in stepWalk, not this projection.
+    if (d > .1 && !this.clearOfFoes(u, u.x+dx*Math.min(1,.65/d), u.y+dy*Math.min(1,.65/d))) {
       this.reroute(u);
       return;
     }
@@ -2488,11 +2502,12 @@ export class Sim {
   }
   // the nearest open tile to p that isn't burning (p itself when it is fine)
   cool(p: { x: number; y: number }, u?: Unit) {
-    const m = this.map; if (!isHot(m, p.x, p.y)) return p;
+    if (!isHot(this.map, p.x, p.y)) return p;
+    const m = u ? walkMap(this.map,u) : this.map;
     const px = Math.floor(p.x), py = Math.floor(p.y); let best: { x: number; y: number } | null = null, bs = 1e9;
     for (let y = py - 6; y <= py + 6; y++) for (let x = px - 6; x <= px + 6; x++) {
       if (isBlocked(m, x, y) || isHot(m, x, y)) continue;
-      const c = { x: x + 0.5, y: y + 0.5 };
+      const c = lanePoint(m,x+.5,y+.5);
       // straight out beats round a corner; leave squadmates' spots to them
       const s = this.dist(c, p) + (clearLine(m, p.x, p.y, c.x, c.y) ? 0 : 5) + (this.units.some(o => o !== u && o.alive && this.dist(o.path.length ? o.path[o.path.length - 1] : o, c) < 0.9) ? 3 : 0);
       if (s < bs) { bs = s; best = c; }
@@ -2593,6 +2608,17 @@ export class Sim {
     this.observedHP = d.observedHP ?? [];
     this.explored.fill(0); for (const i of d.explored) this.explored[i] = 1;
     d.objectives.forEach(([prog, done, active]: number[], i: number) => Object.assign(this.objectives[i], { prog, done: !!done, active: !!active }));
+    // An older save may have parked a heavy unit in a one-tile alley.
+    // Follow connected ground to the nearest legal cell before restoring sight.
+    for (const u of this.units) {
+      if (!u.alive || !u.speed || u.jump || u.rise || !tooNarrow(this.map,u,u.x,u.y)) continue;
+      const others=this.units.filter(o=>o!==u && o.alive && !o.jump && !o.rise);
+      const cell=nearestTile(this.map,u.x,u.y,(x,y)=>!tooNarrow(this.map,u,x,y) && !this.occupied(u,x,y,others));
+      if (cell) {
+        const p=lanePoint(walkMap(this.map,u),cell.x,cell.y);
+        u.x=u.px=p.x; u.y=u.py=p.y; u.post=null;
+      }
+    }
     // Recompute sight from saved bearings. Discard old omnidirectional locks
     // before the first paused frame, including queued attacks on hidden units.
     this.known.clear();
@@ -2605,10 +2631,15 @@ export class Sim {
       if (u.aim && !this.hasContact(u,u.aim)) u.aim=null;
       if (u.lock && !this.hasContact(u,byId.get(u.lock)!)) u.lock=undefined;
       if (u.fpId && !this.hasContact(u,byId.get(u.fpId)!)) this.updateFacing(u);
-      u.queue=u.queue?.filter(q=>q.k!=='attack'||this.hasContact(u,q.t));
+      u.queue=u.queue?.filter(q=>q.k==='attack' ? this.hasContact(u,q.t) :
+        q.k!=='move' || !tooNarrow(this.map,u,q.x,q.y));
+      if (u.alive && u.speed && !u.jump && u.path.some((p,i)=>{
+        const a=u.path[i-1] ?? u;
+        return !terrainStep(this.map,u,a.x,a.y,p.x,p.y);
+      })) this.reroute(u);
       if(u.releaseOn!==undefined && u.releaseOn>=0 && u.target?.id!==u.releaseOn)u.releaseOn=undefined;
     }
     return true;
   }
-  freeSpot(x: number, y: number) { return nearestFree(this.map, x, y); }
+  freeSpot(x: number, y: number, u?:Unit) { return nearestFree(u ? walkMap(this.map,u) : this.map, x, y); }
 }
