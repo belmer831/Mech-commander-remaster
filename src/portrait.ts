@@ -21,6 +21,7 @@ import { EVADE_HOLD_MS } from './evade';
 import type { UI } from './ui';
 import { ABILITY, DT, H1E, OUTRO_S, PING, OVERHEAT, chargeFraction, firePending, type Unit, type Weapon, type Objective, type Loc } from './sim';
 import { BASE_SPEED, RES, UIS } from './world';
+import type { Checkpoint } from './checkpoint/drill';
 import type { GarageTrial } from './terminal/drill';
 import { powered } from './radar';
 import { rangeName, exercise, instructions, missionExercise, selectExercise } from './range';
@@ -119,6 +120,7 @@ export class Portrait {
       ${button('goals','Objectives','<b></b><span><strong></strong><small></small></span><i></i>')}
       ${review ? button('previous','Previous tutorial step','« Prev') + button('step','Next tutorial step','Next »') + button('resumeReview','Resume gameplay','Play') : ''}
       ${tactical?button('sim-reset','Reset drill','Reset'):''}
+      ${this.w.mission==='checkpoint'?button('checkpoint-reset','Reset checkpoint','Reset'):''}
       ${fortress?button('gate-reset','Reset gate','Reset'):''}
       ${button('slow','Game speed','1×')}${button('menu','More commands','•••')}
       ${fortress?'<div class="wallbar">'+button('gate-walk','Walk along the inside of the wall','Walk wall')+
@@ -341,7 +343,7 @@ export class Portrait {
     }
     this.inspect = '';
     if (id.startsWith('vent-')) { const u = w.sim.player[+id.slice(5)]; if (u) ui.emergencyVent([u]); return; }
-    if((id==='intel'||id==='goals') && (w.sim.map.awareness || w.mission==='terminal') && !w.paused) w.setPaused(true);
+    if((id==='intel'||id==='goals') && (w.sim.map.awareness || w.mission==='checkpoint' || w.mission==='terminal') && !w.paused) w.setPaused(true);
     if(id==='intel') return this.open('goals');
     if(id.startsWith('drill-')) {
       lab.select(id.slice(6) as Drill);
@@ -376,6 +378,7 @@ export class Portrait {
       w.updateCoach();
       return;
     }
+    if (w.mission==='checkpoint' && id==='checkpoint-reset') { ui.restart(); return; }
     if (w.mission==='terminal' && id==='terminal-restart') { ui.restart(); return; }
     if (w.mission==='terminal' && id==='terminal-switch') {
       const url = new URL(location.href);
@@ -570,6 +573,11 @@ export class Portrait {
       title = w.mission==='sandbox' ? rangeName(exercise()) : `Objectives · ${goals.filter(o=>o.done).length} of ${goals.length} complete`;
       body = goals.map((o,i) => button('goal-'+i,o.name,
         `<b>${o.done?'✓':o.id}</b><span>${o.name}${o.optional?' · Optional':''}</span><small>${progress(o)}</small>`)).join('');
+      if(w.mission==='checkpoint'){
+        title='Canal checkpoint';
+        body='<p>Hold the left gold tile for three seconds to disarm the laser. The right tile opens Gate 07. Moving off a tile interrupts the link.</p>'+
+          '<p>To test the alarm, walk straight through the red beam. Two floor turrets deploy, then heavy tanks arrive from both sides. Opening the gate won’t stop the reinforcements.</p>';
+      }
       if(w.mission==='terminal'){
         title='Canal garage';
         body='<p>Stand on the gold tile for three seconds. Moving away cancels the link. Step off and return to operate the shutter again.</p>'
@@ -791,7 +799,8 @@ export class Portrait {
     // Idle and destroyed mechs still own a lane. Forecast omits stationary units, so join by identity.
     const f = w.fc.find(f=>f.u===u), span = w.fcSpan || 1;
     const nextLock=w.outlook?.shifts.find(a=>a.target===u.id&&a.t>0);
-    const linking = w.mission==='terminal' && w.tst.garage.terminal.active && !f && !u.fire && !u.held && !u.shutdown;
+    const consolePad = w.mission==='checkpoint' ? w.tst.checkpoint.padAt(u) : w.mission==='terminal' ? w.tst.garage.terminal : undefined;
+    const linking = consolePad?.active && consolePad.onPad(u) && !f && !u.fire && !u.held && !u.shutdown;
     const label = !u.alive ? 'Offline' : linking ? 'Linking' : u.shutdown > 0 ? `${u.ventFrom === undefined ? 'Shut down' : 'Venting'} · ${u.shutdown.toFixed(1)}s` : u.held ? 'Wait' : u.fire ? 'Force fire' : !f ? u.holdFire?'Fire held':nextLock?'Targeted · '+nextLock.t.toFixed(1)+'s':'Idle' :
       (f.segs.some(s=>s.arc) ? 'Jump' : u.order==='attack'?'Attack':'Move') + ' · ' + f.end.toFixed(1)+'s';
     const opening=w.outlook?.openings.find(a=>a.actor===u.id);
@@ -868,6 +877,21 @@ export class Portrait {
       const status=down ? '✓ '+down.name :
         w.air.mode==='demo'?airLine('practice'):w.air.mode==='lesson'?[airLine('goalWest'),airLine('goalEast'),airLine('goalBoss')][done]??airLine('goalEnd'):airLine('freeMode');
       setText(header.querySelector('small')!,status);
+    } else if(w.mission==='checkpoint'){
+      const trial: Checkpoint = w.tst.checkpoint;
+      const quiet=trial.wire.state==='disarmed';
+      const linking=trial.terminal.active || (!trial.alarm && trial.bypass.active);
+      const pending=sim.player.some(u=>(u.dest && trial.padAt(u.dest)) ||
+        (u.jump && trial.padAt({x:u.jump.tx,y:u.jump.ty})));
+      const heading=trial.open ? (trial.gate.opening?'Opening gate':'Gate open') :
+        trial.terminal.active ? 'Linking gate' : quiet ? 'Laser disarmed' : trial.alarm ? 'Alarm triggered' : 'Canal checkpoint';
+      const detail=linking ? (w.paused?'Execute to resume':'Hold position') :
+        pending ? (w.paused?'Tap Execute':'Approaching') :
+        trial.open ? (trial.alarm?'Alarm triggered':quiet?'Laser disarmed':'Laser armed') :
+        trial.alarm || quiet ? 'Right tile opens gate' : 'Left tile disarms laser';
+      setText(header.querySelector('b')!,'07');
+      setText(header.querySelector('strong')!,heading);
+      setText(header.querySelector('small')!,detail);
     } else if(w.mission==='terminal'){
       const trial: GarageTrial = w.tst.garage;
       setText(header.querySelector('b')!,sim.enemies.length?'LIVE':'07');
@@ -954,7 +978,7 @@ export class Portrait {
         setText(this.find('.preview span'),span ? `FORECAST +${time.toFixed(1)}s` : 'FORECAST');
       } else {
         setText(play,w.fcHold?'Preview':'Hold preview');
-        setText(this.find('.preview span'),span ? `${time.toFixed(1)} / ${span.toFixed(1)} s` : armed ? 'Force fire' : w.coach?.text ? 'Orders' : 'Tap the map to plan a route');
+        setText(this.find('.preview span'),span ? `${time.toFixed(1)} / ${span.toFixed(1)} s` : armed ? 'Force fire' : w.coach?.text ? 'Orders' : w.mission==='checkpoint' && !w.tst.checkpoint.open ? 'Hold a gold tile for 3s' : 'Tap the map to plan a route');
       }
     }
     setText(this.find('.readout'),ui.fpsOn?Math.round(ui.game.loop.actualFps)+' fps':'');

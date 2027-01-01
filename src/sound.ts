@@ -7,7 +7,7 @@ import { WardenRadio, type WardenCall } from './wardenRadio';
 import type Phaser from 'phaser';
 
 export type Cue =
-  | 'power_on' | 'bastion_online' | 'traverse' | 'vent' | 'shutdown'
+  | 'power_on' | 'bastion_online' | 'bastion_lift' | 'traverse' | 'vent' | 'shutdown'
   | 'kestrel_step' | 'warden_step' | 'bastion_step'
   | 'jump_jets' | 'landing' | 'smoke' | 'overcharge'
   | 'pc_blast' | 'pc_arc' | 'pc_charge'
@@ -178,8 +178,8 @@ class SoundEffects {
   // Follow the visible PC-14's actual simulation cursor
   // instead of allowing the audio clock to complete a cancelled/paused charge.
   private phases = new Map<string,{source:AudioBufferSourceNode; gain:GainNode; start:number; rate:number; offset:number}>();
-  syncPhase(cue:'pc_charge'|'pc_arc', offset:number|undefined, rate:number) {
-    const ctx=this.context, clip=this.clips.get(cue)?.[0], master=this.master, old=this.phases.get(cue);
+  syncPhase(cue:'pc_charge'|'pc_arc'|'siren', offset:number|undefined, rate:number, buffer?:AudioBuffer) {
+    const ctx=this.context, clip=buffer??this.clips.get(cue)?.[0], master=this.master, old=this.phases.get(cue);
     // Map both the playback cursor and rate to the recording, including resumes.
     if(cue==='pc_charge' && clip && offset!==undefined) {
       const stretch=clip.duration/PC14.charge;
@@ -200,7 +200,7 @@ class SoundEffects {
     const start=ctx.currentTime, source=ctx.createBufferSource(), gain=ctx.createGain();
     source.buffer=clip; source.playbackRate.value=rate;
     gain.gain.setValueAtTime(0,start);
-    gain.gain.linearRampToValueAtTime(cue==='pc_charge'?.52:.76,start+.02);
+    gain.gain.linearRampToValueAtTime(cue==='pc_charge'?.52:cue==='siren'?.97:.76,start+.02);
     source.connect(gain).connect(master);
     source.onended=()=>{source.disconnect();gain.disconnect();};
     source.start(start,offset);
@@ -256,6 +256,7 @@ class SoundEffects {
     this.flyby();
     this.syncPhase('pc_charge',undefined,0);
     this.syncPhase('pc_arc',undefined,0);
+    this.syncPhase('siren',undefined,0);
     if (resetLift) this.lift.stop(); else this.lift.pause();
     this.activation = false;
     this.firstTap = undefined;

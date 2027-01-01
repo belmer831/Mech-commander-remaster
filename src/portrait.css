@@ -694,3 +694,5 @@ body #sbx.crossing-brief .go {background:#ffcc70;border-color:#ffcc70;color:#141
 #combat.dockyard .skills .coach-tap {outline:2px solid #ffd25d;outline-offset:2px}
 body #sbx.arrival .air-kit {color:#a5bfcd;line-height:1.4}
 body #sbx.arrival .acts .air-free {flex:1.65}
+
+#combat header [data-cmd=checkpoint-reset] { width:50px; color:#ffcf83; font-size:13px }

@@ -18,7 +18,7 @@ export class Terminal {
   private lostTicks = 0;
   private completedTicks = 0;
 
-  constructor(cell: Point, readonly seconds: number, readonly onComplete: () => void) {
+  constructor(readonly cell: Point, readonly seconds: number, readonly onComplete: () => void, readonly singleUse = false) {
     this.pad = { x: cell.x + .5, y: cell.y + 1.5 };
   }
 
@@ -36,7 +36,7 @@ export class Terminal {
     const present = squad.find(u => u.alive && !u.jump && this.onPad(u));
     if (this.lostTicks) this.lostTicks--;
     if (this.latched) {
-      if (present) { this.completedTicks++; return; }
+      if (present || this.singleUse) { this.completedTicks++; return; }
       this.latched = false;
       this.ticks = this.completedTicks = 0;
       this.operator = undefined;
@@ -49,6 +49,12 @@ export class Terminal {
     this.operator = u?.id;
     if (!u) return;
     this.lostTicks = 0;
+    // Face the console at the ordinary turn rate unless there is a firing order.
+    if (!u.target && !u.fire && !u.aim && u.watch == null) {
+      const facing = Math.atan2(this.cell.y + .5 - u.y, this.cell.x + .5 - u.x);
+      const limit = u.turn * DT;
+      u.face += Math.max(-limit, Math.min(limit, angDiff(u.face, facing)));
+    }
     if (++this.ticks >= Math.ceil(this.seconds / DT)) {
       this.latched = true;
       this.onComplete();
@@ -63,14 +69,7 @@ export class GarageTrial {
   readonly terminal = new Terminal(consoleCell, holdSeconds, () => { this.open = !this.open; });
 
   step(squad: Unit[]) {
-    const u = this.terminal.step(squad);
-    // Turn toward the console at the chassis turn rate. The normal torso
-    // tracking follows the legs when the pilot has no target.
-    if (u && !u.target && !u.fire && !u.aim && u.watch == null) {
-      const facing = Math.atan2(consoleCell.y + .5 - u.y, consoleCell.x + .5 - u.x);
-      const limit = u.turn * DT;
-      u.face += Math.max(-limit, Math.min(limit, angDiff(u.face, facing)));
-    }
+    this.terminal.step(squad);
     this.lift = Math.max(0, Math.min(1, this.lift + (this.open ? DT : -DT)));
   }
 
