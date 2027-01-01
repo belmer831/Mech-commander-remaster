@@ -46,6 +46,11 @@ function hatchView(w: World, hatch: Hatch) {
       plate.setFrame(warningFrame(alarmTime(elapsed),steady));
       return;
     }
+    // The countdown is a warning. The rising gun is only visible in sight.
+    const visible=w.tileState(hatch.x,hatch.y)===2;
+    plate.setVisible(visible);
+    head.setVisible(false);
+    if (!visible) return;
     const pose=liftFrame(alarmTime(now-hatch.turningAt),hatch.facing);
     plate.setDepth(y).setFrame(pose.plate);
     if (pose.head!==null) head.setVisible(true).setFrame(pose.head);

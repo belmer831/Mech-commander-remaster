@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import { toScreen } from '../iso';
+import { shadeCanal } from '../garrisonArt';
 import { sfx } from '../sound';
 import type { World } from '../world';
 import { garage, type Terminal } from './drill';
@@ -43,6 +44,19 @@ export class TerminalView {
   private anchor: ReturnType<typeof toScreen>;
 
   private display = -1;
+  private lit = true;
+
+  private updatePanel(display: number) {
+    const {cell} = this.trial.terminal;
+    const lit = !this.w.sim.shroud || this.w.tileState(cell.x,cell.y) === 2;
+    if (display === this.display && lit === this.lit) return;
+    this.panel.paint(c => {
+      drawTerminal(c,display);
+      if (!lit) shadeCanal(c);
+    });
+    this.lit = lit;
+    this.display = display;
+  }
 
   constructor(private w: World, readonly trial: Link, showGarage=true) {
     const consoleCell = trial.terminal.cell;
@@ -72,10 +86,7 @@ export class TerminalView {
     if (offline) {
       this.panel.fade();
       this.seconds.setVisible(false);
-      if (this.display!==-1) {
-        this.panel.paint(drawTerminal);
-        this.display=-1;
-      }
+      this.updatePanel(-1);
       return;
     }
     if (this.shutter && this.previous!==lift) {
@@ -89,11 +100,8 @@ export class TerminalView {
     const live=terminal.active, done=terminal.complete, lost=terminal.interrupted;
     const elapsed=terminal.fraction*terminal.seconds+this.w.acc;
     const display=done ? 3 : live ? Math.floor(elapsed*7)%3 : -1;
-    if (display!==this.display) {
-      if (live && this.display<0) sfx.play('select',.8);
-      this.panel.paint(c=>drawTerminal(c,display));
-      this.display=display;
-    }
+    if (live && this.display<0 && display!==this.display) sfx.play('select',.8);
+    this.updatePanel(display);
     const planned=this.w.sim.player.some(u=>
       (u.dest && terminal.onPad(u.dest)) || (u.jump && terminal.onPad({x:u.jump.tx,y:u.jump.ty})));
     this.drawPad(k,planned);

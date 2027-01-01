@@ -23,13 +23,13 @@ export class TankEntry {
     const { x, y } = this.point;
     if (s.units.some(u => u.alive &&
       Math.hypot((u.jump?.tx ?? u.x) - x, (u.jump?.ty ?? u.y) - y) < u.radius + .55)) return;
-    const u = s.spawn({ type: 'tank', tankClass: 'Heavy', x, y, group: 'checkpoint-' + this.side });
+    const u = s.spawn({ type: 'tank', tankClass: 'Heavy', x, y, group: 'checkpoint-' + this.side, contactWave: 'checkpoint-armor' });
     this.tank = u;
     u.face = u.pface = u.torso = u.ptorso = this.side === 'west' ? 0 : Math.PI;
     u.active = u.hunts = true;
     u.approach = this.side === 'west' ? tile(5.5,12.5) : tile(12.5,16.5);
-    s.events.push({ e:'reinforce', x, y });
     s.updateVision();
+    if (s.teamSees('player',u)) s.events.push({ e:'reinforce', x, y });
   }
 }
 

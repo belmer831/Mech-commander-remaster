@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import { HW, HH, toScreen } from '../iso';
 import { BASE_SPEED } from '../sim';
+import { lightCanalSprite } from '../garrisonArt';
 import { sfx } from '../sound';
 import type { World } from '../world';
 import { along, contact, lensOffset, type Point, type Ray, type Tripwire } from './wire';
@@ -149,7 +150,17 @@ export class TripwireView {
     const points=squad.map(u=>toScreen(u.px+(u.x-u.px)*w.alpha,u.py+(u.y-u.py)*w.alpha));
     post.setAlpha(points.some(m=>m.y<ground.y && m.y>ground.y-40 && Math.abs(m.x-ground.x)<31) ? .4:1);
     const marker=this.mark.clear();
-    if (this.settled) return;
+    // The inlay already sits beneath terrain fog. The elevated beam can be
+    // in view even if its emitter is around a corner.
+    const lit=w.tileState(ray.x,ray.y)===2;
+    let beamLit=lit;
+    if (armed) for(let d=1; !beamLit && d<ray.length; d++)
+      beamLit=w.tileState(ray.x+ray.dx*d,ray.y+ray.dy*d)===2;
+    beam.image.setAlpha(beamLit?1:.43);
+    if (this.settled) {
+      lightCanalSprite(post,lit,key,'lt07-post-shaded');
+      return;
+    }
     const clock=spent ? (w.sim.time+w.acc)/BASE_SPEED : w.fxNow/1000;
     if(!armed && this.start===undefined) {
       this.start=clock;
@@ -157,7 +168,9 @@ export class TripwireView {
     }
     const age=this.start===undefined ? 0 : clock-this.start;
     const hot=armed || (spent && age<collapse);
-    post.setFrame(facing+(hot?0:4));
+    const frame=facing+(hot?0:4);
+    if (Number(post.frame.name)!==frame) post.setTexture(key,frame);
+    lightCanalSprite(post,lit,key,'lt07-post-shaded');
     const a=lens(along(ray,lensOffset)), b=lens(along(ray,ray.length));
     const changed=this.span!==ray.length;
     if(changed) {

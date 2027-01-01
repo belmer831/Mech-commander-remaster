@@ -2,11 +2,12 @@ import type Phaser from 'phaser';
 import type {World} from '../world';
 import {toScreen} from '../iso';
 import {paintA2} from './a2.js';
+import {shadeCanal} from '../garrisonArt';
 import type {Gate} from './gate';
 import {clearRadius, StripFade, wallOpacity, wallPipeline, type Reveal} from './wallFade';
 
 const res=3;
-type Layer={canvas:HTMLCanvasElement;x:number;y:number;kind:Parameters<typeof paintA2>[1];repaint:(level:number)=>void};
+type Layer={canvas:HTMLCanvasElement;x:number;y:number;kind:Parameters<typeof paintA2>[1];cell:number;span:number;lit:boolean;repaint:(level:number,lit:boolean)=>void};
 type Strip={x:number;y:number;texture:Phaser.Textures.CanvasTexture;nearGate:boolean;last:string;fade?:StripFade};
 let serial=0;
 const width=64,height=248,pad=1;
@@ -78,7 +79,7 @@ export class Fortress {
     const anchor=toScreen(x,g.y),ref=toScreen(artX,7),origin=toScreen(0,0);
     const left=-34,top=-152,sw=(span+1)*32+4,sh=span*16+176;
     const layer=canvas(sw*res,sh*res);
-    const repaint=(level:number)=>{
+    const repaint=(level:number,lit:boolean)=>{
       const ctx=layer.getContext('2d')!;
       ctx.resetTransform();ctx.clearRect(0,0,sw*res,sh*res);ctx.save();
       ctx.scale(res,res);ctx.translate(-left,-top);
@@ -94,9 +95,25 @@ export class Fortress {
       ctx.translate(origin.x-ref.x,origin.y-ref.y);
       paintA2(ctx,kind,span,level===1,level);
       ctx.restore();
+      if(!lit)shadeCanal(ctx);
     };
-    this.layers.push({canvas:layer,x:anchor.x+left,y:anchor.y+top,kind,repaint});
-    if(kind!=='door')repaint(g.progress);
+    const cell=g.y*this.w.sim.map.w+x;
+    this.layers.push({canvas:layer,x:anchor.x+left,y:anchor.y+top,kind,repaint,cell,span,lit:true});
+    if(kind!=='door')repaint(g.progress,true);
+  }
+  // Called on terrain changes only. A segment lights as a whole, like a
+  // building. Invalidate just the cached strips overlapping that segment.
+  applyFog(vis:Uint8Array){
+    for(const a of this.layers){
+      let lit=false;
+      for(let i=0;i<a.span;i++)if(vis[a.cell+i]){lit=true;break}
+      if(a.lit===lit)continue;
+      a.lit=lit;
+      a.repaint(this.g.progress,lit);
+      for(const strip of this.strips){
+        if(a.x<strip.x+width+2*pad && a.x+a.canvas.width/res>strip.x)strip.last='dirty';
+      }
+    }
   }
   private reveals():Reveal[]{
     const spots:Reveal[]=[];
@@ -151,7 +168,7 @@ export class Fortress {
     const g=this.g,changed=this.progress!==g.progress;
     if(changed){
       for(const a of this.layers){
-        if(a.kind==='door'||(a.kind.endsWith('Post')&&this.lit!==(g.progress===1)))a.repaint(g.progress);
+        if(a.kind==='door'||(a.kind.endsWith('Post')&&this.lit!==(g.progress===1)))a.repaint(g.progress,a.lit);
       }
       this.lit=g.progress===1;this.progress=g.progress;
     }
