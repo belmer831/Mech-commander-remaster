@@ -1,5 +1,6 @@
 import type Phaser from 'phaser';
 import type {World} from '../world';
+import {sunlight, type Shade} from '../sunlight';
 import {toScreen} from '../iso';
 import {paintA2} from './a2.js';
 import type {Gate} from './gate';
@@ -21,12 +22,25 @@ export class Fortress {
   private mask?:CanvasRenderingContext2D;
   private local:Reveal[]=[];
   private progress=-1;
+  private readonly leaves:Shade[][]=[];
   private lit=false;
   solid=false;
   get alpha(){return this.solid?1:wallOpacity}
   constructor(private w:World,private g:Gate){
     const pipeline=wallPipeline(w.game);
     const [start,end]=g.wallSpan;
+    const light=sunlight(w), z=32*Math.sqrt(1.5), y=g.y;
+    for(const [x,width,h] of [[start,g.x-1-start,3.1],[g.x-1,1,3.3],
+      [g.x+g.width,1,3.3],[g.x+g.width+1,end-g.x-g.width-1,3.1]]){
+      if(width>0) light.add({x,y,w:width,d:1},h*z);
+    }
+    // The two leaves retract behind the jambs. Retire paired strips from
+    // the centre outwards, updating only the chunks touching the opening.
+    const step=g.width/16;
+    for(let i=0;i<8;i++){
+      this.leaves.push([g.x+g.width/2-(i+1)*step,g.x+g.width/2+i*step].map(x=>
+        light.add({x,y:y+.6,w:step,d:.24},2.7*z)));
+    }
     // Anchor the repeat at each pier. Cap any unmatched perimeter tile.
     let x=g.x-1;
     while(x-2>=start){this.add('left',2,x-2,0);x-=2}
@@ -154,6 +168,8 @@ export class Fortress {
       for(const a of this.layers){
         if(a.kind==='door'||(a.kind.endsWith('Post')&&this.lit!==(g.progress===1)))a.repaint(g.progress);
       }
+      const travel=Math.round(smooth(g.progress)*this.leaves.length);
+      this.leaves.forEach((pair,i)=>pair.forEach(leaf=>leaf.setVisible(i>=travel)));
       this.lit=g.progress===1;this.progress=g.progress;
     }
     const spots=this.reveals();

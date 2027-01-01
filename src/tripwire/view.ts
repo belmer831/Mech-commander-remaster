@@ -3,6 +3,7 @@ import { HW, HH, toScreen } from '../iso';
 import { BASE_SPEED } from '../sim';
 import { sfx } from '../sound';
 import type { World } from '../world';
+import { sunlight } from '../sunlight';
 import { along, contact, lensOffset, type Point, type Ray, type Tripwire } from './wire';
 import atlas from './lt07.webp';
 
@@ -133,9 +134,7 @@ export class TripwireView {
     const p=this.ground=screen(wire.source);
     w.textures.get(key).setFilter(Phaser.Textures.FilterMode.LINEAR);
     this.post=w.add.image(p.x,p.y,key,wire.facing).setOrigin(.5,46/64).setScale(.25).setDepth(p.y);
-    const shadow=w.add.graphics().setDepth(-62).fillStyle(0x32203e,.27);
-    shadow.fillPoints([[0,-15],[31,0],[9,15],[-22,15],[-48,1],[-28,-10]]
-      .map(([x,y])=>({x:p.x+x,y:p.y+y})),true);
+    sunlight(w).add({x:wire.source.x-.45,y:wire.source.y-.45,w:.9,d:.9},28,this.post);
     const end=screen(along(wire.ray,wire.ray.length));
     this.floor=layer(w,'lt07-inlay',p,end,-61);
     this.beam=layer(w,'lt07-beam',p,end,p.y);

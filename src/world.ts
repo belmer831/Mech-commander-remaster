@@ -1,11 +1,13 @@
 import { floorMuzzle, headFrame, SEAT, S3_KEY } from './checkpoint/sentry';
+import { SunLayer, sunlight, type Shade } from './sunlight';
+import { levelSun, coverRise, buildingRise } from './levelSun';
 import { AlarmView, preloadCheckpoint } from './checkpoint/view';
 import { TripwireView, preloadTripwire } from './tripwire/view';
 import { GateView } from './fortress/view';
 import { firstLine as fc } from './firstContactText';
 import {coversCaster,smokeAim,onSelf} from './smokeAim';
 import {AirMission,type AirStart} from './ambush/mission';
-import {preloadDock,drawDock,dockStack,dockBarrier,dockShadow,hitsDock,DOCK_SKY,squadView,survey} from './ambush/dockyard';
+import {preloadDock,drawDock,dockStack,dockBarrier,hitsDock,DOCK_SKY,squadView,survey} from './ambush/dockyard';
 import { RoostView, WingView } from './roostView';
 import { canIntercept } from './airRaid';
 import { SwitchView } from './switchView';
@@ -88,7 +90,7 @@ import { CoverGuide } from './coverGuide';
 import { CoverOverlay } from './coverOverlay';
 import { detection, drawEye, exposedAt } from './visibility';
 import { DESERT_COVER_PX } from './desertLayout';
-import { desertFloor, desertBuildingShadow, desertWallKey, desertRockKey, desertBuildingKey, preloadDesertKit, desertArtScale, DESERT_HATCH_KEY } from './desertArt';
+import { desertFloor, desertWallKey, desertRockKey, desertBuildingKey, preloadDesertKit, desertArtScale, DESERT_HATCH_KEY } from './desertArt';
 
 const SAVE_KEY = 'mech-proto-mission-v1';
 // which mission the squad is on (set by the hangar when it deploys; a resumed mission reads it back)
@@ -156,7 +158,7 @@ export { BASE_SPEED };
 const GAME_SPEEDS = [0.5, 1, 1.5];
 const MOVE_PX = 10;
 
-interface Bld { index:number; shadow?:Phaser.GameObjects.Image; img: Phaser.GameObjects.Image; b: Building; x: number; y: number; top: number; base: number; bx: number; l: number; r: number }
+interface Bld { index:number; shadow?:Shade; img: Phaser.GameObjects.Image; b: Building; x: number; y: number; top: number; base: number; bx: number; l: number; r: number }
 interface PropV { p: Prop; img: Phaser.GameObjects.Image; down: boolean }
 interface View { screenUntil?:number; screenLabel?:Phaser.GameObjects.Text; commandLabel?: Phaser.GameObjects.Text; roost?:RoostView; overloadLabel?: Phaser.GameObjects.Text; reactor?: CombatReactor; wreckMasked?: boolean; hunter?: Hunter; tank?: TankView; jets?: Phaser.GameObjects.Graphics; u: Unit; shadow: Phaser.GameObjects.Image; low: Phaser.GameObjects.Image; high: Phaser.GameObjects.Image; smokeT: number; recoilAt?: number; dieAt?: number; pit?: Phaser.GameObjects.Graphics }
 type Gesture = 'none' | 'pending' | 'pan' | 'pinch' | 'path' | 'place' | 'aim';
@@ -485,6 +487,7 @@ export class World extends Phaser.Scene {
   private wingView?:WingView;
   protected drawTerrain(map: Sim['map']) {
     const sim = this.sim;
+    const shadows = new SunLayer(this,map,toScreen,levelSun(map,this.mission));
     const city = map.theme === 'garrison' && placeGarrison(this);
     this.district = city ? canalSkyline(this,map) : undefined;
     const desert = !city && (map.theme === 'desert' || map.theme === 'garrison') && !!map.island;
@@ -541,6 +544,9 @@ export class World extends Phaser.Scene {
       const k=range ? rangeWall(wl.h) : desert ? desertWallKey(this,wl.h,wl.x*5+wl.y) : wallKey(this,wl.h,wl.x*3+wl.y);
       this.rocks.push({ img:this.add.image(q.x,q.y-hh,k).setOrigin(.5,0).setDepth(q.y+16).setScale(range ? .5 : desert?desertArtScale(k):1),x:wl.x,y:wl.y });
     }
+    for (const {img,x,y} of this.rocks) {
+      shadows.add({x,y,w:1,d:1},coverRise(map,x,y,img,city,desert,dock),img);
+    }
     const destructible=city && this.textures.exists(garrisonTextures.skyline);
     // A collapse outside friendly vision must not change the remembered skyline.
     const standing=(b:Building,i:number)=> !sim.shroud ?
@@ -558,8 +564,7 @@ export class World extends Phaser.Scene {
           : b.kind === 'fuel' || b.kind === 'obelisk' ? siteKey(this, b.kind) : buildingKey(this, b.h, i);
         img = this.add.image(cen.x, bot.y, key).setOrigin(.5, 1).setDepth(cen.y).setScale(desert ? desertArtScale(key) : 1);
       }
-      const shadow=dock ? dockShadow(this,b) : desert || city ? desertBuildingShadow(this,map,b) : undefined;
-      if(shadow)img.once('destroy',()=>shadow.destroy());
+      const shadow=shadows.add(b,buildingRise(b,img,city,dock),img);
       // Antennas above the old depot roof stay outside its tap box.
       const hitH=dock?bot.y-img.y+img.displayOriginY*img.scaleY:img.texture.key==='desert-mesh-workshop' ? 182 : img.displayHeight;
       const halfWidth = dock?16*(b.w+b.d):city ? img.displayWidth / 2 : 32 * b.w;
@@ -578,6 +583,7 @@ export class World extends Phaser.Scene {
       const img = this.add.image(s.x, s.y, key);
       const oy: Record<string, number> = { tree: 48 / 54, lamp: 42 / 46, crate: 30 / 36, barrier: 30 / 40, truck: 50 / 72, mast: 92 / 96, dish: 60 / 64 };
       img.setOrigin(0.5, oy[p.kind] ?? 1).setDepth(s.y);
+      shadows.add({x:p.x-.36,y:p.y-.36,w:.72,d:.72},img.displayHeight*.72,img);
       return { p, img, down: false };
     });
     return desert || city;
@@ -1749,7 +1755,9 @@ export class World extends Phaser.Scene {
           const b = ev.b, big = b.w * b.d;
           this.puffs(bl.x, bl.y, 8 + big * 3, 0x8a8174); this.flash(bl.x, bl.y - 10, 0xffb050, 2 + big * 0.5);
           this.cameras.main.shake(260, 0.006 + big * 0.002);
-          this.tweens.add({ targets: img, scaleY: 0.05, duration: 650, ease: 'Quad.easeIn', onComplete: () => {
+          const initialScale=img.scaleY;
+          this.tweens.add({ targets: img, scaleY: 0.05, duration: 650, ease: 'Quad.easeIn',
+            onUpdate:()=>bl.shadow?.setAlpha(img.scaleY/initialScale), onComplete: () => {
             img.destroy();
             this.rubble(b);
           } });
@@ -1834,6 +1842,7 @@ export class World extends Phaser.Scene {
       if(this.sim.shroud && this.tileState(pv.p.x,pv.p.y)!==2)continue;
       if (pv.down || Math.hypot(pv.p.x - x, pv.p.y - y) > rad) continue;
       pv.down = true;
+      sunlight(this).forSprite(pv.img)?.destroy();
       const k = pv.p.kind, img = pv.img;
       if (k === 'crate' || k === 'barrier') { this.sparks(img.x, img.y - 8, 0xc9773a, 6); this.tweens.add({ targets: img, alpha: 0, scaleY: 0.3, duration: 250, onComplete: () => img.destroy() }); }
       else if (k === 'truck') { this.flash(img.x, img.y - 14, 0xff8a30, 2); this.puffs(img.x, img.y - 10, 4, 0x3a3436); img.setTint(0x3a3436); }
@@ -1862,7 +1871,7 @@ export class World extends Phaser.Scene {
       return;
     }
     if(this.air&&this.briefing&&this.tileState(bl.b.x+bl.b.w/2,bl.b.y+bl.b.d/2)===2){
-      bl.img.setVisible(true).clearTint();return;
+      bl.img.setVisible(true).clearTint();bl.shadow?.setVisible(true);return;
     }
     if(this.sim.shroud) {
       const st=footprint(this.sim,bl.b);
@@ -1945,11 +1954,12 @@ export class World extends Phaser.Scene {
         if(!img.active)continue;
         const st=this.tileState(p.x,p.y);
         img.setVisible(st>0);
+        sunlight(this).forSprite(img)?.setVisible(st>0);
         if(!down) img.setTint(st===2?0xffffff:0x8b96a1);
       }
     }
     for (const bl of this.blds) this.tintBld(bl);
-    for (const r of this.rocks) { const st = this.tileState(r.x, r.y); r.img.setVisible(!this.sim.shroud || st>0).setTint(st === 2 ? 0xffffff : st === 1 ? 0x9a9a9a : 0x4a4a4a); }
+    for (const r of this.rocks) { const st = this.tileState(r.x, r.y); sunlight(this).forSprite(r.img)?.setVisible(!this.sim.shroud || st>0); r.img.setVisible(!this.sim.shroud || st>0).setTint(st === 2 ? 0xffffff : st === 1 ? 0x9a9a9a : 0x4a4a4a); }
   }
   // Overlay depth is resolved against visible unit silhouettes independently
   // of terrain, which keeps the cover annotation legible over the wall itself.

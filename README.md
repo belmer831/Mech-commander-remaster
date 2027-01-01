@@ -34,6 +34,16 @@ Use **Field** to check the garage at deployment zoom. Tap the objective to resta
 
 Run the movement and collision checks with `node tests/fortress.mjs`.
 
+## Level sunlight
+
+In the layout editor, open **Visual → Sun**. Choose where the light comes from, adjust its height and apply it. The level stores the setting for both Play modes. Existing layouts inherit the default.
+
+For an authored map set `map.sun = { azimuth: 75, elevation: 60 }` before scene creation. Azimuth runs clockwise from map north (−Y) through east (+X). Elevation runs from 15° to 90° above the horizon. A vertical object of height H casts a ground shadow of length H / tan(elevation), away from the sun. Directly overhead, only its contact patch remains. Mission defaults live in `src/levelSun.ts`.
+
+The ground plates omit playable objects’ shadows. When adding a static object, register its footprint and projected roof rise at zoom 1 with `sunlight(scene).add(footprint, rise, sprite)`. Destroying the sprite retires its shadow. Keep moving units’ contact shadows separate. Changing light leaves visibility, collision, targeting and cover rules intact.
+
+Run `node tests/sunlight.mjs` to check projection, caching and removal.
+
 ## Layout
 - `src/sim.ts`: fixed 20 Hz simulation (units, orders, weapons, projectiles, damage). No Phaser, so it can be snapshotted for suspend/resume.
 - `src/path.ts`: A* pathfinding with string pulling.

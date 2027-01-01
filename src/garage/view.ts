@@ -1,3 +1,4 @@
+import { sunlight } from '../sunlight';
 import { toScreen } from '../iso';
 import { palletGear } from '../salvage';
 import { sfx } from '../sound';
@@ -20,12 +21,9 @@ export class GarageView {
     const { x, y } = bay.origin;
     this.sprite = prop(w, 'gura-'+x+'-'+y, toScreen(x+1.5,y+1), 104, 128, 62, 3);
     this.art = palletGear(w);
-    // Southwest shadow, clear loading lane and permanent paint on the ground.
+    sunlight(w).add({x,y,w:3,d:2},88);
     const ground = w.add.graphics().setDepth(-60);
     const at = (dx: number, dy: number) => toScreen(x+dx,y+dy);
-    ground.fillStyle(0x332241,.25).fillPoints([
-      at(0,0),at(3,0),at(3,2),at(2.2,2.8),at(-.8,2.8),at(-.8,.8)
-    ], true);
     const stripe = (left: number, top: number, width: number, height: number) => {
       const right=left+width, bottom=top+height;
       ground.fillStyle(0xffc074,.88).fillPoints([

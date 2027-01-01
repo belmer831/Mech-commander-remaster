@@ -49,35 +49,6 @@ export function dockBarrier(w:World,x:number,y:number){
   return place(w,y===23&&x>=15&&x<22?'shield':'bollard',x+.5,y+.5);
 }
 
-// Cast onto the ground below the fog, never onto adjacent units. Share the
-// texture across identical footprints. World removes it with the last known
-// building, including when a collapse is discovered after leaving the area.
-export function dockShadow(w:World,b:Building){
-  const key='air-shadow-'+b.w+'-'+b.d;
-  const span=b.w+b.d;
-  if(!w.textures.exists(key)){
-    const tex=w.textures.createCanvas(key,span*32+48,span*16+34)!;
-    const ctx=tex.context;
-    ctx.translate(b.d*32+30,6);
-    ctx.beginPath();
-    for(const [x,y] of [[0,0],[b.w,0],[b.w,b.d],[0,b.d]])ctx.lineTo((x-y)*32,(x+y)*16);
-    ctx.closePath();
-    ctx.fillStyle='rgba(12,17,32,.42)';
-    ctx.shadowColor='rgba(12,17,32,.42)';
-    ctx.shadowBlur=6;
-    ctx.shadowOffsetX=-14;
-    ctx.shadowOffsetY=10;
-    ctx.fill();
-    ctx.shadowOffsetX=-3;
-    ctx.shadowOffsetY=3;
-    ctx.fill();
-    tex.refresh();
-    tex.setFilter(0);
-  }
-  const p=toScreen(b.x,b.y);
-  return w.add.image(p.x-b.d*32-30,p.y-6,key).setOrigin(0).setDepth(-97);
-}
-
 // The tapered end of a container row leaves empty screen space inside its
 // bounding box. Only a painted pixel can intercept an aimed ground order.
 export function hitsDock(img:Phaser.GameObjects.Image,x:number,y:number){
