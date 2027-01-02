@@ -1,6 +1,6 @@
 # Design principles
 
-[Project memory](README.md) · [Decision history](decisions.md)
+[Project memory](README.md) · [Design vision](vision.md) · [Rules of play](rulebook/README.md) · [Decision history](decisions.md)
 
 ## Let the player make the tactical decision
 
@@ -28,6 +28,14 @@ Start at **393 × 852 CSS pixels**, portrait, default HUD and normal gameplay ca
 - Keep Execute readable during motion. Use Plan for short contextual detail. A marker that shares a tile with a valid command should preserve the ground order. Test touches as well as appearance.
 - A warning should give the player a chance to react. Check what the player sees before commitment, at impact and during recovery. A pause must preserve the meaning and timing of the cue.
 - Show what the squad could know. A remembered position or announced entry cannot reveal hidden movement. Leave negative space around silhouettes, locks and cover.
+
+## Let consequences survive the transition
+
+Keep the result visible from the moment of impact through the debrief, salvage balance, Bay and next deployment. A broken gun should look broken, explain the missing shot, have a comprehensible bill and work again after the appropriate repair. Let players examine a refit without committing an unrelated purchase. Keep a way to practice without spending campaign resources. [Campaign decisions](history/campaign.md)
+
+## Make feedback specific to the task
+
+A new movement control needs an interaction test. A new silhouette needs footage at normal zoom. A balance change needs matched orders, an unchanged comparison and a reason the metric reflects the intended choice. A playable tutorial needs a fresh player who can describe what to do and why. Preserve surprising negative results when they could change the next design. [Evidence examples](evidence.md)
 
 ## Keep prototypes easy to evaluate
 

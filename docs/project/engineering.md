@@ -1,6 +1,6 @@
 # Code and verification
 
-[Project memory](README.md) · [Game and sandbox links](../../README.md)
+[Project memory](README.md) · [Game and sandbox links](../../README.md) · [Rulebook](rulebook/README.md) · [Run results and known test issues](evidence.md)
 
 ## Run the game
 
@@ -28,6 +28,10 @@ Training numbers and internal IDs differ. `tut2` is Swing the guns. The standalo
 | City encounters | [Checkpoint](../../src/checkpoint/drill.ts), [gate](../../src/fortress/gate.ts), [wire](../../src/tripwire/wire.ts), [terminal](../../src/terminal/drill.ts), [beacons](../../src/spawnBeacons.ts) | Quiet and alarm routes, partial progress, occupied spawns, pause and reset. |
 | Bay and resources | [Campaign](../../src/campaign.ts), [research](../../src/discovery/project.ts), [refit](../../src/discovery/refit.ts), [recovery](../../src/discovery/wardenRecovery.ts) | Costs, mounted weapons, damage, restarts, saved progress and sandbox isolation. |
 | Art and performance | [Review checklist](../../README.md#reviewing-mech-art-at-gameplay-scale), [sun](../../src/levelSun.ts), [textures](../../src/missionTextures.ts) | Gameplay zoom, movement, shot origins, pause, first use, retry and return to Bay. |
+
+## When changing a rule
+
+Check the [manual](rulebook/README.md) alongside the source. The weapon table uses the evaluated item values after heat scaling. Its arcs are half-angles. The chassis table sums the five sections. Lesson numbers follow the sorted training list. Use the effective values and test overrides in the actual scenario. Update the affected example, source link and reason with the change. Keep historical numbers under their original build.
 
 ## Choose checks based on the risk
 

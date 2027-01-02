@@ -10,6 +10,10 @@ Which mission or system? Is this a proposal, approved direction, prototype, bran
 
 What should the player be able to do? What must stay true? Which choices are still experiments?
 
+## What we learned
+
+What did the player see or try? What did we decide and why? Which earlier approach failed, which assumptions are provisional, and what would change the decision? If a rule changed, link the updated [chapter](../rulebook/README.md) and the [reason](../decisions.md).
+
 ## Evidence
 
 - Identify the tested revision, inputs and environment. Link reproducible checks and summarize the observed behavior.
