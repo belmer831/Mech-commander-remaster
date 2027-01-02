@@ -14,9 +14,22 @@ The player should learn to change who takes damage, then use that skill to get a
 
 Exact armor, warning times, reinforcement positions and coach wording are tuning questions. Keep them separate from the intended experience.
 
+## First playtest feedback · January 1
+
+The first playable iteration lost three things that the layout alone could not establish. Foreground layers hid the tactical action. Several routes were too tight to navigate. The guided sequence no longer followed the familiar prompt and tap conventions, leaving the expected action unclear. These are observations about the separate prototype. Their resolution still needs a playtest.
+
+**Check the first decision before adding later beats.**
+
+1. Frame the encounter at normal portrait zoom with the coach, HUD, foreground and two mechs present. Keep the selected mech, shooter, incoming line, protected position and intended tile visible together. Thin or fade obstructing scenery without changing its tactical height.
+2. Give the approach and turn room for a heavy to stage beside the lane. Keep deliberate light-only shortcuts. Try the same move with Kestrel and Bastion in opposite order. Watch for an unintended narrow gap or a foreground object intercepting a tap.
+3. Use existing selection, ground-ring, Execute and confirmation cues. A card may suggest one action. Let the player issue it. Observe actual selection and order state, accept a correct early move and recover from a wrong tap. Keep instructions editable separately from triggers.
+4. Have a fresh player explain which unit the tank is aiming at, which unit would take the shell and which tap changes that. Repeat with no prescribed solution on the way home. Preserve the city setting and a clear extraction payoff.
+
+The proposed armor percentage and alarm sequence have varied. Compare the [earlier mission studies](../history/missions.md) and [open questions](../history/open.md) before importing any values.
+
 ## Evidence and next step
 
-[The clearance audit](https://github.com/belmer831/Mech-commander-remaster/pull/234) reported 13 extractions and 37 Kestrel deaths in 50 guided Crossing runs, unchanged across the compared revisions. That sample describes the earlier script and mission. It gives no completion rate for the new playtest or human players.
+[The clearance audit](https://github.com/belmer831/Mech-commander-remaster/pull/234) reported 13 extractions and 37 Kestrel deaths in 50 guided Crossing runs, unchanged across the compared revisions. A [repeat with phase counts](../evidence.md#crossing) found the largest cluster in the bridge phase. That sample describes the earlier script and mission. It gives no completion rate for the new playtest or human players.
 
 **Resume here.** Locate the current playtest revision and replay the first targeting decision before editing. If the task concerns the campaign baseline, run `N=50 node tests/crossing.mjs` from the repository root in a POSIX shell. The [driver](../../../tests/crossing.mjs) varies automatic pause and delay with seed. It can pass while reporting losses. Capture the win count and first dangerous exposure. Use `LOG=1 N=50 node tests/crossing.mjs` for detail. Record the build and driver used for any comparison.
 

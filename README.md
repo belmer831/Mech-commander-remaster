@@ -2,7 +2,9 @@
 
 Command a mech squad in real time on a portrait battlefield. Pause in Plan to line up orders, then Execute to see how the fight unfolds.
 
-**[Project memory](docs/project/README.md)** explains the design, maps the code and tests, and records decisions and work in progress. Contributors and coding agents can start with [AGENTS.md](AGENTS.md).
+**[Rulebook](docs/project/rulebook/README.md) · [Design vision](docs/project/vision.md) · [Decision history](docs/project/decisions.md) · [Project memory](docs/project/README.md)**
+
+For current work, see the [handoffs](docs/project/work/README.md). Contributors and coding agents can start with [AGENTS.md](AGENTS.md).
 
 - Live build: https://belmer831.github.io/Mech-commander-remaster/ (every push to main rebuilds the gh-pages branch).
 - `npm install`, then `npm run dev` and open the printed URL on your phone (same Wi-Fi), or `npm run build`.

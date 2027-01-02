@@ -8,6 +8,8 @@
 
 **Separate dependency.** [PR #226](https://github.com/belmer831/Mech-commander-remaster/pull/226) proposed normal squad vision for this sandbox. It was open at this checkpoint. Inspect current status, changes in shared rendering files and the actual behavior before relying on that branch. Its vision work and the pause label can be evaluated separately.
 
+**Related exploration.** A terminal-to-door link and a scheduled arrival answer different questions. The terminal study ruled out a permanent overlay and a new inspect mode. The player has a mech selected and taps a destination tile. A destination preview remains an [open option](../history/open.md). Keep that exploration separate from the requested arrival detail.
+
 ## Resume here
 
 Open `?training=checkpoint` on the intended build. Take the alarm route and pause while both hatch and street entries are announced. Capture what is already visible before adding any UI. Compare with a lost contact in Plan on a fog-enabled map.

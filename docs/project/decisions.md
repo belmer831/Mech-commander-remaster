@@ -1,8 +1,19 @@
 # Decision history
 
-[Project memory](README.md) · [Design principles](design.md)
+[Project memory](README.md) · [Vision](vision.md) · [Rulebook](rulebook/README.md) · [Historical sources](history/archive.md)
 
-Selected precedents, grouped by player problem. The initial review covers main through [9eaf8ee](https://github.com/belmer831/Mech-commander-remaster/commit/9eaf8ee2f4a192ccce78f5cac69fff02dd346dd4) on 2027-01-01. These entries describe merged work at that revision. Design work awaiting integration belongs in the relevant handoff.
+## Follow a design question
+
+| Question | Full history |
+| --- | --- |
+| Why does Guard stay put? Which pivots should leave Kestrel vulnerable? What determines the last moment of a plan? | [Orders, timing and the patrol study](history/command.md) |
+| How can a heavy protect a scout without a shield ability? Why did the heat gauge gain overfill? Why does the cannon occupy the roof? | [Fire, information, counterplay and balance](history/combat.md) |
+| How did a tutorial produce an invincible tank? What did the two rescue layouts teach? Why cut six Execute presses? | [Mission design and playtest lessons](history/missions.md) |
+| Why give the heavy empty arms? Why rebuild before plating Warden? Which replay changes the Bay? | [Progression and repair](history/campaign.md) |
+| Which signal wins when cover, selection and incoming fire overlap? Why change the models and the rendering path? | [Presentation, motion and performance](history/presentation.md) |
+| Which suggestions remain open? Which branch was superseded? | [Open directions](history/open.md) · [PR index](history/archive.md) · [Review scope](evidence.md) |
+
+The short answers below refer to merged behavior at [3a554ee](https://github.com/belmer831/Mech-commander-remaster/commit/3a554eee04e624b756bea10fc277ef85ede26965) on 2027-01-01. Use the histories for the reasoning, the manual for current expectations and the [handoffs](work/README.md) for work in progress.
 
 ## Who controls the squad?
 
@@ -31,4 +42,4 @@ Selected precedents, grouped by player problem. The initial review covers main t
 
 ## Updating a decision
 
-Add the date, scope, reason and evidence. Distinguish a requested direction from a merged behavior. If a later choice replaces this one, link the two and label the old entry superseded. Keep numerical tuning in the code unless the value is essential to the decision.
+Edit the relevant history in place. Use a short heading that names the decision. Give its date, status and scope. Explain what a player experienced, which alternatives mattered, why the choice won and how to spot a regression. Include a source, run or concrete counterexample. Mark a replaced choice superseded and link the replacement. Keep active tuning in the rulebook and code. Label historical values by version.
